@@ -17,8 +17,10 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { Db, MIGRATIONS } = await import('../src/db.ts')
+const { bus } = await import('../src/bus.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
+const { memoryTools } = await import('../src/tools/memory.ts')
 const { checkFile, isCorruption, isTransientWrite, listBackups, recoverDatabase } = await import('../src/services/backups.ts')
 const { SleepClock } = await import('../src/services/sleep.ts')
 const { INTERRUPTED_UNKNOWN } = await import('../src/agents/conversations.ts')
@@ -107,12 +109,22 @@ function setup(dir = tmp()) {
 const count = (app: AppT, table: string, where = '1') => Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`)!.n)
 const past = (ms: number) => new Date(Date.now() - ms).toISOString()
 
-/** A tool that starts acting outside Faro and never finishes on its own (until its run is stopped). */
-function hangingStep(title: string) {
+/** What she reads of Faro's there. */
+const said = (app: AppT, conversationId: string) => app.conversations.messages(conversationId).filter((m) => m.role === 'assistant' && m.content).map((m) => m.content)
+
+/** «Salir», an update or a restart of the Mac. */
+async function quit(app: AppT) {
+  app.runtime.stopAll()
+  await until(() => !app.runtime.running().length)
+  app.db.close()
+}
+
+/** A tool that starts acting outside Faro and does not finish on its own (until its run is stopped, or `ends`). */
+function hangingStep(title: string, ends: Promise<{ content: string }> = new Promise(() => {})) {
   const tool = coreTools.find((t) => t.name === 'notify_user')!
   const original = { describe: tool.describe, run: tool.run }
   ;(tool as any).describe = () => ({ tool: 'notify_user', category: 'notify', tier: 1, title, details: {} })
-  ;(tool as any).run = (_a: unknown, ctx: any) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }))
+  ;(tool as any).run = (_a: unknown, ctx: any) => Promise.race([ends, new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }))])
   return () => Object.assign(tool, original)
 }
 
@@ -343,21 +355,172 @@ test('queue: a message queued behind a long turn survives a crash and runs at th
   app.db.close()
 })
 
-test('quit: the turn being cut says so, and what was queued stays on disk for the next start', async () => {
-  const { app, agent } = setup()
-  const c = app.conversations.create(agent.id)
-  const hold = gate()
-  script = (req) => (lastUser(req).startsWith('largo') ? { text: 'x', hold: hold.p } : { text: 'ok' })
-  app.runtime.send(c.id, { text: 'largo', source: 'mac' })
-  await until(() => requests.length === 1)
-  app.runtime.send(c.id, { text: 'después', source: 'mac' })
-  app.runtime.stopAll()
-  await until(() => !app.runtime.isRunning(c.id))
-  const last = app.conversations.messages(c.id).at(-1)!
-  assert.equal(last.source, 'interrupted')
-  assert.match(last.content, /Faro se cerró/)
-  assert.deepEqual(app.db.all('SELECT kind, state FROM run_queue').map((r) => [r.kind, r.state]), [['person', 'queued']])
+test('quit: the turn under way goes on by itself at the next start, before what was queued behind it', async () => {
+  const dir = tmp()
+  const first = setup(dir)
+  const c = first.app.conversations.create(first.agent.id)
+  script = (req) => (req.messages.at(-1)?.role === 'tool' ? { hold: new Promise(() => {}) } : { calls: [{ name: 'task_list', args: {} }] })
+  first.app.runtime.send(c.id, { text: 'Prepara el informe', source: 'mac' })
+  await until(() => requests.length === 2)
+  first.app.runtime.send(c.id, { text: 'Y después la lista de la compra', source: 'mac', delivery: 'queue', requestId: 'compra' })
+  first.app.runtime.stopAll()
+  await until(() => !first.app.runtime.running().length)
+  assert.deepEqual(said(first.app, c.id), [], 'nothing is abandoned, so nothing waits for her')
+  first.app.db.close()
+
+  const { app } = setup(dir)
+  script = (req) => ({ text: /lista de la compra/.test(lastUser(req)) ? 'Lista hecha' : 'Informe terminado' })
+  app.runtime.recover()
+  await until(() => !app.runtime.running().length)
+  assert.match(lastUser(requests[0]!), /sigue donde lo dejaste/)
+  const lines = said(app, c.id)
+  assert.match(lines[0]!, /sigo donde lo dejé/)
+  assert.deepEqual(lines.slice(1), ['Informe terminado', 'Lista hecha'])
+  assert.equal(count(app, 'run_queue'), 0)
   app.db.close()
+})
+
+test('quit: a step cut in the middle of acting outside Faro is told at the next start and waits for her word', async () => {
+  const dir = tmp()
+  const first = setup(dir)
+  const restore = hangingStep('Avisar a Ana del retraso')
+  const c = first.app.conversations.create(first.agent.id)
+  try {
+    script = () => ({ calls: [{ name: 'notify_user', args: { title: 'Retraso', body: 'Llego tarde' } }] })
+    first.app.runtime.send(c.id, { text: 'Avísale a Ana que llego tarde', source: 'mac' })
+    await until(() => count(first.app, 'run_queue', "acting = 'Avisar a Ana del retraso'") === 1)
+    await quit(first.app)
+  } finally {
+    restore()
+  }
+  const { app } = setup(dir)
+  app.runtime.recover()
+  assert.equal(app.runtime.running().length, 0, 'what may have been done is never done again by itself')
+  assert.equal(said(app, c.id).length, 1)
+  assert.match(said(app, c.id)[0]!, /«Avisar a Ana del retraso» quedó a medias.*«sigue»/)
+  assert.equal(count(app, 'run_queue'), 0)
+  script = () => ({ text: 'Ya está avisada' })
+  app.runtime.send(c.id, { text: 'sigue', source: 'mac' })
+  await until(() => !app.runtime.running().length)
+  assert.match(requests.at(-1)!.messages.map((m) => m.content).join('\n'), /«Avisar a Ana del retraso» \(Faro se cerró\): no se sabe si llegó a hacerse/)
+  app.db.close()
+})
+
+test('quit: a step acting outside Faro has a moment to end, so nothing is left half done and the work goes on by itself', async () => {
+  const dir = tmp()
+  const first = setup(dir)
+  const sent = gate()
+  const restore = hangingStep('Avisar a Ana del retraso', sent.p.then(() => ({ content: 'Ana ya lo sabe' })))
+  const c = first.app.conversations.create(first.agent.id)
+  try {
+    script = () => ({ calls: [{ name: 'notify_user', args: { title: 'Retraso', body: 'Llego tarde' } }, { name: 'task_list', args: {} }] })
+    first.app.runtime.send(c.id, { text: 'Avísale a Ana y mira mis tareas', source: 'mac' })
+    await until(() => count(first.app, 'run_queue', "acting = 'Avisar a Ana del retraso'") === 1)
+    first.app.runtime.stopAll(5_000)
+    sent.open()
+    await until(() => !first.app.runtime.running().length)
+    assert.equal(requests.length, 1, 'nothing new begins')
+    first.app.db.close()
+  } finally {
+    restore()
+  }
+  const { app } = setup(dir)
+  app.runtime.recover()
+  await until(() => !app.runtime.running().length)
+  const results = requests[0]!.messages.filter((m) => m.role === 'tool').map((m) => m.content)
+  assert.equal(results[0], 'Ana ya lo sabe')
+  assert.match(results[1]!, /^No se hizo/)
+  assert.match(lastUser(requests[0]!), /ya habías cambiado cosas fuera de Faro.*sigue donde lo dejaste/)
+  assert.equal(said(app, c.id).at(-1), 'ok')
+  app.db.close()
+})
+
+test('quit: an answer that was complete when Faro quit is finished work', async () => {
+  const dir = tmp()
+  const first = setup(dir)
+  const c = first.app.conversations.create(first.agent.id)
+  script = () => ({ text: 'Hecho' })
+  const off = bus.subscribe((e) => {
+    if (e.type === 'message.created' && (e.message as { role: string }).role === 'assistant') first.app.runtime.stopAll()
+  })
+  first.app.runtime.send(c.id, { text: 'Prepara el informe', source: 'mac' })
+  await until(() => !first.app.runtime.isRunning(c.id))
+  off()
+  await quit(first.app)
+  const { app } = setup(dir)
+  app.runtime.recover()
+  assert.equal(app.runtime.running().length, 0)
+  assert.deepEqual(said(app, c.id), ['Hecho'])
+  app.db.close()
+})
+
+test('crash: a turn that brings Faro down three times in a row waits for her word instead of starting a fourth time', async () => {
+  const dir = tmp()
+  let { app, agent } = setup(dir)
+  const c = app.conversations.create(agent.id)
+  script = () => ({ hold: new Promise(() => {}) })
+  app.runtime.send(c.id, { text: 'Lee estos cuarenta archivos', source: 'mac' })
+  for (const goesOn of [true, true, false]) {
+    await until(() => requests.length === 1)
+    app.db.close()
+    ;({ app } = setup(dir))
+    script = () => ({ hold: new Promise(() => {}) })
+    app.runtime.recover()
+    assert.equal(app.runtime.isRunning(c.id), goesOn)
+  }
+  assert.match(said(app, c.id).at(-1)!, /^Faro se cerró tres veces seguidas mientras trabajaba en esto/)
+  assert.equal(count(app, 'run_queue'), 0)
+  script = () => ({ text: 'Leídos' })
+  app.runtime.send(c.id, { text: 'Prueba otra vez', source: 'mac' })
+  await until(() => !app.runtime.running().length)
+  assert.equal(said(app, c.id).at(-1), 'Leídos')
+  app.db.close()
+})
+
+test('crash: neither a quit nor a turn that had worked for hours counts towards the three', async () => {
+  const { app, agent } = setup()
+  const cut = (idOf: string, opts: object) => {
+    const c = app.conversations.create(agent.id)
+    app.conversations.add(c.id, { role: 'user', content: idOf, source: 'mac' })
+    app.db.insert('run_queue', { id: idOf, conversation_id: c.id, kind: 'person', input: JSON.stringify({ text: idOf, source: 'mac' }), opts: JSON.stringify({ depth: 0, ...opts }), state: 'running', started_at: past(3 * 3_600_000), created_at: past(3 * 3_600_000) })
+    app.db.run('UPDATE messages SET created_at = ? WHERE conversation_id = ?', past(3 * 3_600_000 - 1000), c.id)
+    return c.id
+  }
+  const soon = cut('rq_soon', { falls: 2, activeAt: past(3 * 3_600_000 - 60_000) })
+  const quitted = cut('rq_quit', { falls: 2, quit: true })
+  const worked = cut('rq_worked', { falls: 2, activeAt: past(60_000) })
+  script = () => ({ hold: new Promise(() => {}) })
+  app.runtime.recover()
+  assert.deepEqual([soon, quitted, worked].map((id) => app.runtime.isRunning(id)), [false, true, true])
+  const kept = app.db.all('SELECT conversation_id, opts FROM run_queue').map((r) => [r.conversation_id, JSON.parse(String(r.opts)).falls])
+  assert.deepEqual(new Map(kept as any), new Map([[quitted, 2], [worked, 1]]))
+  await quit(app)
+})
+
+test('crash: how long ago the work stopped is told from its last step, not from when she asked for it', async () => {
+  const { app, agent } = setup()
+  const began = past(13 * 3_600_000)
+  const day = (activeAt: string) => {
+    const c = app.conversations.create(agent.id)
+    app.conversations.add(c.id, { role: 'user', content: 'Trabaja en esto todo el día', source: 'mac' })
+    app.db.insert('run_queue', { id: `rq_${c.id}`, conversation_id: c.id, kind: 'person', input: JSON.stringify({ text: 'Trabaja en esto todo el día', source: 'mac' }), opts: JSON.stringify({ depth: 0, activeAt }), state: 'running', started_at: began, created_at: began })
+    return c.id
+  }
+  const working = day(past(60_000))
+  const left = day(past(12.5 * 3_600_000))
+  // Every step that ends writes the hour.
+  const c = app.conversations.create(agent.id)
+  script = (req) => (req.messages.at(-1)?.role === 'tool' ? { hold: new Promise(() => {}) } : { calls: [{ name: 'task_list', args: {} }] })
+  app.runtime.send(c.id, { text: 'Mira mis tareas', source: 'mac' })
+  await until(() => requests.length === 2)
+  const opts = JSON.parse(String(app.db.get('SELECT opts FROM run_queue WHERE conversation_id = ?', c.id)!.opts))
+  assert.ok(Date.now() - Date.parse(opts.activeAt) < 60_000)
+  script = () => ({ text: 'Terminado' })
+  app.runtime.recover({ rows: app.runtime.leftover().rows.filter((r) => r.conversationId !== c.id), steps: [] })
+  await until(() => !app.runtime.isRunning(working) && !app.runtime.isRunning(left))
+  assert.equal(said(app, working).at(-1), 'Terminado')
+  assert.match(said(app, left).at(-1)!, /«sigue»/)
+  await quit(app)
 })
 
 test('quit: the turn is aborted with a closing mark, so a running terminal command is cut and not ended whole', async () => {
@@ -807,6 +970,88 @@ test('approved steps: a yes waiting to run survives a restart and runs; one cut 
   const msgs = app.conversations.messages(c.id, { includeHidden: true }).map((m) => m.content).join('\n')
   assert.match(msgs, /«Guardar «Pedro vive en Quito»» y se estaba haciendo cuando Faro se cerró: no se sabe/)
   app.db.close()
+})
+
+/** Two steps she approved, about to run one after the other in the turn that follows. */
+async function twoApproved(dir: string, remember: (content: string, app: AppT) => unknown) {
+  const { app, agent } = setup(dir)
+  app.db.setSetting('autonomy', 'ask')
+  const c = app.conversations.create(agent.id)
+  app.conversations.update(c.id, { tainted: true })
+  const tool = memoryTools.find((t) => t.name === 'memory_remember')!
+  const run = tool.run
+  ;(tool as any).run = async (args: any, ctx: any) => (await remember(args.content, app), run(args, ctx))
+  const busy = gate()
+  script = (req) => (req.messages.at(-1)?.role === 'tool' ? { hold: busy.p, text: 'Te he pedido permiso para las dos.' } : /^Apunta/.test(lastUser(req)) ? { calls: ['Ana vive en Lima', 'Luis vive en Quito'].map((content) => ({ name: 'memory_remember', args: { content } })) } : { hold: new Promise(() => {}) })
+  app.runtime.send(c.id, { text: 'Apunta dónde vive cada uno', source: 'mac' })
+  await until(() => app.approvals.pendingCount() === 2)
+  for (const a of app.approvals.list('pending').sort((a, b) => a.title.localeCompare(b.title))) app.approvals.decide(a.id, 'approve', { by: 'desktop', strong: false })
+  await until(() => app.db.all("SELECT 1 FROM approvals WHERE step_state = 'queued'").length === 2)
+  busy.open()
+  return { app, conversationId: c.id, restore: () => Object.assign(tool, { run }) }
+}
+const read = (req: ChatRequest) => req.messages.map((m) => m.content).join('\n')
+
+test('approved steps: what the first one did is known after a crash during the second', async () => {
+  const dir = tmp()
+  let second = false
+  const first = await twoApproved(dir, (content) => {
+    if (/Luis/.test(content)) return (second = true, new Promise(() => {}))
+  })
+  await until(() => second)
+  first.app.db.close()
+  first.restore()
+  const { app } = setup(dir)
+  app.runtime.recover()
+  assert.equal(app.runtime.running().length, 0, 'one of them may have been done: it waits for her')
+  assert.equal(said(app, first.conversationId).filter((l) => /«sigue»/.test(l)).length, 1)
+  app.runtime.send(first.conversationId, { text: 'sigue', source: 'mac' })
+  await until(() => !app.runtime.running().length)
+  assert.match(read(requests.at(-1)!), /Ana vive en Lima[^\]]*» y ya lo hice/)
+  assert.match(read(requests.at(-1)!), /Luis vive en Quito[^\]]* y se estaba haciendo cuando Faro se cerró: no se sabe/)
+  app.db.close()
+})
+
+test('approved steps: a quit between two of them runs the second at the next start, and the task goes on knowing what both did', async () => {
+  const dir = tmp()
+  const first = await twoApproved(dir, (_content, app) => {
+    // Faro quits as the first one is written down as done.
+    const write = app.db.run.bind(app.db)
+    app.db.run = ((sql: string, ...params: any[]) => {
+      if (/step_state/.test(sql) && params[0] === 'done') app.runtime.stopAll()
+      return write(sql, ...params)
+    }) as typeof write
+  })
+  await until(() => !first.app.runtime.running().length)
+  first.app.db.close()
+  first.restore()
+  const { app } = setup(dir)
+  app.runtime.recover()
+  await until(() => !app.runtime.running().length)
+  assert.deepEqual(app.memory.list().map((m) => m.content).filter((m) => /vive/.test(m)).sort(), ['Ana vive en Lima', 'Luis vive en Quito'])
+  assert.match(read(requests.at(-1)!), /Ana vive en Lima[^\]]*» y ya lo hice[\s\S]*Luis vive en Quito[^\]]*» y ya lo hice/)
+  assert.equal(said(app, first.conversationId).at(-1), 'ok')
+  app.db.close()
+})
+
+test('approved steps: the work that follows them goes on after a crash, whether it had read their results or not', async () => {
+  for (const when of ['before', 'after']) {
+    const dir = tmp()
+    const first = await twoApproved(dir, () => {})
+    await until(() => first.app.db.all("SELECT 1 FROM approvals WHERE step_state = 'done'").length === 2)
+    await until(() => requests.some((r) => /y ya lo hice/.test(read(r))))
+    if (when === 'before') first.app.db.run("DELETE FROM messages WHERE conversation_id = ? AND source = 'approval' AND content LIKE '%Sigue con la tarea%'", first.conversationId)
+    first.app.db.close()
+    first.restore()
+    const { app } = setup(dir)
+    script = () => ({ text: 'Todo apuntado' })
+    app.runtime.recover()
+    await until(() => !app.runtime.running().length)
+    assert.equal(said(app, first.conversationId).at(-1), 'Todo apuntado')
+    assert.match(read(requests.at(-1)!), /Ana vive en Lima[^\]]*» y ya lo hice[\s\S]*Luis vive en Quito[^\]]*» y ya lo hice/)
+    assert.equal(app.memory.list().filter((m) => /vive/.test(m.content)).length, 2, 'nothing is done twice')
+    app.db.close()
+  }
 })
 
 test('approved steps: the non-blocking flow still runs a yes in its own turn, with its step on disk', async () => {

@@ -41,4 +41,6 @@ export default {
   pantallaBloqueadaRutina: 'Se bloqueó la pantalla de la Mac mientras hacía «{title}» y ya había empezado a actuar: no la repito para no hacer nada dos veces. Revisa qué llegó a hacer.',
   turnoSinTerminar: 'No pude terminar esto: algo falló de mi lado antes de poder responderte. Dime «sigue» y lo intento otra vez.',
   turnoSinTerminarDe: 'No pude terminar lo de «{inicio}»: algo falló de mi lado antes de poder responderte. Dime «sigue» y lo intento otra vez.',
+  tumbaFaro: 'Faro se cerró tres veces seguidas mientras trabajaba en esto, así que no sigo por mi cuenta. Escríbeme cuando quieras y continúo donde lo dejé.',
+  rutinaTumbaFaro: 'Faro se cerró tres veces seguidas mientras hacía «{title}», así que la dejo por ahora. Dime si quieres que lo intente otra vez.',
 }

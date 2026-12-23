@@ -246,6 +246,12 @@ const TASK_MAX_STEPS = 60
 const PASS_MAX_STEPS = 12
 const PASS_MAX_INPUT_TOKENS = 200_000
 const TOOL_TIMEOUT_MS = 5 * 60_000
+/** A turn found cut this many starts in a row, each time soon after it went on, does not go on by itself once more. */
+const FALLS_IN_A_ROW = 3
+/** Work that had gone on for longer than this is not what brought Faro down each time: the count begins anew. */
+const FALL_APART_MS = 3_600_000
+/** What opens the turn after the steps she approved, once what each one did has been told. */
+const AFTER_APPROVED = 'Sigue con la tarea desde aquí.'
 /** A delivery receipt (resume()) is kept this long; it is only read again if Faro stopped right after writing it. */
 const RECEIPT_KEEP_MS = 7 * 24 * 3_600_000
 /**
@@ -421,6 +427,10 @@ interface RunOptions {
   began?: string
   /** An earlier round of this work (before the step ceiling) acted outside Faro: what it did is not done again. */
   actedBefore?: boolean
+  /** What its row keeps of how it was cut (queue-store.ts). */
+  activeAt?: string
+  quit?: boolean
+  falls?: number
   /** This human request exhausted its available search index. Page and thread reads remain possible. */
   searchPaused?: boolean
   pausedSearchTools?: string[]
@@ -462,6 +472,8 @@ export interface QueueItem {
   routineId?: string
   /** Some step of its turn acted outside Faro (its row's `acted`): a continuation after the step ceiling carries it. */
   acted?: boolean
+  /** One is acting there now. */
+  acting?: boolean
   /** kind 'scheduled': the planned checks (checks.id) this pass looks at, so removing one stops it. Never on disk. */
   checkIds?: string[]
   /** Its turn is about to begin (after everything queued before it ended): a pass counts what it did from here. */
@@ -748,6 +760,8 @@ export class Runtime {
   private cut = new Map<string, { title: string; tier: number }>()
   /** Routines that ran but whose next run could not be written (a full disk): retried by settle(), never re-run meanwhile. */
   private unsettled = new Map<string, () => void>()
+  /** Routines to run again from the start because Faro went down under them: how many times in a row (fallsOf). */
+  private fell = new Map<string, number>()
   /** The reasoning level each conversation's last turn used: its skill review asks with the same one (cache parity). */
   private reasoningUsed = new Map<string, ReasoningLevel>()
   /** Approvals that outlived a page change, by conversation: the same step, redone, runs without asking again (H2). */
@@ -1556,16 +1570,24 @@ export class Runtime {
     for (const key of [...this.failing.keys()]) if (key.startsWith(`${conversationId}|`)) this.failing.delete(key)
   }
 
-  stopAll() {
-    // Shutting down is not «Detener»: what is pending stays pending and expires at the next boot, with a note; what
-    // is queued stays on disk and runs at the next start (recover()); the turn being cut says so in its conversation.
+  /**
+   * Shutting down is not «Detener»: what is pending stays pending and expires at the next boot, with a note; what is
+   * queued or under way is on disk and goes on at the next start (recover()). `grace`: how long a step that is acting
+   * outside Faro has to end, so that it is not left half done.
+   */
+  stopAll(grace = 0) {
     this.closing = true
     stopCompanionMedia(this.app)
     for (const a of this.active.values()) {
       a.queue.length = 0
       a.burstWake?.()
-      a.current?.abort(Object.assign(new Error('Faro se está cerrando'), { by: 'closing' }))
+      if (grace && a.currentItem?.acting) setTimeout(() => this.cutToClose(a), grace).unref()
+      else this.cutToClose(a)
     }
+  }
+
+  private cutToClose(active: Active | undefined) {
+    active?.current?.abort(Object.assign(new Error('Faro se está cerrando'), { by: 'closing' }))
   }
 
   /**
@@ -1674,7 +1696,8 @@ export class Runtime {
       bus.publish({ type: 'run.started', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, ...(startedProgress ? { taskProgress: startedProgress } : {}) })
       while (active.queue.length) {
         await this.waitBurst(active, conversationId)
-        if (!active.queue.length) break
+        // Quitting: what is left waits on disk for the next start.
+        if (!active.queue.length || this.closing) break
         if (this.isPaused()) {
           const item = active.queue.shift()!
           if (item.kind === 'resume' && !item.skip && item.opts.passOn !== undefined && !continues(item) && !item.input.resumingInterrupted) {
@@ -1711,6 +1734,8 @@ export class Runtime {
         // A browser window she took and kept past an earlier turn's wait is not continued behind this one (services/bridge.ts).
         safely(() => this.app.bridge?.turnStarted(conversationId))
         const ledger = this.unattended(conversationId, item)
+        // Cut by something that does not end its work: its row stays, and whoever takes it up again judges it.
+        let goesOn = false
         try {
           if (item.prelude) {
             const pre = await item.prelude(controller.signal)
@@ -1719,13 +1744,18 @@ export class Runtime {
             if (said.endTurn) item.opts = { ...item.opts, endTurn: true }
             if (said.question) item.opts = { ...item.opts, question: said.question }
             item.input = { ...item.input, text: `${said.text}${!said.endTurn && item.input.text ? `\n\n${item.input.text}` : ''}` }
+            // Quitting: the turn that takes this in is the next start's.
+            if (this.closing) throw controller.signal.reason
+            this.store.update(item.rowId, { input: item.input, opts: item.opts })
           }
           // A new message of hers reopens what she refused or what failed earlier: she may be asking for it again (H3).
           if (item.kind === 'person') this.forgive(conversationId)
           const text = await this.turn(conversationId, item.input, { ...item.opts, signal: controller.signal }, batch)
-          // Stopped, or Faro quitting, just as its turn ended: it is written as what the lines below make of it.
-          ledger?.(this.closing ? 'abandoned' : controller.signal.aborted ? 'stopped' : 'acted')
-          controller.signal.throwIfAborted()
+          // Stopped just as its turn ended: it is written as what the lines below make of it. Faro quitting then does
+          // not undo what had ended (turn() throws when it had not).
+          const ended = this.closing || !controller.signal.aborted
+          ledger?.(ended ? 'acted' : 'stopped')
+          if (!ended) controller.signal.throwIfAborted()
           this.assertNotRetired(conversationId)
           if (!item.continued) safely(() => item.done?.(text, !item.opts.watchPartial))
           error = undefined
@@ -1740,9 +1770,13 @@ export class Runtime {
             // away when it happened reads the thread again, so the failure is written there, not only said live.
             if ((item.kind === 'person' || item.kind === 'resume') && !this.closing && !this.erasing) safely(() => this.sayUnfinished(conversationId, item.kind === 'person' ? item.input.text : undefined))
           }
-          // Faro is closing: what was cut is not a failure. A routine keeps its row and is judged at the next start
-          // (re-run if it had not acted, reported if it had); a delegated task is recovered by dispatch.
-          if (this.closing) safely(() => item.kind === 'scheduled' && item.skip?.())
+          // Faro is closing: what was cut is not a failure. Its row says it was a quit, and the next start goes on with
+          // it (restoreQueue); a delegated task is recovered by dispatch.
+          if (this.closing) {
+            goesOn = true
+            this.store.update(item.rowId, { opts: { ...item.opts, quit: true } })
+            if (item.kind === 'scheduled') safely(() => item.skip?.())
+          }
           // «Borrar todo» cut it: nothing to report or deliver (no notice, no result turn); it is released and the
           // erase takes what it wrote.
           else if (this.erasing) safely(() => (item.kind === 'scheduled' || item.kind === 'task') && item.skip?.())
@@ -1759,8 +1793,7 @@ export class Runtime {
           // Clear item/current BEFORE returning to waitBurst() or ending drain so queued stop/drops never hit stale state (F1).
           active.current = undefined
           active.currentItem = undefined
-          // Closing: a cut routine keeps its row for recover(); a cut message or result already said so (closeCut).
-          if (!this.closing || item.kind !== 'scheduled') this.store.remove(item.rowId)
+          if (!goesOn) this.store.remove(item.rowId)
         }
       }
     } catch (e: any) {
@@ -2318,7 +2351,7 @@ export class Runtime {
       if (!noted && input.resumingInterrupted && input.pendingResearch) {
         this.keepResearchResult(conversationId, input.pendingResearch, undefined, ctx.incognito ? 'revoked' : 'tracked')
       }
-      if (!noted) app.conversations.add(conversationId, this.closeCut(conversationId, this.closing ? 'quit' : lockedOut(signal) ? 'lock' : 'stop', undefined, fromSeq))
+      if (!noted) this.sayCut(conversationId, signal, fromSeq)
       noted = true
       return signal.reason ?? new Error('Detenido')
     }
@@ -2778,16 +2811,11 @@ export class Runtime {
               continue steps
             }
             if (signal.aborted) {
-              const why = this.closing ? 'quit' : lockedOut(signal) ? 'lock' : 'stop'
-              if (partial.trim()) {
-                // Keep what the person already saw, so stopping never makes text vanish. The cut is still closed like
-                // any other (its progress, what «Detener» withdrew, calls left without a result); when Faro closed or
-                // the Mac locked she reads that it was interrupted and can say «sigue». Her own «Detener» adds nothing
-                // under words that already end in «…», unless it has something to tell her.
-                app.conversations.add(conversationId, { id: messageId, role: 'assistant', content: `${partial.trimEnd()}…`, source: 'stopped', provider: agent.provider, model: agent.model })
-                const line = this.closeCut(conversationId, why, undefined, fromSeq)
-                if (why !== 'stop' || line.content !== 'Detenido') app.conversations.add(conversationId, line)
-              } else app.conversations.add(conversationId, { id: messageId, ...this.closeCut(conversationId, why, undefined, fromSeq) })
+              // Keep what the person already saw, so stopping never makes text vanish. The cut is still closed like any
+              // other: its progress, what «Detener» withdrew, calls left without a result.
+              const spoke = !!partial.trim()
+              if (spoke) app.conversations.add(conversationId, { id: messageId, role: 'assistant', content: `${partial.trimEnd()}…`, source: 'stopped', provider: agent.provider, model: agent.model })
+              this.sayCut(conversationId, signal, fromSeq, { id: messageId, spoke })
               noted = true
               throw e
             }
@@ -3213,8 +3241,9 @@ export class Runtime {
           break
         }
       }
-      // Final callbacks can settle after cancellation, even when the provider already emitted done.
-      if (signal.aborted) throw stopped()
+      // Final callbacks can settle after cancellation, even when the provider already emitted done. An answer that was
+      // complete as Faro quit stands: there is nothing left to go on with.
+      if (signal.aborted && !(this.closing && answered)) throw stopped()
       // The answer is what it said after its last real step, the same rule the chat shows (answerOf).
       if (answered) {
         finalText ||= answerOf(said)
@@ -3658,9 +3687,10 @@ export class Runtime {
     const item = this.active.get(ctx.conversationId)?.currentItem
     const row = item?.rowId
     if (outside) {
-      if (item) item.acted = true
+      if (item) item.acted = item.acting = true
       this.store.acting(row, action.title)
     }
+    let halfDone = false
     const activity = stepProgress ? progressActivity(tool, action) : undefined
     stepProgress?.onStart(action.title, activity)
     const toolBegan = performance.now()
@@ -3708,6 +3738,7 @@ export class Runtime {
       return result
     } catch (e: any) {
       if (ctx.signal.aborted) {
+        halfDone = true
         this.cut.set(ctx.conversationId, { title: action.title, tier: outside ? Math.max(1, action.tier) : 0 })
         throw e
       }
@@ -3737,7 +3768,14 @@ export class Runtime {
     } finally {
       clearTimeout(timer)
       ctx.signal.removeEventListener('abort', relay)
-      if (outside) this.store.acting(row, null)
+      // Cut half-way, its row keeps what it was doing, for whoever takes the turn up again.
+      if (item && row && !halfDone) {
+        const at = new Date().toISOString()
+        item.opts = { ...item.opts, activeAt: at }
+        this.store.stepEnded(row, at)
+      }
+      if (item && outside) item.acting = false
+      if (this.closing) this.cutToClose(this.active.get(ctx.conversationId))
       recordTurn({ stage: 'tool', ms: performance.now() - toolBegan })
     }
   }
@@ -3878,15 +3916,18 @@ export class Runtime {
       return
     }
     const steps = [step]
-    this.enqueue(conversationId, {
+    const item: QueueItem = {
       kind: 'approved',
       approved: steps,
-      input: { text: 'Sigue con la tarea desde aquí.', source: 'approval', hidden: true },
+      input: { text: AFTER_APPROVED, source: 'approval', hidden: true },
       opts,
-      prelude: (signal) => this.runApproved(conversationId, steps, signal),
+      prelude: (signal) => this.runApproved(conversationId, steps, signal, (text, tainted) =>
+        // What has been done so far is in the row before the next step begins: a crash there never loses it.
+        this.store.update(item.rowId, { input: { ...item.input, text: `${text}\n\n${item.input.text}` }, opts: { ...item.opts, tainted: item.opts.tainted || tainted } })),
       // Paused when her yes arrived: nothing runs, and the agent hears it did not.
       skip: () => this.letGo(conversationId, steps, 'Faro estaba en pausa'),
-    })
+    }
+    this.enqueue(conversationId, item)
   }
 
   /** Approved steps that will not run: each leaves the open asks and the agent hears why. */
@@ -3901,19 +3942,28 @@ export class Runtime {
     }
   }
 
-  /** Runs approved steps in order; what each did (or why it did not) leads the turn that follows. */
-  private async runApproved(conversationId: string, steps: ApprovedStep[], signal: AbortSignal): Promise<{ text: string; tainted: boolean; endTurn?: boolean; question?: ToolQuestion }> {
+  /**
+   * Runs approved steps in order; what each did (or why it did not) leads the turn that follows. `told` hears it as each
+   * one ends. When Faro quits, the ones that had not started run at the next start, and one cut half-way is told there
+   * (recoverStep): nothing is said of them here.
+   */
+  private async runApproved(conversationId: string, steps: ApprovedStep[], signal: AbortSignal, told: (text: string, tainted: boolean) => void): Promise<{ text: string; tainted: boolean; endTurn?: boolean; question?: ToolQuestion }> {
     const said: string[] = []
     let tainted = false
     let endTurn = false
     let question: ToolQuestion | undefined
     for (const step of steps) {
       const runId = id('run')
-      let state: 'done' | 'dropped' | 'queued' = 'dropped'
+      let state: 'done' | 'dropped' | 'queued' | 'running' = 'dropped'
+      const before = said.length
+      // Nothing was pressed. Only her Stop withdraws the approved step.
+      const notStarted = () => {
+        if (!this.closing) said.push(`[Tu persona aprobó «${step.title}», pero ${lockedOut(signal) ? 'se bloqueó la pantalla de la Mac' : 'detuvo la tarea'} antes de empezarlo: no se hizo.]`)
+        return this.closing || lockedOut(signal) ? 'queued' : 'dropped'
+      }
       try {
         if (signal.aborted) {
-          if (this.closing || lockedOut(signal)) state = 'queued'
-          said.push(`[Tu persona aprobó «${step.title}», pero ${this.closing ? 'Faro se cerró' : lockedOut(signal) ? 'se bloqueó la pantalla de la Mac' : 'detuvo la tarea'} antes de empezarlo: no se hizo.]`)
+          state = notStarted()
           continue
         }
         // Money she approved that could not run soon after (it waited behind something else) is not run late: she is
@@ -3952,14 +4002,13 @@ export class Runtime {
         endTurn ||= !!r.endTurn
         question = r.question ?? question
       } catch (e) {
-        if (e instanceof CutBeforeRun) {
-          // Cut during preflight: nothing was pressed. Only her Stop withdraws the approved step.
-          state = this.closing || lockedOut(signal) ? 'queued' : 'dropped'
-          said.push(`[Tu persona aprobó «${step.title}», pero ${this.closing ? 'Faro se cerró' : lockedOut(signal) ? 'se bloqueó la pantalla de la Mac' : 'detuvo la tarea'} antes de empezarlo: no se hizo.]`)
-        } else said.push(`[Tu persona aprobó «${step.title}», pero ${this.closing ? 'Faro se cerró' : lockedOut(signal) ? 'se bloqueó la pantalla de la Mac' : 'se detuvo la tarea'} mientras se hacía: no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.]`)
+        if (e instanceof CutBeforeRun) state = notStarted()
+        else if (this.closing) state = 'running'
+        else said.push(`[Tu persona aprobó «${step.title}», pero ${lockedOut(signal) ? 'se bloqueó la pantalla de la Mac' : 'se detuvo la tarea'} mientras se hacía: no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.]`)
       } finally {
         releaseProtectedScope({ conversationId, runId })
         if (state !== 'queued') this.open.delete(step)
+        if (said.length > before) told(said.join('\n\n'), tainted)
         this.setStep(step.approvalId, state)
         if (state === 'queued' && !this.closing) this.enqueueApproved(step)
       }
@@ -4493,7 +4542,7 @@ export class Runtime {
         },
         // A task scheduled for another agent keeps the capability of whoever scheduled it; one scheduled from an
         // incognito chat keeps nothing of what it does.
-        opts: { depth: 0, routineRef: routineRef(task), ...(news && once ? { watchOnce: once } : {}), background: true, tainted: task.tainted || woken, cap: task.cap ?? undefined, incognito: task.incognito || undefined, alone: task.id === app.db.setting<string | null>('morningBrief.taskId', null) ? 'brief' : 'routine' },
+        opts: { depth: 0, falls: this.fell.get(task.id), routineRef: routineRef(task), ...(news && once ? { watchOnce: once } : {}), background: true, tainted: task.tainted || woken, cap: task.cap ?? undefined, incognito: task.incognito || undefined, alone: task.id === app.db.setting<string | null>('morningBrief.taskId', null) ? 'brief' : 'routine' },
         // Going on: what it is told to go on with, and the options of the run it continues (its taint, its round);
         // with what a look found since, it has read content from outside too.
         ...(resume ? { input: resume.input, opts: woken ? { ...resume.opts, tainted: true } : resume.opts } : {}),
@@ -4603,6 +4652,7 @@ export class Runtime {
 
   /** Writes a routine's next run, or keeps trying (settle()) while the disk refuses; it is not run again meanwhile. */
   private settleRoutine(taskId: string, write: () => void) {
+    this.fell.delete(taskId)
     try {
       // A routine deleted meanwhile (it cancelled itself as it ran, she removed it) has no next run to write: kept
       // here, its write would fail on every beat until Faro restarted.
@@ -4679,6 +4729,19 @@ export class Runtime {
     const next = rhythmStep(kept, Date.now(), began, at)
     writeRhythm(this.app.db, conversationId, next.kept)
     return { says: next.says, over: next.over }
+  }
+
+  /**
+   * A turn was cut: the calls it left get their outcome, and she reads what became of it. Not when Faro is quitting and
+   * its row stays: the next start goes on with it, or says why not (restoreQueue). `reply`: the one that was being
+   * written. With no words yet, the line takes its place; under words that end in «…» a bare «Detenido» adds nothing.
+   */
+  private sayCut(conversationId: string, signal: AbortSignal, sinceSeq: number, reply?: { id: string; spoke: boolean }) {
+    const why = this.closing ? 'quit' : lockedOut(signal) ? 'lock' : 'stop'
+    const line = this.closeCut(conversationId, why, undefined, sinceSeq)
+    if (why === 'quit' && this.active.get(conversationId)?.currentItem?.rowId) return
+    if (reply?.spoke && line.content === 'Detenido') return
+    this.app.conversations.add(conversationId, { ...(reply && !reply.spoke ? { id: reply.id } : {}), ...line })
   }
 
   /**
@@ -4797,6 +4860,9 @@ export class Runtime {
     const alive = (conversationId: string | null) => !!conversationId && !!app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 0', conversationId)
     for (const r of rows.filter((x) => x.state === 'running')) {
       if (!alive(r.conversationId)) continue
+      const falls = fallsOf(r)
+      const lastAt = Date.parse(r.opts.activeAt ?? r.startedAt ?? r.createdAt)
+      r.opts = { ...r.opts, falls, quit: undefined, activeAt: undefined }
       // Cut before its words were even stored (no model call yet, nothing done): it simply runs now. One she wrote
       // while the agent worked was stored at once, and counts as started only once ALL constituent inputs lost `queued`.
       const rowInputs = r.input.coalesced?.length ? r.input.coalesced : [r.input]
@@ -4807,6 +4873,18 @@ export class Runtime {
       )
       if ((r.kind === 'person' || r.kind === 'resume') && !read) {
         r.state = 'queued'
+        continue
+      }
+      // Cut while the steps she approved were running. What those that ended gave is in the row: with none left, the
+      // turn that takes it in opens with it now; otherwise it is read above by the one that comes after the others,
+      // which run or are told below (recoverStep).
+      if (r.kind === 'approved' && !read) {
+        const left = steps.some((s) => r.approvals.includes(s.approvalId))
+        safely(() => {
+          if (r.acting) this.closeCut(r.conversationId, 'restart', { title: r.acting, tier: 1 })
+          if (left && r.input.text !== AFTER_APPROVED) this.note(r.conversationId, r.input.text)
+        })
+        if (!left) Object.assign(r, { kind: 'resume', state: 'queued' })
         continue
       }
       // Its only effects outside Faro may have gone through a delegated agent, which the row does not know (a delegation
@@ -4825,7 +4903,7 @@ export class Runtime {
         // Nothing was half done when it was cut: every step of it that changed something outside Faro had ended, and
         // its result is in the conversation. `acting` is the one that had not: whether it went through is not known.
         const whole = !r.acting
-        const resumeChat = (r.kind === 'person' || r.kind === 'resume') && whole && Date.now() - Date.parse(r.startedAt ?? r.createdAt) < STALE_PERSON_MS
+        const resumeChat = r.kind !== 'scheduled' && whole && falls < FALLS_IN_A_ROW && Date.now() - lastAt < STALE_PERSON_MS
         const owner = r.input.pendingResearch
         const interruptedResearch = resumeChat && owner && this.pendingResearchCall(r.conversationId, owner)
         const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
@@ -4843,10 +4921,17 @@ export class Runtime {
         // What this round did goes on with it as done before: its new row starts with nothing done (queue-store.ts).
         const went: QueueRow = r.acted ? { ...r, opts: { ...r.opts, actedBefore: true } } : r
         if (r.kind === 'scheduled') {
+          const routine = r.routineId ? app.tasks.find(r.routineId) : undefined
+          if (routine && whole && falls >= FALLS_IN_A_ROW)
+            this.routineUncertain(routine, app.tasks.executionConversation(routine.id), say('runtime.rutinaTumbaFaro', { title: routine.title }), () => this.newsSeen(routine))
           // Cut in its first round after a delegate acted: run again from the start, it would ask for the same again.
           // It is reported as one that acted itself.
-          if (delegated && !r.opts.actedBefore) this.routineCut({ ...r, acted: true })
-          else if (!whole || !went.opts.actedBefore || !this.routineGoesOn(went, goOn, true)) this.routineCut(r)
+          else if (delegated && !r.opts.actedBefore) this.routineCut({ ...r, acted: true })
+          else if (!whole || !went.opts.actedBefore || !this.routineGoesOn(went, goOn, true)) {
+            // Run again when due, it brings its count along (runTask).
+            if (routine && falls) this.fell.set(routine.id, falls)
+            this.routineCut(r)
+          }
         } else if (resumeChat) {
           if (interruptedResearch || r.input.researchSteerTarget) {
             goOn.researchSteerTarget = r.input.researchSteerTarget ?? r.id
@@ -4854,10 +4939,14 @@ export class Runtime {
           }
           app.conversations.add(r.conversationId, restartedNote())
           this.enqueue(r.conversationId, { kind: 'resume', input: goOn, opts: went.opts, done: this.restoredFollowUp(r) })
-        } else app.conversations.add(r.conversationId, line)
+        } else app.conversations.add(r.conversationId, whole && falls >= FALLS_IN_A_ROW ? { ...line, content: say('runtime.tumbaFaro') } : line)
       })
     }
-    for (const s of steps) safely(() => this.recoverStep(s, alive(s.conversationId)))
+    for (const s of steps) {
+      // Other steps she approved there run now, and the task goes on after them.
+      const others = steps.some((x) => x.conversationId === s.conversationId && x.status === 'approved' && x.stepState === 'queued')
+      safely(() => this.recoverStep(s, alive(s.conversationId), others))
+    }
     // Approved steps that waited behind an earlier ask on the same site or app wait for it again, as before the restart.
     for (const conversationId of [...this.asked.keys()]) safely(() => this.release(conversationId))
     // If startup itself was interrupted, this continuation may still be queued for its very first step.
@@ -4880,15 +4969,19 @@ export class Runtime {
     for (const r of rows.filter((x) => x.state === 'queued')) {
       if (!alive(r.conversationId)) continue
       safely(() => {
+        // It brought Faro down each time before it was even read.
+        const falls = (r.opts.falls ?? 0) >= FALLS_IN_A_ROW
         if (r.kind === 'person') {
-          if (Date.now() - Date.parse(r.createdAt) < STALE_PERSON_MS) this.enqueue(r.conversationId, { kind: 'person', input: r.input, opts: r.opts })
+          if (!falls && Date.now() - Date.parse(r.createdAt) < STALE_PERSON_MS) this.enqueue(r.conversationId, { kind: 'person', input: r.input, opts: r.opts })
           else {
             for (const inp of r.input.coalesced?.length ? r.input.coalesced : [r.input]) this.keep(r.conversationId, inp)
-            app.conversations.add(r.conversationId, { role: 'assistant', content: 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
+            app.conversations.add(r.conversationId, { role: 'assistant', content: falls ? say('runtime.tumbaFaro') : 'Faro se cerró antes de que pudiera leer esto y ya ha pasado bastante tiempo, así que no lo hice. Si sigue haciendo falta, dímelo de nuevo.', source: 'interrupted' })
           }
         } else if (r.kind === 'resume') {
           if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return
-          this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, done: this.restoredFollowUp(r) })
+          if (!falls) return void this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, done: this.restoredFollowUp(r) })
+          this.keep(r.conversationId, r.input)
+          app.conversations.add(r.conversationId, { role: 'assistant', content: say('runtime.tumbaFaro'), source: 'interrupted' })
         }
         // A routine's continuation whose earlier rounds acted goes on, as a result does: run again when due, it would
         // start over and repeat them. Paused, it waits for her to resume Faro.
@@ -4990,9 +5083,13 @@ export class Runtime {
     const what = `Faro se cerró mientras hacía «${title}» y ya había empezado a actuar${r.acting ? ` («${r.acting}» quedó a medias)` : ''}: no la repito para no hacer nada dos veces. Revisa qué llegó a hacer.`
     // What its look had found is seen: it is not done twice either (services/agenda.ts).
     const room = routine ? app.tasks.executionConversation(routine.id) : r.conversationId
-    this.routineUncertain(routine, room, what, () => {
-      if (routine?.schedule.type === 'watch' && routine.watch?.pending?.length) app.tasks.looked(routine.id, newsTaken(routine.watch), new Date(app.tasks.get(routine.id).nextRunAt ?? Date.now()))
-    })
+    this.routineUncertain(routine, room, what, () => this.newsSeen(routine))
+  }
+
+  /** What a watch's look had found is taken as seen: its run is not done twice. */
+  private newsSeen(routine: Task | undefined) {
+    const { tasks } = this.app
+    if (routine?.schedule.type === 'watch' && routine.watch?.pending?.length) tasks.looked(routine.id, newsTaken(routine.watch), new Date(tasks.get(routine.id).nextRunAt ?? Date.now()))
   }
 
   /**
@@ -5014,7 +5111,7 @@ export class Runtime {
   }
 
   /** One approved step the previous process had not finished. */
-  private recoverStep(s: StepRow, alive: boolean) {
+  private recoverStep(s: StepRow, alive: boolean, goesOn: boolean) {
     const app = this.app
     if (!alive || !s.conversationId) return this.store.stepState(s.approvalId, 'dropped')
     const conversationId = s.conversationId
@@ -5036,7 +5133,7 @@ export class Runtime {
     if (s.stepState === 'running') {
       this.store.stepState(s.approvalId, 'done')
       this.note(conversationId, `[Tu persona aprobó «${s.title}» y se estaba haciendo cuando Faro se cerró: no se sabe si llegó a hacerse. Compruébalo antes de repetirlo.]`)
-      app.conversations.add(conversationId, { role: 'assistant', content: `Se interrumpió «${s.title}» al cerrarse Faro: puede que llegara a hacerse.`, source: 'interrupted' })
+      app.conversations.add(conversationId, { role: 'assistant', content: `Se interrumpió «${s.title}» al cerrarse Faro: puede que llegara a hacerse.${goesOn ? '' : ' Dime «sigue» y continúo.'}`, source: 'interrupted' })
       safely(() => app.activity.add(s.agentId, 'uncertain', say('runtime.seInterrumpioTitlePuedeQue2', { title: s.title }), { approval: s.approvalId, conversationId }))
       return
     }
@@ -5187,6 +5284,17 @@ function safelyRead<T>(work: () => T): T | undefined {
     log.warn('runtime read failed:', e?.message ?? e)
     return undefined
   }
+}
+
+/**
+ * How many starts in a row have found this turn cut by Faro going down, this one included. A quit in good order is not
+ * one, and what had been working for a good while since it went on is not what brings Faro down.
+ */
+function fallsOf(r: QueueRow): number {
+  const before = r.opts.falls ?? 0
+  if (r.opts.quit) return before
+  const worked = Date.parse(r.opts.activeAt ?? '') - Date.parse(r.startedAt ?? r.createdAt)
+  return worked > FALL_APART_MS ? 1 : before + 1
 }
 
 /** A routine's next round waiting on disk, after an earlier one acted (past the step ceiling, or cut by «Pausar Faro»). */

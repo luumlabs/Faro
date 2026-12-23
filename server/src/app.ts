@@ -97,6 +97,9 @@ export function realHomeAllowed(host: 'app' | 'server', realMac: boolean, env: N
   return env.FARO_ALLOW_REAL_MAC === '1' || !(env.FARO_ALLOW_REAL_MAC === '0' || env.FARO_DEV === '1')
 }
 
+/** How long a step that is acting outside Faro has to end when Faro quits (the Mac app waits 8 s for all of it). */
+const STEP_ENDS_MS = 2_500
+
 export interface AppOptions {
   dataDir: string
   /**
@@ -942,11 +945,11 @@ export class App {
     this.unwatchPresence?.()
     this.unwatchCheckSources?.()
     this.collaboration.stop()
-    this.runtime.stopAll()
+    this.runtime.stopAll(STEP_ENDS_MS)
+    // The turns under way write down where they were, once the step each one is in has ended or been cut.
+    for (let ms = 0; ms < STEP_ENDS_MS + 1_000 && this.runtime.running().length; ms += 50) await sleep(50)
     // What a terminal command runs in the foreground does not outlive Faro; what it left in the background does.
     await killShellGroups()
-    // A moment for the cut turns to say so in their conversations (what stays queued is on disk already).
-    for (let i = 0; i < 20 && this.runtime.running().length; i++) await sleep(50)
     await this.mcp.closeAll()
     // The farewell to Finanzas, if it is under way, a moment: what it has not done by then is done at the next start.
     if (this.farewell) await Promise.race([this.farewell, sleep(3_000)])

@@ -1,6 +1,5 @@
 // A turn cut while its answer is being written (her «Detener», Faro closing for an update): what she saw is kept, and
-// the cut is still closed like any other — the task's progress says it stopped, and when Faro closed she reads that it
-// was interrupted and can say «sigue».
+// the cut is still closed like any other: the task's progress says it stopped, or that it waits for the next start.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -75,12 +74,9 @@ async function cutWhileWriting(stop: (app: any, conversationId: string) => void)
   return { thread, progress }
 }
 
-test('Faro closing while it writes an answer: she keeps what she saw, reads that it was cut, and its task is not left running', async () => {
+test('Faro closing while it writes an answer: she keeps what she saw, and its task waits for the next start without asking her for anything', async () => {
   const { thread, progress } = await cutWhileWriting((app) => app.runtime.stopAll())
-  const last = thread.at(-2)
-  assert.deepEqual(last, ['stopped', 'Encontré tres vuelos baratos…'], 'the words she already saw are kept')
-  assert.equal(thread.at(-1)?.[0], 'interrupted')
-  assert.match(String(thread.at(-1)?.[1]), /Faro se cerró mientras trabajaba en esto.*«sigue»/)
+  assert.deepEqual(thread.at(-1), ['stopped', 'Encontré tres vuelos baratos…'], 'the words she already saw are kept, and it goes on by itself')
   assert.equal(progress, 'paused')
 })
 

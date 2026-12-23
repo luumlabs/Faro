@@ -41,4 +41,6 @@ export default {
   pantallaBloqueadaRutina: 'The Mac screen locked while it was doing “{title}” and it had already started acting: it is not repeated, so nothing is done twice. Check what it got to do.',
   turnoSinTerminar: 'I could not finish this: something failed on my side before I could answer. Say “continue” and I will try again.',
   turnoSinTerminarDe: 'I could not finish “{inicio}”: something failed on my side before I could answer. Say “continue” and I will try again.',
+  tumbaFaro: 'Faro closed three times in a row while I was working on this, so I won’t go on by myself. Write to me whenever you like and I’ll pick up where I left off.',
+  rutinaTumbaFaro: 'Faro closed three times in a row while doing “{title}”, so I’m leaving it for now. Tell me if you want me to try again.',
 }

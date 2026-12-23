@@ -81,8 +81,9 @@ for (const cut of ['closing', 'lock', 'her']) test(`C036: unstarted merged appro
   rt.enqueueApproved = (step: any) => queued.push(step.approvalId)
   rt.runApprovedStep = async () => { if (cut === 'closing') rt.closing = true; ac.abort({ by: cut }); throw new Error('cut') }
   const steps = ['first', 'second'].map(approvalId => ({ approvalId, title: approvalId, action: { category: 'read', tier: 0 }, ctx, expiresAt }))
-  await rt.runApproved(ctx.conversationId, steps, ac.signal)
-  assert.equal(states.get('first'), 'done'); assert.equal(states.get('second'), cut === 'her' ? 'dropped' : 'queued')
+  await rt.runApproved(ctx.conversationId, steps, ac.signal, () => {})
+  // Cut half-way by a quit, the next start finds it as it was and tells it (recoverStep).
+  assert.equal(states.get('first'), cut === 'closing' ? 'running' : 'done'); assert.equal(states.get('second'), cut === 'her' ? 'dropped' : 'queued')
   assert.deepEqual(queued, cut === 'lock' ? ['second'] : [])
   rt.closing = false
 })

@@ -9,16 +9,15 @@ import type { Input } from './runtime.ts'
  *
  * - queued: it never started, so it runs then (a message of hers older than STALE_PERSON_MS is kept and answered
  *   with a note instead: running it a day late could surprise her).
- * - running: the turn was cut. It is never re-run from scratch: the person sees «Se interrumpió», the cut call says
- *   whether something outside Faro was under way (`acting`), and a routine that had acted (`acted`) is reported as
- *   uncertain instead of running again. One whose earlier round acted before the step ceiling (`actedBefore`, even
- *   still queued) goes on where it was if this round had not acted yet, as her own work does.
+ * - running: the turn was cut, by a quit or by a crash. It is never re-run from scratch: with no step half done
+ *   (`acting`) it goes on by itself where it was. Otherwise the person reads that it was interrupted and what may have
+ *   happened. A routine that had changed nothing runs again when due.
  *
  * Delegated tasks are not kept here: their own table already survives restarts (agents/dispatch.ts recover()).
  * Approved steps are kept on their approval row (`step`, `step_state`), since that is where her yes lives.
  */
 
-/** A message of hers that waited longer than this when Faro stopped is not run on its own at the next start. */
+/** Work that stopped longer ago than this does not start or go on by itself at the next start. */
 export const STALE_PERSON_MS = 12 * 3_600_000
 
 export type KeptKind = 'person' | 'resume' | 'approved' | 'scheduled'
@@ -61,6 +60,12 @@ export interface QueueOpts {
   actedBefore?: boolean
   /** Part of something Faro started by itself: what (runtime.ts RunOptions.alone). Kept across a restart. */
   alone?: import('../services/vigia.ts').UnattendedKind
+  /** When its latest step ended (ISO): how long ago the work stopped is told from here, not from when it began. */
+  activeAt?: string
+  /** Faro quit in good order while it ran: nothing of it went wrong. */
+  quit?: boolean
+  /** How many starts in a row have found it cut by Faro going down (runtime.ts fallsOf). */
+  falls?: number
 }
 
 export interface QueueRow {
@@ -205,12 +210,14 @@ export class QueueStore {
     if (rowId) this.safely('start', () => this.db.run("UPDATE run_queue SET state = 'running', started_at = ? WHERE id = ?", now(), rowId))
   }
 
-  /** A step outside Faro starts (its title) or ends (null). */
-  acting(rowId: string | undefined, title: string | null) {
-    if (!rowId) return
-    this.safely('acting', () =>
-      title === null ? this.db.run('UPDATE run_queue SET acting = NULL WHERE id = ?', rowId) : this.db.run('UPDATE run_queue SET acting = ?, acted = 1 WHERE id = ?', title.slice(0, 300), rowId),
-    )
+  /** A step outside Faro starts: its title stays until it ends, so a turn cut meanwhile says what was half done. */
+  acting(rowId: string | undefined, title: string) {
+    if (rowId) this.safely('acting', () => this.db.run('UPDATE run_queue SET acting = ?, acted = 1 WHERE id = ?', title.slice(0, 300), rowId))
+  }
+
+  /** A step ended, whatever it did. */
+  stepEnded(rowId: string, at: string) {
+    this.safely('step ended', () => this.db.run("UPDATE run_queue SET acting = NULL, opts = json_set(opts, '$.activeAt', ?) WHERE id = ?", at, rowId))
   }
 
   remove(rowId: string | undefined) {
@@ -305,5 +312,5 @@ function stepRow(r: any): StepRow {
 }
 
 function pickOpts(o: Partial<QueueOpts>): QueueOpts {
-  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.passOn !== undefined ? { passOn: o.passOn } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}) }
+  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.passOn !== undefined ? { passOn: o.passOn } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.quit ? { quit: true } : {}), ...(o.falls ? { falls: o.falls } : {}) }
 }
