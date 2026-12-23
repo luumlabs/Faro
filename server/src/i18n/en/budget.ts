@@ -4,7 +4,4 @@ export default {
   pasoLoReservado: 'That call cost {costo} and I had set aside {reservado}: I may have gone over a cap today or this month. You can see it in Settings › AI model.',
   gastoMayorQueLoPrevisto: 'Spending above what was set aside',
   topeDeGastoAlcanzado: 'Spending cap reached',
-  historialFechas: 'Dates go as YYYY-MM-DD, for example 2026-11-01.',
-  historialAlReves: 'The start date goes before the end date.',
-  historialLargo: 'At most {dias} days at a time.',
 }

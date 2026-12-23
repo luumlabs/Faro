@@ -4,7 +4,4 @@ export default {
   pasoLoReservado: 'Este gasto fue de {costo} y yo había previsto {reservado}: puede que hoy o este mes me haya pasado de un tope. Lo ves en Ajustes › Modelo de IA.',
   gastoMayorQueLoPrevisto: 'Gasto mayor de lo previsto',
   topeDeGastoAlcanzado: 'Tope de gasto alcanzado',
-  historialFechas: 'Las fechas van como AAAA-MM-DD, por ejemplo 2026-11-01.',
-  historialAlReves: 'La fecha de inicio va antes que la del final.',
-  historialLargo: 'Como mucho {dias} días de una vez.',
 }
