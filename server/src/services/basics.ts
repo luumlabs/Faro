@@ -79,11 +79,11 @@ export type Urgency = 'low' | 'normal' | 'high'
 
 /**
  * notice: an agent's notify_user, or Faro's own · brief: the morning brief's own notice · reply: an
- * answer the person was waiting for · connector: a connection needs them to sign in · test: Ajustes' test ·
- * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for her.
+ * answer the person was waiting for · connector: a connection needs them to sign in ·
+ * ask: a question with options (ask_person) · digest: «Mientras dormías», what waited for them.
  */
-export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
-const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
+export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'ask' | 'digest'
+const NOTICE_KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'ask', 'digest']
 
 /** Triage level a notice was delivered at: it rang, or it waits for the next digest. */
 export type NoticeLevel = 'ahora' | 'resumen'

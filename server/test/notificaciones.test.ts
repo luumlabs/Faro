@@ -85,7 +85,7 @@ test('budget: what Faro chose to tell after reading outside content spends it; a
   }
   assert.equal(choose().held, 'presupuesto de hoy agotado')
   assert.equal(n.rangToday().count, daily)
-  assert.deepEqual([send(), send('brief'), send('reply'), send('connector'), send('test')], [true, true, true, true, true])
+  assert.deepEqual([send(), send('brief'), send('reply'), send('connector')], [true, true, true, true])
   assert.equal(n.rangToday().count, daily)
   assert.equal(send(undefined, 'high'), true)
   assert.equal(send(undefined, 'low'), false)
