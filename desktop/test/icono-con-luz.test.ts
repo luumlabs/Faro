@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { MARK_CENTER, MARK_LANTERN } from '../../shared/faro-mark.ts'
+import mobile from '../../mobile/capacitor.config.ts'
 
 const root = join(import.meta.dirname, '..', '..')
 
@@ -129,4 +130,23 @@ test('tinted, the icon is luminance alone and its lamp is the brightest point', 
     }
   }
   assert.ok(icon.at(LX, LY)[0]! > 240)
+})
+
+test('beside an Android notice stands the lighthouse, a white silhouette in the colour of its light', () => {
+  const { smallIcon, iconColor } = mobile.plugins!.LocalNotifications as { smallIcon: string; iconColor: string }
+  const res = 'mobile/android/app/src/main/res'
+  const icon = pixels(`${res}/drawable-xxxhdpi/${smallIcon}.png`)
+  assert.equal(icon.size, 96, '24 dp')
+  const shown: number[] = []
+  for (let y = 0; y < icon.size; y++) {
+    for (let x = 0; x < icon.size; x++) {
+      const [r, g, b, a] = icon.at(x, y)
+      if (!a) continue
+      assert.ok(r === 255 && g === 255 && b === 255, `white at ${x},${y}`)
+      shown.push(a)
+    }
+  }
+  const part = shown.filter((a) => a > 128).length / icon.size ** 2
+  assert.ok(part > 0.08 && part < 0.4, `the lighthouse and not a full square: ${part}`)
+  assert.ok(readFileSync(join(root, res, 'values/colors.xml'), 'utf8').includes(`<color name="faro_beam">${iconColor}</color>`))
 })
