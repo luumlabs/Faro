@@ -1,57 +1,182 @@
-.writing-entry { min-height: 44px; }
+/*
+ * Writing with no base (views/Writing.tsx): a dialog of the page (base.css `.over-page`), with the words of Settings to
+ * go from the note to the chat, and the rings of the Bitácora before what is to be done.
+ */
+.writing-entry {
+  min-height: 44px;
+}
 .writing-pad {
-  width: min(92vw, 570px); padding: clamp(18px, 4vw, 30px);
   /* The room is what the keyboard leaves: the page keeps its size under it (api/keyboard.ts). */
-  inset-block-end: var(--kb, 0px); max-height: calc(90dvh - var(--safe-top, 0px) - max(var(--safe-bottom, 0px), var(--kb, 0px)));
-  margin: auto; overflow: auto; overscroll-behavior: contain; -webkit-app-region: no-drag;
-  background: var(--paper-raised); color: var(--ink); border: 1px solid var(--line);
-  border-radius: 24px; box-sizing: border-box; text-align: start;
+  inset-block-end: var(--kb, 0px);
+  max-height: calc(90dvh - var(--safe-top) - max(var(--safe-bottom), var(--kb, 0px)));
 }
-.writing-pad::backdrop { background: rgba(12, 19, 30, .45); }
-.writing-pad header, .writing-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.writing-pad header { justify-content: space-between; }
-.writing-pad h1 { font: 500 1.45rem/1.2 var(--serif, Georgia); margin: 0; }
-.writing-pad p { line-height: 1.45; color: var(--ink-soft, var(--ink)); font-size: .94rem; margin: 12px 0; }
-.writing-pad textarea, .writing-pad input:not([type=checkbox]):not([type=file]), .writing-items {
-  width: 100%; min-width: 0; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
-  border-radius: 14px; padding: 12px; box-sizing: border-box; font: 400 1rem/1.5 var(--sans);
-  user-select: text; -webkit-user-select: text;
+.writing-pad > section {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 14px 1.25rem 1.25rem;
 }
-.writing-pad textarea { display: block; resize: vertical; min-height: 100px; }
-.writing-row { margin-top: 10px; }
-.writing-pad .btn { min-height: 42px; }
-.writing-pad input:not([type=checkbox]):not([type=file]) { flex: 1 1 180px; }
-.writing-pad form { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
-.writing-pad form > label { font-size: .88rem; }
-.writing-pad [role=status]:not(:empty) { margin-top: 14px; }
-.writing-answer { margin: 15px 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.writing-items label { display: flex; gap: 10px; align-items: center; min-height: 42px; overflow-wrap: anywhere; }
-.writing-items input:checked + span { text-decoration: line-through; opacity: .7; }
-.writing-pad input[type=file][hidden] { display: none; }
-.writing-pad .link { min-height: 42px; }
-.pad-sessions, .pad-tabs { display:flex; align-items:center; gap:8px; margin:12px 0; }
-.pad-sessions select {
-  flex:1; min-width:0; max-width:100%; text-overflow:ellipsis; font: inherit;
-  color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:14px;
-  padding:0 10px; height:44px;
+/* As tall with a note as with a short list: the page does not move under the finger that goes from one to the other. */
+.writing-pad > section:not([role='alert']) {
+  min-height: 26rem;
 }
-.pad-tabs { gap:2px; background:var(--paper); padding:4px; border-radius:19px; }
-.pad-tabs button {
-  flex:1; min-width:0; min-height:42px; border:0; color:var(--ink-soft, var(--ink));
-  padding:6px 2px; border-radius:16px; font:500 .88rem/1.2 var(--sans); overflow-wrap:anywhere;
-  cursor:pointer; background:transparent;
+.writing-pad p {
+  font: var(--t-small);
+  color: var(--ink-soft);
+  text-wrap: pretty;
 }
-.pad-tabs button[aria-pressed=true] { background:var(--paper-raised);color:var(--ink);box-shadow:0 1px 4px #0001; }
-.pad-transcript { max-height:34dvh; overflow-y:auto; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
-.pad-question { margin:14px 0 12px auto; width:fit-content; max-width:86%; background:var(--paper);
-  border-radius:var(--r-m) var(--r-m) 4px var(--r-m); padding:12px; white-space:pre-wrap; }
-.pad-transcript small, .writing-items small { color:var(--ink-soft, var(--ink)); }
-.writing-items small { margin-inline-start:auto; }
-.pad-transcript .writing-answer { margin:6px 0; }
-.writing-items label span { min-width:0; }
-.writing-pad button:focus-visible, .writing-pad select:focus-visible { outline:2px solid var(--ink); outline-offset:-3px; }
-@media(max-width:390px) {
-  .writing-pad { width:96vw; padding:14px; }
-  .writing-pad header h1 { font-size:1.18rem; }
-  .writing-pad .writing-row input#writing-request { flex-basis:110px; }
+.writing-pad :where(textarea, select, #writing-request) {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 14px;
+  font: var(--t-body);
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: var(--r-s);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  outline: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.writing-pad :where(textarea, #writing-request):focus {
+  box-shadow: inset 0 0 0 1.5px var(--lamp);
+}
+.writing-pad :where(textarea, #writing-request)::placeholder {
+  opacity: 1;
+  color: var(--ink-faint);
+}
+.writing-pad textarea {
+  display: block;
+  min-height: 9.5rem;
+  resize: none;
+}
+.writing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 16px;
+}
+.writing-row .link {
+  margin-top: 0;
+}
+
+.pad-sessions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pad-choose {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.pad-choose select {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  padding-block: 0;
+  padding-inline-end: 38px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.pad-choose select:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.pad-choose svg {
+  position: absolute;
+  right: 14px;
+  top: calc(50% - 7px);
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.pad-tabs .aj-word {
+  flex: 1;
+  min-height: 40px;
+}
+
+.writing-items label {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 11px 0;
+  font: var(--t-body);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.writing-items label + label {
+  border-top: 1px solid var(--line);
+}
+/* The ring says it; the box of the system is under it, for the keyboard and for who listens. */
+.writing-items input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.writing-items .ex-glyph {
+  width: 22px;
+  height: 22px;
+}
+.writing-items input:focus-visible + .ex-glyph {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.writing-items input:checked ~ span:last-child {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+
+.writing-pad form {
+  display: grid;
+  gap: 10px;
+}
+.writing-pad form > label {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.writing-pad form > .writing-row {
+  flex-wrap: nowrap;
+}
+.writing-pad [role='status']:empty {
+  display: none;
+}
+.pad-transcript {
+  max-height: 34dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pad-transcript:not(:has(section)) {
+  display: none;
+}
+.pad-transcript small {
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
+.pad-question {
+  width: fit-content;
+  max-width: 86%;
+  margin: 0 0 12px auto;
+  padding: 10px 14px;
+  white-space: pre-wrap;
+  background: var(--paper-sunk);
+  border-radius: var(--r-m) var(--r-m) 4px var(--r-m);
+}
+.pad-transcript section + section {
+  margin-top: 18px;
+}
+.writing-answer {
+  margin: 6px 0;
+  font: var(--t-voice);
+  white-space: pre-wrap;
 }

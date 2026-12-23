@@ -41,7 +41,7 @@ test('what floats over the page and has something to write in ends where the key
   const files = (end: string) => readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith(end)).map((f) => readFileSync(new URL(f, src), 'utf8'))
   const css = files('.css').join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
   const rules = (selector: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((r) => r[1]!.split(/,(?![^(]*\))/).some((s) => s.trim() === selector)).map((r) => r[2]!).join('\n')
-  const dialogs = files('.tsx').flatMap((code) => [...code.matchAll(/<dialog\b[^>]*?className="([\w-]+)"[\s\S]*?<\/dialog>/g)]).filter((m) => /<(input|textarea)\b/.test(m[0])).map((m) => `.${m[1]}`)
+  const dialogs = files('.tsx').flatMap((code) => [...code.matchAll(/<dialog\b[^>]*?className="(?:over-page )?([\w-]+)"[\s\S]*?<\/dialog>/g)]).filter((m) => /<(input|textarea)\b/.test(m[0])).map((m) => `.${m[1]}`)
   assert.deepEqual(dialogs.sort(), ['.guest-desk', '.writing-pad'])
   for (const dialog of dialogs) {
     assert.match(rules(dialog), /inset-block-end: var\(--kb, 0px\)/, dialog)

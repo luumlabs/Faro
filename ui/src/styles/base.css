@@ -176,6 +176,25 @@ a {
 .over-page[open] {
   animation: rise var(--quick) var(--ease-out) both;
 }
+/* What it is and the word that closes it, in sight while the rest goes by under them. */
+.over-page > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem .75rem;
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--line);
+}
+.over-page > header :is(h1, h2) {
+  font: var(--t-head);
+}
+.over-page > header .link {
+  margin-top: 0;
+}
 .over-page::backdrop {
   background: var(--veil);
   animation: appear var(--quick) var(--ease) both;

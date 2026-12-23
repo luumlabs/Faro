@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement, type ElementType } from 'react'
 import { encodePairingCode } from '../../shared/pairing-code.ts'
 import { t as text } from '../src/i18n/index.ts'
-import { FakeEvent, installDom, settle, type EventInit } from './support/dom.ts'
+import { FakeEvent, installDom, settle, type EventInit, type FakeElement } from './support/dom.ts'
 import { typeInto, valueOf, withFields } from './support/fields.ts'
 import { load } from './support/render.ts'
 import { withWindowAsks } from './support/window.ts'
@@ -176,4 +176,38 @@ test('a code that computer does not take is not offered again, only another one'
 test('only the App Store’s edition offers to write without a base', async (t) => {
   assert.ok(!(await show(t)).buttons().includes(text('bienvenida.abrirPad')))
   assert.ok((await show(t, true)).buttons().includes(text('bienvenida.abrirPad')))
+})
+
+test('without a base, a note becomes a list, every list shows in its Bitácora, and nothing is erased unasked', async (t) => {
+  const page = await show(t, true)
+  await page.press('bienvenida.abrirPad')
+  const pad = () => dom.document.querySelector('.writing-pad')
+  const tap = async (key: Parameters<typeof text>[0]) => {
+    const button = pad()!.querySelectorAll('button').find((b) => b.textContent === text(key))
+    assert.ok(button, text(key))
+    flushSync(() => button.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true })))
+    await settle(5)
+  }
+  const list = async (note: string) => {
+    flushSync(() => typeInto(pad()!.querySelector('textarea')!, note))
+    await tap('bienvenida.listaPad')
+  }
+  const rows = () => pad()!.querySelectorAll('.writing-items label')
+  await list('Comprar fruta\nLlamar al dentista')
+  await tap('bienvenida.padNueva')
+  assert.equal(valueOf(pad()!.querySelector('textarea')!), '', 'each conversation has its own note')
+  await list('Regar las plantas')
+  await tap('bienvenida.padAgenda')
+  assert.deepEqual(rows().map((row) => row.textContent), ['Comprar fruta', 'Llamar al dentista', 'Regar las plantas'])
+  const box = rows()[1]!.querySelector('input')! as FakeElement & { checked: boolean }
+  box.checked = true
+  flushSync(() => box.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true })))
+  assert.ok(pad()!.textContent.includes(text('bienvenida.padHechas', { done: 1, total: 3 })))
+
+  await tap('bienvenida.cerrarPad')
+  await tap('bienvenida.volverPad')
+  assert.equal(rows().length, 3, 'what was written is still there')
+  await tap('bienvenida.cerrarPad')
+  await tap('bienvenida.borrarPad')
+  assert.equal(pad(), null)
 })
