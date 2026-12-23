@@ -86,8 +86,8 @@ enum Act {
     }
 
     @discardableResult
-    static func cursor(_ point: CGPoint?, _ c: Engine.Ctx) -> Int {
-        Overlay.record(point, pid: c.pid, window: point.flatMap { Engine.windowId(c, at: $0) }, conversation: cursorConversation)
+    static func cursor(_ point: CGPoint?, _ c: Engine.Ctx, of el: AXUIElement? = nil) -> Int {
+        Overlay.record(point, pid: c.pid, window: point.flatMap { Engine.window(c, at: $0, showing: el)?.id }, conversation: cursorConversation)
     }
 
     /// Runs steps in order on one app, then returns its state (as a diff when that is smaller).
@@ -150,6 +150,9 @@ enum Act {
                     try Guard.requireInteractiveSession()
                     if let e = takenOver(i, step) { throw e }
                 }
+                // With her at the app Faro works in, what a step opens is hers to see.
+                if !front { Front.hold() }
+                defer { Front.stepped() }
                 let r = try await perform(step, c, explicitForeground: explicitForeground || step.bool("foreground") == true)
                 results.append(r.json)
                 observationError = r.observationError
@@ -249,8 +252,9 @@ enum Act {
 
     // MARK: Click
 
+    /// What a tap of hers in the live view may activate (LiveTap); a click of the agent's is Press.
     static let primaryActions = ["AXPress", "AXConfirm", "AXPick", "AXOpen"]
-    static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXSecureTextField"]
+    static let textRoles = Press.textRoles
 
     private static func shouldForegroundRecover(explicitFg: Bool) -> Bool {
         !explicitFg && Engine.routeAllowed(.foreground, explicit: false)
@@ -275,77 +279,40 @@ enum Act {
         }
         let count = min(3, max(1, s.int("count") ?? 1))
         let mods = try s.string("modifiers").map { try KeyCombo.parseModifiers($0) } ?? []
-        let plain = button == .left && count == 1 && mods.isEmpty
 
         if let el = try Engine.element(c, s) {
             try refuseCopyItem(el, c)
             let summary = Engine.summary(c, el)
+            let role = AXH.string(AXH.get(el, kAXRoleAttribute))
             let available = AXH.actions(el)
-            let center = Engine.center(el)
-            let visit = cursor(center, c)
-            var cuaFailure: MacCtlError?
-            if !fg, plain, let point = center, let window = Engine.windowId(c, at: point) {
-                do {
-                    if let delivery = try await tryCua({ try await Cua.click(at: point, button: buttonToken(button), count: count, modifiers: mods, pid: c.pid, window: window, element: el) }) {
-                        Overlay.pressed(visit)
-                        return delivered("click", delivery, element: summary)
-                    }
-                } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
-                    cuaFailure = e
-                }
-            }
-            let axAllowed = cuaFailure.map { CuaFailure.canFallbackToAXElement($0.info?["refusalCode"]?.stringValue) } ?? true
-            if plain, axAllowed {
-                for act in primaryActions where available.contains(act) {
-                    let err = AXUIElementPerformAction(el, act as CFString)
-                    if err == .success || err == .cannotComplete {
-                        Overlay.pressed(visit)
-                        return StepResult(action: "click", route: .ax, element: summary, note: err == .cannotComplete ? AXH.slowAckWarning : nil)
-                    }
-                }
-                if AXH.isSettable(el, kAXSelectedAttribute), AXH.set(el, kAXSelectedAttribute, kCFBooleanTrue) == .success {
-                    Overlay.pressed(visit)
-                    return StepResult(action: "click", route: .ax, element: summary, note: "selected")
-                }
-                let role = AXH.string(AXH.get(el, kAXRoleAttribute)) ?? ""
-                if textRoles.contains(role), AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue) == .success {
-                    Overlay.pressed(visit)
-                    return StepResult(action: "click", route: .ax, element: summary, note: "focused")
-                }
-            }
-            if let cuaFailure {
-                if shouldForegroundRecover(explicitFg: fg), let p = Engine.center(el) {
-                    var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: true, hitTest: false, targetWindow: AXH.element(AXH.get(el, kAXWindowAttribute)))
-                    r.element = summary
-                    r.note = "recovered in foreground after cua refusal"
-                    return r
-                }
-                throw cuaFailure
-            }
-            if button == .right, count == 1, available.contains("AXShowMenu"),
-               AXUIElementPerformAction(el, "AXShowMenu" as CFString) == .success
-            {
-                Overlay.pressed(visit)
-                return StepResult(action: "click", route: .ax, element: summary, note: "context menu")
+            // In front the pointer clicks, except on what opens a menu or is in one: it closes as the front goes back.
+            let pointer = fg && button == .left && role?.hasPrefix("AXMenu") != true && role != "AXPopUpButton"
+            if mods.isEmpty, !pointer,
+               let way = Press.of(button: button.rawValue, count: count, role: role, actions: available, selectable: { AXH.isSettable(el, kAXSelectedAttribute) }),
+               let r = try press(el, way, c, summary: summary) {
+                return r
             }
             if available.contains("AXScrollToVisible") { AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) }
             guard let p = Engine.center(el) else {
                 throw MacCtlError(ErrorCode.actionFailed, "element has no on-screen frame to click; try a secondary action from its list")
             }
-            var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, hitTest: false, targetWindow: AXH.element(AXH.get(el, kAXWindowAttribute)))
+            var r = try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: el)
             r.element = summary
             return r
         }
         guard let p = s.point() else { throw MacCtlError(ErrorCode.usage, "click needs 'element' or 'x' and 'y'") }
+        let hit = AXH.hit(c.appEl, at: p)
         // A point on a context menu's Copy is that item too.
-        if PrivateInput.shared.anySecret(pid: c.pid) {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(p.x), Float(p.y), &hit) == .success, let hit {
-                try refuseCopyItem(hit, c)
-                if let parent = AXH.element(AXH.get(hit, kAXParentAttribute)) { try refuseCopyItem(parent, c) }
-            }
+        if let hit, PrivateInput.shared.anySecret(pid: c.pid) {
+            try refuseCopyItem(hit, c)
+            if let parent = AXH.element(AXH.get(hit, kAXParentAttribute)) { try refuseCopyItem(parent, c) }
         }
-        return try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, hitTest: plain)
+        if !fg, button == .left, count == 1, mods.isEmpty, let hit,
+           let way = Press.at(role: AXH.string(AXH.get(hit, kAXRoleAttribute)), actions: AXH.actions(hit)),
+           let r = try press(hit, way, c, at: p, summary: Engine.summary(c, hit)) {
+            return r
+        }
+        return try await clickPoint(p, c, button: button, count: count, mods: mods, fg: fg, on: hit)
     }
 
     static func shortButton(_ b: String) -> String {
@@ -357,67 +324,81 @@ enum Act {
         }
     }
 
-    /// The target app was checked when the step began; process-targeted events reach only it, whatever window
-    /// covers that point on screen. In front, the app that really is in front is checked again.
-    static func clickPoint(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, hitTest: Bool, targetWindow: AXUIElement? = nil) async throws -> StepResult {
-        let visit = cursor(p, c)
-        let result = try await deliverClick(p, c, button: button, count: count, mods: mods, fg: fg, hitTest: hitTest, targetWindow: targetWindow)
+    /// A click made through accessibility. Nil when the app says it did not do it: the pointer may, then. One it has
+    /// not answered yet is under way (a dialog the press opened holds the answer), and pressing again would do it twice.
+    private static func press(_ el: AXUIElement, _ way: Press, _ c: Engine.Ctx, at p: CGPoint? = nil, summary: JSON) throws -> StepResult? {
+        let visit = cursor(p ?? Engine.center(el), c, of: el)
+        try Cua.checkCancellation()
+        let err: AXError
+        var note: String?
+        switch way {
+        case .perform(let action):
+            err = AXUIElementPerformAction(el, action as CFString)
+            if action == "AXShowMenu" { note = "context menu" }
+        case .focus: (err, note) = (AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue), "focused")
+        case .select: (err, note) = (AXH.set(el, kAXSelectedAttribute, kCFBooleanTrue), "selected")
+        }
+        guard err == .success || err == .cannotComplete else { return nil }
+        Overlay.pressed(visit)
+        return StepResult(action: "click", route: .ax, element: summary, note: err == .success ? note : AXH.slowAckWarning)
+    }
+
+    /// A click by pointer on an element, or on whatever is at the point. The target app was checked when the step began;
+    /// events for its process reach only it, whatever other app covers that point on screen. In front, the app that
+    /// really is in front is checked again.
+    static func clickPoint(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?) async throws -> StepResult {
+        let visit = cursor(p, c, of: el)
+        let result = try await deliverClick(p, c, button: button, count: count, mods: mods, fg: fg, on: el)
         Overlay.pressed(visit)
         return result
     }
 
-    private static func deliverClick(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, hitTest: Bool, targetWindow: AXUIElement?) async throws -> StepResult {
-        // A plain click on something the app exposes is pressed through accessibility: no event at all.
-        if hitTest {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(p.x), Float(p.y), &hit) == .success, let el = hit {
-                if !fg, let window = Engine.windowId(c, at: p) {
-                    if let delivery = try? await tryCua({ try await Cua.click(at: p, button: buttonToken(button), count: count, modifiers: mods, pid: c.pid, window: window, element: el) }) {
-                        return delivered("click", delivery, element: Engine.summary(c, el))
-                    }
-                }
-                if textRoles.contains(AXH.string(AXH.get(el, kAXRoleAttribute)) ?? ""), AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue) == .success {
-                    return StepResult(action: "click", route: .ax, element: Engine.summary(c, el), note: "focused")
-                }
-                    if AXH.actions(el).contains("AXPress"), AXUIElementPerformAction(el, "AXPress" as CFString) == .success {
-                        return StepResult(action: "click", route: .ax, element: Engine.summary(c, el))
-                    }
-            }
-        }
-        let winEl = targetWindow ?? Engine.windowElement(c, at: p)
-        let winId = Engine.windowId(c, at: p)
-        if fg, Engine.routeAllowed(.foreground, explicit: true) {
-            try await Engine.inForeground(c, window: winEl, point: p) {
-                try Safety.checkPoint(p, action: "click", targetPID: c.pid, targetWindow: winEl, targetWindowId: winId)
-                Input.preservingPointer { Input.click(at: p, button: button, count: count, modifiers: mods) }
-            }
-            return StepResult(action: "click", route: .foreground)
-        }
+    private static func deliverClick(_ p: CGPoint, _ c: Engine.Ctx, button: Input.Button, count: Int, mods: KeyModifiers, fg: Bool, on el: AXUIElement?) async throws -> StepResult {
+        let press = { Input.click(at: p, button: button, count: count, modifiers: mods) }
+        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "click", at: p, on: el, press) }
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
+        let target = try receiver(c, at: p, of: el)
         // Faro's own cursor shows the action; the engine delivering it is Cua when Faro has it, whose click reaches a
         // window that is not in front without moving the person's pointer. Our synthesis stays as the fallback.
-        if let window = winId {
+        if let target {
             do {
-                if let delivery = try await tryCua({ try await Cua.pixelClick(at: p, button: buttonToken(button), count: count, modifiers: mods, pid: c.pid, window: window) }) {
+                if let delivery = try await tryCua({ try await Cua.pixelClick(at: p, button: buttonToken(button), count: count, modifiers: mods, window: target) }) {
                     return delivered("click", delivery)
                 }
-            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
-                if shouldForegroundRecover(explicitFg: fg) {
-                    try await Engine.inForeground(c, window: winEl, point: p) {
-                        try Safety.checkPoint(p, action: "click", targetPID: c.pid, targetWindow: winEl, targetWindowId: window)
-                        Input.preservingPointer { Input.click(at: p, button: button, count: count, modifiers: mods) }
-                    }
-                    return StepResult(action: "click", route: .foreground, note: "recovered in foreground after cua refusal")
-                }
-                throw e
+            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused && shouldForegroundRecover(explicitFg: fg) {
+                return try await inFront(c, "click", at: p, on: el, note: recovered, press)
             }
         }
         try Cua.checkCancellation()
-        Input.preservingPointer {
-            Input.toProcess(c.pid, window: winId) { Input.click(at: p, button: button, count: count, modifiers: mods) }
-        }
+        Input.preservingPointer { Input.toProcess(c.pid, window: target?.id, press) }
         return StepResult(action: "click", route: .pid, note: "sent to the app in the background; if nothing changed, retry with foreground: true")
+    }
+
+    private static let recovered = "recovered in foreground after cua refusal"
+
+    /// Pointer input at a point with the app in front for a moment.
+    private static func inFront(_ c: Engine.Ctx, _ action: String, at p: CGPoint, on el: AXUIElement?, note: String? = nil, _ input: () -> Void) async throws -> StepResult {
+        let win = el.flatMap(AXH.window) ?? Engine.windowElement(c, at: p)
+        try await Engine.inForeground(c, window: win, point: p) {
+            let target = try receiver(c, at: p, of: el)
+            guard el == nil || target?.id == Engine.window(c, at: p)?.id else { throw covered(c) }
+            try Safety.checkPoint(p, action: action, targetPID: c.pid, targetWindow: win, targetWindowId: target?.id)
+            Input.preservingPointer(input)
+        }
+        return StepResult(action: action, route: .foreground, note: note)
+    }
+
+    /// The window an event at a point goes to (Engine.window). One meant for an element that would land in another
+    /// window is not sent.
+    private static func receiver(_ c: Engine.Ctx, at p: CGPoint, of el: AXUIElement?) throws -> CGWindowInfo? {
+        let window = Engine.window(c, at: p, showing: el)
+        if el != nil, window == nil { throw covered(c) }
+        return window
+    }
+
+    private static func covered(_ c: Engine.Ctx) -> MacCtlError {
+        MacCtlError(ErrorCode.windowCovered, "another window of \(c.name) is in front at that point; nothing was sent")
     }
 
     /// Cua names the buttons in its own tool set.
@@ -442,7 +423,7 @@ enum Act {
             let shown = available.isEmpty ? "none" : available.map { StateText.compactRole(AXActionName.display($0)) }.joined(separator: ", ")
             throw MacCtlError(ErrorCode.actionUnsupported, "the element does not offer '\(requested)'; its actions: \(shown)")
         }
-        let visit = cursor(Engine.center(el), c)
+        let visit = cursor(Engine.center(el), c, of: el)
         let err = AXUIElementPerformAction(el, action as CFString)
         guard err == .success || err == .cannotComplete else {
             throw MacCtlError(ErrorCode.actionFailed, "\(requested) failed: \(AXH.describe(err))")
@@ -469,7 +450,7 @@ enum Act {
         } else {
             AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
         }
-        cursor(Engine.center(el), c)
+        cursor(Engine.center(el), c, of: el)
         return StepResult(action: "focus", route: .ax, element: Engine.summary(c, el))
     }
 
@@ -499,7 +480,7 @@ enum Act {
         // A secret pinned to a page goes to that page's password field or nowhere: checked before anything is
         // touched, and again at each place below where the text is written.
         try Engine.requirePage(el, s, c)
-        cursor(Engine.center(el), c)
+        cursor(Engine.center(el), c, of: el)
         let role = AXH.string(AXH.get(el, kAXRoleAttribute)) ?? ""
         // A field of a page that is no password field: typed as a person types (typeOnPage), whether the text is marked
         // secret or not (TypingRoute: the field decides).
@@ -511,9 +492,9 @@ enum Act {
         }
         // Pop-up buttons: open the menu and pick the item by its title.
         var cuaTextFailure: MacCtlError?
-        if !fg, ordinary, textRoles.contains(role), let point = Engine.center(el), let window = Engine.windowId(c, at: point) {
+        if !fg, ordinary, textRoles.contains(role), let point = Engine.center(el), let window = Engine.surface(c, of: el) {
             do {
-                if let delivery = try await tryCua({ try await Cua.text(value, at: point, replace: true, pid: c.pid, window: window, element: el) }) {
+                if let delivery = try await tryCua({ try await Cua.text(value, at: point, replace: true, window: window, element: el) }) {
                     return delivered("set_value", delivery, element: Engine.summary(c, el))
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
@@ -773,7 +754,7 @@ enum Act {
         // Into a password field (only a step Faro marked gets this far): hers alone from here on, as in setValue.
         let password = target.flatMap { Engine.isPassword($0) ? $0 : nil }
         if let password { try PrivateInput.shared.markSecret(password, pid: c.pid) }
-        cursor(target.flatMap(Engine.center), c)
+        cursor(target.flatMap(Engine.center), c, of: target)
         // Into a page's field that is no password field: as a person types (typeOnPage).
         let ordinary = TypingRoute.ordinaryField(secureField: password != nil, pinnedToPage: s.string("pageOrigin") != nil)
         if ordinary, let target, ancestor(target, role: "AXWebArea", maxUp: 256) != nil,
@@ -781,9 +762,9 @@ enum Act {
             return typed
         }
         var cuaTypeFailure: MacCtlError?
-        if !fg, ordinary, let target, let point = Engine.center(target), let window = Engine.windowId(c, at: point) {
+        if !fg, ordinary, let target, let point = Engine.center(target), let window = Engine.surface(c, of: target) {
             do {
-                if let delivery = try await tryCua({ try await Cua.text(text, at: point, replace: false, pid: c.pid, window: window, element: target) }) {
+                if let delivery = try await tryCua({ try await Cua.text(text, at: point, replace: false, window: window, element: target) }) {
                     return delivered("type", delivery, element: Engine.summary(c, target))
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
@@ -839,7 +820,7 @@ enum Act {
         case "cursor_after": r = CFRange(location: range.location + range.length, length: 0)
         default: r = CFRange(location: range.location, length: range.length)
         }
-        cursor(Engine.center(el), c)
+        cursor(Engine.center(el), c, of: el)
         AXH.set(el, kAXFocusedAttribute, kCFBooleanTrue)
         guard let v = AXValueCreate(.cfRange, &r), AXH.set(el, kAXSelectedTextRangeAttribute, v) == .success else {
             throw MacCtlError(ErrorCode.actionFailed, "the app did not accept the selection")
@@ -860,7 +841,7 @@ enum Act {
         // where its focus is), as with set_value, type and key.
         if let named { try requireKeysReach(named, c) }
         if let target, password { try PrivateInput.shared.markSecret(target, pid: c.pid) }
-        cursor(target.flatMap(Engine.center), c)
+        cursor(target.flatMap(Engine.center), c, of: target)
         let before = target.flatMap { AXH.stringify(AXH.get($0, kAXValueAttribute)) }
         let pb = NSPasteboard.general
         let ours = Clipboard.lend(pb, text: text, html: format == "html", concealed: secret || password)
@@ -909,11 +890,11 @@ enum Act {
             throw takingSecret()
         }
         var cuaKeyFailure: MacCtlError?
-        let focusedPoint = (named ?? Engine.focused(c)).flatMap(Engine.center)
-        cursor(focusedPoint, c)
-        if !fg, times == 1, let point = focusedPoint, let window = Engine.windowId(c, at: point) {
+        let holder = named ?? Engine.focused(c)
+        cursor(holder.flatMap(Engine.center), c, of: holder)
+        if !fg, times == 1, let holder, let window = Engine.surface(c, of: holder) {
             do {
-                if let delivery = try await tryCua({ try await Cua.key(combo, pid: c.pid, window: window) }) {
+                if let delivery = try await tryCua({ try await Cua.key(combo, window: window) }) {
                     return delivered("key", delivery)
                 }
             } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
@@ -928,7 +909,7 @@ enum Act {
                 return StepResult(action: "key", route: .ax, element: Engine.summary(c, item), note: err == .success ? "menu shortcut" : "menu shortcut; \(AXH.slowAckWarning)")
             }
         }
-        let keyWin = windowFor(named ?? Engine.focused(c), c)
+        let keyWin = windowFor(holder, c)
         if let cuaKeyFailure {
             if shouldForegroundRecover(explicitFg: fg) {
                 let route = try await keyboard(c, fg: fg, recovered: true, window: keyWin) {
@@ -1016,12 +997,7 @@ enum Act {
     }
 
     private static func windowFor(_ el: AXUIElement?, _ c: Engine.Ctx) -> AXUIElement? {
-        if let el {
-            if AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXWindow" { return el }
-            if let win = AXH.element(AXH.get(el, kAXWindowAttribute)) { return win }
-            if let p = Engine.center(el) { return Engine.windowElement(c, at: p) }
-        }
-        return Engine.windowElement(c, at: nil)
+        el.flatMap(AXH.window) ?? Engine.windowElement(c, at: el.flatMap(Engine.center))
     }
 
     private static func recoverTextForeground(
@@ -1080,7 +1056,7 @@ enum Act {
                 sent += piece.count
             }
         }
-        return StepResult(action: action, route: route, element: el.map { Engine.summary(c, $0) }, note: "recovered in foreground after cua refusal")
+        return StepResult(action: action, route: route, element: el.map { Engine.summary(c, $0) }, note: recovered)
     }
 
     /// Keyboard input to the app's process, or with the app in front when asked (or the Mac is idle). In front, the
@@ -1115,12 +1091,10 @@ enum Act {
         let sign: Double = ["down", "d", "right", "r"].contains(dir) ? 1 : -1
         var el = try Engine.element(c, s)
         var point = s.point()
-        if el == nil, let p = point {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(p.x), Float(p.y), &hit) == .success { el = hit }
-        }
+        if el == nil, let p = point { el = AXH.hit(c.appEl, at: p) }
+        let area = el.flatMap { ancestor($0, role: "AXScrollArea") }
         // The scroll bar's value, through accessibility.
-        if let start = el, let area = ancestor(start, role: "AXScrollArea") {
+        if let area {
             let bar = AXH.element(AXH.get(area, vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute))
             if let bar, AXH.isSettable(bar, kAXValueAttribute), let cur = (AXH.get(bar, kAXValueAttribute) as? NSNumber)?.doubleValue {
                 let visible = AXH.frame(area)
@@ -1134,7 +1108,7 @@ enum Act {
                 let next = max(0, min(1, cur + sign * page * pages))
                 // At the end of this scroll area: a box inside the page under the point may still scroll (below).
                 if next != cur, AXH.set(bar, kAXValueAttribute, NSNumber(value: next)) == .success {
-                    cursor(Engine.center(area), c)
+                    cursor(Engine.center(area), c, of: area)
                     return StepResult(action: "scroll", route: .ax)
                 }
             }
@@ -1143,59 +1117,36 @@ enum Act {
         if point == nil, let e = el { point = Engine.center(e) }
         if point == nil, let w = try Engine.targetWindow(c, index: nil), let f = AXH.frame(w.el) { point = CGPoint(x: f.midX, y: f.midY) }
         guard let p = point else { throw MacCtlError(ErrorCode.usage, "scroll needs 'element' or 'x' and 'y'") }
-        cursor(p, c)
+        let on = area ?? el
+        cursor(p, c, of: on)
+        let px = Int((vertical ? 600 : 500) * pages * sign)
+        let wheel = {
+            Input.move(to: p)
+            Input.scroll(dx: vertical ? 0 : px, dy: vertical ? px : 0, pixels: true)
+        }
+        if fg, Engine.routeAllowed(.foreground, explicit: true) { return try await inFront(c, "scroll", at: p, on: on, wheel) }
+        let target = try receiver(c, at: p, of: on)
         // With the app behind: the wheel macctl posts to its process is ignored by many (Safari), and a page may scroll
         // in a box of its own (a chat thread) with no scroll bar to set. The driver sends a real wheel at the point:
         // about 0.7 of what scrolls there per page (the scroll area under the point, else the window), never more than
         // 400 points (a box smaller than it looks must not skip lines), in notches of about 90 points.
-        if !(fg && Engine.routeAllowed(.foreground, explicit: true)), let window = Engine.windowId(c, at: p) {
-            let windowFrame = Windows.all().first { $0.id == window }?.bounds
-            let box = el.flatMap { ancestor($0, role: "AXScrollArea") }.flatMap(AXH.frame).flatMap { f in windowFrame.map { f.intersection($0) } ?? f }
-            let span = Double(vertical ? (box?.height ?? windowFrame?.height ?? 600) : (box?.width ?? windowFrame?.width ?? 800))
+        if let target {
+            let box = area.flatMap(AXH.frame)?.intersection(target.bounds) ?? target.bounds
+            let span = Double(vertical ? box.height : box.width)
             let notches = Int((min(span * 0.7, 400) * pages / 90).rounded())
             let dirToken = vertical ? (sign > 0 ? "down" : "up") : (sign > 0 ? "right" : "left")
             do {
-                if let d = try await tryCua({ try await Cua.scroll(at: p, direction: dirToken, notches: notches, pid: c.pid, window: window) }) {
+                if let d = try await tryCua({ try await Cua.scroll(at: p, direction: dirToken, notches: notches, window: target) }) {
                     return delivered("scroll", d)
                 }
-            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused {
-                if shouldForegroundRecover(explicitFg: fg) {
-                    let pxRecover = Int((vertical ? 600 : 500) * pages * sign)
-                    let winEl = Engine.windowElement(c, at: p)
-                    try await Engine.inForeground(c, window: winEl, point: p) {
-                        try Safety.checkPoint(p, action: "scroll", targetPID: c.pid, targetWindow: winEl, targetWindowId: window)
-                        Input.preservingPointer {
-                            Input.move(to: p)
-                            Input.scroll(dx: vertical ? 0 : pxRecover, dy: vertical ? pxRecover : 0, pixels: true)
-                        }
-                    }
-                    return StepResult(action: "scroll", route: .foreground, note: "recovered in foreground after cua refusal")
-                }
-                throw e
+            } catch let e as MacCtlError where e.code == ErrorCode.cuaRefused && shouldForegroundRecover(explicitFg: fg) {
+                return try await inFront(c, "scroll", at: p, on: on, note: recovered, wheel)
             }
-        }
-        let px = Int((vertical ? 600 : 500) * pages * sign)
-        let winEl = Engine.windowElement(c, at: p)
-        let winId = Engine.windowId(c, at: p)
-        if fg, Engine.routeAllowed(.foreground, explicit: true) {
-            try await Engine.inForeground(c, window: winEl, point: p) {
-                try Safety.checkPoint(p, action: "scroll", targetPID: c.pid, targetWindow: winEl, targetWindowId: winId)
-                Input.preservingPointer {
-                    Input.move(to: p)
-                    Input.scroll(dx: vertical ? 0 : px, dy: vertical ? px : 0, pixels: true)
-                }
-            }
-            return StepResult(action: "scroll", route: .foreground)
         }
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
         try Cua.checkCancellation()
-        Input.preservingPointer {
-            Input.toProcess(c.pid, window: Engine.windowId(c, at: p)) {
-                Input.move(to: p)
-                Input.scroll(dx: vertical ? 0 : px, dy: vertical ? px : 0, pixels: true)
-            }
-        }
+        Input.preservingPointer { Input.toProcess(c.pid, window: target?.id, wheel) }
         return StepResult(action: "scroll", route: .pid)
     }
 
@@ -1226,7 +1177,7 @@ enum Act {
         try Engine.requireRoute(.pid, explicit: false)
         try Perm.requireEventPosting()
         Input.preservingPointer {
-            Input.toProcess(c.pid, window: Engine.windowId(c, at: a)) { Input.drag(from: a, to: b) }
+            Input.toProcess(c.pid, window: Engine.window(c, at: a)?.id) { Input.drag(from: a, to: b) }
         }
         cursor(b, c)
         return StepResult(action: "drag", route: .pid, note: "dragging inside a background app works for most content; moving windows or Finder drags may need foreground: true")

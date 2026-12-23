@@ -346,8 +346,7 @@ enum Engine {
             }
             if let fr = frame {
                 o.set("frame", Windows.frameJSON(fr))
-                let exact = front ? [active].compactMap { $0 } : Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && VisibleWindow.sameFrame($0.bounds, fr) }
-                if exact.count == 1 { o.set("windowId", .int(Int(exact[0].id))) }
+                if let own = front ? active : surface(c, of: t.el) { o.set("windowId", .int(Int(own.id))) }
             }
         }
         if !front && wins.count > 1 {
@@ -384,9 +383,9 @@ enum Engine {
         if !warnings.isEmpty { o.set("warning", .string(warnings.joined(separator: "; "))) }
         if followup { o.set("panelFollowup", true) }
         if !followup, a.bool("screenshot") == true, !front || active != nil {
-            // Private input in the app: the reading goes on as text, and says there is no picture and why.
+            // Private input in the app, or a window that cannot be pictured: the reading goes on as text, and says there is no picture and why.
             do { o.set("screenshot", try await Snap.window(c, target?.el, out: a.string("out"), maxWidth: a.int("maxWidth") ?? 1440, only: active, title: initialTitle)) }
-            catch let error as MacCtlError where error.code == ErrorCode.privateCapture { o.set("captureRefused", .string(error.code)) }
+            catch let error as MacCtlError where error.code == ErrorCode.privateCapture || !front && error.code == ErrorCode.noWindow { o.set("captureRefused", .string(error.code)) }
         }
         try Guard.requireInteractiveSession()
         if front { reg.last = nil } else { reg.last = (windowKey, lines) }
@@ -399,10 +398,7 @@ enum Engine {
         try Guard.requireInteractiveSession()
         let c = try await context(a.string("app"), action: "read", launch: false)
         var el = try element(c, a)
-        if el == nil, let p = a.point() {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(p.x), Float(p.y), &hit) == .success { el = hit }
-        }
+        if el == nil, let p = a.point() { el = AXH.hit(c.appEl, at: p) }
         var o = JSONObject()
         o.set("app", Apps.info(c.app))
         if let f = focused(c) {
@@ -423,10 +419,7 @@ enum Engine {
         o.setIfPresent("identifier", n.identifier)
         if let win = (n.role == "AXWindow" ? el : AXH.element(AXH.get(el, kAXWindowAttribute))) {
             o.setIfPresent("window", AXH.string(AXH.get(win, kAXTitleAttribute)))
-            if let fr = AXH.frame(win) {
-                let exact = Windows.onScreen(pid: c.pid).filter { $0.layer == 0 && VisibleWindow.sameFrame($0.bounds, fr) }
-                if exact.count == 1 { o.set("windowId", .int(Int(exact[0].id))) }
-            }
+            if let own = surface(c, of: win) { o.set("windowId", .int(Int(own.id))) }
         }
         o.set("secure", .bool(SecretText.isSecureRole(n.role, subrole: n.subrole)))
         if WebPage.isBrowser(c.app.bundleIdentifier) {
@@ -469,12 +462,7 @@ enum Engine {
     /// Finds the target AXWindow containing `point`, or falls back to the app's focused/main/first window.
     static func windowElement(_ c: Ctx, at point: CGPoint? = nil) -> AXUIElement? {
         if let point, AXIsProcessTrusted() {
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(c.appEl, Float(point.x), Float(point.y), &hit) == .success, let hit {
-                let role = AXH.string(AXH.get(hit, kAXRoleAttribute))
-                if role == "AXWindow" { return hit }
-                if let win = AXH.element(AXH.get(hit, kAXWindowAttribute)) { return win }
-            }
+            if let win = AXH.hit(c.appEl, at: point).flatMap(AXH.window) { return win }
             let wins = (try? windows(c)) ?? []
             if let matching = wins.first(where: { AXH.frame($0)?.contains(point) == true }) { return matching }
         }
@@ -493,10 +481,7 @@ enum Engine {
         }
         defer {
             // Only while the app Faro brought forward is still there: one she went to meanwhile stays in front.
-            if let p = previous, p.processIdentifier != c.pid, !Guard.locked, Apps.isFrontmost(c.pid) {
-                Front.helperAsks(p.processIdentifier)
-                _ = p.activate(options: [])
-            }
+            if let p = previous, p.processIdentifier != c.pid, !Guard.locked, Apps.isFrontmost(c.pid) { Front.giveBack(to: p) }
         }
         try Safety.checkFrontmost(action: "operate")
         // Global events go to whatever is in front: only if that is still the app this step was judged on.
@@ -510,9 +495,26 @@ enum Engine {
         return try body()
     }
 
-    /// The window under a point in this app (for addressing process-targeted mouse events).
-    static func windowId(_ c: Ctx, at p: CGPoint) -> CGWindowID? {
-        Windows.onScreen(pid: c.pid).first { $0.layer == 0 && $0.bounds.contains(p) }?.id
+    /// The window an element is in, as the window server knows it. Of two that cannot be told apart, the one in front
+    /// if the app works in it.
+    static func surface(_ c: Ctx, of el: AXUIElement) -> CGWindowInfo? {
+        guard let win = AXH.window(of: el), let frame = AXH.frame(win) else { return nil }
+        let own = VisibleWindow.own(Windows.all(pid: c.pid).filter(\.holdsContent), frame: frame,
+                                    title: AXH.string(AXH.get(win, kAXTitleAttribute)), bounds: { $0.bounds }, name: { $0.title })
+        if own != nil || AXH.bool(AXH.get(win, kAXMainAttribute)) != true { return own }
+        return Windows.onScreen(pid: c.pid).first { $0.holdsContent && VisibleWindow.sameFrame($0.bounds, frame) }
+    }
+
+    /// The window of the app that takes an event at a point. For an element, the one in front there only if that shows
+    /// it (a popover is a window of its own); another of the app's windows over it would take the event, so it is its
+    /// own window then, or nil if that cannot be told.
+    static func window(_ c: Ctx, at p: CGPoint, showing el: AXUIElement? = nil) -> CGWindowInfo? {
+        let here = Windows.onScreen(pid: c.pid).filter { $0.shows && $0.bounds.contains(p) }
+        guard let el else { return here.first(where: \.holdsContent) }
+        guard let hit = AXH.hit(c.appEl, at: p), AXH.within(hit, el) || AXH.within(el, hit) else { return surface(c, of: el) }
+        guard let front = here.first, !front.holdsContent else { return here.first }
+        // Under something the app lays over the screen, or in a menu of its own.
+        return surface(c, of: el).flatMap { own in here.first { $0.id == own.id } } ?? front
     }
 
     // MARK: Elements
@@ -607,8 +609,15 @@ enum Snap {
     static func window(_ c: Engine.Ctx, _ win: AXUIElement?, out: String?, maxWidth: Int, only: CGWindowInfo? = nil,
                        title: String? = nil) async throws -> JSON {
         try Perm.requireScreenRecording()
-        let frame = win.flatMap(AXH.frame)
-        guard let info = only ?? cgWindow(pid: c.pid, frame: frame) else {
+        var info = only
+        if info == nil {
+            // One that has just opened or is still moving is found a moment later.
+            Apps.wait(timeout: 0.4) {
+                info = win.map { Engine.surface(c, of: $0) } ?? Windows.frontWindow(pid: c.pid)
+                return info != nil
+            }
+        }
+        guard let info else {
             throw MacCtlError(ErrorCode.noWindow, "\(c.name) has no capturable window (minimized or in another Space?)")
         }
         let path = out ?? (NSTemporaryDirectory() as NSString).appendingPathComponent("macctl-\(UUID().uuidString).png")
@@ -625,24 +634,5 @@ enum Snap {
         })
         o.set("windowId", .int(Int(info.id)))
         return o.json
-    }
-
-    /// The CG window that matches the AX window's frame, else the app's largest normal window.
-    static func cgWindow(pid: pid_t, frame: CGRect?) -> CGWindowInfo? {
-        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let mine: [CGWindowInfo] = list.compactMap { w in
-            guard (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-                  let num = w[kCGWindowNumber as String] as? NSNumber,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary),
-                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0, rect.width > 40, rect.height > 40
-            else { return nil }
-            return CGWindowInfo(id: CGWindowID(num.uint32Value), pid: pid, owner: nil, title: w[kCGWindowName as String] as? String,
-                                bounds: rect, layer: 0, alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
-        }
-        if let frame, let hit = mine.first(where: { abs($0.bounds.minX - frame.minX) < 3 && abs($0.bounds.minY - frame.minY) < 3 && abs($0.bounds.width - frame.width) < 3 }) {
-            return hit
-        }
-        return mine.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 }

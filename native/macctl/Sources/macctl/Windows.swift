@@ -11,6 +11,13 @@ struct CGWindowInfo {
     var bounds: CGRect
     var layer: Int
     var alpha: Double
+
+    var shows: Bool { alpha > 0.01 && bounds.width > 1 && bounds.height > 1 }
+    /// Something to act in: a normal window or, over them, a floating panel or a dialog. Not a menu, nor what an app
+    /// lays over the whole screen.
+    var holdsContent: Bool { shows && (0...Int(CGWindowLevelForKey(.modalPanelWindow))).contains(layer) }
+    /// The only ones the driver aims at.
+    var ordinary: Bool { layer == 0 }
 }
 
 /// Window listing via CGWindowList (works without any permission; titles need Screen Recording).
@@ -18,7 +25,8 @@ enum Windows {
     static func onScreen(pid: pid_t? = nil) -> [CGWindowInfo] {
         list(options: [.optionOnScreenOnly, .excludeDesktopElements], pid: pid)
     }
-    static func all() -> [CGWindowInfo] { list(options: [.optionAll, .excludeDesktopElements]) }
+    /// On any Space, minimized ones too.
+    static func all(pid: pid_t? = nil) -> [CGWindowInfo] { list(options: [.optionAll, .excludeDesktopElements], pid: pid) }
     private static func list(options: CGWindowListOption, pid owner: pid_t? = nil) -> [CGWindowInfo] {
         // Keep the native dictionaries. Reject other processes before bridging their titles and geometry.
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)
@@ -120,7 +128,7 @@ enum Windows {
 
     /// The app's frontmost normal (layer 0) on-screen window.
     static func frontWindow(pid: pid_t) -> CGWindowInfo? {
-        onScreen().first { $0.pid == pid && $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
+        onScreen(pid: pid).first { $0.layer == 0 && $0.shows }
     }
 
     static func frameJSON(_ r: CGRect) -> JSON {

@@ -262,3 +262,14 @@ test('mac_scroll sends the requested direction and page count to the selected ap
     assert.equal(seen[0]!.steps[0].pages, 2)
   } finally { w.cleanup() }
 })
+
+test('mac_ui with a picture of a window that cannot be captured: its reading comes, and why there is no picture', async () => {
+  const w = makeWorld()
+  fakeEngine((cmd) => (cmd === 'state' ? { app: APP, ...WIN, text: '[2] Button "Enviar" (Press)', captureRefused: 'no_window' } : {}))
+  try {
+    const said = String((await mac('mac_ui').run({ app: APP.name, screenshot: true }, w.ctx)).content)
+    assert.match(said, /\[2\] Button "Enviar"/)
+    assert.match(said, /Sin captura: La ventana leída no se puede capturar ahora/)
+    assert.doesNotMatch(said, /algo privado/)
+  } finally { w.cleanup() }
+})

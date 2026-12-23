@@ -80,9 +80,7 @@ enum Guard {
     }
 
     /// Seconds since the person last touched the keyboard, mouse or trackpad (Faro's own keys and clicks are not hers).
-    static var userIdleSeconds: Double {
-        Presence.idle(combined: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!))
-    }
+    static var userIdleSeconds: Double { Presence.idle }
 }
 
 /// Her presence told apart from Faro's own input (MacCtlCore/PresenceClock), from any thread: Input.post notes Faro's
@@ -90,14 +88,21 @@ enum Guard {
 enum Presence {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var clock = PresenceClock()
-    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    static var now: Double { ProcessInfo.processInfo.systemUptime }
+    private static var combined: Double {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!)
+    }
 
-    static func posted() { lock.lock(); clock.posted(at: now); lock.unlock() }
-    static func saw() { lock.lock(); clock.saw(hersAt: now); lock.unlock() }
-    static func idle(combined: Double) -> Double {
+    static func posted() { with { $0.posted(at: now) } }
+    static func saw(staying: Bool) { with { $0.saw(hersAt: now, staying: staying) } }
+    static var idle: Double { let combined = combined; return with { $0.idle(combined: combined, now: now) } }
+    /// Seconds since her last input that could take her to another app.
+    static var hand: Double { let combined = combined; return with { $0.hand(combined: combined, now: now) } }
+
+    private static func with<T>(_ body: (inout PresenceClock) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return clock.idle(combined: combined, now: now)
+        return body(&clock)
     }
 }
 
@@ -179,7 +184,7 @@ final class EscWatch: @unchecked Sendable {
                 return Unmanaged.passUnretained(event)
             }
             let hers = event.getIntegerValueField(.eventSourceUserData) != Input.marker
-            if hers { Presence.saw() }
+            if hers { Presence.saw(staying: type == .scrollWheel || type == .keyDown && EscWatch.writes(event)) }
             if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53, hers, Flags.shared.active {
                 EscWatch.stop(reason: "esc")
                 return nil
@@ -197,6 +202,13 @@ final class EscWatch: @unchecked Sendable {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .commonModes)
         CGEvent.tapEnable(tap: t, enable: true)
         CFRunLoopRun()
+    }
+
+    private static func writes(_ key: CGEvent) -> Bool {
+        var length = 0
+        var character: UniChar = 0
+        key.keyboardGetUnicodeString(maxStringLength: 1, actualStringLength: &length, unicodeString: &character)
+        return PresenceClock.writes(length > 0 ? character : nil, shortcut: !key.flags.isDisjoint(with: [.maskCommand, .maskControl]))
     }
 
     /// Without a tap: a global key monitor (sees Esc, cannot swallow it).

@@ -198,8 +198,7 @@ enum Live {
     ///
     /// Only inside the window she is looking at: an element of another window of the app is never pressed.
     private static func press(at point: CGPoint, app: AXUIElement, frame: Frame, right: Bool) -> Bool {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, let start = hit else { return false }
+        guard let start = AXH.hit(app, at: point) else { return false }
         func role(_ el: AXUIElement) -> String { AXH.string(AXH.get(el, kAXRoleAttribute)) ?? "" }
         let window = role(start) == "AXWindow" ? start : AXH.element(AXH.get(start, kAXWindowAttribute))
         guard let window, AXH.frame(window) == frame.bounds else { return false }
@@ -275,8 +274,7 @@ enum Live {
     /// Her scroll, through the scroll bar of what is under her finger when the app exposes one: like `press`, it needs
     /// no event, so it works in a window that is not in front. Points of content, positive = down / right.
     private static func scroll(at point: CGPoint, app: AXUIElement, frame: Frame, dx: Int, dy: Int) -> Bool {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, let start = hit else { return false }
+        guard let start = AXH.hit(app, at: point) else { return false }
         let isWindow = AXH.string(AXH.get(start, kAXRoleAttribute)) == "AXWindow"
         guard let window = isWindow ? start : AXH.element(AXH.get(start, kAXWindowAttribute)), AXH.frame(window) == frame.bounds,
               let area = Act.ancestor(start, role: "AXScrollArea"), let shown = AXH.frame(area) else { return false }
@@ -300,7 +298,8 @@ enum Live {
         let point = CGPoint(x: frame.bounds.minX + x * frame.bounds.width, y: frame.bounds.minY + y * frame.bounds.height)
         let right = event.string("button") == "right"
         if press(at: point, app: app, frame: frame, right: right) { return }
-        if try await Cua.pixelClick(at: point, button: right ? "right" : "left", count: 1, modifiers: [], pid: frame.pid, window: frame.window) != nil { return }
+        if let window = Windows.onScreen(pid: frame.pid).first(where: { $0.id == frame.window }),
+           try await Cua.pixelClick(at: point, button: right ? "right" : "left", count: 1, modifiers: [], window: window) != nil { return }
         Input.toProcess(frame.pid, window: frame.window) { Input.click(at: point, button: right ? .right : .left, count: 1, modifiers: []) }
     }
 

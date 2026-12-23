@@ -1014,6 +1014,8 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
       const diag = formatCuaDiagnostics(e.info)
       return say(diag ? `${base} ${diag}` : base)
     }
+    case 'window_covered':
+      return say('No envié nada: en ese punto está delante otra ventana de la misma app. Pon delante la del elemento (mac_actions con focus en el [N] de su ventana) y repite el paso.')
     case 'no_window':
       return say('La app no tiene ninguna ventana que se pueda capturar (minimizada, en otro Escritorio o aún abriéndose). Tráela al frente con mac_open_app (al_frente: true) o lee su árbol con mac_ui.')
     case 'launch_failed':
@@ -1110,6 +1112,7 @@ const NO_PICTURE = {
   vault: 'No hago capturas de esta ventana: muestra un gestor de contraseñas de tu persona. Ahí solo hay lectura en texto (mac_ui, sin screenshot), con lo que puede ser un secreto oculto; sus elementos [N] se usan igual.',
   private_capture:
     'No hago capturas de esta app ahora: una de sus ventanas guarda algo privado (una contraseña que acaba de escribir el Cofre, o algo que tecleó tu persona). Léela en texto con mac_ui, sin screenshot; las capturas vuelven cuando esa página o esa ventana ya no esté.',
+  no_window: 'La ventana leída no se puede capturar ahora (minimizada, en otro Escritorio o abriéndose).',
 } as const
 type NoPicture = keyof typeof NO_PICTURE
 
@@ -1751,7 +1754,7 @@ function dropImage(info: any) {
  */
 function readable(ctx: ToolContext, st: any, pages: unknown = st?.pages): any {
   if (!st) return st
-  const refused: NoPicture | undefined = st.captureRefused ? 'private_capture' : undefined
+  const refused: NoPicture | undefined = st.captureRefused === 'no_window' ? 'no_window' : st.captureRefused ? 'private_capture' : undefined
   if (!onVault(pages)) return refused ? { ...st, noPicture: refused } : st
   const hide = <T,>(part: T) => (typeof part === 'string' ? (hideVaultLines(part, ctx.conversationId) as T) : part)
   dropImage(st.screenshot)

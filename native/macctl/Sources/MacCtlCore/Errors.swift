@@ -39,6 +39,8 @@ public enum ErrorCode {
     public static let actionUnsupported = "action_unsupported"
     public static let denied = "denied"
     public static let noWindow = "no_window"
+    /// Another window of the same app is in front of the one the step is meant for, at the point it would click.
+    public static let windowCovered = "window_covered"
     public static let menuNotFound = "menu_not_found"
     public static let menuItemDisabled = "menu_item_disabled"
     public static let launchFailed = "launch_failed"

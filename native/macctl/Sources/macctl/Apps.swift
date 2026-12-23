@@ -96,32 +96,54 @@ enum Responsible {
     }
 }
 
-/// Which apps she brought to the front herself, as far as this process saw: the resident helper watches the
-/// workspace, and `quit --tidy` leaves those alone (MacCtlCore/Tidy.swift). From any thread.
+/// Which app is in front and by whose doing, as far as this process saw: the resident helper watches the workspace.
+/// `quit --tidy` leaves alone the ones she brought there herself (MacCtlCore/Tidy.swift), and what a step in the
+/// background brings goes behind again (MacCtlCore/FrontLease.swift). From any thread.
 enum Front {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var seen = Activations()
+    nonisolated(unsafe) private static var state = (seen: Activations(), lease: FrontLease())
 
     static func watch() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let process = Apps.process(app)
+            let age = process.launched.map { Date().timeIntervalSince1970 - $0 }
+            let hand = Presence.hand
+            if app.activationPolicy == .regular,
+               let held = with({ $0.lease.came(process.pid, at: Presence.now, hand: hand, age: age) }),
+               let back = NSRunningApplication(processIdentifier: held), !back.isTerminated {
+                giveBack(to: back)
+                return
+            }
             // Her doing: the server hears it too, because the helper that comes after this one knows nothing of it.
-            if with({ $0.activated(process) }) {
+            if with({ $0.seen.activated(process) }) {
                 Writer.event("hers", [("pid", .int(Int(process.pid))), ("launched", .from(process.launched))])
             }
         }
     }
 
-    /// The helper is about to bring this app to the front itself: not her doing.
-    static func helperAsks(_ pid: pid_t) { with { $0.helperAsks(pid) } }
+    /// A step in the background begins: the app in front now stays there.
+    static func hold() {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        with { $0.lease.hold(front, at: Presence.now) }
+    }
+    static func stepped() { with { $0.lease.stepped(at: Presence.now) } }
 
-    static func byHer(_ app: Tidy.Process) -> Bool { with { $0.byHer(app) } }
+    /// The helper is about to bring this app to the front itself: not her doing, and it stays there.
+    static func helperAsks(_ pid: pid_t) { with { $0.seen.helperAsks(pid); $0.lease.end() } }
 
-    private static func with<T>(_ body: (inout Activations) -> T) -> T {
+    /// The app that was in front takes its place again.
+    static func giveBack(to app: NSRunningApplication) {
+        with { $0.seen.helperAsks(app.processIdentifier) }
+        _ = app.activate(options: [])
+    }
+
+    static func byHer(_ app: Tidy.Process) -> Bool { with { $0.seen.byHer(app) } }
+
+    private static func with<T>(_ body: (inout (seen: Activations, lease: FrontLease)) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return body(&seen)
+        return body(&state)
     }
 }
 

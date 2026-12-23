@@ -140,6 +140,29 @@ enum AXH {
         elements(get(el, kAXChildrenAttribute))
     }
 
+    /// What an app has at a point of the screen, whatever other apps cover it.
+    static func hit(_ app: AXUIElement, at p: CGPoint) -> AXUIElement? {
+        var hit: AXUIElement?
+        return AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &hit) == .success ? hit : nil
+    }
+
+    /// Whether an element is another or is somewhere in it.
+    static func within(_ inner: AXUIElement, _ outer: AXUIElement, levels: Int = 8) -> Bool {
+        var node: AXUIElement? = inner
+        for _ in 0...levels {
+            guard let n = node else { return false }
+            if CFEqual(n, outer) { return true }
+            node = element(get(n, kAXParentAttribute))
+        }
+        return false
+    }
+
+    /// The window an element is in: the sheet it is on, which is a window of its own, rather than the one below.
+    static func window(of el: AXUIElement) -> AXUIElement? {
+        if ["AXWindow", "AXSheet", "AXDrawer"].contains(string(get(el, kAXRoleAttribute)) ?? "") { return el }
+        return element(get(el, kAXTopLevelUIElementAttribute)) ?? element(get(el, kAXWindowAttribute))
+    }
+
     static func point(_ v: AnyObject?) -> CGPoint? {
         guard let v, CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
         var p = CGPoint.zero
