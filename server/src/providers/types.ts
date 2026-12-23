@@ -70,6 +70,8 @@ export interface ChatRequest {
    */
   toolChoice?: 'none'
   maxTokens?: number
+  /** The most this model can write in one reply, where its provider's list says so (providers/service.ts). */
+  maxOutput?: number
   /** Stable key used for cache affinity where the provider supports it: one per agent, or per kind of side request. */
   cacheKey: string
   /** Stable per-install id (KV-cache isolation on DeepSeek). */
@@ -163,6 +165,8 @@ export interface ModelInfo {
   /** Its other names on the same server: listed once, it is still found by them (shared/host-models.ts). */
   aliases?: string[]
   context?: number
+  /** The most it can write in one reply, its thinking included. */
+  maxOutput?: number
   vision?: boolean
   tools?: boolean
   reasoning?: boolean

@@ -142,8 +142,8 @@ test('Command Code catalog metadata, model policy, cache mode, TTL, and pricing'
   assert.equal(cacheMode('commandcode', 'deepseek/deepseek-v4.1-flash'), 'dependent')
   assert.equal(cacheTtlMs('commandcode'), 5 * 60_000)
 
-  assert.deepEqual(supportedEfforts('commandcode', 'claude-sonnet-5-5'), ['low', 'medium', 'high'])
-  assert.deepEqual(supportedEfforts('commandcode', 'claude-fable-5-2'), ['low', 'medium', 'high', 'max'])
+  assert.deepEqual(supportedEfforts('commandcode', 'claude-sonnet-5-5'), ['off', 'low', 'medium', 'high', 'xhigh', 'max'])
+  assert.deepEqual(supportedEfforts('commandcode', 'claude-fable-5-2'), ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(supportedEfforts('commandcode', 'gpt-6.2-sol'), ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(supportedEfforts('commandcode', 'deepseek/deepseek-v4.1-flash'), ['off', 'low', 'high', 'max'])
   assert.deepEqual(supportedEfforts('commandcode', 'google/gemini-4-carbon'), ['low', 'medium', 'high'])

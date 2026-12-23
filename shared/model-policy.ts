@@ -14,6 +14,15 @@ export const ownModelName = (id: string): string => id.slice(id.lastIndexOf('/')
 /** Qwen4, the local model Faro knows (its card: server/src/providers/catalog.ts), by its own name: a runtime may
  * list it as «qwen4-…» or under its publisher's full name. */
 export const isQwen4 = (id: string): boolean => /^qwen4/i.test(ownModelName(id))
+/**
+ * How a Claude thinks. Up to 4.5, with the budget of tokens it is given; from 4.6 on, by the effort it is asked for, and
+ * from Opus 5.5, Sonnet 5.6 and Fable 5 on it always does, if only a little. A version nobody has written here is taken
+ * for one of these last.
+ */
+export function claudeThinking(id: string): 'budget' | 'optional' | 'always' {
+  if (/claude-(3|(opus|sonnet|haiku)-4(-[0-5])?(-\d{8})?$)/.test(id)) return 'budget'
+  return /claude-((opus|sonnet)-4-|(opus|sonnet)-5(-\d{8})?$|(sonnet|haiku)-5-5)/.test(id) ? 'optional' : 'always'
+}
 export function supportedEfforts(provider: string, model: string, info?: ModelPolicyInfo): ModelEffort[] {
   if (info?.reasoningLevels) return [...new Set(info.reasoningLevels.filter(v => REASONING_LEVELS.includes(v)))]
   if (info?.reasoning === false) return []
@@ -29,8 +38,10 @@ export function supportedEfforts(provider: string, model: string, info?: ModelPo
     return []
   }
   if (provider === 'anthropic') {
-    if (/claude-(opus|sonnet|haiku|fable|mythos)-5|claude-(opus|sonnet)-4-[6-9]/.test(id)) return /opus|fable|mythos/.test(id) ? ['low', 'medium', 'high', 'max'] : ['low', 'medium', 'high']
-    return /claude-(3-7|sonnet-4|opus-4|haiku-4)/.test(id) ? ['off', 'low', 'high', 'max'] : []
+    const thinking = claudeThinking(id)
+    if (thinking === 'budget') return /claude-(3-7|sonnet-4|opus-4|haiku-4)/.test(id) ? ['off', 'low', 'high', 'max'] : []
+    const levels: ModelEffort[] = /-4-6/.test(id) ? ['low', 'medium', 'high', 'max'] : ['low', 'medium', 'high', 'xhigh', 'max']
+    return thinking === 'optional' ? ['off', ...levels] : levels
   }
   if (provider === 'google') {
     // Gemini 4 and 3.8 Flash always think (low, medium, high); the other 3.x can go down to «minimal», shown as off.

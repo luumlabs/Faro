@@ -481,7 +481,7 @@ export class ProviderService {
   private async *metered(p: Provider, req: ChatRequest, cfg: ProviderConfig, info?: ModelInfo): AsyncGenerator<StreamEvent> {
     const agentId = req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     req = p.id === 'local' ? this.localRequest(req, info, agentId)
-      : { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background) }
+      : { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background), maxOutput: info?.maxOutput }
     if (req.background && this.backgroundUseBlocked(p.id)) {
       const msg = `Las tareas programadas no usan tu plan de ${p.label} salvo que lo permitas en Ajustes › Modelo de IA.`
       throw friendly(new UserError(msg, 409), msg)

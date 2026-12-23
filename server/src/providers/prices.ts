@@ -1,4 +1,5 @@
 import { OPENROUTER_FREE } from '../../../shared/model-policy.ts'
+import { replyTokens } from './anthropic.ts'
 import seed from './prices.json' with { type: 'json' }
 import type { ChatRequest, ModelInfo, Usage } from './types.ts'
 
@@ -57,12 +58,10 @@ const SNAPSHOT = /-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|latest|preview(-\d{2}-\d{4})?)
 /** The version in an id («5-6» of claude-opus-5-6, «6.2» of gpt-6.2-astra), never a size (120b) nor a name (4o). */
 const VERSION = /\d+(?:[.-]\d+)*(?![\da-z])/i
 
-/** Output tokens a reservation assumes when the request sets no limit. */
+/** The most output tokens a reservation assumes, whatever longer reply the request leaves room for. */
 export const DEFAULT_MAX_OUTPUT = 32_000
 /** Upper bound for one inlined image, whatever the provider's tiling. */
 const IMAGE_TOKENS_MAX = 6000
-/** Anthropic sends max(maxTokens ?? 16000, thinking budget + 4096): see anthropic.ts. */
-const ANTHROPIC_THINKING: Record<string, number> = { off: 0, minimal: 1024, low: 2048, medium: 4096, high: 8000, xhigh: 16000, max: 24000 }
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
 
@@ -209,16 +208,16 @@ export function inputTokensBound(req: Pick<ChatRequest, 'system' | 'messages' | 
   return Math.ceil(tokens) + images * IMAGE_TOKENS_MAX
 }
 
-export function outputTokensBound(provider: string, req: Pick<ChatRequest, 'maxTokens' | 'reasoning'>): number {
-  if (provider === 'anthropic') {
-    const thinking = ANTHROPIC_THINKING[req.reasoning] ?? 8000
-    return Math.max(req.maxTokens ?? 16_000, thinking ? thinking + 4096 : 0)
-  }
-  return req.maxTokens ?? DEFAULT_MAX_OUTPUT
+/**
+ * Output tokens a request is reserved for: those it allows, up to DEFAULT_MAX_OUTPUT. Reserving the whole room of a
+ * model that thinks hard would refuse calls under a small cap that cost a fraction of it.
+ */
+export function outputTokensBound(provider: string, req: Pick<ChatRequest, 'model' | 'maxTokens' | 'maxOutput' | 'reasoning'>): number {
+  return Math.min(provider === 'anthropic' ? replyTokens(req) : req.maxTokens ?? DEFAULT_MAX_OUTPUT, DEFAULT_MAX_OUTPUT)
 }
 
-/** What a call is reserved at: the estimated input uncached at the dearest input rate, and the full output. */
-export function maxCost(provider: string, req: Pick<ChatRequest, 'system' | 'messages' | 'tools' | 'maxTokens' | 'reasoning'>, price: Price): number {
+/** What a call is reserved at: the estimated input uncached at the dearest input rate, and the output it is reserved for. */
+export function maxCost(provider: string, req: Pick<ChatRequest, 'model' | 'system' | 'messages' | 'tools' | 'maxTokens' | 'maxOutput' | 'reasoning'>, price: Price): number {
   const input = inputTokensBound(req)
   const rates = ratesFor(price, input)
   const dearestInput = Math.max(rates.input, rates.cacheWrite ?? rates.input, rates.cachedInput ?? 0)

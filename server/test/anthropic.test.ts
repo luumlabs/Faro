@@ -1,6 +1,9 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /*
  * What Claude is sent through its own API and through Command Code, which serves it with the same one. A local server
@@ -8,8 +11,15 @@ import { createServer } from 'node:http'
  * the tools and every message before it are the ones it was written after.
  */
 
+process.env.FARO_SECRETS = 'file'
+
+const { Db } = await import('../src/db.ts')
+const { createSecretStore } = await import('../src/secrets.ts')
+const { ProviderService } = await import('../src/providers/service.ts')
 const { anthropic } = await import('../src/providers/anthropic.ts')
 const { commandcode } = await import('../src/providers/commandcode.ts')
+const { maxCost } = await import('../src/providers/prices.ts')
+const { resolveEffort, supportedEfforts } = await import('../../shared/model-policy.ts')
 
 import type { ChatMessage, ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
@@ -21,6 +31,8 @@ const written = new Map<string, string>()
 let replies: any[][] = []
 /** Whether the server knows the option that makes it drop a stale block. */
 let knowsOption = true
+/** What the server lists as its models. */
+let list: any[] = []
 
 const plain = (v: any): any => {
   if (Array.isArray(v)) return v.map(plain)
@@ -31,6 +43,7 @@ const plain = (v: any): any => {
 const before = (body: any, i: number) => JSON.stringify(plain([body.system, body.tools ?? [], body.messages.slice(0, i).map((m: any) => ({ role: m.role, content: m.content.filter((b: any) => b.type !== 'thinking') }))]))
 
 const server = createServer((req, res) => {
+  if (req.method === 'GET') return void res.end(JSON.stringify({ data: list }))
   let raw = ''
   req.setEncoding('utf8')
   req.on('data', (c) => (raw += c))
@@ -131,4 +144,84 @@ test('a refusal for another reason is told as it came, and asked once', async ()
   const from = seen.length
   await assert.rejects(ask(request({ messages: [{ role: 'user', content: 'demasiado' }] })), /prompt is too long/)
   assert.equal(seen.length - from, 1)
+})
+
+test('each Claude is offered the levels it takes, and is asked for the one chosen', async () => {
+  const five = ['low', 'medium', 'high', 'xhigh', 'max']
+  const table: Record<string, string[]> = {
+    'claude-opus-5-6': five, 'claude-sonnet-5-6': five, 'claude-fable-5-2': five, 'claude-opus-5-5': five,
+    'claude-opus-7': five,
+    'claude-sonnet-5': ['off', ...five], 'claude-opus-5': ['off', ...five], 'claude-sonnet-5-5': ['off', ...five], 'claude-haiku-5-5': ['off', ...five], 'claude-opus-4-8': ['off', ...five],
+    'claude-opus-4-6': ['off', 'low', 'medium', 'high', 'max'], 'claude-sonnet-4-6': ['off', 'low', 'medium', 'high', 'max'],
+    'claude-sonnet-4-5-20250929': ['off', 'low', 'high', 'max'], 'claude-haiku-4-5': ['off', 'low', 'high', 'max'], 'claude-opus-4-20250514': ['off', 'low', 'high', 'max'],
+  }
+  for (const [model, levels] of Object.entries(table)) {
+    assert.deepEqual(supportedEfforts('anthropic', model), levels, model)
+    assert.deepEqual(supportedEfforts('commandcode', model), levels, `${model} through Command Code`)
+    for (const level of levels.filter((l) => l !== 'off')) {
+      const { body } = (await ask(request({ model, reasoning: level as any }))).sent[0]!
+      if (levels.includes('medium')) assert.deepEqual([body.thinking.type, body.output_config], ['adaptive', { effort: level }], `${model} at ${level}`)
+      else assert.ok(body.thinking.type === 'enabled' && body.thinking.budget_tokens < body.max_tokens && !body.output_config, `${model} at ${level}`)
+    }
+  }
+})
+
+test('without thinking: said outright to the ones that can, the least there is to the ones that cannot', async () => {
+  const sent = async (model: string) => (await ask(request({ model, reasoning: resolveEffort('anthropic', model, 'off'), maxTokens: 300 }))).sent[0]!.body
+  for (const model of ['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-5-5', 'claude-opus-4-8']) {
+    const body = await sent(model)
+    assert.deepEqual([body.thinking, body.output_config, body.max_tokens], [{ type: 'disabled' }, undefined, 300], model)
+  }
+  assert.deepEqual((await sent('claude-sonnet-5-5')).thinking, { type: 'between_tools' })
+  assert.equal((await sent('claude-haiku-4-5')).thinking, undefined)
+  for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']) {
+    const body = await sent(model)
+    assert.deepEqual([body.thinking.type, body.output_config], ['adaptive', { effort: 'low' }], model)
+    assert.ok(body.max_tokens > 4000, 'its thinking has room beside the 300 of the answer')
+  }
+})
+
+test('at its two highest levels a reply has room for the thinking too, and a spending cap does not hold all of it', async () => {
+  const price = { input: 4, output: 20, source: 'seed' } as const
+  for (const reasoning of ['xhigh', 'max'] as const) {
+    const req = request({ reasoning })
+    assert.equal((await ask(req)).sent[0]!.body.max_tokens, 64_000)
+    assert.ok(maxCost('anthropic', req, price) < (40_000 * price.output) / 1e6)
+  }
+  assert.equal((await ask(request({ reasoning: 'max', maxOutput: 32_000 }))).sent[0]!.body.max_tokens, 32_000, 'never more than the model can write')
+  assert.equal((await ask(request({ reasoning: 'high' }))).sent[0]!.body.max_tokens, 16_000)
+})
+
+test('Claude’s own list says how much a model reads, writes and thinks; what it leaves out comes from Faro’s table', async () => {
+  const yes = { supported: true }, no = { supported: false }
+  const effort = (...levels: string[]) => ({ ...yes, ...Object.fromEntries(['low', 'medium', 'high', 'xhigh', 'max'].map((l) => [l, levels.includes(l) ? yes : no])) })
+  list = [
+    { id: 'claude-opus-9', display_name: 'Claude Opus 9', max_input_tokens: 2_000_000, max_tokens: 256_000, capabilities: { image_input: yes, thinking: { ...yes, types: { enabled: no, adaptive: yes } }, effort: effort('low', 'high', 'max') } },
+    { id: 'claude-sonnet-5', max_input_tokens: 1_000_000, max_tokens: 128_000, capabilities: { image_input: yes, thinking: { ...yes, types: { enabled: no, adaptive: yes } }, effort: effort('low', 'medium', 'high', 'xhigh', 'max') } },
+    { id: 'claude-haiku-4-5-20251001', max_input_tokens: 200_000, max_tokens: 64_000, capabilities: { image_input: yes, thinking: { ...yes, types: { enabled: yes, adaptive: no } }, effort: no } },
+    { id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6' },
+  ]
+  const [opus9, sonnet, haiku, bare] = await anthropic.models(cfg)
+  assert.deepEqual([opus9!.label, opus9!.context, opus9!.maxOutput, opus9!.reasoningLevels], ['Claude Opus 9', 2_000_000, 256_000, ['low', 'high', 'max']])
+  assert.deepEqual(sonnet!.reasoningLevels, ['off', 'low', 'medium', 'high', 'xhigh', 'max'])
+  assert.deepEqual([haiku!.maxOutput, haiku!.reasoningLevels], [64_000, undefined], 'this one is given a budget, not an effort')
+  assert.deepEqual(supportedEfforts('anthropic', haiku!.id, haiku), ['off', 'low', 'high', 'max'])
+  assert.deepEqual([bare!.vision, bare!.context, bare!.reasoningLevels], [true, undefined, undefined])
+})
+
+test('what the list says is what a call is made with', async () => {
+  const yes = { supported: true }
+  list = [{ id: 'claude-haiku-9', max_input_tokens: 500_000, max_tokens: 32_000, capabilities: { thinking: { ...yes, types: { adaptive: yes } }, effort: { ...yes, low: yes, high: yes, xhigh: yes } } }]
+  const dir = mkdtempSync(join(tmpdir(), 'faro-claude-'))
+  const db = new Db(dir)
+  try {
+    const providers = new ProviderService(db, createSecretStore(dir))
+    await providers.configure('anthropic', { apiKey: 'k', baseUrl: cfg.baseUrl, enabled: true })
+    const from = seen.length
+    for (const reasoning of ['xhigh', 'max', 'medium'] as const) for await (const _ev of providers.get('anthropic').chat(request({ model: 'claude-haiku-9', reasoning }), await providers.config('anthropic')));
+    assert.deepEqual(seen.slice(from).map(({ body }) => [body.output_config.effort, body.max_tokens]), [['xhigh', 32_000], ['xhigh', 32_000], ['low', 16_000]])
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

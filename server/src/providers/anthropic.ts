@@ -1,6 +1,7 @@
 import { getJson, postWithRetry, readSSE, errorMessage } from './http.ts'
-import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, busyInStream, type ChatMessage, type ChatRequest, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, busyInStream, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { noteProviderResponse } from '../services/model-usage-state.ts'
+import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.ts'
 
 /*
  * Native Anthropic Messages API. Prompt caching is explicit here: Faro places cache_control breakpoints on the
@@ -63,6 +64,16 @@ function toWire(messages: ChatMessage[], thinking = true): any[] {
   return out
 }
 
+/**
+ * The most a reply may take, its thinking included: this API makes a limit compulsory. At its two highest levels Claude
+ * thinks far past an ordinary reply, and running into the limit would leave the answer cut or empty.
+ */
+export function replyTokens(req: Pick<ChatRequest, 'model' | 'reasoning' | 'maxTokens' | 'maxOutput'>): number {
+  const deep = (req.reasoning === 'xhigh' || req.reasoning === 'max') && claudeThinking(req.model) !== 'budget'
+  const least = req.reasoning === 'off' ? 0 : deep ? 64_000 : (BUDGET[req.reasoning] ?? 8000) + 4096
+  return Math.min(Math.max(req.maxTokens ?? 16_000, least), req.maxOutput ?? Infinity)
+}
+
 export interface AnthropicChatOpts {
   /** Override messages endpoint URL (defaults to `${cfg.baseUrl}/v1/messages`). */
   endpoint?: string
@@ -73,12 +84,12 @@ export interface AnthropicChatOpts {
 }
 
 export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; baseUrl: string }, opts: AnthropicChatOpts = {}): AsyncGenerator<StreamEvent> {
-  const budget = req.reasoning === 'off' ? 0 : (BUDGET[req.reasoning] ?? 8000)
+  const thinks = req.reasoning !== 'off'
   const payload: Record<string, any> = {
     model: req.model,
     system: [{ type: 'text', text: req.system, cache_control: EPHEMERAL }],
-    messages: toWire(req.messages),
-    max_tokens: Math.max(req.maxTokens ?? 16_000, budget + 4096),
+    messages: toWire(req.messages, thinks),
+    max_tokens: replyTokens(req),
     stream: true,
   }
   // `req.toolChoice` is not sent here: on this API a different tool_choice invalidates the cached messages, so the
@@ -95,10 +106,15 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   const providerId = opts.providerId ?? 'anthropic'
   const headers: Record<string, string> = opts.headers ?? { 'content-type': 'application/json', 'x-api-key': cfg.apiKey ?? '', 'anthropic-version': '2023-06-01' }
 
-  const adaptive = /claude-(opus|sonnet|haiku|fable|mythos)-5|claude-(opus|sonnet)-4-[6-9]/.test(req.model)
-  if (adaptive && budget) {
+  const budgeted = claudeThinking(req.model) === 'budget'
+  if (budgeted) {
+    if (thinks) payload.thinking = { type: 'enabled', budget_tokens: BUDGET[req.reasoning] ?? 8000 }
+  } else if (!thinks) {
+    // Said outright: left out, the ones that can go without thinking think all the same. Sonnet 5.5 has its own word for it.
+    payload.thinking = { type: /sonnet-5-5/.test(req.model) ? 'between_tools' : 'disabled' }
+  } else {
     payload.thinking = { type: 'adaptive' }
-    payload.output_config = { effort: req.reasoning === 'max' && !/opus|fable|mythos/.test(req.model) ? 'high' : req.reasoning }
+    payload.output_config = { effort: req.reasoning }
     // The newest models take back what they thought only while everything before it stands as it was, and a chat's past
     // changes: it is summed up, old window readings are cut. What no longer fits is dropped instead of refused. Asked
     // only of Anthropic itself: a gateway may not know the option.
@@ -106,7 +122,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
       payload.thinking.block_binding = { prefix_mismatch_behavior: 'drop_block' }
       headers['anthropic-beta'] = 'thinking-binding-controls-2026-08-01'
     }
-  } else if (budget) payload.thinking = { type: 'enabled', budget_tokens: budget }
+  }
 
   const send = () => postWithRetry(
     endpoint,
@@ -123,10 +139,11 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   try {
     res = await send()
   } catch (e) {
-    // What it refused is the thinking it was sent back, or how it was asked to treat it. Without either the chat goes on.
+    // What it refused is the thinking it was sent back, or how it was asked to think. The plainest request there is goes on.
     if (!(e instanceof ProviderError) || e.status !== 400 || !/thinking/i.test(e.message)) throw e
-    payload.messages = toWire(req.messages, false)
-    payload.thinking = adaptive ? { type: 'adaptive' } : undefined
+    if (!thinks) req = { ...req, reasoning: 'low' }
+    Object.assign(payload, { messages: toWire(req.messages, false), max_tokens: replyTokens(req) },
+      budgeted ? { thinking: undefined } : { thinking: { type: 'adaptive' }, output_config: { effort: req.reasoning } })
     delete headers['anthropic-beta']
     res = await send()
   }
@@ -268,6 +285,20 @@ export const anthropic: Provider = {
       'x-api-key': cfg.apiKey ?? '',
       'anthropic-version': '2023-06-01',
     })
-    return (body.data ?? []).map((m: any) => ({ id: m.id, label: m.display_name ?? m.id, vision: true, tools: true, reasoning: true }))
+    return (body.data ?? []).map((m: any): ModelInfo => {
+      const can = m.capabilities
+      // An effort is what the models that decide by themselves go by. The list does not say which can go without thinking.
+      const efforts = can?.thinking?.types?.adaptive?.supported ? REASONING_LEVELS.filter((level) => can.effort?.[level]?.supported) : []
+      return {
+        id: m.id,
+        label: m.display_name ?? m.id,
+        vision: can?.image_input?.supported ?? true,
+        tools: true,
+        reasoning: true,
+        ...(isTokenCount(m.max_input_tokens) ? { context: m.max_input_tokens } : {}),
+        ...(isTokenCount(m.max_tokens) ? { maxOutput: m.max_tokens } : {}),
+        ...(efforts.length ? { reasoningLevels: claudeThinking(m.id) === 'optional' ? ['off', ...efforts] : efforts } : {}),
+      }
+    })
   },
 }
