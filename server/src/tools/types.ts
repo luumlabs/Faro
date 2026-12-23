@@ -151,6 +151,8 @@ export interface ToolResult {
   attachments?: ImagePart[]
   /** A validated chart board or slide deck drawn in the chat (stored in the tool message's meta.visual). */
   visual?: VisualPayload
+  /** Its light was left on something of her screen: that can be the whole answer, as a chart can. */
+  pointed?: true
   /**
    * Pictures of what the agent has in front of it (its browser's page, an app's window) that `visual` keeps for her
    * (stored in meta.captures): when a turn saw a key on that page they leave with the screenshots it took.

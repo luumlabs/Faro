@@ -51,6 +51,22 @@ test('what it has just put before her can be the whole answer', async (t) => {
   assert.ok(!turns().some((r) => NO_WORDS.test(sent(r))))
 })
 
+test('only what the last step showed answers for it: something else was done after the table', async (t) => {
+  const f = await boot(t)
+  const id = f.chat('Precios', [])
+  let n = 0
+  model.reply = (req) => {
+    if (!String(req.cacheKey ?? '').startsWith('agent:')) return 'Vale.'
+    n++
+    if (n === 1) return { calls: [{ name: 'show_table', args: { title: 'Precios', columns: ['Tienda', 'Precio'], rows: [['Una', '12 €'], ['Otra', '14 €']] } }] }
+    if (n === 2) return { calls: [{ name: 'memory_search', args: { query: 'tiendas' } }] }
+    return n === 3 ? '' : 'De esas tiendas no tengo nada apuntado.'
+  }
+  await f.say(id, 'Hazme una tabla de los precios y mira qué sabes de esas tiendas')
+  assert.deepEqual(read(f, id), ['De esas tiendas no tengo nada apuntado.'])
+  assert.equal(turns().length, 4)
+})
+
 test('work of its own that has nothing to say stays silent', async (t) => {
   const f = await boot(t)
   const id = f.chat('Por dentro', [])

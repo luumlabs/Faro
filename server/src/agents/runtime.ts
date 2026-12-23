@@ -2137,7 +2137,7 @@ export class Runtime {
     let continuations = 0
     let respelled = 0
     let askedForWords = false
-    // What the last step put before her (a chart, a picture), which can be the whole answer.
+    // The last step put something before her (a chart, a picture, its light on a control), which can be the whole answer.
     let inSight = false
     // A step asked to end the turn (ToolResult.endTurn): the next reply goes without tools and closes it.
     let ending = opts.endTurn === true
@@ -2974,6 +2974,7 @@ export class Runtime {
         // then count one rejected attempt only if it showed nothing. An unrelated tool does not spend a retry.
         let visualRejected = false
         let visualShown = false
+        inSight = false
         let suppressedSearches = 0
         panel?.answered()
         // Live steering: a message of hers that is waiting is read at the next step; a call with a side effect
@@ -3005,6 +3006,7 @@ export class Runtime {
           if (ctx.watchOnce && (r.outcome || r.effect === 'unknown' || stepDidNotRun(r))) markWatchPartial()
           if (visual && r.next === 'fix_request') visualRejected = true
           if (r.visual) visualShown = true
+          if (r.visual || r.pointed || r.attachments?.length) inSight = true
           receipts.record(call.name, r, comparable.has(call) && !bankCarried(app.db, conversationId))
           const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
           // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
@@ -3047,7 +3049,6 @@ export class Runtime {
         if (suppressedSearches === message.toolCalls.length && !newerInputWaits()) ending = true
         // A step that waited was a pause, and the rhythm's clock counts it as one (agents/work-rhythm.ts).
         waited = message.toolCalls.some((c) => c.name === 'wait')
-        inSight = visualShown
         if (visualShown) rejectedVisualSteps = 0
         else if (visualRejected && ++rejectedVisualSteps === VISUAL_RETRY_LIMIT) {
           app.conversations.add(conversationId, { role: 'user', content: VISUAL_TEXT_REPLY, source: 'continue', hidden: true, meta: { turnOf } })

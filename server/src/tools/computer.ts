@@ -3540,7 +3540,7 @@ export function panelTools(available: Tool[], o: PanelOptions): Tool[] {
       if (!spot) throw new ToolError('Di qué señalar: su número [N], o x e y de una captura.')
       const shown = await o.light(spot, 'show', a.sigue ? { name: target.told.controls.get(a.element ?? -1) ?? '', human: ctx.humanMessageId ?? ctx.workMessageId } : undefined)
       if (!shown) throw new ToolError('No se ve en la pantalla: puede estar tapado, fuera de la vista o en otra ventana, o ser ya otra cosa. Desplaza hasta él o vuelve a leer.')
-      return { content: a.sigue ? 'Señalado. Termina aquí tu respuesta: seguirás cuando lo pulse.' : 'Señalado.' }
+      return { content: a.sigue ? 'Señalado. Termina aquí tu respuesta: seguirás cuando lo pulse.' : 'Señalado.', pointed: true }
     },
   })
   /** A step holds the ones after it in the same answer until it is done as it was meant: she may be asked first, or it may be refused. */
