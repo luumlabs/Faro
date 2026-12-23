@@ -49,20 +49,15 @@ export const CONTEXT_FRESH_MS = 10 * 60_000
 /** She is looking at that conversation (or, for a notice about a whole agent, that agent's chat). */
 export function lookingAt(ctx: PageContext | undefined, n: Pick<Notice, 'agentId' | 'conversationId' | 'kind'>, now = Date.now()): boolean {
   if (!ctx || !ctx.visible || now - ctx.at > CONTEXT_FRESH_MS || !n.agentId) return false
-  if (n.kind === 'test' || n.kind === 'brief' || n.kind === 'digest' || n.kind === 'connector') return false
+  if (n.kind === 'brief' || n.kind === 'digest' || n.kind === 'connector') return false
   if (n.conversationId && ctx.chats.includes(n.conversationId)) return true
   return ctx.view.kind === 'agent' && ctx.view.id === n.agentId && (!n.conversationId || ctx.chats.length === 0)
 }
 
-/**
- * system: a macOS notification · page: Faro's window is in front and its page shows its own banner · none.
- * The test notice is always a real notification (that is what Ajustes' «Probar aviso» is for).
- */
+/** system: a macOS notification · page: Faro's window is in front and its page shows its own banner · none. */
 export type Decision = 'system' | 'page' | 'none'
 export function decide(n: Pick<Notice, 'alert' | 'read' | 'seen' | 'kind' | 'agentId' | 'conversationId'>, w: { focused: boolean; visible: boolean; pageReady: boolean; context?: PageContext }, now = Date.now()): Decision {
-  if (!n.alert || n.read) return 'none'
-  if (n.kind === 'test') return 'system'
-  if (n.seen) return 'none'
+  if (!n.alert || n.read || n.seen) return 'none'
   if (w.focused && w.pageReady) return 'page'
   if (w.visible && w.pageReady && lookingAt(w.context, n, now)) return 'none'
   return 'system'

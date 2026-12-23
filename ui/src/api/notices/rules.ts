@@ -16,7 +16,7 @@ import { readTap, readTarget, targetOf, type SettingsLevel, type Tap, type Targe
 
 // ── What arrives ─────────────────────────────────────────────────────────────────────────────────────────
 
-export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'test' | 'ask' | 'digest'
+export type NoticeKind = 'notice' | 'brief' | 'reply' | 'connector' | 'ask' | 'digest'
 
 /** A question's buttons on its notice (`kind: 'ask'`); the server adds «Más tarde» (`id: 'later'`) last. */
 export interface NoticeAsk {
@@ -54,7 +54,7 @@ export interface Notice {
 
 const ID = /^[\w:.-]{1,100}$/
 const id = (v: unknown): string | undefined => (typeof v === 'string' && ID.test(v) ? v : undefined)
-const KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'test', 'ask', 'digest']
+const KINDS: readonly NoticeKind[] = ['notice', 'brief', 'reply', 'connector', 'ask', 'digest']
 
 /** What the server sends for a notice (the `notification` event, `/api/today`, the summary), or null. */
 export function readNotice(raw: any): Notice | null {

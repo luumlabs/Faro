@@ -285,9 +285,6 @@ test('after a restart: what rang meanwhile shows once; with the window in front 
   app.notifications.send({ agentId: agent.id, title: 'Con la ventana delante', body: 'b' })
   await new Promise((r) => setTimeout(r, 300))
   assert.equal(FakeNotification.shown.length, 1)
-  // «Probar aviso» always shows the real thing.
-  app.notifications.send({ agentId: null, kind: 'test', urgency: 'normal', title: 'Aviso de prueba', body: 'b' })
-  await waitFor(() => FakeNotification.shown.length === 2)
   second.stop()
 })
 

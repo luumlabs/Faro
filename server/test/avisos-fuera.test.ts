@@ -190,7 +190,7 @@ test('the app behind claims first: the background refresh skips it; the Mac clai
   cleanup()
 })
 
-test('at the Mac the iPhone stays quiet; the test notice still goes everywhere; an iPhone in front gets its banner only', async () => {
+test('at the Mac the iPhone stays quiet; an iPhone in front gets its banner only', async () => {
   const { app, agent, call, phone, cleanup } = await setup()
   const p = await phone()
   const reg = await p.as('POST', '/api/push/register', {})
@@ -198,8 +198,7 @@ test('at the Mac the iPhone stays quiet; the test notice still goes everywhere; 
   assert.equal((await p.as('PUT', '/api/push/mac', { active: true })).status, 403, 'only the Mac says whether she is at the Mac')
   await call('PUT', '/api/push/mac', { token: ADMIN, body: { active: true } })
   const atMac = notice(app, agent.id)
-  const test = app.notifications.send({ agentId: null, kind: 'test', urgency: 'normal', title: 'Aviso de prueba', body: 'b' })
-  assert.deepEqual((await fetch()).json.notices.map((x: any) => x.id), [test.id])
+  assert.deepEqual((await fetch()).json.notices, [])
   assert.deepEqual((await p.as('POST', '/api/push/claim', { ids: [atMac.id] })).json.ids, [], 'went to the Mac')
   // Faro's Mac notices are off: then she is not «reachable at the Mac».
   app.db.setSetting('notifications.devices', { mac: { permission: 'denied' } })

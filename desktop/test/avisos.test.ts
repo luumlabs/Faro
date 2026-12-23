@@ -26,7 +26,6 @@ test('a notice becomes a macOS notification unless the page shows it or she is r
   assert.equal(decide(notice({ alert: false }), hidden), 'none', 'what did not ring (resumen, quiet hours) never does here')
   assert.equal(decide(notice({ read: true }), hidden), 'none')
   assert.equal(decide(notice({ seen: true }), hidden), 'none', 'seen on the iPhone already')
-  assert.equal(decide(notice({ kind: 'test' }), { focused: true, visible: true, pageReady: true }), 'system', '«Probar aviso» shows the real thing')
   assert.equal(lookingAt(ctx({ chats: [] }), notice()), true, 'the agent chat on screen, no conversation reported')
   assert.equal(lookingAt(ctx(), notice({ kind: 'digest' })), false)
 })

@@ -35,7 +35,7 @@ const TXT = {
  *   - the last day of the base in the private network: from then on her phone cannot reach it;
  *   - what the iPhone schedules as local notifications for times known in advance (the morning brief, a
  *     reminder), so they arrive with the app closed, since Faro has no push relay;
- *   - which device allows notices (each app reports its own permission), and the test notice.
+ *   - which device allows notices (each app reports its own permission).
  */
 
 /** A run longer than this, started by the person's own message, ends with a notice wherever she is: she may have looked away. */

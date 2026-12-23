@@ -27,7 +27,7 @@ import { targetOf, type Tap } from '../../../shared/notice-target.ts'
  *
  *   - She is at the Mac (unlocked, in use in the last two minutes, Faro allowed to notify there): the Mac shows it,
  *     the iPhone does not (it waits in the app). Otherwise every device may: the Mac's Notification Center keeps it
- *     and the iPhone gets it on the lock screen. The test notice goes everywhere.
+ *     and the iPhone gets it on the lock screen.
  *   - She was not at the screen she seemed to be at (review()): what rang there and nobody saw goes to her phone then.
  *   - An iPhone in front gets it live (its banner); behind, the first path to claim it shows it: the app's few
  *     seconds of background, the background refresh (BGAppRefreshTask, best effort, iOS decides when), or a push.
@@ -756,7 +756,7 @@ export class PushService {
     // The real notice of a reminder whose stand-in this phone keeps scheduled: the stand-in leaves (a silent push),
     // and a stand-in that already rang is not rung over again.
     this.replacedStandIns(p.id, standIns.map((s) => s.id))
-    if (n?.kind !== 'test' && this.atMac()) return void this.mark(p.id, item.id, 'elsewhere')
+    if (this.atMac()) return void this.mark(p.id, item.id, 'elsewhere')
     // Provisional only for a phone whose app confirms (CONFIRMING): one that never will keeps Apple's 200 as shown.
     const via = this.app.db.setting<Record<string, string>>(CONFIRMING, {})[p.id] ? 'apns' : 'push'
     if (p.push?.apns_token && this.pushOn() && this.mark(p.id, item.id, via)) this.spawn(this.sendAlert(p.id, standIns.some((s) => s.rang) ? { ...item, level: 'passive' } : item, standIns.map((s) => s.id)))
