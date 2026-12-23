@@ -6,6 +6,7 @@ export default {
   linea: '“{what}”, {when}.',
   lineaSinDecir: 'It was {when}.',
   gastado: 'I have already spent what I have each day for looking at things on my own.',
+  sinHerramientas: 'With the model I use now I can’t look at anything: choose another in Settings › AI model.',
   manana: 'I’ll look tomorrow.',
   sigo: 'I’ll keep trying.',
   vuelvo: 'I’ll look again {when}.',

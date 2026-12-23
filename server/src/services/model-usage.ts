@@ -150,7 +150,7 @@ export async function getModelUsage(app: App, opts: { agentId?: string; refresh?
   const model = agent?.model ?? fallback?.model ?? ''
   const provider = providerId ? providerById(providerId) : undefined
   const providerLabel = provider?.label ?? (providerId || '—')
-  const modelLabel = (providerId && model ? app.providers.cachedModelLabel(providerId, model) : undefined) ?? (model || '—')
+  const modelLabel = (providerId && model ? app.providers.known(providerId, model)?.label : undefined) ?? (model || '—')
 
   const mode = usageMode(providerId, model)
 

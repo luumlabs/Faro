@@ -564,11 +564,12 @@ test('a model of hers: how much it thinks is what its own program says, and the 
   // Nothing was paid for: there is no money on the page.
   assert.ok(!words(c.host).includes(text('ajustes.gasto')))
 
-  // One that knows nothing of tools and reads little says it, with what would mend it.
+  // One that knows nothing of tools and reads little says it, with what would mend it, and in the lists before it is chosen.
   mac.lists.local = [{ id: CASA, localEngine: 'llamacpp', tools: false, context: 4096 }]
   mac.tell({ type: 'providers.updated' })
   await settle(60)
   assert.deepEqual(lacks(), [text('ajustes.modeloSinHerramientas'), text('ajustes.modeloPocoSitioAlAbrir')])
+  for (const row of [page.models().find((m) => /Ejemplo 7B/.test(words(m))), c.host.querySelectorAll('.aj-model').find((m) => /Ejemplo 7B/.test(words(m)))]) assert.ok(words(row!).includes(text('ajustes.soloConversa')))
 })
 
 test('the composer is the only model picker, returns focus and links to connection settings', async (t) => {

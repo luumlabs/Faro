@@ -8,7 +8,7 @@ import { lockScreenText, nextRun, type DigestItem, type Notification, type Task 
 import { createAsk, expireAsks, listAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, type WakeCapture } from './attention.ts'
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
-import { heldBack, meansOf, savesBattery } from './means.ts'
+import { canLook, heldBack, meansOf, readyToLook, savesBattery } from './means.ts'
 import { reviewSchedule, dayOf, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { lookAtMail, mailFound, mailNote, mailRead, readsMail } from './mail-pulse.ts'
 import { GLANCE_RULE, glanceText, judge, lookForNews, newsDue, newsNotes, newsRead, overdue, postpone, readGlance, unjudged, waiting, type News } from './glance.ts'
@@ -969,8 +969,7 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
       }
     })
   }
-  void app.providers
-    .config(agent.provider)
+  void readyToLook(app, agent)
     // She removed it while the provider was being configured: no pass starts for a check that is gone.
     .then((): BackgroundResult | Promise<BackgroundResult> =>
       app.db.get('SELECT 1 FROM checks WHERE id = ?', r.id) ? backgroundRun(app, { agentId: r.agent_id, text: prompt, tainted: !!r.tainted, kind: 'check', folderId: folder?.id, checkIds: [r.id], ...(wantsFirstAlert ? { changeAlertId: r.id } : {}), written, promised: !r.private, hers: !r.private && !!parseCheckSource(r.source)?.asked }) : { status: 'skipped', text: '' },
@@ -979,7 +978,7 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
       finish,
       (e) => {
         withoutModel(app, r.agent_id, e)
-        finish({ status: 'failed', text: 'sin modelo' })
+        finish({ status: 'failed', text: e?.status === 409 ? e.message : 'sin modelo' })
       },
     )
     .finally(() => bus.publish({ type: 'check.updated', agentId: r.agent_id }))
@@ -1266,7 +1265,7 @@ const toFold = (app: App, agentId: string, at: Date) =>
  * look it started, which ends as its pass does, or quiet when the glance was enough.
  */
 export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Promise<BackgroundResult> } | null> {
-  const ready = () => !wakeBriefInFlight.has(app) && !app.runtime.isPaused() && proactivityMode(app.db) !== 'off' && vigiaConfig(app.db).enabled
+  const ready = () => !wakeBriefInFlight.has(app) && !app.runtime.isPaused() && proactivityMode(app.db) !== 'off' && vigiaConfig(app.db).enabled && canLook(app, app.agents.main())
   if (vigiaInFlight.has(app) || !ready() || !isUp(app.db, at)) return null
   const { due, retryAt, lastPass } = reviewSchedule(app.db, at)
   // Give her time to finish setup. Planning a first pass is not a successful review.
@@ -1293,7 +1292,7 @@ export async function maybeVigia(app: App, at = new Date()): Promise<{ run: Prom
     const between = review ? undefined : await lookForNews(app, at, false)
     if (between && ((!unjudged(between).length && !overdue(between)) || held())) return null
     try {
-      await app.providers.config(main.provider)
+      await readyToLook(app, main)
     } catch (e) {
       withoutModel(app, main.id, e)
       // Do not repeat a failed provider lookup every 20 seconds.
@@ -1679,7 +1678,8 @@ async function deliverWake(app: App, at: Date, day: string, before: string): Pro
   let brief = retrying ? retry.brief ?? null : null
   // One under way is today's (a restart cut it between two rounds and it goes on: agents/runtime.ts recover), not one
   // to run again from the start.
-  if (!retrying && task?.enabled && briefMode(app.db) === 'wake' && !ranOn(task, at) && app.runningSince(task.id) === undefined) {
+  // Her summary is all looking: with a model that cannot, the digest goes without it.
+  if (!retrying && task?.enabled && briefMode(app.db) === 'wake' && !ranOn(task, at) && app.runningSince(task.id) === undefined && canLook(app, app.agents.main())) {
     const ran = await runWakeBrief(app, task, at)
     // A quit cut it (an update relaunch, most often): the wake stays owed, brief and digest, for the next start.
     if (app.runtime.isClosing()) return null

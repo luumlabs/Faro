@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { selectLocalModel, setEffort, thinkWith } from '../ajustes/acts.ts'
-import { infoOf, isOn, modelChoices, PREFERRED, sentence, thinkingTrouble, type ModelInfo } from '../ajustes/logic.ts'
+import { infoOf, isOn, knownRows, modelChoices, modelNote, sentence, thinkingTrouble, type ModelInfo } from '../ajustes/logic.ts'
 import { cutOff, useLink } from '../api/link.ts'
 import { mobileLayout, mobileOS, platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
@@ -260,7 +260,7 @@ function Models({ place, list, current, disabled, onChoose }: { place: ThinkPlac
               <span>{m.label && m.label !== m.id ? m.label : m.id}</span>
               {m.detail ? <small>{m.detail}</small> : null}
             </span>
-            {m.id === PREFERRED[place.provider] && m.id !== current ? <small className="think-model-note">{t('ajustes.recomendado')}</small> : null}
+            {modelNote(place.provider, m, current) ? <small className="think-model-note">{modelNote(place.provider, m, current)}</small> : null}
             <span className="think-dot" aria-hidden="true" />
           </button>
         ))}
@@ -369,7 +369,7 @@ function ThinkSheet({ from, act, onClose }: { from: HTMLElement | null; act: Cha
   // The list of whoever serves the one in use says how much it can think; the open place's is what she chooses from.
   const mineList = useRead<ModelInfo[]>(mine ? modelsOf(mine.provider) : null)
   const otherList = useRead<ModelInfo[]>(place && !place.local && place.key !== mine?.key ? modelsOf(place.provider) : null)
-  const placeList = place?.local ? { data: place.models, failed: '', reload: () => {} } : place?.key === mine?.key ? mineList : otherList
+  const placeList = place?.local ? { data: knownRows(place.models ?? [], place.inUse ? mineList.data : undefined), failed: '', reload: () => {} } : place?.key === mine?.key ? mineList : otherList
 
   const info = infoOf(mineList.data, main?.model)
   const face = thinkFace(main, providers, info)

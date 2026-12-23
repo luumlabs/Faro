@@ -7,7 +7,7 @@ import { withHers } from '../agents/relief.ts'
 import { contextBudget, fixedTokens, forWindow, historyTokens } from '../agents/window.ts'
 import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
 import type { ChatRequest, ModelInfo, ProviderConfig, ReasoningLevel } from '../providers/types.ts'
-import type { AtHand } from '../tools/at-hand.ts'
+import { atHand, howAtHand, type AtHand } from '../tools/at-hand.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
 import { toolsFor } from '../tools/registry.ts'
 import { specs } from '../tools/types.ts'
@@ -45,12 +45,12 @@ interface Reading {
 export async function beginning(app: App, { agent, info, conversationId, hand, reasoning, signal }: Omit<Reading, 'cfg'>): Promise<ChatRequest | undefined> {
   const chat = app.conversations.find(conversationId)
   const vision = info?.vision ?? false
-  const tools = hand.tools(toolsFor(app, agent), vision)
+  const tools = atHand(hand, toolsFor(app, agent), info)
   const bank = bankCarried(app.db, conversationId)
   const frozen = chat
     ? freezeMemory(app, chat, agent, tools, app.conversations.lastActivity(conversationId), true)
     : { text: memorySection(app, agent, { bank }).text, skills: skillsSection(app, agent, tools, bank) }
-  const system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: hand.how })
+  const system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: howAtHand(hand, info) })
   const toolSpecs = specs(tools, app.host)
   const weight = app.runtime.weighs(agent)
   const budget = contextBudget(app, info, fixedTokens(system, toolSpecs) * weight)

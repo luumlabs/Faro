@@ -44,7 +44,7 @@ import { meansOf } from '../services/means.ts'
 import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
 import { PassHand } from '../services/pass-tools.ts'
 import { askToLook } from '../services/setting-asks.ts'
-import type { AtHand } from '../tools/at-hand.ts'
+import { atHand, howAtHand, type AtHand } from '../tools/at-hand.ts'
 import { ChatHand } from './chat-hand.ts'
 import {
   contextBudget, contextTooLong, fixedTokens, FITS_SHARE, FOLDS_TO_FIT, forWindow, historyTokens, namesPicture, refusedAsTooBig, refusedPictures, storedTokens,
@@ -1874,8 +1874,8 @@ export class Runtime {
     let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
     app.mcp.retryNow()
-    const reach = () => hand.tools(toolsFor(app, agent), vision)
-    const reachNow = () => `${app.mcp.signature()}|${hand.reach}`
+    const reach = () => atHand(hand, toolsFor(app, agent), info)
+    const reachNow = () => `${app.mcp.signature()}|${info?.tools === false ? 'none' : hand.reach}`
     let tools = reach()
     let toolSpecs = specs(tools, app.host)
     let connectors = reachNow()
@@ -1884,7 +1884,7 @@ export class Runtime {
     let frozen = freezeMemory(app, conversation, agent, tools, lastActive)
     /** What of her bank data the system prompt was built for: when the chat takes in more during the turn, it is built again. */
     let promptBank = bankCarried(app.db, conversationId)
-    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: hand.how })
+    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: howAtHand(hand, info) })
     let system = prompt(promptBank)
     // Her mode and rules as this prompt says them: a change in Ajustes during a long turn rebuilds it at the next step
     // (the gate applies it at once anyway; this keeps what the agent reads true).
@@ -1994,6 +1994,7 @@ export class Runtime {
       corrections: frozen.corrections,
       pendingApprovals: app.approvals.pendingCount(),
       heldBack: heldBackLine(held),
+      blind: !!opts.background && info?.tools === false,
       skillsNote: frozen.skillsNote,
       // Who else of its own is at work right now: two runs of one job once drove the same browser without knowing of
       // each other. A chat with her already has its routines under way among what is its own (ownWork above).

@@ -96,7 +96,7 @@ test('the local provider lists the model once, with its card, and finds it by ei
     assert.equal(chosenBefore?.id, SHORT)
     assert.equal(chosenBefore?.vision, true)
     assert.deepEqual(chosenBefore?.reasoningLevels, ['off', 'low', 'high', 'xhigh'])
-    assert.equal(app.providers.cachedModelLabel('local', FULL), 'Qwen4 35B A3B')
+    assert.equal(app.providers.known('local', FULL)?.label, 'Qwen4 35B A3B')
   } finally {
     s.close()
     await app.stop()

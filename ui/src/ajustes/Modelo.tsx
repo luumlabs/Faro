@@ -20,12 +20,13 @@ import {
   modelChoices,
   listedName,
   localModelRows,
+  knownRows,
   modelLacks,
+  modelNote,
   nothingSpent,
   nowThinking,
   otherCaps,
   parseCap,
-  PREFERRED,
   providerState,
   sentence,
   signInKind,
@@ -238,7 +239,7 @@ function Models({ provider, label, list, current, onChoose }: {
               <span>{m.label && m.label !== m.id ? m.label : m.id}</span>
               {m.detail ? <small className="aj-model-detail">{m.detail}</small> : null}
             </span>
-            {m.id === PREFERRED[provider] && m.id !== current ? <small>{t('ajustes.recomendado')}</small> : null}
+            {modelNote(provider, m, current) ? <small>{modelNote(provider, m, current)}</small> : null}
             <span className="aj-dot aj-model-state" aria-hidden="true" />
           </button>
         ))}
@@ -550,7 +551,7 @@ export function Modelo() {
                   </span>
                   <small className={activeServer === s.id ? 'aj-state on lit' : 'aj-state'}>{activeServer === s.id ? t('ajustes.enUso') : t('ajustes.nModelos', { n: s.models.length })}</small>
                 </div>
-                <Models provider="local" label={s.label} list={localModelRows(s.models)}
+                <Models provider="local" label={s.label} list={knownRows(localModelRows(s.models), activeServer === s.id ? inUse.data : undefined)}
                   current={activeServer === s.id ? listedName(s, main?.model) : undefined} onChoose={(model) => selectLocalModel(s.id, model).finally(local.reload)} />
               </div>
             ))

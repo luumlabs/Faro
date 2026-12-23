@@ -2,8 +2,8 @@ import type { App } from '../app.ts'
 import { say } from '../i18n/index.ts'
 import { momentWords, sha256 } from '../util.ts'
 import { visibleTaskTitle } from './notices.ts'
-import { proactivityMode } from './rhythm.ts'
-import { isUp } from './rhythm.ts'
+import { canLook } from './means.ts'
+import { isUp, proactivityMode } from './rhythm.ts'
 import { CHECK_TRIES, SWITCHED_OFF } from './vigia.ts'
 
 /*
@@ -84,7 +84,7 @@ export function tellPromises(app: App, at = new Date()): void {
       agentId: looks[0]!.agent_id,
       conversationId: looks[0]!.conversation_id,
       title: say(`promises.${now}`),
-      body: [...lines, ...(now === 'spent' ? [say('promises.gastado')] : [])].join('\n'),
+      body: [...lines, ...(now === 'spent' ? [say('promises.gastado')] : canLook(app, app.agents.main()) ? [] : [say('promises.sinHerramientas')])].join('\n'),
     })
     app.notifications.replace([...of.keys()].flatMap((key) => told[key]?.notice ?? []), n.id)
     // Bound to its hour, it will not be done later: that was its last word.

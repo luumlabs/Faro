@@ -6,6 +6,7 @@ export default {
   linea: '«{what}», {when}.',
   lineaSinDecir: 'Era {when}.',
   gastado: 'Ya gasté lo que tengo al día para mirar cosas por mi cuenta.',
+  sinHerramientas: 'Con el modelo que uso ahora no puedo mirar nada: elige otro en Ajustes › Modelo de IA.',
   manana: 'Lo miro mañana.',
   sigo: 'Sigo intentándolo.',
   vuelvo: 'Vuelvo a mirar {when}.',

@@ -27,6 +27,7 @@ import { log, now } from '../util.ts'
  *   - One writer per part. Who writes what:
  *       provider:<id>        every model call                      providers/service.ts (metered)
  *       provider-setup:<id>  an agent's provider is connected      refreshHealth, here
+ *       model-tools          her model uses no tools               refreshHealth, here
  *       connector:<id>       each MCP connector                    services/mcp.ts
  *       mac                  Accessibility and Screen Recording    refreshHealth, here
  *       mac-protection       the protection for the locked screen  services/protected-access.ts (each step it is asked)
@@ -516,6 +517,15 @@ function probeProviders(app: App, board: HealthBoard) {
   for (const id of board.ids()) if (id.startsWith('provider-setup:') && !users.has(id.slice('provider-setup:'.length))) board.forget(id)
 }
 
+/** The model she chose talks and nothing else: said for as long as it is the one in use. */
+async function probeModel(app: App, board: HealthBoard) {
+  const main = app.agents.main()
+  const info = main && (await app.providers.modelInfo(main.provider, main.model))
+  if (info?.tools !== false) return board.forget('model-tools')
+  const params = { model: info.label ?? info.id }
+  board.degraded('model-tools', { label: { key: 'health.partModelTools' }, detail: { key: 'health.modelNoTools', params }, fix: { key: 'health.modelNoToolsFix' } })
+}
+
 function probeConnectors(app: App, board: HealthBoard) {
   // The hub writes each connector's state; here only what no longer exists (or she switched off) leaves the board.
   const live = new Set(app.mcp.servers().filter((s) => s.enabled && (s.transport !== 'stdio' || localSandboxAvailable())).map((s) => `connector:${s.id}`))
@@ -586,7 +596,7 @@ export async function refreshHealth(app: App): Promise<HealthBoard> {
   const board = health(app.db)
   await checkLocalSandbox()
   for (const probe of [probeProviders, probeConnectors, probeSandbox, probePush]) quietly(() => probe(app, board))
-  await probeMac(app, board).catch((e) => log.warn('health board:', e?.message ?? e))
+  for (const probe of [probeModel, probeMac]) await probe(app, board).catch((e) => log.warn('health board:', e?.message ?? e))
   // Search by meaning as it stands now (the embedder the app keeps, chosen again when what it depends on changed): what
   // resolveEmbedder says of it is written as it chooses.
   await app.memoryEmbedder().catch((e) => log.warn('health board:', e?.message ?? e))

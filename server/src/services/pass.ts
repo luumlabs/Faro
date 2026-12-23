@@ -580,8 +580,9 @@ export function backgroundRun(app: PassApp, input: PassInput): Promise<Backgroun
   })
 }
 
-/** A pass that could not even begin: its model has no key, or its sign-in ended. */
+/** A pass that could not even begin: its model has no key, or its sign-in ended. (One that cannot look at anything is told as what it is: services/health.ts.) */
 export function withoutModel(app: Pick<App, 'db' | 'agents'>, agentId: string, error: unknown): void {
+  if ((error as { status?: unknown })?.status === 409) return
   noteBackgroundPass(app.db, 'failed')
   noteModel(app, agentId, error)
 }

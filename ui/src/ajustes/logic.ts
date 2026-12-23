@@ -141,6 +141,14 @@ export function modelLacks(info: ModelInfo | undefined): string[] {
   ]
 }
 
+/** The models a program of hers serves, with what is known of each when it is the one in use. */
+export const knownRows = (rows: ModelInfo[], known: ModelInfo[] | undefined): ModelInfo[] =>
+  known ? rows.map((m) => ({ ...m, tools: infoOf(known, m.id)?.tools })) : rows
+
+/** What stands beside a model in a list: that it can only talk, known before it is chosen, or that it is the one to start with. */
+export const modelNote = (provider: string, m: ModelInfo, current: string | undefined): string =>
+  m.tools === false ? t('ajustes.soloConversa') : m.id === PREFERRED[provider] && m.id !== current ? t('ajustes.recomendado') : ''
+
 // ── Cuánto piensa ──
 
 const EFFORT_WORD: Record<ModelEffort, Key> = {

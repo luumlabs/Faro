@@ -420,9 +420,9 @@ export class ProviderService {
     return old ?? listed
   }
 
-  /** Fast non-blocking label lookup from the in-memory model cache (never triggers a remote fetch). */
-  cachedModelLabel(providerId: string, model: string): string | undefined {
-    return named(this.modelCache.get(providerId)?.models ?? [], model)?.label
+  /** The same without waiting or asking anyone: what its provider last listed, however long ago. */
+  known(providerId: string, model: string): ModelInfo | undefined {
+    return named(this.modelCache.get(providerId)?.models ?? [], model)
   }
 
   /** The first configured provider, used for new agents and background jobs. */

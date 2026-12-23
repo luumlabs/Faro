@@ -1,6 +1,8 @@
 import type { App } from '../app.ts'
+import { say } from '../i18n/index.ts'
 import { providerById } from '../providers/catalog.ts'
 import { isFreeVariant } from '../providers/prices.ts'
+import { UserError } from '../util.ts'
 import { availabilityStatus } from './availability.ts'
 import { usageMode } from './model-usage.ts'
 import { isOnThisComputer } from './side-providers.ts'
@@ -46,6 +48,19 @@ const HERS: Means = { steps: 40, reads: Infinity, reviewHours: 1, whole: true, l
 const COUNTED: Means = { steps: 12, reads: 200_000, reviewHours: 3, whole: false, longest: 14 * DAY, near: 6 * HOUR, watches: 8, thinks: { night: 16, day: 30 } }
 
 export const meansOf = (m: Model): Means => (ownModel(m) ? HERS : COUNTED)
+
+/**
+ * Whether this model can look at anything. One that uses no tools talks and nothing else: by itself it would write down
+ * what it imagines. What nobody knows yet counts as able.
+ */
+export const canLook = (app: Pick<App, 'providers'>, m: Model | undefined): boolean => !!m && app.providers.known(m.provider, m.model)?.tools !== false
+
+/** All that a look needs of its model before it begins: its key or her sign-in, and that it can look. Otherwise it throws, saying which. */
+export async function readyToLook(app: Pick<App, 'providers'>, m: Model): Promise<void> {
+  await app.providers.config(m.provider)
+  await app.providers.modelInfo(m.provider, m.model)
+  if (!canLook(app, m)) throw new UserError(say('vigia.modeloSinHerramientas'), 409)
+}
 
 /** Its model runs on this very computer, and the computer on its battery: only what cannot wait is worth it. */
 export const savesBattery = (app: App, m: Model): boolean =>

@@ -10,7 +10,7 @@ import { agoWords } from '../memory/when.ts'
 import { localNow, log, parseJson } from '../util.ts'
 import { bankCarried } from './bank-context.ts'
 import { horizonDue, lookAtHorizon } from './horizon.ts'
-import { meansOf, ownModel, savesBattery } from './means.ts'
+import { canLook, meansOf, ownModel, readyToLook, savesBattery } from './means.ts'
 import { usageMode } from './model-usage.ts'
 import { passiveUsage } from './model-usage-state.ts'
 import { backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
@@ -181,8 +181,8 @@ const askedFor = new WeakMap<App, Set<string>>()
 /** She asked for it and it has not begun: it goes first, once what Faro is on ends. */
 export const isNext = (app: App, folderId: string): boolean => !!askedFor.get(app)?.has(folderId)
 
-/** Whether it goes round by itself: her proactivity is on «Autónomo» and the vigía is not off. */
-export const goesRound = (app: App): boolean => proactivityMode(app.db) === 'auto' && vigiaConfig(app.db).enabled
+/** Whether it goes round by itself: her proactivity is on «Autónomo», the vigía is not off, and its model can look at things. */
+export const goesRound = (app: App): boolean => proactivityMode(app.db) === 'auto' && vigiaConfig(app.db).enabled && canLook(app, app.agents.main())
 
 /** She wants this looked at now: at once, or as soon as what it is on ends. */
 export function lookNow(app: App, folder: Folder, at = new Date()): ReturnType<typeof roundTick> {
@@ -253,7 +253,7 @@ function went(app: App, work: Promise<BackgroundResult>): Promise<BackgroundResu
 
 async function look(app: App, agent: Agent, s: Subject & { folder: Folder }, at: Date): Promise<BackgroundResult> {
   try {
-    await app.providers.config(agent.provider)
+    await readyToLook(app, agent)
   } catch (e) {
     withoutModel(app, agent.id, e)
     settle(app, s, { status: 'failed', text: '' }, at)

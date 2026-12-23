@@ -3,6 +3,7 @@ import { folderView, noteView, type Folder, type FolderStatus } from '../memory/
 import { matterView, resting, type Matter } from '../memory/matters.ts'
 import { say } from '../i18n/index.ts'
 import { UserError } from '../util.ts'
+import { canLook } from './means.ts'
 import { goesRound, hersAlone, isNext, lookNow, nextLook } from './round.ts'
 import { opensIn } from './today.ts'
 import { deleteCheck, listChecks } from './vigia.ts'
@@ -77,6 +78,7 @@ export function tellNotebook(app: App, ref: string, said: { status?: unknown; se
 export function lookFromNotebook(app: App, ref: string) {
   const { matter, folder } = named(app, ref)
   if (app.runtime.isPaused()) throw new UserError(say('ownWork.enPausa'))
+  if (!canLook(app, app.agents.main())) throw new UserError(say('ownWork.sinHerramientas'))
   if (matter && hersAlone(matter)) throw new UserError(say('ownWork.contigo'))
   void lookNow(app, folder ?? app.folders.begin(matter!))
   return notebook(app, ref)

@@ -1,5 +1,6 @@
 import type { ToolGroup } from '../agents/agents.ts'
 import { say } from '../i18n/index.ts'
+import type { ModelInfo } from '../providers/types.ts'
 import { defineTool, obj, type Tool } from './types.ts'
 
 /** What each group is for, as `more_tools` offers it. */
@@ -9,8 +10,8 @@ const FOR: Partial<Record<ToolGroup, string>> = {
   shortcuts: 'atajos', messages: 'mensajes', images: 'crear imágenes', visuals: 'gráficas y presentaciones', plugins: 'extensiones', shell: 'terminal', mcp: 'conectores', mac: 'las apps de la Mac',
 }
 
-/** Beside her, over the window she has in front; looking at one thing by itself; or in a chat, with only what is used every day. */
-export type Hand = 'beside' | 'look' | 'few'
+/** Beside her, over the window she has in front; looking at one thing by itself; in a chat, with only what is used every day; or nothing at all. */
+export type Hand = 'beside' | 'look' | 'few' | 'none'
 
 /** What brings a tool: its group, or its connector, each on its own (one of them may have more tools than all the rest). */
 export const bringsIt = (t: Tool): string => t.connector?.name ?? t.group
@@ -61,6 +62,10 @@ export abstract class AtHand {
     return [...tools, tool]
   }
 }
+
+/** What a turn has at hand with the model it thinks with, which may be one that uses no tools (`ModelInfo.tools`). */
+export const atHand = (hand: AtHand, all: Tool[], info: ModelInfo | undefined): Tool[] => (info?.tools === false ? [] : hand.tools(all, info?.vision ?? false))
+export const howAtHand = (hand: AtHand, info: ModelInfo | undefined): Hand | undefined => (info?.tools === false ? 'none' : hand.how)
 
 /** What each brings; the few that are left of one whose others are at hand, by their names. */
 function forWhat(group: string, rest: Tool[]): string {

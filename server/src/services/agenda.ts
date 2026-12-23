@@ -3,8 +3,9 @@ import type { App } from '../app.ts'
 import { isHers, newsTaken, nextRun, WATCH_MINUTES, WATCH_SEEN, type Task, type TaskNews, type WatchState } from './basics.ts'
 import { fireCalendarAlarms } from './calendar-alarms.ts'
 import { readsMail } from './mail-pulse.ts'
+import { canLook } from './means.ts'
 import { forgetSource, looked as noteLook, sources, type Source } from './sources.ts'
-import { isWakeBrief } from './vigia.ts'
+import { briefTask, isWakeBrief } from './vigia.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { shellLook } from '../tools/mac.ts'
 import { say } from '../i18n/index.ts'
@@ -152,8 +153,11 @@ export function agendaTick(app: App) {
     if (task.schedule.type !== 'watch') {
       // What Faro spent by itself today reached its cap (services/budget.ts): what she asked for runs as always (also
       // when her chat had read outside content and the task is the agent's); what Faro set itself waits — a follow-up
-      // of a moment stays due, a recurring one moves to its next time instead of piling up for midnight.
-      if (isHers(task) || !app.providers.budget.aloneHeld(task.agentId)) app.runTaskNow(task)
+      // of a moment stays due, a recurring one moves to its next time instead of piling up for midnight. So it does with
+      // a model that cannot look at anything, and with it her summary, which is all looking.
+      const own = !isHers(task)
+      const blind = (own || task.id === briefTask(app)?.id) && !canLook(app, app.agents.main())
+      if (!blind && !(own && app.providers.budget.aloneHeld(task.agentId))) app.runTaskNow(task)
       else if (task.schedule.type !== 'once') {
         const next = nextRun(task.schedule)
         if (next) app.db.update('tasks', task.id, { next_run_at: next.toISOString() })
