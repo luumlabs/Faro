@@ -1,4 +1,4 @@
-import { isCompanion, type CompanionOptions } from '../agents/companion.ts'
+import type { Glimpse } from '../agents/companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { defineTool, obj, str, num, bool, ToolError, type Tool, type ToolContext } from './types.ts'
+import { defineTool, obj, str, num, bool, ToolError, type Tool, type ToolContext, type ToolResult } from './types.ts'
 import { EFFECT_WEIGHT, effectNote, effectParams, readEffect, readPurpose, withRetryVerification, type Effect } from './effects.ts'
 import { Vault } from '../services/vault.ts'
 import { appAccountsNote, custodyNote, pickCredential } from './cofre-notes.ts'
@@ -17,8 +17,8 @@ import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from '
 import { childEnv, id, sleep, truncate } from '../util.ts'
 import { codeHost, personGave } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, onlySheTypes, secretMayBeTyped, sheTookOver, showsMoney } from './whole-mac.ts'
-import { forgetChannelCodes, codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { forgetMaskedTyping, assertNotMasked, asTyped, CURSOR, noteTyped, rememberMasked, typedSoFar } from './masked-secrets.ts'
+import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
+import { assertNotMasked, asTyped, CURSOR, noteTyped, rememberMasked, typedSoFar } from './masked-secrets.ts'
 import {
   clearThreadNotices,
   markNativeControlStale,
@@ -1323,7 +1323,8 @@ export async function tidyMac(app: App, conversationId: string): Promise<void> {
 
 function noteApp(ctx: ToolContext, args: Record<string, unknown>, r: any) {
   noteLaunched(ctx, args, r)
-  const named = typeof args.app === 'string' ? args.app.trim() : ''
+  // The panel names a window's process by its number: the app has its own name.
+  const named = typeof args.app === 'string' && !/^\d+$/.test(args.app.trim()) ? args.app.trim() : ''
   const app = named || (typeof r?.app?.bundleId === 'string' ? r.app.bundleId : '')
   if (!app || FARO_APP.test(app) || /^faro$/i.test(app)) return
   lastApps.delete(ctx.conversationId)
@@ -1333,8 +1334,6 @@ function noteApp(ctx: ToolContext, args: Record<string, unknown>, r: any) {
   // One of her browsers (its pages are listed): a «Te toca» about a code in it is for a site, not for the app.
   const pages = Array.isArray(r?.pages) && r.pages.length ? r.pages : state?.pages
   if (r?.browser === true || r?.webContent === true || (Array.isArray(pages) && pages.length)) noteBrowser(ctx.conversationId, [app, r?.app?.name, r?.app?.bundleId, state?.app?.name, state?.app?.bundleId], pages)
-  // The panel never hands its window to a remote live view.
-  if (isCompanion(ctx.conversationId)) return
   const views = nativeViewState(ctx.app).targets
   const prior = views.get(ctx.conversationId)
   const next = { ...(prior?.app === app ? prior : {}), app, ...(state?.app?.pid ? { pid: state.app.pid } : {}), ...(state?.frame ? { frame: state.frame } : {}), ...(Number.isInteger(state?.windowId ?? state?.screenshot?.windowId) ? { windowId: state.windowId ?? state.screenshot.windowId } : {}), ...(typeof state?.window === 'string' ? { title: state.window } : {}), paymentIntentId: ctx.paymentIntentId }
@@ -1347,7 +1346,6 @@ function noteApp(ctx: ToolContext, args: Record<string, unknown>, r: any) {
 
 /** Faro was in front and the step named no app: the conversation's last app, if it had one. */
 function instead(ctx: ToolContext, err: unknown, args: Record<string, unknown>): string | undefined {
-  if (isCompanion(ctx.conversationId)) return undefined
   if (!(err instanceof EngineError) || err.code !== 'denied' || !FARO_APP.test(err.message) || args.app) return undefined
   return lastApps.get(ctx.conversationId)
 }
@@ -1357,12 +1355,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
   // Only the resident action protocol consumes cursor ownership. Legacy CLI commands (apps/screenshot)
   // validate every field against their own schema and must not receive this transport metadata.
   if (cmd === 'act') {
-    args = { ...args, conversationId: ctx.conversationId }
-    if (isCompanion(ctx.conversationId)) {
-      const view = ctx.companionTarget
-      if (!view) throw frontChanged()
-      args = { ...args, frontOnly: true, frontPid: view.pid, frontWindowId: view.windowId, panelFollowup: true }
-    }
+    args = { ...args, conversationId: ctx.conversationId, ...(ctx.onScreen?.pid && { app: String(ctx.onScreen.pid), full: true }) }
   }
   const { quiet, passive, excerpt, ...sent } = args
   args = sent
@@ -1397,7 +1390,7 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
     // The numbers [N] this read handed the conversation are of this helper process (a new one numbers from 1 again).
     if (!passive && !quiet) {
       for (const a of apps) if (typeof a === 'string' && a) numbered.set(numberKey(ctx, a), served)
-      if (isCompanion(ctx.conversationId) && r?.app?.pid) numbered.set(numberKey(ctx, String(r.app.pid)), served)
+      if (ctx.onScreen && r?.app?.pid) numbered.set(numberKey(ctx, String(r.app.pid)), served)
       while (numbered.size > 600) numbered.delete(numbered.keys().next().value!)
     }
   }
@@ -1410,24 +1403,13 @@ async function callIn<T>(ctx: ToolContext, e: MacEngine, cmd: string, args: Reco
   }
   // A stop can land while a handoff ends or protected access is being checked.
   ctx.signal?.throwIfAborted()
-  if (isCompanion(ctx.conversationId)) {
-    ctx.companionGuard?.()
-    if ((cmd === 'act' || cmd === 'open') && (ctx.waitsBehind?.() === 'her' || ctx.grant?.current?.() === false)) throw frontChanged()
-  }
+  // What she said meanwhile comes before a step that has not been sent yet.
+  if (ctx.onScreen && cmd === 'act' && (ctx.waitsBehind?.() === 'her' || ctx.grant?.current?.() === false)) throw windowChanged()
   const staleStep = staleNumber(ctx, served, cmd, args)
   if (staleStep !== undefined) throw new EngineError('the helper restarted since the elements were read', 'ref_not_found', staleStep, undefined, { restarted: true })
   beforeSend?.()
   try {
     const r = await e.call<T>(cmd, args, timeoutMs)
-    if (isCompanion(ctx.conversationId)) {
-      try {
-        ctx.signal?.throwIfAborted()
-        ctx.companionGuard?.()
-      } catch (error) {
-        dropShotFile(args)
-        throw error
-      }
-    }
     // A passive read (words noted for her codes while something else is pictured) is not the app the conversation moved to.
     if (!passive) noteApp(ctx, args, r)
     noted(r, args, served)
@@ -1536,7 +1518,7 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
       throw new ToolError('Tu persona tiene el control de la Mac desde el chat. Espera a que lo devuelva.')
     }
     // Waiting for the Mac or for someone to finish a handoff can outlive the window we observed.
-    if (cmd === 'act' && ctx.companionTarget) await ctx.companionTarget.recheck()
+    if (cmd === 'act') await ctx.onScreen?.recheck?.()
     const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs, beforeSend)
     if (cmd === 'act') noteMacAccess(true)
     return r
@@ -1669,7 +1651,8 @@ function withoutCofreSecrets<A>(tool: Tool<A>): Tool<A> {
       try {
         const r = await tool.run(args, ctx)
         // …and a code Faro put, however the app says it back (services/codes.ts withoutCodesPut).
-        return { ...r, content: withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, r.content), HIDDEN) }
+        const clean = (text: string) => withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, text), HIDDEN)
+        return { ...r, content: clean(r.content), ...(r.seen && { seen: { ...r.seen, text: clean(r.seen.text) } }) }
       } catch (e) {
         return failed(ctx, e)
       }
@@ -1847,9 +1830,9 @@ function stepsText(steps: any[]): string {
 }
 
 /** The capture's size, so the model reads its x/y off the same image the click is mapped from. */
-function shotNote(info: any, guide = false): string {
+function shotNote(info: any): string {
   const size = Number(info?.width) > 0 && Number(info?.height) > 0 ? ` de ${info.width}×${info.height} px` : ''
-  return `(Captura adjunta${size}: sus x/y en píxeles sirven para ${guide ? 'mac_point' : 'mac_click'} si un elemento no tiene número.)`
+  return `(Captura adjunta${size}: sus x/y en píxeles sirven para mac_click si un elemento no tiene número.)`
 }
 
 /** Reads a screenshot the helper wrote, and forgets the file. */
@@ -1948,7 +1931,7 @@ export function prepareStep(ctx: ToolContext, app: string | undefined, raw: Step
 }
 
 interface Described {
-  app?: { name: string; bundleId?: string | null }
+  app?: { name: string; bundleId?: string | null; pid?: number }
   window?: string
   windowId?: number
   id?: string
@@ -2385,7 +2368,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
       if (d && s.element !== undefined) rememberAxDescribed(ctx, d, s.element, appKey)
       if (d && steps.length === 1 && declared && typeof declared === 'object') {
         // A second description after approval must not overwrite the original coordinate target.
-        if (isCompanion(ctx.conversationId) ? !judgedElement.has(declared) : s.element !== undefined) judgedElement.set(declared, d)
+        if (ctx.onScreen ? !judgedElement.has(declared) : s.element !== undefined) judgedElement.set(declared, d)
       }
     }
     const { label, line } = saidOf(ctx, d)
@@ -2635,7 +2618,7 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
   // page is read, in the state and in what each step says of its element.
   const pages = [...(Array.isArray(r?.pages) ? r.pages : []), ...(Array.isArray(r?.state?.pages) ? r.state.pages : [])]
   const state = readable(ctx, r?.state, pages)
-  if (state && isCompanion(ctx.conversationId)) {
+  if (state && ctx.onScreen) {
     delete state.windows
     dropImage(state.screenshot)
     delete state.screenshot
@@ -2657,13 +2640,10 @@ async function runSteps(ctx: ToolContext, app: string | undefined, steps: Step[]
     : r?.observationRequired || r?.ok === false
     ? `Entrada enviada; verifica el estado mostrado antes de continuar. ${Number(r?.remainingSteps) > 0 ? `Quedan ${r.remainingSteps} pasos SIN ejecutar. ` : ''}No repitas automáticamente el último paso: su efecto aún no está confirmado.`
     : 'Hecho:'
-  // The input was already delivered. A missing or incomplete observation must
-  // never turn this into a failed action, or authorize a blind retry.
-  const next = state && r?.ok === true && !r.observationRequired && !r.observationError &&
-    !r.remainingSteps && !opts.secret && !opts.code && ctx.action?.category !== 'payments'
-    ? ctx.companionTarget?.followup?.(state) : undefined
-  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}${state ? `\n\n${next ?? stateText(state, { acted: true })}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`
-  return { content, images: images.length ? images : undefined, tainted: true }
+  const content = `${said.waited ?? ''}${outcome}\n${stepsText(did)}`
+  // Beside her: how the window was left is for this turn, and what the next step stands on.
+  if (ctx.onScreen?.left) return { content, ...(state && { seen: ctx.onScreen.left(state) }), tainted: true }
+  return { content: `${content}${state ? `\n\n${stateText(state, { acted: true })}` : ''}${images.length ? `\n\n${shotNote(state.screenshot)}` : ''}`, images: images.length ? images : undefined, tainted: true }
 }
 
 // ── Tools ──
@@ -2723,21 +2703,20 @@ const macUi = defineTool<MacUIArgs>({
   },
 })
 
-async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
+async function readMacUI(a: MacUIArgs, ctx: ToolContext) {
   const query = screenQuery(a)
   if (query?.wait && a.screenshot) throw new ToolError('Usa find y wait_ms sin captura.')
   const path = a.screenshot ? shotPath() : undefined
-  const frontOnly = isCompanion(ctx.conversationId)
+  const frontOnly = !!ctx.onScreen && !a.app
   // Do not let a filtered read become the baseline of a subsequent unfiltered diff.
   // A repeated read stays in the same window, without another image or another model turn.
   const deadline = Date.now() + (query?.wait ?? 0)
   let anchor: { pid: number; id: number; title?: string; pages: string } | undefined
   let match: ReturnType<typeof findOnScreen> | undefined
-  let completeTree: string | undefined
   let st: any
   for (let attempt = 0; ; attempt++) {
     ctx.signal?.throwIfAborted()
-    if (anchor && ctx.waitsBehind?.() === 'her') throw frontChanged()
+    if (anchor && ctx.waitsBehind?.() === 'her') throw windowChanged()
     st = readable(ctx, await reading<any>(ctx, 'state', {
       ...(frontOnly ? { frontOnly, ...(anchor && { frontPid: anchor.pid }) } : {
         ...(anchor ? { app: String(anchor.pid) } : a.app ? { app: a.app } : {}), ...(a.window !== undefined ? { window: a.window } : {}),
@@ -2748,14 +2727,11 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
     if (!query || !st) break
     ctx.signal.throwIfAborted()
     const now = { pid: st.app?.pid, id: st.windowId, title: st.window, pages: JSON.stringify(st.pages ?? []) }
-    if (anchor && (anchor.pid !== now.pid || anchor.id !== now.id || anchor.title !== now.title || anchor.pages !== now.pages)) throw frontChanged()
+    if (anchor && (anchor.pid !== now.pid || anchor.id !== now.id || anchor.title !== now.title || anchor.pages !== now.pages)) throw windowChanged()
     if (st.locked || st.vault || st.noPicture || st.warning || typeof st.text !== 'string') break
     noteChannelCodes(ctx, st)
     // A hit count on unmasked values would itself reveal information.
     const masked = withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN)
-    // Never diff an extract against a later full screen. The full masked tree
-    // stays inside this turn solely to confirm that an action changed the view.
-    completeTree = frontOnly && !st.truncated ? masked : undefined
     match = findOnScreen(masked, query.terms)
     if (match.found || !query.wait || attempt >= 10 || !Number.isInteger(now.pid) || !(now.pid > 0) ||
         !Number.isInteger(now.id) || !(now.id > 0) || Date.now() >= deadline) break
@@ -2763,9 +2739,9 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
     await sleep(Math.min(deadline - Date.now(), 100 * (1 << Math.min(attempt, 3))), ctx.signal)
     match = undefined
   }
-  if (frontOnly && st) {
-    // A legacy helper could choose the largest CG window of this process if AX had no exact match.
+  if (ctx.onScreen && st) {
     delete st.windows
+    // Never the picture of another window than the one read.
     if (st.screenshot && (!Number.isInteger(st.windowId) || st.windowId <= 0 || st.screenshot.windowId !== st.windowId || st.noPicture)) {
       dropImage(st.screenshot)
       delete st.screenshot
@@ -2783,14 +2759,14 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext, guide = false) {
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
   const observed = st && !st.locked && !st.vault && !st.warning && !!(st.text || st.diff || st.unchanged)
   let delivered = ''
-  const readingText = stateText(st, frontOnly ? { outline: rows => { delivered = rows } } : {})
+  const readingText = stateText(st, ctx.onScreen ? { outline: rows => { delivered = rows } } : {})
   const result = {
-    content: `${readingText}${match ? '\n' + match.summary : ''}${images.length ? `\n\n${shotNote(st.screenshot, guide)}` : ''}`,
+    content: `${readingText}${match ? '\n' + match.summary : ''}${images.length ? `\n\n${shotNote(st.screenshot)}` : ''}`,
     images: images.length ? images : undefined,
     tainted: true,
     ...(observed ? { progressObserved: 'inspect-screen' as const } : {}),
   }
-  return { st, result, match, completeTree, delivered }
+  return { st, result, match, delivered }
 }
 
 /**
@@ -3599,317 +3575,261 @@ const macCode = defineTool<{ app?: string; element: number; esperar?: number }>(
 
 export const computerTools = [macApps, macOpen, macUi, macScreenshot, macClick, macPress, macSetText, macKeyboard, macScroll, macMenu, macActions, macHandoff, macCode].map((tool) => withRetryVerification<any>(withoutCofreSecrets<any>(tool)))
 
-/** Stale screenshot coordinates and control titles must not carry into another instruction. */
-export function forgetCompanionView(id: string, app?: App) {
-  if (!isCompanion(id)) return
-  latestShot.delete(id)
-  pagesRead.delete(id)
-  codeTargets.delete(id)
-  lastApps.delete(id)
-  for (const cache of [shots, axMemory, numbered]) {
-    for (const key of cache.keys()) if (key.startsWith(id + '|')) cache.delete(key)
-  }
-  for (const [key, owner] of readings) if (owner === id) readings.delete(key)
-  if (app) {
-    nativeViewState(app).targets.delete(id)
-    for (const [run, driver] of drivers) if (driver.conversationId === id) drivers.delete(run)
-  }
-}
+// ── Beside her: the panel over what she has in front (services/companion-live.ts) ──
 
-/** Keep typing and credential protections across Stop. Only deletion ends this conversation for good. */
-export function forgetCompanionSession(id: string, app: App) {
-  if (!isCompanion(id)) return
-  forgetCompanionView(id, app)
-  cofreWrote.delete(id)
-  forgetMaskedTyping(id)
-  forgetChannelCodes(id)
-  sheTookOver(id)
-}
-
-type Marker = { element?: number; x?: number; y?: number; kind?: 'point' | 'circle' | 'note' | 'underline'; label?: string }
-type FrontView = {
+/** A window as the model last read it. A step only goes to a control that still is what was read here. */
+interface PanelWindow {
   pid: number
   windowId: number
   name: string
   bundleId?: string
-  window?: string
+  title?: string
+  pages: string
   focused?: string
-  pages?: string[]
+  /** Every control of it that this turn has read, as it last did. */
   elements: Map<number, ParsedAxNode>
-  tree?: string
-  excerpt?: boolean
-  followup?: boolean
+  /** The last whole reading. */
+  tree: string
+  /** Only where a picture of it went with the reading: its pixels are then good for a step. */
   pixels?: { width: number; height: number }
   frame?: { x: number; y: number; w: number; h: number }
 }
 
-const frontChanged = () => new ToolError('Falta una lectura actual de esta ventana o el control cambió. Pide a tu persona que ponga la ventana al frente si hace falta y vuelve a leerla con mac_ui.')
-
-function observedPoint(view: FrontView, x: unknown, y: unknown) {
-  if (!view.pixels || typeof x !== 'number' || typeof y !== 'number' ||
-      !(x >= 0 && y >= 0 && x < view.pixels.width && y < view.pixels.height)) throw frontChanged()
+/** The window the two of them are in, for one turn. She can go on elsewhere: it stays this one, in front or behind. */
+export interface PanelView {
+  pid?: number
+  /** As it is now, and as the model had it when it wrote the answer whose steps are running. */
+  now?: PanelWindow
+  told?: PanelWindow
 }
 
-/** A describe can resolve an old window of the same process. Check the active window separately. */
-async function checkFront(ctx: ToolContext, view: FrontView, keepFocus = false) {
-  const current = await reading<any>(ctx, 'state', { frontOnly: true, frontPid: view.pid, identityOnly: true, full: true, max: 20, quiet: true })
-  ctx.signal.throwIfAborted()
-  if (current?.app?.pid !== view.pid || current.app.bundleId !== view.bundleId || !sameWindowIdentity(view, current) || view.window !== current.window ||
-      (keepFocus && view.focused !== current.focused) || JSON.stringify(view.pages) !== JSON.stringify(current.pages) ||
-      current.locked || current.vault || onVault(current.pages) || ctx.waitsBehind?.() === 'her') throw frontChanged()
-  const f = view.frame
-  if (f && (current.frame?.x !== f.x || current.frame.y !== f.y || current.frame.w !== f.w || current.frame.h !== f.h)) throw frontChanged()
+/** Where the light goes: a control, or a point of the screen where an app has none. */
+export type LightAt = { pid: number; windowId: number } & ({ element: number } | { x: number; y: number })
+
+export interface PanelOptions {
+  view: PanelView
+  vision: boolean
+  /** Until she stops speaking and leaves this window alone. */
+  settled(ctx: ToolContext, windowId: number): Promise<void>
+  /**
+   * Takes the light there: before a press («press»), or to show it to her («show»). `guide`: a step of one, by its
+   * name and the message of hers that asked for it. False: it could not be put there.
+   */
+  light(at: LightAt, why: 'press' | 'show', guide?: { name: string; human?: string }): Promise<boolean>
 }
 
-async function frontControl(ctx: ToolContext, view: FrontView, at: Marker) {
-  const live = await reading<Described & {
-    app?: { pid: number }
-    elementFrame?: { x: number; y: number; w: number; h: number }
-  }>(ctx, 'describe', { app: String(view.pid), ...(at.element === undefined ? { x: at.x, y: at.y } : { element: at.element }) })
-  ctx.signal.throwIfAborted()
-  if (ctx.waitsBehind?.() === 'her' || live.app?.pid !== view.pid || !sameWindowIdentity(view, live) || onVault(live.pages)) throw frontChanged()
-  // A coordinate can also resolve to a numbered control. A changed title or role makes it stale too.
-  const element = at.element ?? Number(live.id)
-  if (at.element !== undefined || view.elements.has(element)) {
-    const seen = view.elements.get(element)
-    const now = live.line ? parseStateLines(live.line)[0] : undefined
-    const title = now?.title ?? (live.title || live.label || (canonRole(live.role) === 'StaticText' ? live.value : undefined))
-    if (!seen || String(live.id) !== String(element) || seen.role !== canonRole(live.role) ||
-        seen.title !== title || (seen.subrole && seen.subrole !== canonRole(live.subrole)) ||
-        (seen.label && seen.label !== live.label) || (seen.identifier && seen.identifier !== live.identifier)) throw frontChanged()
+/** How long the light is on its way before a press: she sees where before it happens. */
+const LIGHT_LEAD_MS = 260
+
+const windowChanged = () => new ToolError('Ese control ya no está como lo leíste, o no lo has leído. No hice nada. Vuelve a leer la ventana con mac_ui.')
+const alike = (a: ParsedAxNode | undefined, b: ParsedAxNode | undefined) =>
+  !!a && !!b && a.role === b.role && a.subrole === b.subrole && a.title === b.title && a.label === b.label && a.identifier === b.identifier
+
+/**
+ * What a reading gives a step to stand on, or nothing where it cannot tell which window it is. `before`: what was
+ * read of it already. `part`: only some of its lines.
+ */
+function panelWindow(st: any, tree: string, before?: PanelWindow, part = false, picture?: any): PanelWindow | undefined {
+  if (!Number.isInteger(st?.app?.pid) || !(st.app.pid > 0) || !Number.isInteger(st.windowId) || !(st.windowId > 0) || st.locked || st.vault || !(st.app.name || st.app.bundleId)) return undefined
+  const pages = JSON.stringify(st.pages ?? [])
+  const known = before?.windowId === st.windowId && before!.pages === pages ? before : undefined
+  return {
+    pid: st.app.pid, windowId: st.windowId, name: st.app.name, bundleId: st.app.bundleId, title: st.window, pages, focused: st.focused, frame: st.frame,
+    tree: part ? known?.tree ?? '' : tree,
+    elements: new Map([...(known?.elements ?? []), ...parseStateLines(tree).filter((n) => !n.removed).map((n) => [n.id, n] as const)]),
+    ...(picture?.origin && picture.scale > 0 ? { pixels: { width: picture.width, height: picture.height } } : {}),
   }
-  return live
 }
 
-// Work only with post-action observations attested by a compatible native helper.
-// A verified follow-up grants numbered targets, never old image coordinates or
-// implicit keyboard focus. Unchanged or clipped reads require a fresh mac_ui.
-function panelFollowup(ctx: ToolContext, before: FrontView, st: any) {
-  if (st?.panelFollowup !== true || st.locked || st.vault || st.warning || st.truncated || st.noPicture ||
-      st.unchanged || !st.text || typeof st.text !== 'string' || st.app?.pid !== before.pid ||
-      st.app?.bundleId !== before.bundleId || st.app?.name !== before.name || !sameWindowIdentity(before, st) ||
-      before.window !== st.window || JSON.stringify(before.pages) !== JSON.stringify(st.pages) ||
-      onVault(st.pages) || ctx.signal.aborted || ctx.waitsBehind?.() === 'her') return
-  const frame = before.frame
-  if (frame && (st.frame?.x !== frame.x || st.frame.y !== frame.y || st.frame.w !== frame.w || st.frame.h !== frame.h)) return
-  const tree = withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN)
-  if (!before.tree || before.tree === tree || tree.length > 14000) return
-  const nodes = parseStateLines(tree)
-  const elements = new Map(nodes.map(node => [node.id, node]))
-  if (!nodes.length || elements.size !== nodes.length || nodes.some(node => node.removed) ||
-      (st.nodeCount !== undefined && nodes.length !== st.nodeCount)) return
-  // Return only changes when the tree has the exact same shape. A reordering,
-  // insertion or removal might change which control a label describes.
-  const previous = before.tree.split('\n')
-  const current = tree.split('\n')
-  const sameShape = !before.excerpt && previous.length === current.length && current.every((line, i) => {
-    const prefix = line.match(/^ *\[\d+\] [^\s]+/)?.[0]
-    return prefix && previous[i]!.match(/^ *\[\d+\] [^\s]+/)?.[0] === prefix
-  })
-  const diff = sameShape ? current.filter((s, i) => previous[i] !== s).map(s => '~ ' + s.trimStart()).join('\n') : ''
-  const rendered = stateText({ ...st, text: tree, diff: diff && diff.length < tree.length ? diff : undefined })
-  if (rendered.length >= 15900) return
-  const view: FrontView = { ...before, focused: st.focused, elements, pixels: undefined, tree, excerpt: false, followup: true }
-  return { view, content: 'Lectura actual de mac_ui. Puedes usar sus controles [N] en el siguiente turno.\n' + rendered }
+/** What the conversation keeps of a reading: which window it was, never what it showed. */
+const windowLine = (st: any) => `${st?.app?.name ?? 'La app al frente'}${st?.window ? `, «${truncate(String(st.window), 80)}»` : ''}`
+/** The same document in the same window: another page of the browser is another one. */
+const windowOf = (st: any) => JSON.stringify([st?.app?.pid, st?.windowId, st?.window, st?.pages])
+
+/** The control under her pointer, where it is over the window read: «¿qué es esto?» is usually that one. */
+async function underPointer(ctx: ToolContext, read: PanelWindow, pointer: () => Promise<{ x?: unknown; y?: unknown }>): Promise<string | undefined> {
+  const at = await pointer()
+  if (typeof at?.x !== 'number' || typeof at.y !== 'number') return undefined
+  const live = await reading<Described>(ctx, 'describe', { app: String(read.pid), x: at.x, y: at.y })
+  return live.app?.pid === read.pid && live.windowId === read.windowId && live.line?.trim() ? `Bajo su puntero: ${live.line.trim()}` : undefined
 }
 
-const panelSteps = ['drag', 'select_text', 'focus', 'secondary']
+/** Reads the window they are in, or the one she has in front when there is none yet. `pointer`: where hers is. */
+export async function readPanel(ctx: ToolContext, view: PanelView, q: ScreenQuery & { app?: string; screenshot?: boolean; pointer?: () => Promise<{ x?: unknown; y?: unknown }> } = {}): Promise<ToolResult> {
+  ctx = { ...ctx, onScreen: {} }
+  const clean = (text: string) => withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, text), HIDDEN)
+  const app = q.app ?? (view.pid === undefined ? undefined : String(view.pid))
+  const { st, result, match, delivered } = await readMacUI({ find: q.find, wait_ms: q.wait_ms, full: true, screenshot: q.screenshot, app }, ctx)
+  ctx.signal.throwIfAborted()
+  const usable = !match || (match.found && !match.ambiguous && !!match.text && !st.warning && delivered === match.text)
+  view.now = panelWindow(st, usable ? clean(delivered) : '', view.now, !!match, result.images && st.screenshot)
+  view.pid = view.now?.pid ?? st?.app?.pid ?? view.pid
+  const unsure = view.now || st?.locked || st?.vault ? '' : '\nSolo lectura: no pude saber qué ventana es, y no hay controles que pulsar en ella hasta que se mueva o cambie de tamaño.'
+  const under = q.pointer && view.now ? await underPointer(ctx, view.now, q.pointer).catch(() => undefined) : undefined
+  return { ...result, content: `Ventana leída: ${windowLine(st)}.`, seen: { text: clean(result.content + unsure + (under ? `\n${under}` : '')), window: windowOf(st), whole: !match } }
+}
 
-function checkPanelStep(tool: string, args: any, view: FrontView): Marker {
-  const app = args.app
-  if (app !== undefined && (typeof app !== 'string' || ![view.name, view.bundleId].some(v => v && v.toLowerCase() === app.trim().toLowerCase()))) throw frontChanged()
-  // Bind even an omitted app. The same args object is retained across judgement, approval and execution.
-  args.app = view.bundleId || view.name
-  if (args.screenshot || args.window !== undefined) throw frontChanged()
-  if (tool === 'mac_keyboard' && ((args.text && args.combo) || (args.repeat !== undefined && args.repeat !== 1)))
-    throw new ToolError('Escribe el texto o pulsa un atajo una vez. Vuelve a leer la ventana antes de pulsar otra tecla.')
-  if (tool === 'mac_actions') {
-    if (!Array.isArray(args.steps) || args.steps.length !== 1 || !panelSteps.includes(args.steps[0]?.action))
-      throw new ToolError('Usa un solo paso de arrastre, selección, foco o acción secundaria. Para ver la ventana usa mac_ui.')
+/** The window as a step left it, and what of it is new since `before`. */
+function followPanel(ctx: ToolContext, view: PanelView, st: any, before: PanelWindow): Glimpse {
+  const tree = typeof st.text === 'string' ? withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN) : ''
+  let delivered = ''
+  const window = windowOf(st)
+  const whole = { text: stateText({ ...st, text: tree, diff: undefined, unchanged: false }, { acted: true, outline: (rows) => { delivered = rows } }), window, whole: true }
+  view.now = tree ? panelWindow(st, delivered, before) : undefined
+  view.pid = view.now?.pid ?? view.pid
+  if (!view.now || before.windowId !== view.now.windowId || st.truncated) return whole
+  if (before.tree === delivered) return { text: stateText({ ...st, text: undefined, diff: undefined, unchanged: true }, { acted: true }), window, whole: false }
+  // Only what changed, while every line still is the same control in the same place: with one more or one less, what
+  // is around a control may be what says which it is.
+  const was = before.tree.split('\n')
+  const is = delivered.split('\n')
+  const place = (line: string) => line.match(/^ *\[\d+\] [^\s]+/)?.[0]
+  if (was.length !== is.length || is.some((line, i) => !place(line) || place(line) !== place(was[i]!))) return whole
+  const diff = is.filter((line, i) => line !== was[i]).map((line) => `~ ${line.trimStart()}`).join('\n')
+  return { text: stateText({ ...st, text: undefined, diff, unchanged: false }, { acted: true }), window, whole: false }
+}
+
+/** The control a step names, or its point, on what the model read. Also binds the step to that window's app. */
+function panelTarget(tool: string, args: any, view: PanelView): { read: PanelWindow; at: { element?: number; x?: number; y?: number }; from?: { x: number; y: number } } {
+  const read = view.now
+  if (!read) throw windowChanged()
+  const said = typeof args.app === 'string' ? args.app.trim().toLowerCase() : undefined
+  if (said && ![read.name, read.bundleId].some((v) => v?.toLowerCase() === said)) throw new ToolError(`Estáis en ${read.name}. Para otra app, léela antes con mac_ui o ábrela con mac_open_app.`)
+  args.app = read.bundleId || read.name
+  const step = tool === 'mac_actions' ? args.steps?.[0] : args
+  if (!step || (tool === 'mac_actions' && args.steps.length !== 1)) throw new ToolError('Un solo paso cada vez: pide los demás como llamadas aparte, en la misma respuesta si quieres.')
+  const at = { element: step.element, x: step.x, y: step.y }
+  // Written before the steps that ran since: the control has to be the one the model had in mind.
+  if (at.element !== undefined && (!read.elements.has(at.element) || (view.told && view.told !== read && !alike(view.told.elements.get(at.element), read.elements.get(at.element))))) throw windowChanged()
+  if (view.told && view.told !== read && at.element === undefined && view.told.windowId !== read.windowId) throw windowChanged()
+  const pixel = (x: unknown, y: unknown) => {
+    if (!read.pixels || typeof x !== 'number' || typeof y !== 'number' || !(x >= 0 && y >= 0 && x < read.pixels.width && y < read.pixels.height)) throw windowChanged()
   }
-  const step = tool === 'mac_actions' ? args.steps[0] : args
-  const { element, x, y } = step
-  // A menu ignores element. An extra JSON field must never convert an
-  // untargeted operation into one grounded on an observed control.
-  if (tool === 'mac_menu' && (view.followup || element !== undefined || x !== undefined || y !== undefined)) throw frontChanged()
-  if (tool === 'mac_keyboard' && (x !== undefined || y !== undefined)) throw frontChanged()
-  if (view.followup && element === undefined) throw frontChanged()
-  if (element !== undefined && (!view.elements.has(element) || x !== undefined || y !== undefined)) throw frontChanged()
-  if (x !== undefined || y !== undefined) observedPoint(view, x, y)
-  if (tool === 'mac_actions' && step.action === 'drag') {
-    if (element !== undefined || x !== undefined) throw frontChanged()
-    observedPoint(view, step.from_x, step.from_y)
-    observedPoint(view, step.to_x, step.to_y)
-  } else if (tool === 'mac_actions' && element === undefined) throw frontChanged()
-  if (tool === 'mac_click' && element === undefined && x === undefined) throw frontChanged()
-  if ((tool === 'mac_press' || tool === 'mac_set_text') && element === undefined) throw frontChanged()
-  return { element, x, y }
+  if (at.element === undefined && (at.x !== undefined || at.y !== undefined)) pixel(at.x, at.y)
+  if (step.action === 'drag') {
+    pixel(step.from_x, step.from_y)
+    pixel(step.to_x, step.to_y)
+    return { read, at, from: { x: step.from_x, y: step.from_y } }
+  }
+  return { read, at }
+}
+
+/** Right before a step: the control still is the one read, in the same window. */
+async function stillThere(ctx: ToolContext, read: PanelWindow, at: { element?: number; x?: number; y?: number }, writes: boolean) {
+  const app = String(read.pid)
+  if (at.element === undefined && at.x === undefined) {
+    // A key or a menu goes to the window itself.
+    const st = await reading<any>(ctx, 'state', { app, max: 20, full: true, quiet: true })
+    if (st?.app?.pid !== read.pid || st.windowId !== read.windowId || st.locked || (writes && st.focused !== read.focused)) throw windowChanged()
+    return
+  }
+  const live = await reading<Described>(ctx, 'describe', { app, ...(at.element === undefined ? { x: at.x, y: at.y } : { element: at.element }) })
+  if (live.app?.pid !== read.pid || !sameWindowIdentity({ window: read.title, windowId: read.windowId }, live) || onVault(live.pages)) throw windowChanged()
+  const known = read.elements.get(at.element ?? Number(live.id))
+  if (at.element === undefined && !known) return
+  const now = live.line ? parseStateLines(live.line)[0] : undefined
+  const title = now?.title ?? (live.title || live.label || (canonRole(live.role) === 'StaticText' ? live.value : undefined))
+  if (!known || String(live.id) !== String(known.id) || known.role !== canonRole(live.role) || known.title !== title ||
+      (known.subrole && known.subrole !== canonRole(live.subrole)) || (known.label && known.label !== live.label) || (known.identifier && known.identifier !== live.identifier)) throw windowChanged()
 }
 
 /**
- * Scoped to one turn. A guide cannot launch or inspect a background app. Every action except an explicit
- * open consumes the observation used to judge it, even if the action fails or its approval arrives later.
+ * The Mac's tools as the panel has them: on the window she has in front, already read, each step bound to what was
+ * read of it and giving back how it was left, with the light on the way to what is about to be pressed.
  */
-export function companionMacTools(available: Tool[], options: CompanionOptions, vision: boolean, runId?: string): Tool[] {
-  if (!available.some(t => t.name === 'mac_ui')) return []
-  let target: FrontView | undefined
-  const judged = new WeakMap<object, FrontView>()
-  const front = defineTool<ScreenQuery & { screenshot?: boolean; mark?: 'point' | 'underline' | 'circle' }>({
+export function panelTools(available: Tool[], o: PanelOptions): Tool[] {
+  const { view } = o
+  if (!available.some((t) => t.name === 'mac_ui')) return []
+  const ui = defineTool<ScreenQuery & { app?: string; screenshot?: boolean }>({
     name: 'mac_ui', group: 'mac',
-    description: 'Lee la ventana que tu persona tiene al frente. Los números [N] de sus controles sirven para mac_point.',
-    parameters: obj({ ...screenQueryParams,
-      mark: str('Con un único texto de find, señala solo una coincidencia exacta sin pulsarla.', { enum: ['point', 'underline', 'circle'] }),
-      ...(vision && { screenshot: bool('Adjuntar la imagen de esta ventana. Con find se omite por defecto.') }),
-    }),
-    describe: (_, ctx) => macUi.describe({}, ctx),
-    async run(args, ctx) {
-      target = undefined
-      forgetCompanionView(ctx.conversationId)
-      const screenshot = vision && (args.screenshot === true || (args.screenshot !== false && args.find === undefined))
-      const query = { find: args.find, wait_ms: args.wait_ms }
-      if (args.mark !== undefined && (!args.find || !['point', 'underline', 'circle'].includes(args.mark))) throw new ToolError('Para señalar usa find y mark.')
-      const guide = options.mode === 'guide'
-      const { st, result, match, completeTree, delivered } = await readMacUI({ ...query, full: true, screenshot }, ctx, guide).catch((error) => {
-        if (ctx.signal.aborted || !screenshot || !(error instanceof MacToolError) || error.code !== 'no_screen_recording') throw error
-        return readMacUI({ ...query, full: true }, ctx, guide)
+    description: 'Vuelve a leer la ventana en la que estáis, o la de otra app por su nombre. La que tu persona tiene delante ya está leída, y cada paso te la devuelve como queda.',
+    parameters: obj({ ...screenQueryParams, app: str('Otra app, por su nombre'), ...(o.vision && { screenshot: bool('Adjuntar su imagen, si el texto no basta') }) }),
+    describe: (a, ctx) => macUi.describe({ app: a.app }, ctx),
+    async run(a, ctx) {
+      if (a.app && a.app.trim().toLowerCase() !== view.now?.name.toLowerCase()) view.pid = undefined
+      const shot = o.vision && a.screenshot === true && a.find === undefined
+      return readPanel(ctx, view, { ...a, screenshot: shot }).catch((error) => {
+        if (ctx.signal.aborted || !shot || !(error instanceof MacToolError) || error.code !== 'no_screen_recording') throw error
+        return readPanel(ctx, view, a.app ? { app: a.app } : {})
       })
-      ctx.signal.throwIfAborted()
-      if (args.find !== undefined && (!match?.found || match.ambiguous || !match.text || st.warning || delivered !== match.text)) {
-        return { ...result, content: result.content + '\nSolo lectura. No pude confirmar todos los textos. Revisa la ventana con mac_ui antes de actuar.' }
-      }
-      if (Number.isInteger(st?.app?.pid) && st.app.pid > 0 && Number.isInteger(st.windowId) && st.windowId > 0 &&
-          !st.locked && !st.vault && !st.noPicture && (st.app.name || st.app.bundleId)) {
-        const shot = st.screenshot
-        target = {
-          pid: st.app.pid, windowId: st.windowId, name: st.app.name, bundleId: st.app.bundleId, frame: st.frame,
-          window: st.window, focused: st.focused, pages: st.pages,
-          elements: new Map(parseStateLines(delivered).filter(n => !n.removed).map(n => [n.id, n])),
-          excerpt: !!match,
-          tree: match ? completeTree : !st.truncated && !st.warning && typeof st.text === 'string' && result.content.length < 15900
-            ? withoutCodesPut(ctx.conversationId, cofreless(ctx.conversationId, st.text), HIDDEN) : undefined,
-          ...(result.images && shot?.origin && shot.scale > 0 ? { pixels: { width: shot.width, height: shot.height } } : {}),
-        }
-      }
-      if (!target && !st?.locked && !st?.vault && !st?.noPicture) {
-        // An AX tree can be readable while the WindowServer surface is still ambiguous.
-        // Do not let an otherwise useful reading send the model into a retry loop.
-        return { ...result, content: result.content + '\nSolo lectura. No pude identificar una única ventana visible. No repitas mac_ui ni intentes marcar o actuar hasta que se mueva o cambie de tamaño la ventana.' }
-      }
-      if (args.mark !== undefined) {
-        if (target && match?.unique !== undefined && !st.truncated && !st.warning && !target.elements.get(match.unique)?.secure) {
-          const marked = await point.run({ element: match.unique, kind: args.mark }, ctx)
-          return { ...result, content: result.content + '\n' + marked.content }
-        }
-        return { ...result, content: result.content + '\nNo señalé nada. Hace falta una coincidencia exacta y única en la ventana completa.' }
-      }
-      return result
     },
   })
-  const point = defineTool<Marker>({
+  const point = defineTool<{ element?: number; x?: number; y?: number; sigue?: boolean }>({
     name: 'mac_point', group: 'mac',
-    description: 'Señala un control sin pulsarlo. Usa un elemento [N] de mac_ui o x/y en píxeles de su captura. Vuelve a leer tras un cambio.',
+    description: 'Señala un control con tu luz, sin pulsarlo: va hasta él y se queda encima hasta que tu persona lo pulse. De uno en uno.',
     parameters: obj({
-      element: elementParam, x: num('Píxel horizontal'), y: num('Píxel vertical'),
-      kind: str('Usa underline para subrayar el texto de un elemento o una palabra centrada en x/y', { enum: ['point', 'circle', 'note', 'underline'] }),
-      label: str('Etiqueta breve, sin formato ni datos privados'),
+      element: elementParam, x: num('Sin número: X en píxeles de la captura de mac_ui'), y: num('Y en píxeles'),
+      sigue: bool('Es un paso de varios: te diré cuándo lo pulsa y seguirás con el siguiente'),
     }),
     describe: () => ({ tool: 'mac_point', category: 'mac', tier: 0, title: sayx('computer.companionPoint'), details: {} }),
     async run(a, ctx) {
-      const view = target
-      if (!view || !isCompanion(ctx.conversationId)) throw frontChanged()
-      const kind = a.kind ?? 'point'
-      if (!['point', 'circle', 'note', 'underline'].includes(kind)) throw new ToolError('Elige point, circle, note o underline.')
-      const label = typeof a.label === 'string' && !detectSecret(a.label) ? cofreless(ctx.conversationId, a.label).replace(/[<>\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : ''
-      let position: { x: number; y: number } | undefined
-      if (a.element !== undefined) {
-        if (!view.elements.has(a.element) || a.x !== undefined || a.y !== undefined) throw frontChanged()
-      } else {
-        observedPoint(view, a.x, a.y)
-        const { x, y } = toScreen(ctx, undefined, a.x!, a.y!)
-        position = { x, y }
-      }
-      await checkFront(ctx, view)
-      const live = await frontControl(ctx, view, position ?? a)
-      if (live.secure || target !== view) throw frontChanged()
-      if (!position) {
-        const f = live.elementFrame
-        if (!f || !(f.w > 0 && f.h > 0)) throw new ToolError('Ese elemento no tiene una posición visible. Usa una captura de mac_ui si está disponible.')
-        position = { x: f.x + f.w / 2, y: f.y + f.h / 2 }
-      }
-      if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw frontChanged()
-      // A labelled AX control gives us its exact baseline and width in screen points.
-      // A screenshot hit may resolve to an entire page, so keep its mark local to the chosen word.
-      const frame = a.element !== undefined ? live.elementFrame : undefined
-      const line = kind === 'underline' ? {
-        y: frame ? frame.y + frame.h : position.y + 8,
-        width: frame ? Math.min(280, frame.w) : 76,
-      } : undefined
-      bus.publish({ type: 'companion.point', conversationId: ctx.conversationId, runId: runId ?? ctx.runId, ...position, ...line, label, kind })
-      return { content: 'Indicación enviada al panel. No se ha pulsado ningún control.' }
+      const { read, at } = panelTarget('mac_point', { element: a.element, x: a.x, y: a.y }, view)
+      if (at.element === undefined && at.x === undefined) throw new ToolError('Di qué señalar: su número [N], o x e y de una captura.')
+      const spot = at.element === undefined ? toScreen(ctx, read.bundleId || read.name, at.x!, at.y!) : { element: at.element }
+      const control = at.element === undefined ? undefined : read.elements.get(at.element)
+      const shown = await o.light({ pid: read.pid, windowId: read.windowId, ...spot }, 'show', a.sigue ? { name: control?.title || control?.label || '', human: ctx.humanMessageId ?? ctx.workMessageId } : undefined)
+      if (!shown) throw new ToolError('No se ve en la pantalla: puede estar tapado, fuera de la vista o en otra ventana. Desplaza hasta él o vuelve a leer.')
+      return { content: a.sigue ? 'Señalado. Termina aquí tu respuesta: seguirás cuando lo pulse.' : 'Señalado.' }
     },
   })
-  const tools: Tool[] = [withoutCofreSecrets(front), point]
-  if (options.mode !== 'act') return tools
+  const tools: Tool[] = [withoutCofreSecrets(ui), point]
   for (const tool of available) {
     if (tool.name === 'mac_open_app') {
-      tools.push({ ...tool, run(args, ctx) {
-        target = undefined
-        return tool.run(args, ctx)
-      } })
+      tools.push(withoutCofreSecrets({
+        ...tool,
+        async run(args: { app: string }, ctx) {
+          const r = await tool.run(args, ctx)
+          if (r.outcome) return r
+          view.pid = view.now = undefined
+          // The app it opened is where they are from now on.
+          const read = await readPanel(ctx, view, { app: args.app }).catch(() => undefined)
+          return read ? { ...r, seen: read.seen, tainted: true } : r
+        },
+      }))
       continue
     }
-    if (!['mac_click', 'mac_press', 'mac_set_text', 'mac_keyboard', 'mac_scroll', 'mac_menu', 'mac_actions'].includes(tool.name)) continue
-    const items = { ...MAC_STEP_SCHEMA, properties: { ...MAC_STEP_SCHEMA.properties, action: str('Acción', { enum: panelSteps }) } }
+    if (!PANEL_ACTS.has(tool.name)) continue
+    const judged = new WeakMap<object, { target: ReturnType<typeof panelTarget>; lit: number }>()
     tools.push({
       ...tool,
-      ...(tool.name === 'mac_keyboard' ? {
-        description: 'Escribe text donde está el cursor o en element, o pulsa combo una sola vez (no ambos). Para enviar texto, léelo con mac_ui antes de pulsar Return.',
-      } : {}),
-      ...(tool.name === 'mac_actions' ? {
-        description: 'Un solo paso de arrastre, selección, foco o acción secundaria en la ventana al frente.',
-        parameters: obj({ app: appParam, steps: { type: 'array', minItems: 1, maxItems: 1, items }, ...effectParams() }, ['steps', 'efecto', 'para_que']),
-      } : {}),
-      describe(args, ctx) {
-        const view = target
-        if (!view || (judged.has(args) && judged.get(args) !== view)) throw frontChanged()
-        checkPanelStep(tool.name, args, view)
-        judged.set(args, view)
-        return tool.describe(args, ctx)
+      ...(tool.name === 'mac_actions' && {
+        description: 'Un paso que las demás no hacen: arrastrar, seleccionar texto, enfocar o pegar.',
+        parameters: obj({ steps: { type: 'array', minItems: 1, maxItems: 1, items: { ...MAC_STEP_SCHEMA, properties: { ...MAC_STEP_SCHEMA.properties, action: str('Acción', { enum: ['drag', 'select_text', 'focus', 'paste'] }) } } }, ...effectParams() }, ['steps', 'efecto', 'para_que']),
+      }),
+      async describe(args, ctx) {
+        delete args.screenshot
+        const target = judged.get(args)?.target ?? panelTarget(tool.name, args, view)
+        const here = { ...ctx, onScreen: {} }
+        const action = await tool.describe(args, here)
+        if (!judged.has(args)) {
+          const { read, at, from } = target
+          const pixel = from ?? (at.x !== undefined ? { x: at.x, y: at.y! } : undefined)
+          const spot = at.element !== undefined ? { element: at.element } : pixel && toScreen(ctx, args.app, pixel.x, pixel.y)
+          if (spot) void o.light({ pid: read.pid, windowId: read.windowId, ...spot }, 'press')
+          judged.set(args, { target, lit: spot ? performance.now() : 0 })
+        }
+        return action
       },
       async run(args, ctx) {
-        const view = target
-        if (!view || judged.get(args) !== view) throw frontChanged()
-        target = undefined
-        const step = checkPanelStep(tool.name, args, view)
+        const { target, lit } = judged.get(args) ?? { target: panelTarget(tool.name, args, view), lit: 0 }
+        const { read, at, from } = target
         const recheck = async () => {
-          await checkFront(ctx, view, step.element === undefined && step.x === undefined)
-          if (step.element !== undefined) await frontControl(ctx, view, step)
-          else if (step.x !== undefined) {
-            const live = await frontControl(ctx, view, toScreen(ctx, args.app, step.x, step.y!))
-            if (tool.name === 'mac_click') {
-              const before = judgedElement.get(args)
-              if (!before?.id || before.id !== live.id || !sameWindowIdentity(before, live) || before.title !== live.title ||
-                  before.role !== live.role || before.label !== live.label || before.identifier !== live.identifier) throw frontChanged()
-            }
-          } else if (tool.name === 'mac_actions') {
-            const drag = args.steps[0]
-            await frontControl(ctx, view, toScreen(ctx, args.app, drag.from_x, drag.from_y))
-            await frontControl(ctx, view, toScreen(ctx, args.app, drag.to_x, drag.to_y))
-          }
+          const lead = lit + LIGHT_LEAD_MS - performance.now()
+          if (lead > 0) await sleep(lead, ctx.signal)
+          await o.settled(ctx, read.windowId)
+          const pixel = from ?? (at.element === undefined && at.x !== undefined ? { x: at.x, y: at.y! } : undefined)
+          await stillThere(here, read, pixel ? toScreen(ctx, args.app, pixel.x, pixel.y) : at, tool.name === 'mac_keyboard')
         }
-        let next: ReturnType<typeof panelFollowup>
-        const followup = (state: unknown) => {
-          next = panelFollowup(ctx, view, state)
-          return next?.content
-        }
-        const result = await tool.run(args, { ...ctx, companionTarget: { pid: view.pid, windowId: view.windowId, recheck, followup } })
-        if (next && result.content.includes(next.content) && !ctx.signal.aborted && ctx.waitsBehind?.() !== 'her') target = next.view
-        return result
+        const here: ToolContext = { ...ctx, onScreen: { pid: read.pid, recheck, left: (st) => followPanel(here, view, st, read) } }
+        // Until the step says how it left the window, nothing read before holds.
+        view.now = undefined
+        return tool.run(args, here)
       },
     })
   }
   return tools
 }
+const PANEL_ACTS = new Set(['mac_click', 'mac_press', 'mac_set_text', 'mac_keyboard', 'mac_scroll', 'mac_menu', 'mac_actions', 'mac_code'])
 
 /** The authenticated live view uses the same resident helper and handoff lease as agent computer use. */
 export function nativeComputerEngine(app: App): MacEngine {

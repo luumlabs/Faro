@@ -480,8 +480,7 @@ export class Backups {
     } catch {}
     let vacuum = false
     try {
-      vacuum = !!this.db.get('SELECT 1 FROM conversations WHERE incognito = 1 LIMIT 1') ||
-        !!this.db.get('SELECT 1 FROM companion_history LIMIT 1')
+      vacuum = !!this.db.get('SELECT 1 FROM conversations WHERE incognito = 1 LIMIT 1')
     } catch {}
     return size * (vacuum ? 3 : 1) + 50_000_000
   }

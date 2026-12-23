@@ -1,4 +1,4 @@
-import { companionPowerChanged, recheckCompanionDestinations } from './services/companion-media.ts'
+import { companionPowerChanged, recheckEyes } from './services/companion-media.ts'
 import { directLinkOnly } from '../../shared/publisher-access.ts'
 import { safeFetch } from './tools/netguard.ts'
 import { inMacAppSandbox } from './host-paths.ts'
@@ -304,7 +304,7 @@ export class App {
       // without stop() (tests open many) stops listening here instead of failing on every other App's events.
       if (!this.db.raw.isOpen) return void this.unwatchForgets?.()
       if (e.type === 'settings.updated') this.approvals.retirePrompts()
-      if (e.type === 'settings.updated' || e.type === 'providers.updated' || e.type === 'agent.updated') recheckCompanionDestinations(this)
+      if (e.type === 'settings.updated' || e.type === 'providers.updated' || e.type === 'agent.updated') recheckEyes(this)
       if (e.type === 'power.updated' || e.type === 'computer.control') companionPowerChanged(this)
       if (e.type === 'approval.created' || e.type === 'approval.decided') this.bridge.tellAwaiting()
       if (e.type !== 'run.finished' || typeof e.conversationId !== 'string') return
@@ -319,7 +319,6 @@ export class App {
       const active = this.db.all<{ id: string }>('SELECT id FROM tasks WHERE conversation_id = ? AND enabled = 1', id)
       for (const task of active) this.tasks.executionConversation(task.id)
       if (active.length) bus.publish({ type: 'task.updated' })
-      this.runtime.forgetCompanion(id)
       this.reflection.cancel(id)
       this.db.shrinkWal()
       this.backups.refreshSoon()

@@ -36,11 +36,6 @@ export function scrub(path: string, compact = true) {
     db.exec('PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;')
     const has = (table: string, column: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)
     let removed = false
-    // A closed desktop panel can have retained text even when no private rooms remain.
-    if (has('companion_history', 'seq')) {
-      const history = db.prepare('DELETE FROM companion_history').run()
-      removed ||= Number(history.changes) > 0
-    }
     // A pending private transition must survive recovery as uncertainty about the profile,
     // without keeping the identifiers of private chats that this copy removes.
     if (has('settings', 'value')) {

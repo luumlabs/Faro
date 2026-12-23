@@ -1,9 +1,7 @@
-import { clearScreenHistory, openScreenHistory, screenHistory } from '../services/companion-history.ts'
-import { assertScreenHistoryAccess, acceptCompanionFrame, companionDestination, companionMedia, COMPANION_FRAME_BODY, stopCompanionMedia } from '../services/companion-media.ts'
-import { companionChoice, companionModels } from '../services/companion-models.ts'
+import { leavePanel, listenPanel, openPanel, sayPanel, stopPanel } from '../services/companion-live.ts'
+import { acceptFrame, COMPANION_FRAME_BODY, openEyes } from '../services/companion-media.ts'
 import { previewDictation } from '../services/preview-dictation.ts'
-import { chatSpeech, companionSpeech, COMPANION_SPEECH_BODY } from '../services/companion-speech.ts'
-import { companionOptions, isCompanion, visibleRuns } from '../agents/companion.ts'
+import { COMPANION_SPEECH_BODY, deskSpeech, stopCompanionSpeech } from '../services/companion-speech.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import pkg from '../../package.json' with { type: 'json' }
 import { searxngBaseUrl } from '../tools/private-index.ts'
@@ -28,10 +26,10 @@ import { proofBody } from '../../../shared/proof.ts'
 import { PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofOf } from '../../../shared/proof.ts'
 import { agentPatchWidens, aloneCapRaised } from '../../../shared/widening.ts'
 import { ALONE_DAILY_USD } from '../services/budget.ts'
-import { createConversation, publicPage } from '../agents/conversations.ts'
+import { publicPage } from '../agents/conversations.ts'
 import { alike, found, listed, momentAt } from '../agents/sheet.ts'
 import { approvalMessage, autonomyMessage, ruleDeleteMessage, ruleMessage, STRONG_RULE_CATEGORIES, verifyDeviceSignature, type Decision } from '../gate/approvals.ts'
-import { endConversation, endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
+import { endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
 import { staysOnMac } from '../services/side-providers.ts'
 import { isLocalModel, localStt, type LocalModelId, type LocalSttStatus } from '../services/local-stt.ts'
 import { localEmbeddings } from '../services/local-embeddings.ts'
@@ -45,7 +43,7 @@ import { taskView } from '../services/basics.ts'
 import { comingView, inHand, learnedIn, todayView } from '../services/today.ts'
 import { answerAsk, assertSafeAskChatReply, getAsk, laterAsk, listAsks } from '../services/attention.ts'
 import { withChoiceState } from '../tools/visuals.ts'
-import { baseGroups, toolsFor } from '../tools/registry.ts'
+import { baseGroups } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
@@ -243,13 +241,13 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     me: who.kind === 'desktop' ? { kind: 'desktop' } : { kind: 'device', id: who.deviceId, name: who.name },
     agents: app.agents.list(),
     providers: app.providers.list(),
-    approvals: app.approvals.list('pending').filter(a => who.kind === 'desktop' || !isCompanion(a.conversationId)).map((a) => app.runtime.marked(a)),
+    approvals: app.approvals.list('pending').map((a) => app.runtime.marked(a)),
     vaultCreates: listVaultCreates(app),
-    running: app.runtime.running().filter(id => who.kind === 'desktop' || !isCompanion(id)),
-    taskProgress: visibleRuns(who.kind === 'desktop', app.runtime.runningProgress()),
+    running: app.runtime.running(),
+    taskProgress: app.runtime.runningProgress(),
     // Which agent each running conversation belongs to, so a reconnecting app shows who is working, and since when.
-    runningAgents: visibleRuns(who.kind === 'desktop', app.runtime.runningAgents()),
-    runStarts: visibleRuns(who.kind === 'desktop', app.runtime.runStarts()),
+    runningAgents: app.runtime.runningAgents(),
+    runStarts: app.runtime.runStarts(),
     unread: app.notifications.unread(),
     // Who runs this base: the Mac app, or Faro Server on its own, with no browser and no Mac to drive (App.host).
     host: app.host,
@@ -306,7 +304,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   for (const r of calendarRoutes(app)) on(r.method, r.path, r.handler)
 
   // ── Today: everything that needs the person, in one place ──
-  on('GET', '/api/today', ({ query, who }) => todayView(app, { desktop: who.kind === 'desktop', refresh: query.get('refresh') === '1' }))
+  on('GET', '/api/today', ({ query }) => todayView(app, { refresh: query.get('refresh') === '1' }))
   // The days after today, read only when she opens «Lo que viene» in the Bitácora.
   on('GET', '/api/today/coming', () => comingView(app))
   // What the reflections behind a line of «Aprendí…» learned: read when she rests on that line or touches it.
@@ -622,55 +620,33 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('POST', '/api/agents/:id/browser/sign-out', ({ params, body }) => app.profiles.signOut(app.agents.get(params.id!).id, body.site))
   on('DELETE', '/api/agents/:id/browser', ({ params }) => app.profiles.wipe(app.agents.get(params.id!).id))
 
-  // An independent, private room for the desktop panel. Never end or reuse an existing chat.
-  const panelAgent = () => {
-    const agent = app.agents.main()
-    if (app.host !== 'app' || !app.realMac || !agent || !toolsFor(app, agent).some(t => t.name === 'mac_ui'))
-      throw new UserError(say('computer.companionControl'), 409)
-    return agent
-  }
-  on('GET', '/api/companion/models', () => companionModels(app, panelAgent()), { desktopOnly: true })
-  on('POST', '/api/companion/sessions', async ({ body, req, res }) => {
-    const agent = panelAgent()
-    const selected = await companionChoice(app, agent, body)
-    if (req.aborted || res?.destroyed || panelAgent().id !== agent.id) throw new UserError(say('computer.companionUnavailable'), 409)
-    const { id } = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true })
-    const target = companionDestination(app, id, agent, selected)
-    openScreenHistory(app, id, target, !selected)
-    return { id }
-  }, { desktopOnly: true })
-
-  // Read and clear the fixed local thread even when no compatible model is connected.
-  for (const path of ['/api/companion/history', '/api/companion/sessions/:id/history']) {
-    on('GET', path, ({ params }) => {
-      assertScreenHistoryAccess(app)
-      return screenHistory(app, params.id)
-    }, { desktopOnly: true })
-    on('DELETE', path, ({ params }) => {
-      assertScreenHistoryAccess(app)
-      return clearScreenHistory(app, params.id)
-    }, { desktopOnly: true })
-  }
-
-  const liveDictation: Handler = async ({ params, body, req, res }) => {
+  // ── Beside her ──
+  // The panel of the Mac app over whatever she has in front (services/companion-live.ts). Only the app itself asks for
+  // these, never a page or a phone (handle, below).
+  const panel = { desktopOnly: true }
+  on('POST', '/api/companion/open', () => openPanel(app), panel)
+  on('POST', '/api/companion/listen', ({ body }) => listenPanel(app, body), panel)
+  on('POST', '/api/companion/say', ({ body }) => sayPanel(app, body), panel)
+  on('POST', '/api/companion/stop', () => stopPanel(app), panel)
+  on('POST', '/api/companion/leave', () => {
+    leavePanel(app)
+    return { ok: true }
+  }, panel)
+  on('POST', '/api/companion/eyes', () => openEyes(app), panel)
+  on('POST', '/api/companion/frame', ({ body }) => acceptFrame(app, body), { ...panel, maxBody: COMPANION_FRAME_BODY })
+  // This Mac's microphone, for the panel or for the chat in its window.
+  const heard = (whose: 'panel' | 'chat'): Handler => async ({ body, req, res }) => {
     const controller = new AbortController()
     const cancel = () => controller.abort()
     res?.once('close', cancel)
     try {
       if (req.aborted || res?.destroyed) cancel()
-      return params.id === undefined
-        ? await chatSpeech(app, body, controller.signal)
-        : await companionSpeech(app, params.id, body, controller.signal)
+      return await deskSpeech(app, whose, body, controller.signal)
     } finally { res?.off('close', cancel) }
   }
-  const speechOptions = { desktopOnly: true, maxBody: COMPANION_SPEECH_BODY }
-  on('POST', '/api/companion/sessions/:id/speech', liveDictation, speechOptions)
-  on('POST', '/api/voice/local/live', liveDictation, speechOptions)
-
-  on('POST', '/api/companion/sessions/:id/interrupt', ({ params }) => ({ stopped: app.runtime.interruptCompanion(params.id!) }), { desktopOnly: true })
-  on('GET', '/api/companion/sessions/:id/media', ({ params }) => companionMedia(app, params.id!), { desktopOnly: true })
-  on('POST', '/api/companion/sessions/:id/frame', ({ params, body }) => acceptCompanionFrame(app, params.id!, body),
-    { desktopOnly: true, maxBody: COMPANION_FRAME_BODY })
+  const chatHeard = heard('chat')
+  on('POST', '/api/companion/speech', heard('panel'), { ...panel, maxBody: COMPANION_SPEECH_BODY })
+  on('POST', '/api/voice/local/live', chatHeard, { ...panel, maxBody: COMPANION_SPEECH_BODY })
 
   // ── Conversations ──
   // Her list, a page at a time: `before`, where the last one ended (agents/sheet.ts cursorOf), of one `kind`. Each row
@@ -706,10 +682,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // Her name for a session, from the Mac or a paired phone: every screen hears it, and Faro never renames it again.
   on('PATCH', '/api/conversations/:id', ({ params, body }) => app.titles.rename(params.id!, body?.title))
   on('DELETE', '/api/conversations/:id', ({ params }) => {
-    if (isCompanion(params.id)) {
-      endConversation(app, params.id!)
-      return { ok: true }
-    }
     // What it asked goes with it: a yes from Hoy afterwards runs nothing.
     app.approvals.expireForConversation(params.id!, 'deleted')
     app.runtime.stop(params.id!)
@@ -809,17 +781,12 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   /** `cards: false` in the body: the screen she wrote on draws none of this conversation's cards (⌥Space). */
   const postMessage = async ({ params, body, who, prove }: Parameters<Handler>[0]) => {
     const conversation = app.conversations.get(params.id!)
-    const companion = companionOptions(conversation.id, body)
     const text = String(body.text ?? '').slice(0, 100_000)
     const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 100) : undefined
     assertSafeAskChatReply(app.db, conversation.id, text, app.host)
     // A page or an app waits for a code and this can be nothing but one: it goes there, not to the model (an app that
     // did not send it to /code itself). Her bubble shows it masked. «ok 15» or «room 101» are her words, and go on.
     const code = chatCode(conversation.id, text, !!body.images?.length || !!body.files?.length)
-    if (companion) {
-      if (code || privateAsWritten(text) || isVaultSecretText(text)) throw new UserError(say('computer.companionSecret'))
-      return app.runtime.sendCompanion(conversation.id, text, requestId, companion)
-    }
     if (code) {
       herCode(app, conversation.id, code)
       return { code: true, queued: false }
@@ -971,12 +938,11 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── Approvals ──
   // An approved step still waiting behind an earlier ask on the same site says what it waits for (stepState, waitsFor).
   // One whose step still carries something she asked to forget says so (carriesForgotten).
-  on('GET', '/api/approvals', ({ query, who }) => app.approvals.list(query.get('status') ?? undefined, 100).filter(a => who.kind === 'desktop' || !isCompanion(a.conversationId)).map((a) => app.runtime.marked(a.stepState === 'queued' && app.runtime.waitsFor(a.id) ? { ...a, waitsFor: app.runtime.waitsFor(a.id) } : a)))
+  on('GET', '/api/approvals', ({ query }) => app.approvals.list(query.get('status') ?? undefined, 100).map((a) => app.runtime.marked(a.stepState === 'queued' && app.runtime.waitsFor(a.id) ? { ...a, waitsFor: app.runtime.waitsFor(a.id) } : a)))
   on('POST', '/api/approvals/:id/decide', ({ params, body, who }) => {
     const decision = body.decision as Decision
     if (!['approve', 'always', 'deny'].includes(decision)) throw new UserError(say('http.decisionInvalida'))
     const approval = app.approvals.get(params.id!)
-    if (isCompanion(approval.conversationId)) macOnly(who, app.host)
     let strong = false
     let by = 'desktop'
     if (who.kind === 'desktop') strong = who.strong
@@ -1090,7 +1056,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (paused !== app.runtime.isPaused()) {
       app.db.setSetting('paused', paused)
       if (paused) {
-        stopCompanionMedia(app)
+        leavePanel(app)
+        stopCompanionSpeech(app)
         for (const c of app.runtime.running()) app.runtime.stop(c)
       }
       // A routine the pause cut after it had acted goes on now where it was, before anything due could start it over.
@@ -1237,7 +1204,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (body.read === true && ids.length) app.notifications.markRead(ids)
     return { ok: true }
   })
-  on('GET', '/api/notifications/summary', ({ who }) => noticeSummary(app, who.kind === 'desktop'))
+  on('GET', '/api/notifications/summary', () => noticeSummary(app))
   on('PUT', '/api/notifications/device', ({ body, who }) => {
     const entry = reportNoticePermission(app, who, body.permission)
     if (!entry) throw new UserError(say('http.estadoDePermisoInvalido'))
@@ -1547,19 +1514,9 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       // `code` tells a phone whether to forget its pairing ('revoked', 'expired') or just try again later.
       if (!who) return send(401, { error: REFUSAL_TEXT[checked.why ?? 'unknown'], code: checked.why ?? 'unknown' })
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
-      const routePath = found.route.parts.join('/')
-      const action = `${req.method} ${routePath}`
       // Only Electron main can operate the panel or a live dictation worker.
-      const panelMessage = isCompanion(found.params.id) && action === 'POST api/conversations/:id/messages'
-      if ((found.route.parts[1] === 'companion' || panelMessage || found.route.handler === liveDictation) && !auth.isCompanionMain(req.headers['x-faro-companion']))
+      if ((found.route.parts[1] === 'companion' || found.route.handler === chatHeard) && !auth.isCompanionMain(req.headers['x-faro-companion']))
         return send(403, { error: say('http.soloDesdeLaAppDeLaMac') })
-      if (Object.values(found.params).some(isCompanion)) {
-        macOnly(who, app.host)
-        // Never rename, retry or move queued instructions independently of the panel's mode.
-        if (routePath.startsWith('api/computer/') || (routePath.startsWith('api/conversations/') && !panelMessage &&
-            !['GET api/conversations/:id', 'DELETE api/conversations/:id', 'GET api/conversations/:id/messages', 'POST api/conversations/:id/stop'].includes(action)))
-          throw new UserError(say('computer.companionUnsupported'), 409)
-      }
       if (url.pathname.startsWith('/api/media/')) {
         // As large as the page shows it (PICTURE_SIDES), or the picture itself.
         const side = PICTURE_SIDES.find((n) => String(n) === url.searchParams.get('side'))
@@ -1577,7 +1534,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         return await serveFile(req, res, file)
       }
       const body = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '') ? await readBody(req, found.route.open ? MAX_OPEN_BODY : found.route.maxBody ?? MAX_BODY) : {}
-      if (isCompanion(body?.conversationId) || isCompanion(url.searchParams.get('conversation'))) macOnly(who, app.host)
       // One proof per request, bound to this method, this path and this body (api/proof.ts).
       const prove = proverFor(app.db, who, { method: req.method ?? 'GET', path: url.pathname, body, headers: req.headers }, app.host)
       let result: unknown

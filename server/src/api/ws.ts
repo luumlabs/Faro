@@ -1,4 +1,3 @@
-import { companionEvent, isCompanion, visibleRuns } from '../agents/companion.ts'
 import { liveViewToken } from '../../../shared/live-view.ts'
 import { mobileOrigins } from './mobile-origins.ts'
 import type { Server } from 'node:http'
@@ -143,14 +142,13 @@ export function attachSockets(server: Server, app: App, auth: Auth, opts: { auth
     const stream = event.type === 'browser.stream'
     const inputRejected = event.type === 'browser.input-rejected'
     const computer = event.type === 'computer.frame'
-    const companion = companionEvent(event)
     const payload = JSON.stringify(noticeEvent(app, event))
     // The address to sign in a connector (its OAuth link with the one-time `state`, Proton's login link) is for the
     // Mac: the HTTP API withholds it from phones, and so does this socket.
     const signIn = event.type === ('mcp.auth' as FaroEvent['type']) || (event.type === ('proton.setup' as FaroEvent['type']) && 'url' in event)
     const forDevices = signIn ? JSON.stringify({ ...event, url: undefined }) : payload
     for (const [socket, c] of clients) {
-      if (socket.readyState !== 1 || (companion && c.who.kind !== 'desktop')) continue
+      if (socket.readyState !== 1) continue
       if (socket.bufferedAmount > MAX_CLIENT_BACKLOG) {
         clients.delete(socket)
         socket.terminate()
@@ -239,13 +237,12 @@ export function attachSockets(server: Server, app: App, auth: Auth, opts: { auth
             delete client.routeSample
           }
         })
-        const desktop = who.kind === 'desktop'
         ws.send(JSON.stringify({
-          type: 'ready', running: app.runtime.running().filter(id => desktop || !isCompanion(id)),
-          runningAgents: visibleRuns(desktop, app.runtime.runningAgents?.() ?? {}),
-          runStarts: visibleRuns(desktop, app.runtime.runStarts?.() ?? {}),
-          taskProgress: visibleRuns(desktop, app.runtime.runningProgress?.() ?? drafts.progressSnapshot()),
-          drafts: visibleRuns(desktop, drafts.snapshot()),
+          type: 'ready', running: app.runtime.running(),
+          runningAgents: app.runtime.runningAgents?.() ?? {},
+          runStarts: app.runtime.runStarts?.() ?? {},
+          taskProgress: app.runtime.runningProgress?.() ?? drafts.progressSnapshot(),
+          drafts: drafts.snapshot(),
           browser: app.bridge.connected, keepAwake: availabilityMode(app), keepDisplayAwake: displayAwakeEnabled(app),
         }))
         ws.on('message', (data) => {
@@ -255,7 +252,6 @@ export function attachSockets(server: Server, app: App, auth: Auth, opts: { auth
             if (raw.length > LIMITS.bytes) return
             const m = JSON.parse(raw)
             const key = typeof m?.sessionKey === 'string' && m.sessionKey.length < 200 ? (m.sessionKey as string) : undefined
-            if (isCompanion(key)) return
             if (m?.type === 'power.report') {
               if (client.who.kind === 'desktop') reportAvailability(app, client, client.sequence, m)
             } else if (m?.type === 'computer.watch' && key) {

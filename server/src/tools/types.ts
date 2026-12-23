@@ -7,16 +7,6 @@ import { toolEffect, toolNext, toolOutcome, type ToolEffect, type ToolNext, type
 import type { ProgressNoteOperation } from '../../../shared/task-progress.ts'
 
 export interface ToolContext {
-  /** Front window observed on this panel turn. Server-owned, never taken from tool arguments. */
-  companionTarget?: {
-    pid: number
-    windowId: number
-    recheck: () => Promise<void>
-    /** Only the native post-action observation can supply the next panel reading. */
-    followup?: (state: unknown) => string | undefined
-  }
-  /** Also protects steps delayed by a tool queue or an approval. */
-  companionGuard?: () => void
   wakeCapture?: import('../services/attention.ts').WakeCapture
   /** Host-owned activation of the one-shot watch whose news this run is handling. */
   watchOnce?: string
@@ -25,6 +15,11 @@ export interface ToolContext {
   conversationId: string
   runId: string
   parallelWork?: (command: import('./parallel-work.ts').TeamCommand) => Promise<ToolResult>
+  /**
+   * A step beside her, over what she has in front (tools/computer.ts panelTools): the process it works in, what is
+   * looked at right before it acts, and what is told of the window after. Set by the tool itself, never by a model.
+   */
+  onScreen?: { pid?: number; recheck?: () => Promise<void>; left?: (state: unknown) => import('../agents/companion.ts').Glimpse }
   /** A one-use, memory-only capability for exactly this opening human message. */
   readSections?: (ctx: ToolContext) => Promise<ToolResult>
   /** Present only on a search command dispatched directly by the host for this human message. */
@@ -118,6 +113,8 @@ export interface ToolResult {
   reachResult?: true
   researchSources?: import('../../../shared/articles.ts').ResearchSource[]
   content: string
+  /** What it showed of her screen, for this turn alone: the conversation keeps `content` (agents/runtime.ts). */
+  seen?: import('../agents/companion.ts').Glimpse
   /** Host-only revision of a skill read. Kept with the receipt, removed before replaying messages to any model. */
   skillRead?: { skillId: string; path: string; hash: string }
   /** Host/tool evidence, not inferred from model prose. Stored and sent to every client with the receipt. */

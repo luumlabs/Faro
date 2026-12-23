@@ -1,4 +1,3 @@
-import { isCompanion } from '../agents/companion.ts'
 import { saysRoot, subjectRoots, wordsOf } from '../memory/roots.ts'
 import { matterView } from '../memory/matters.ts'
 import { tellable } from '../memory/tellable.ts'
@@ -905,7 +904,7 @@ function isAppointment(t: { schedule: { type: string } }) {
   return t.schedule.type !== 'watch' && t.schedule.type !== 'interval'
 }
 
-export async function todayView(app: App, opts: { refresh?: boolean; desktop?: boolean } = {}) {
+export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
   const start = startOfDay()
   // Today and tomorrow: at night Hoy's arc looks at the day to come (the client keeps each to its day).
   const end = new Date(start)
@@ -931,7 +930,7 @@ export async function todayView(app: App, opts: { refresh?: boolean; desktop?: b
   ].slice(0, 2)
 
   const activity = app.activity.list(80)
-  const pending = app.approvals.list('pending').filter(a => opts.desktop !== false || !isCompanion(a.conversationId))
+  const pending = app.approvals.list('pending')
   const waiting = new Set(pending.map((a) => a.conversationId).filter(Boolean))
   const background = passes(app)
   const opens = (conversationId: string | null | undefined) => opensIn(app, conversationId, background)
@@ -977,7 +976,7 @@ export async function todayView(app: App, opts: { refresh?: boolean; desktop?: b
     // What is being worked on, in a few words. A run waiting for an approval is already in "Te necesita".
     running: app.runtime
       .running()
-      .filter((c) => !waiting.has(c) && !background.has(c) && !isCompanion(c))
+      .filter((c) => !waiting.has(c) && !background.has(c))
       .map((c) => {
         try {
           const conv = app.conversations.get(c)

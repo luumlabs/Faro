@@ -12,7 +12,8 @@ const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { createConversation } = await import('../src/agents/conversations.ts')
 const { localStt } = await import('../src/services/local-stt.ts')
-const { companionSpeech } = await import('../src/services/companion-speech.ts')
+const { deskSpeech } = await import('../src/services/companion-speech.ts')
+const { leavePanel, openPanel } = await import('../src/services/companion-live.ts')
 const { previewDictation } = await import('../src/services/preview-dictation.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
 const { sandboxAvailable } = await import('../src/tools/seatbelt.ts')
@@ -28,8 +29,8 @@ async function fixture(t: TestContext, host: 'app' | 'server' = 'app') {
   const dataDir = join(root, 'data')
   const app = new App({ dataDir, realMac: true, host })
   const agent = app.agents.create({ template: 'main', provider: 'none', model: 'none' })
-  const id = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true, companion: true }).id
-  const path = '/api/companion/sessions/' + id + '/speech'
+  const id = createConversation(app.db, agent.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true }).id
+  const path = '/api/companion/speech'
   const key = randomUUID()
   const lock = (locked: boolean) => reportAvailability(app, app, 1, { mode: 'working', holding: true, suspended: false, locked, error: false, onBattery: false })
   lock(false)
@@ -80,7 +81,7 @@ async function fixture(t: TestContext, host: 'app' | 'server' = 'app') {
     assert.equal(response.headers.get('cache-control'), 'no-store')
     return await response.json() as { text?: string; partial?: string; ready?: boolean }
   }
-  const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => companionSpeech(app, id, { key, ...body }, signal)
+  const direct = (body: Record<string, unknown>, signal = new AbortController().signal) => deskSpeech(app, 'panel', { key, ...body }, signal)
   const voice = (route: 'speak' | 'transcribe', body: object, signal?: AbortSignal) => fetch('http://127.0.0.1:' + port + '/api/voice/' + route, {
     method: 'POST', headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
   })
@@ -100,8 +101,7 @@ test('a voice preview accepts only paired clients or a server base, never panel 
   await f.request('/api/voice/preview')(start, 403, true)
   await f.request(f.path, token)({ start: true }, 403, true)
   await f.request('/api/voice/local/live', token)({ start: true }, 403, true)
-  await phone({ ...start, conversationId: f.id }, 403)
-  for (const extra of [{ id: f.id }, { owner: 'base' }, { key: '' }, { seq: -1 }, { op: 'other' }, { pcm: pcm(1) }])
+  for (const extra of [{ id: f.id }, { conversationId: f.id }, { owner: 'base' }, { key: '' }, { seq: -1 }, { op: 'other' }, { pcm: pcm(1) }])
     await phone({ ...start, ...extra }, 400)
   await phone({ op: 'pcm', seq: 1, pcm: pcm(12) }, 413)
   assert.deepEqual(await phone(start), { ready: false })
@@ -220,7 +220,7 @@ test('a paired take cannot overlap another packet, outlive a cancellation or ret
   } finally { t.mock.timers.reset() }
 })
 
-test('panel speech requires Electron main, an unlocked private session and verified local weights', async t => {
+test('panel speech requires Electron main, an unlocked Mac and verified local weights', async t => {
   const f = await fixture(t)
   await f.send({ start: true }, 403, false)
   await f.send({ start: true, key: 'invalid' }, 400)
@@ -233,8 +233,6 @@ test('panel speech requires Electron main, an unlocked private session and verif
   writeFileSync(f.weights, 'no')
   assert.deepEqual(await f.send({ start: true }), { ready: false })
   assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
-  const other = f.app.conversations.ensureMain(f.app.agents.main()!.id)
-  await assert.rejects(companionSpeech(f.app, other, { key: f.key, start: true }, new AbortController().signal), { status: 409 })
 })
 
 test('a single resident worker decodes fresh prefixes and a final, with no audio file or chat message', boxed, async t => {
@@ -253,16 +251,18 @@ test('a single resident worker decodes fresh prefixes and a final, with no audio
   await f.send({ pcm: pcm(940), final: true }, 413)
   await f.send({ key: randomUUID(), pcm: pcm(20), final: true }, 409)
   await f.send({ key: randomUUID(), stop: true })
-  f.app.runtime.interruptCompanion(f.id)
+  // Stopping what Faro does is not letting go of her microphone.
+  f.app.runtime.stop(f.id)
   assert.deepEqual(await f.send({ pcm: pcm(10), final: true }), { text: pid + '/5120' })
   assert.deepEqual(await f.send({ stop: true }), { ok: true })
   await f.send({ pcm: pcm(10), final: true }, 409)
 })
 
-test('no queued guesses or late answers on abort, screen lock, Stop or deletion', boxed, async t => {
+test('no queued guesses or late answers on abort, screen lock or once the panel closes', boxed, async t => {
   const f = await fixture(t)
   writeFileSync(f.weights, 'ok')
-  for (const cause of ['abort', 'lock', 'stop', 'delete']) {
+  for (const cause of ['abort', 'lock', 'leave']) {
+    openPanel(f.app)
     assert.deepEqual(await f.send({ start: true }), { ready: true })
     const controller = new AbortController()
     const sample = { pcm: pcm(12), final: false }
@@ -270,12 +270,10 @@ test('no queued guesses or late answers on abort, screen lock, Stop or deletion'
     const second = assert.rejects(f.direct(sample), { status: 409 })
     if (cause === 'abort') controller.abort()
     if (cause === 'lock') { f.lock(true); f.lock(false) }
-    if (cause === 'stop') f.app.runtime.stop(f.id)
-    if (cause === 'delete') f.app.conversations.delete(f.id)
+    if (cause === 'leave') leavePanel(f.app)
     await Promise.all([first, second])
     await f.send(sample, 409)
   }
-  await f.send({ start: true }, 409)
 })
 
 test('the resident recognizer renews on valid speech and is reaped only after sustained inactivity', boxed, async t => {

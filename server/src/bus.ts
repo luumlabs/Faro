@@ -38,7 +38,6 @@ export interface FaroEvent {
     | 'browser.input-rejected'
     | 'computer.control'
     | 'computer.frame'
-    | 'companion.point'
     | 'browser.frame'
     | 'browser.control'
     | 'browser.focus'

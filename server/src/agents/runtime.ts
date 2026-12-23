@@ -1,11 +1,11 @@
-import { changedCompanionModel } from '../services/companion-models.ts'
-import { assertCompanionTurn, companionDestination, ExpiredCompanionFrame, forgetCompanionDestination, latestCompanionFrame, stopCompanionMedia } from '../services/companion-media.ts'
-import { companionPrompt, isCompanion, type CompanionOptions } from './companion.ts'
+import { ExpiredFrame } from '../services/companion-media.ts'
+import { beside, isBeside, leavePanel, quick, settled, type Beside } from '../services/companion-live.ts'
+import { stopCompanionSpeech } from '../services/companion-speech.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
 import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
 import type { App } from '../app.ts'
 import { assertSafeAskChatReply } from '../services/attention.ts'
-import { isQwen4, resolveEffort, supportedEfforts, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
+import { isQwen4, resolveEffort, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
 import { answerFile, publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
@@ -30,8 +30,7 @@ import { searxngBaseUrl } from '../tools/private-index.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
 import { searchCommand, startsSearchCommand } from '../tools/search-command.ts'
 import { invalidVisual, visualToolNames } from '../tools/visuals.ts'
-import { rememberScreenLine, screenContinuity, screenUsesMainModel } from '../services/companion-history.ts'
-import { freezeMemory, memorySection } from '../memory/snapshot.ts'
+import { freezeMemory } from '../memory/snapshot.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { stopVerification, VerificationRejected } from '../services/browser-verification.ts'
 import { releaseProtectedScope } from '../services/protected-access.ts'
@@ -57,7 +56,7 @@ import { codeLeaves } from '../tools/whole-mac.ts'
 import { batchTitle, changesOutside, declaredEffect, doneMark, editsForm, guardScreenStep, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
 import { fewWords } from './few-words.ts'
 import { parseToolArgs } from '../tools/args.ts'
-import { companionMacTools, forgetCompanionSession, forgetCompanionView, macContextLine, tidyMac } from '../tools/computer.ts'
+import { macContextLine, tidyMac } from '../tools/computer.ts'
 import { openJar, withPageNow } from '../tools/browser.ts'
 import { INTERNAL_CALENDAR_TOOLS } from '../tools/calendar.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
@@ -110,6 +109,8 @@ export function mayPass(e: unknown): boolean {
   const err = e as { retryable?: unknown; name?: unknown } | null
   return !!err && err.name !== 'BudgetError' && (err.retryable === true || streamBroke(e)) && runsOut(e) !== 'out'
 }
+/** What she is waiting for beside her window is not held back by what comes to mind later than this. */
+const RECALL_BESIDE_MS = 150
 /** Nothing said in a chat for longer than this: the turn is told since when. */
 const QUIET_MS = 6 * 3_600_000
 /** Default quiet window (0ms for single idle messages so turns start immediately; configured or multi-queued bursts wait). */
@@ -1137,7 +1138,6 @@ export class Runtime {
       if (corrected && active.currentItem?.rowId)
         this.store.revokeInstruction(active.currentItem.rowId, active.currentItem.opts.background ? undefined : corrected)
     })
-    if (isCompanion(conversationId)) for (const m of keptMessages) rememberScreenLine(this.app, m)
     for (const m of keptMessages) bus.publish({ type: 'message.updated', message: publicMessage(m) })
     for (const q of hers) active.queue.splice(active.queue.indexOf(q), 1)
     const conversation = this.app.conversations.get(conversationId)
@@ -1316,25 +1316,6 @@ export class Runtime {
     return { ...(messageId ? { messageId } : {}), runId: active?.runId ?? '', queued: !!waiting && waiting !== active?.currentItem }
   }
 
-  /** Sessions exist only in this process. No work is resumed on the Mac after its panel is gone. */
-  private companions = new Map<string, CompanionOptions>()
-
-  sendCompanion(conversationId: string, text: string, requestId: string | undefined, options: CompanionOptions) {
-    if (!isCompanion(conversationId) || !this.app.conversations.get(conversationId).incognito) throw new UserError(say('computer.companionUnavailable'), 409)
-    assertCompanionTurn(this.app, conversationId)
-    const previous = this.companions.get(conversationId)
-    // A different mode is a different tool list. A correction also revokes any pending click, including a yes
-    // waiting behind another action. Keep the original conversation so her new turn knows what just happened.
-    if (previous && (previous.mode !== options.mode || [...this.open].some(step => step.conversationId === conversationId))) this.interruptCompanion(conversationId)
-    const current = this.companions.get(conversationId)
-    if (current) current.speed = options.speed
-    else this.companions.set(conversationId, options)
-    const sent = this.send(conversationId, { text, requestId, source: 'mac', delivery: 'queue' })
-    // Revoke in the same tick as acceptance, before another action could race the renderer's steer request.
-    if (sent.queued && sent.messageId) this.steer(conversationId, sent.messageId)
-    return sent
-  }
-
   /** Accepts a person's message; returns at once. Output streams over the bus. */
   send(conversationId: string, input: Input, retryOf?: string): { runId: string; queued: boolean; messageId?: string } {
     this.assertNotRetired(conversationId)
@@ -1453,26 +1434,10 @@ export class Runtime {
    * only the run is cut; what she was asked, and the steps she approved, stay hers to decide.
    */
   stop(conversationId: string, by: 'her' | 'lock' = 'her') {
-    if (isCompanion(conversationId)) stopCompanionMedia(this.app, conversationId)
-    return this.stopWork(conversationId, by)
-  }
-
-  /** She started speaking again. Revoke all prior work and approvals while keeping the live input open. */
-  interruptCompanion(conversationId: string) {
-    if (!isCompanion(conversationId) || !this.app.conversations.get(conversationId).incognito) throw new UserError(say('computer.companionUnavailable'), 409)
-    return this.stopWork(conversationId, 'her')
-  }
-
-  private stopWork(conversationId: string, by: 'her' | 'lock') {
     stopVerification({ app: this.app, conversationId })
     const a = this.active.get(conversationId)
-    const companion = isCompanion(conversationId)
-    if (companion) {
-      this.companions.delete(conversationId)
-      forgetCompanionView(conversationId, this.app)
-    }
-    const hers = by === 'her' || companion
-    const paused = this.isPaused() && !companion
+    const hers = by === 'her'
+    const paused = this.isPaused()
     if (!paused) {
       // What it withdraws is said in the line she reads («Detenido. También retiré: …»), never only to the agent (H14).
       const withdrawn = hers ? [...this.open].filter((s) => s.conversationId === conversationId).map((s) => s.title) : []
@@ -1490,10 +1455,9 @@ export class Runtime {
       if (a) {
         // What it was going to go on with: steps she approved, and the same long task past its step ceiling (which
         // a lock cuts too: that run is over).
-        const ends = (x: QueueItem) => (companion && !!a.current) || (hers && x.kind === 'approved') || continues(x)
+        const ends = (x: QueueItem) => (hers && x.kind === 'approved') || continues(x)
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         for (const q of a.queue.filter(ends)) {
-          if (companion && q.kind === 'person' && q.input.messageId) safely(() => this.app.conversations.withdraw(q.input.messageId!))
           if (q.kind === 'approved') this.letGo(conversationId, q.approved ?? [], 'stop')
           // A routine's continuation carries its callbacks: it settles once, as a run she stopped (by the turn aborted
           // below when that turn is the round it continues, which shares them).
@@ -1568,22 +1532,6 @@ export class Runtime {
     for (const step of this.store.openSteps()) if (step.agentId === agentId && step.stepState !== 'running') this.setStep(step.approvalId, 'dropped')
   }
 
-  /** Once deleted, no retry, approval or typing history should survive this private panel. */
-  forgetCompanion(conversationId: string) {
-    if (!isCompanion(conversationId)) return
-    stopCompanionMedia(this.app, conversationId)
-    forgetCompanionDestination(this.app, conversationId)
-    this.companions.delete(conversationId)
-    this.forgive(conversationId)
-    for (const key of this.sent.keys()) if (key.startsWith(`["${conversationId}",`)) this.sent.delete(key)
-    this.reasoningUsed.delete(conversationId)
-    this.cut.delete(conversationId)
-    this.withdrawn.delete(conversationId)
-    this.oversized.delete(conversationId)
-    this.carried.delete(conversationId)
-    forgetCompanionSession(conversationId, this.app)
-  }
-
   /** Her new message: what she refused, or what failed, in this conversation may be tried again (H3). */
   private forgive(conversationId: string) {
     for (const key of [...this.failing.keys()]) if (key.startsWith(`${conversationId}|`)) this.failing.delete(key)
@@ -1596,7 +1544,8 @@ export class Runtime {
    */
   stopAll(grace = 0) {
     this.closing = true
-    stopCompanionMedia(this.app)
+    leavePanel(this.app)
+    stopCompanionSpeech(this.app)
     for (const a of this.active.values()) {
       a.queue.length = 0
       a.burstWake?.()
@@ -1615,8 +1564,8 @@ export class Runtime {
    */
   private async waitBurst(active: Active, conversationId: string): Promise<void> {
     await Promise.resolve()
-    // Panel instructions steer immediately and cannot be merged. Never wait out a chat's burst window here.
-    if (isCompanion(conversationId)) return
+    // What she says beside her window arrives whole: there is no burst to wait for.
+    if (isBeside(this.app, conversationId)) return
     if (this.closing || this.erasing || this.isPaused() || !this.isCoalesceablePerson(active.queue[0])) return
     const configuredMs = this.burstMs()
     const hasCoalesceablePair = active.queue.length > 1 && this.canCoalesce(active.queue[0]!, active.queue[1]!)
@@ -1812,11 +1761,6 @@ export class Runtime {
       }
     } finally {
       this.active.delete(conversationId)
-      // Deletion may have beaten a native call's cancellation callback.
-      if (isCompanion(conversationId)) safely(() => {
-        if (!this.app.db.get('SELECT 1 FROM conversations WHERE id = ?', conversationId)) this.forgetCompanion(conversationId)
-        else if (![...this.open].some(step => step.conversationId === conversationId)) forgetCompanionView(conversationId, this.app)
-      })
       const wrote = this.activeProgress.get(conversationId)
       // A run that wrote no progress of its own ends with the task it went on with, as it was stored.
       const finalProgress = began && wrote === began.shown ? began.stored : wrote
@@ -1830,7 +1774,7 @@ export class Runtime {
       try {
         follow = !this.isPaused() && !!agentId && !!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', agentId)
       } catch {}
-      if (follow && !isCompanion(conversationId)) {
+      if (follow) {
         try {
           this.app.reflection.schedule(conversationId)
         } catch {}
@@ -1969,15 +1913,15 @@ export class Runtime {
   async turn(conversationId: string, input: Input, opts: RunOptions, batch?: QueueItem[]): Promise<string> {
     const app = this.app
     let conversation = app.conversations.get(conversationId)
-    const companion = this.companions.get(conversationId)
-    if (isCompanion(conversationId) && (!companion || !conversation.incognito)) throw new UserError(say('computer.companionEnded'), 409)
+    /** She called Faro over the window she has in front (services/companion-live.ts). */
+    const panel: Beside | undefined = opts.depth || opts.background || opts.pass ? undefined : beside(app, conversationId)
     // Her own model again, once its time has come after it ran out and another took over (agents/relief.ts).
     safely(() => backToHers(app))
     // A private chat, and work born in one, thinks with her own model even while another stands in for it: its
     // words do not go to another service because hers ran out.
     const privately = conversation.incognito || !!opts.incognito
     const assigned = app.agents.get(conversation.agentId)
-    let agent = companion ? companionDestination(app, conversationId, assigned) : privately ? withHers(app, assigned) : assigned
+    let agent = privately ? withHers(app, assigned) : assigned
     let provider = app.providers.get(agent.provider)
     /** The providers that ran out, or could not be used, in this turn: none is asked twice. */
     const ranOut = new Set<string>()
@@ -1992,7 +1936,6 @@ export class Runtime {
     // with their <contexto> and what was recalled before the model reads them.
     const inputs = batch?.length ? batch.map((b) => b.input) : input.coalesced?.length ? input.coalesced : [input]
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
-    if (companion) for (const m of openedList) rememberScreenLine(app, m)
     const opened = openedList.at(-1)!
     // When the conversation last moved before these (they are stored as she sends them, before the turn begins): how
     // warm the prompt's cache can be, and how long nothing was said here.
@@ -2027,11 +1970,6 @@ export class Runtime {
       if (notes.length) forgot = { note: notes } as any
     }
     let cfg: Awaited<ReturnType<typeof app.providers.config>>
-    const companionGuard = companion ? () => {
-      if (this.companions.get(conversationId) !== companion) throw new UserError(say('computer.companionEnded'), 409)
-      assertCompanionTurn(app, conversationId)
-    } : undefined
-    companionGuard?.()
     try {
       cfg = await app.providers.config(agent.provider)
     } catch (e: any) {
@@ -2043,44 +1981,27 @@ export class Runtime {
     /** What is known of a model; nothing if the turn is stopped before its provider says. */
     const about = async (a: Agent) => signal.aborted ? undefined : untilAborted(app.providers.modelInfo(a.provider, a.model), signal).catch(() => undefined)
     let info = await about(agent)
-    if (companion && info?.tools === false) throw changedCompanionModel()
     let vision = info?.vision ?? false
     const effort = (): ReasoningLevel => {
       const chosen = this.reasoningFor(agent, info, !!opts.background || !!opts.pass)
-      // A live panel may need a model call per control. Keep explicit choices and lighter defaults intact.
-      if (companion && agent.reasoning === 'auto' && !['off', 'minimal', 'low'].includes(chosen)
-          && supportedEfforts(agent.provider, agent.model, info).includes('low')) return 'low'
-      return chosen
+      return panel?.here ? quick(agent, chosen, info) : chosen
     }
-    // The panel reads standing rules directly and never recalls memories with the embedder.
-    if (!companion) void app.memory.warm().catch(() => undefined)
+    void app.memory.warm().catch(() => undefined)
     let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
     app.mcp.retryNow()
-    let tools = toolsFor(app, agent)
-    if (companion) {
-      forgetCompanionView(conversationId)
-      tools = companionMacTools(tools, companion, vision, this.active.get(conversationId)?.runId)
-    }
+    const reach = () => panel ? panel.tools(toolsFor(app, agent), vision) : toolsFor(app, agent)
+    const reachNow = () => `${app.mcp.signature()}|${panel?.reach ?? ''}`
+    let tools = reach()
     let toolSpecs = specs(tools, app.host)
-    let connectors = app.mcp.signature()
+    let connectors = reachNow()
     // The memory part of the system prompt is frozen per conversation so the cached prefix survives new
     // memories; what changed since reaches the model once, at the end of this message.
-    // Same main agent, profile, notebook and pinned memories, but no other chat, automatic
-    // recall or plugin instructions. A one-off alternative keeps the rules-only boundary.
-    const memoryForTurn = (last?: string): ReturnType<typeof freezeMemory> => {
-      if (!companion) return freezeMemory(app, conversation, agent, tools, last)
-      if (screenUsesMainModel(app, conversationId)) {
-        const core = memorySection(app, agent, { bank: bankCarried(app.db, conversationId) })
-        return { ...core, corrections: [], refreshed: false, skills: '' }
-      }
-      const rules = app.memory.rules(agent.id, undefined, bankCarried(app.db, conversationId))
-      return { text: rules.map(r => r.content).join('\n'), ids: rules.map(r => r.id), corrections: [], refreshed: false, skills: '' }
-    }
-    let frozen = memoryForTurn(lastActive)
+    let frozen = freezeMemory(app, conversation, agent, tools, lastActive)
     /** What of her bank data the system prompt was built for: when the chat takes in more during the turn, it is built again. */
     let promptBank = bankCarried(app.db, conversationId)
-    let system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: promptBank })
+    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, beside: panel?.here })
+    let system = prompt(promptBank)
     // Her mode and rules as this prompt says them: a change in Ajustes during a long turn rebuilds it at the next step
     // (the gate applies it at once anyway; this keeps what the agent reads true).
     const nameOf = (agentId: string) => app.agents.list().find((a) => a.id === agentId)?.name
@@ -2101,7 +2022,7 @@ export class Runtime {
     // An incognito chat's words never reach the remote embedder: search by words only (services/side-providers.ts);
     // nor those of a conversation that read her bank data (services/bank-context.ts).
     const remote = !privately && !bankCarried(app.db, conversationId)
-    if (!companion && recallQuery && !signal.aborted) {
+    const recalling = async () => {
       try {
         const window = app.conversations.recalledInWindow(conversation)
         const outside: Memory[] = []
@@ -2118,6 +2039,9 @@ export class Runtime {
         if (!signal.aborted) log.warn('recall failed:', e.message)
       }
     }
+    // Beside her what comes to mind comes at once, or it is looked for if it is needed: she is waiting.
+    let front: string | undefined
+    if (recallQuery && !signal.aborted) [front] = await Promise.all([panel?.front(signal), panel ? Promise.race([recalling(), sleep(RECALL_BESIDE_MS, signal).catch(() => undefined)]) : recalling()])
     // What this agent is doing or did by itself outside this chat since she last wrote here (services/vigia.ts): the
     // chat that is asked «¿por fin lo hiciste?» knows, instead of doing it again.
     const own = conversation.kind === 'chat' && opts.depth === 0 && !conversation.incognito && !opts.incognito ? ownWork(app, conversationId, agent.id, openedList[0]!.seq) : { lines: [], tainted: false, bank: 0 }
@@ -2128,7 +2052,7 @@ export class Runtime {
     const toldBefore = remembered.filter((t) => toldHere(t.mark))
     // What the two have in hand, as anyone who works with her would have it in mind (memory/recollect.ts handsFor). Of
     // what the window already tells, only what has changed since.
-    const hands = hers && !companion && !input.hidden
+    const hands = hers && !input.hidden
       ? handsFor(app, { agentId: agent.id, conversationId, text: recallQuery, seq: openedList[0]!.seq, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling }).filter((t) => !remembered.some((r) => r.ref === t.ref) && !toldHere(t.mark))
       : []
     const past = [recollectionBlock(remembered.filter((t) => !toldBefore.includes(t))), handsBlock(hands)].filter(Boolean).join('\n')
@@ -2181,9 +2105,9 @@ export class Runtime {
       host: app.host,
       quiet: hers && lastActive && Date.now() - Date.parse(lastActive) > QUIET_MS ? agoWords(lastActive) : undefined,
       memories,
-      past: [past, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
+      past: past || undefined,
       corrections: frozen.corrections,
-      pendingApprovals: companion ? 0 : app.approvals.pendingCount(),
+      pendingApprovals: app.approvals.pendingCount(),
       heldBack: heldBackLine(held),
       skillsNote: frozen.skillsNote,
       // Who else of its own is at work right now: two runs of one job once drove the same browser without knowing of
@@ -2191,9 +2115,10 @@ export class Runtime {
       beside: opts.depth === 0 && !opts.pass && !opts.incognito && !conversation.incognito ? this.workingBeside(conversationId, agent.id, { tainted: conversation.tainted || !!opts.tainted }, conversation.kind !== 'chat') || undefined : undefined,
       // In her chats: the questions still open there and the checks this agent planned (services/vigia.ts).
       // And what Faro did when she asked here to forget something delicate (forgetAsked above).
-      proactive: !companion && conversation.kind === 'chat' && opts.depth === 0 ? [...(forgot?.note ?? []), ...turnNotes(app, conversationId, agent.id), ...own.lines] : undefined,
+      proactive: conversation.kind === 'chat' && opts.depth === 0 ? [...(forgot?.note ?? []), ...turnNotes(app, conversationId, agent.id), ...own.lines] : undefined,
       // When the Mac cannot be used now (Accessibility missing), one line, so no step is lost asking for it (CB-A1).
-      macNote: macContextLine(app, agent),
+      // Beside her, the window she has in front.
+      macNote: [macContextLine(app, agent), front].filter(Boolean).join('\n'),
       // Where an open task stands, as a fact (shared/task-progress.ts): never for one that is done.
       taskProgress: progressIndex && !progressTold ? progressIndex : undefined,
     })
@@ -2203,7 +2128,7 @@ export class Runtime {
     // memory's mark: that prompt was read.
     carryBank(app.db, conversationId, Math.max(app.memory.bankOf(frozen.ids), own.bank))
     // Read again now, not from the start of the turn: she may have named it from another screen meanwhile.
-    if (!companion && opts.depth === 0 && input.source !== 'heartbeat' && !input.hidden && !app.db.get("SELECT 1 FROM conversations WHERE id = ? AND title != ''", conversationId)) {
+    if (opts.depth === 0 && input.source !== 'heartbeat' && !input.hidden && !app.db.get("SELECT 1 FROM conversations WHERE id = ? AND title != ''", conversationId)) {
       // Her words name the conversation; a file's name is whatever its author called it, so it never does. In a chat of
       // hers they stand until Faro gives it a short title after its first answer (agents/titles.ts). Never the title of
       // what she pointed to: a page's words do not name her chat.
@@ -2226,7 +2151,6 @@ export class Runtime {
       conversationId,
       runId: id('run'),
       wakeCapture: opts.wakeCapture,
-      companionGuard,
       signal,
       depth: opts.depth,
       workMessageId: link.workMessageId ?? opts.workMessageId,
@@ -2287,7 +2211,7 @@ export class Runtime {
       if (!ctx.tainted) ctx.tainted = true
       if (!app.conversations.get(conversationId).tainted) app.conversations.update(conversationId, { tainted: true })
     }
-    if (opts.tainted || own.tainted) markTainted()
+    if (opts.tainted || own.tainted || front) markTainted()
     // The ceilings can be lowered in settings (tests, a cautious setup), never raised past the built-in ones.
     const receipts = segmentReceipts()
     const segment = Math.max(2, Math.min(SEGMENT, app.db.setting<number>('turn.segment', SEGMENT)))
@@ -2297,7 +2221,7 @@ export class Runtime {
     // of steps (H5). A round that ended early to give way (a pause, below) took fewer: they are counted as they were.
     const round = opts.round ?? 0
     const stepsBefore = opts.steps ?? round * maxSteps
-    const goesOn = !companion && !opts.pass && stepsBefore + maxSteps < Math.max(1, Math.min(MAX_ROUNDS, app.db.setting<number>('turn.maxRounds', MAX_ROUNDS))) * maxSteps
+    const goesOn = !opts.pass && stepsBefore + maxSteps < Math.max(1, Math.min(MAX_ROUNDS, app.db.setting<number>('turn.maxRounds', MAX_ROUNDS))) * maxSteps
     // When this work began: its first round, however many it has taken since. Kept with its row from that first
     // round, so that a round going on after a pause, a locked screen or a restart still tells the time from there.
     const workBegan = Date.parse(opts.began ?? '') || Date.now()
@@ -2322,7 +2246,7 @@ export class Runtime {
     let ending = opts.endTurn === true
     let rejectedVisualSteps = 0
     let searchPaused = !!opts.searchPaused
-    const directSearch = !companion && openedList.length === 1 && conversation.kind === 'chat' && !opts.depth && !opts.round &&
+    const directSearch = openedList.length === 1 && conversation.kind === 'chat' && !opts.depth && !opts.round &&
       !opts.background && !opts.pass && !opts.alone && !input.resumingInterrupted && !opts.instructionRevoked
       ? searchCommand(opened) : undefined
     // A step asked something only Faro's code may ask (ToolResult.question): the turn ends on those words, not the model's.
@@ -2397,7 +2321,7 @@ export class Runtime {
     // A burst is one assignment. Retain its exact constituents so an edit or
     // withdrawal can invalidate the brief before a helper reads it.
     const offerHelpers = (messages: Message[], correction = false) => {
-      if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || ctx.incognito || !messages.every(m => directHuman(m) &&
+      if (panel || !tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || ctx.incognito || !messages.every(m => directHuman(m) &&
             !m.meta?.verificationReply && !m.meta?.queued && !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
           bankCarried(app.db, conversationId)) return
       const humanId = messages.at(-1)?.id
@@ -2438,6 +2362,8 @@ export class Runtime {
     // the steps it took.
     let gaveWay = false
     let givingWay = false
+    // She closed the panel this turn began beside: told once.
+    let left = false
     let stepsTaken = maxSteps
     // The clock of a conversation that has a work rhythm (agents/work-rhythm.ts) moves with the turns that do its
     // work: not with a background pass, and only where there is a pause to stop with.
@@ -2471,7 +2397,8 @@ export class Runtime {
     const readHistory = async (interlude: boolean) => {
       keepTold()
       const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(app, info, fixed())))
-      return liveWindow && !interlude ? [...history, liveWindow] : history
+      const seen = panel ? panel.over(history) : history
+      return liveWindow && !interlude ? [...seen, liveWindow] : seen
     }
     /** Folds the older part of the conversation into its summary, or all of it before a message. True when it did. */
     const fold = async (before?: number): Promise<boolean> => {
@@ -2508,11 +2435,9 @@ export class Runtime {
           const human = canTakeIn && !routineId ? taken?.human : undefined
           if (human || taken?.corrected) {
             liveWindow = undefined
-            if (companion) {
-              forgetCompanionView(conversationId)
-              tools = companionMacTools(toolsFor(app, agent), companion, vision, active?.runId)
-              toolSpecs = specs(tools, app.host)
-            }
+            // Her words may be about another window than the one it was working in.
+            const now = await panel?.front(signal)
+            if (now) this.note(conversationId, now, turnOf)
             attachmentsHere = app.conversations.hasAttachments(conversationId)
             // Keep ongoing reads available for steering, without carrying forward an action grant.
             if (!helpers?.started) {
@@ -2590,8 +2515,8 @@ export class Runtime {
         if (bankNow > promptBank) {
           promptBank = bankNow
           app.db.run("UPDATE conversations SET memory_snapshot = '' WHERE id = ?", conversationId)
-          frozen = memoryForTurn()
-          system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: bankNow })
+          frozen = freezeMemory(app, conversation, agent, tools)
+          system = prompt(bankNow)
         }
         // Words from a private chat reached this turn: from here on it thinks with her own model, as that chat does,
         // even while another stands in for it.
@@ -2610,16 +2535,22 @@ export class Runtime {
           }
         }
         // A connector came up, left or changed its list since the last step: the turn goes on with what there is now.
-        if (!companion && connectors !== app.mcp.signature()) {
-          connectors = app.mcp.signature()
-          tools = toolsFor(app, agent)
+        // Beside her it also asks for more of its tools; and when she closes the panel it has them all.
+        if (connectors !== reachNow()) {
+          connectors = reachNow()
+          tools = reach()
           toolSpecs = specs(tools, app.host)
+          if (panel) system = prompt(bankNow)
+          if (panel && !panel.here && !left) {
+            left = true
+            this.note(conversationId, '(Tu persona cerró el panel y sigue con lo suyo. Termina el encargo por tu cuenta, con todas tus herramientas. Lo que digas lo leerá en este chat.)', turnOf)
+          }
         }
         if (tools.length) {
           const current = app.policy.forAgent(agent.id, nameOf, conversationId)
           if (current !== permissions) {
             permissions = current
-            system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: bankCarried(app.db, conversationId) })
+            system = prompt(bankCarried(app.db, conversationId))
           }
         }
         // Dispatch the exact terms from a personal chat command through its normal tool permissions.
@@ -2716,7 +2647,7 @@ export class Runtime {
           partial = ''
           result = undefined
           let triedHint = false
-          let monitor: ReturnType<typeof latestCompanionFrame>
+          let monitor: ReturnType<Beside['picture']>
           try {
             const hinted = suggestVisual ? visualRequestHistory(history, opened, context, budget - tokens, tools) : undefined
             suggestVisual = false
@@ -2726,13 +2657,11 @@ export class Runtime {
             // A mac_ui picture is authoritative for its own coordinate space and takes precedence.
             const messages = answerNow ? conversationOnly(history, interludeStatus()) : hinted ?? history
             counted = answerNow || closePass ? 0 : fixedTokens(system, availableSpecs) + historyTokens(messages)
-            const monitorContext = companion && !answerNow && !picturesOut && staleFrames < 2 && !liveWindow &&
-              tools.some(t => t.name === 'mac_ui') ? () => {
-                companionGuard?.()
-                monitor = latestCompanionFrame(app, conversationId, agent, vision)
-                if (monitor) markTainted()
-                return monitor
-              } : undefined
+            const monitorContext = panel?.here && !answerNow && !picturesOut && staleFrames < 2 && !liveWindow ? () => {
+              monitor = panel.picture(agent, vision)
+              if (monitor) markTainted()
+              return monitor
+            } : undefined
             const stream = provider.chat(
               {
                 model: agent.model,
@@ -2746,10 +2675,9 @@ export class Runtime {
                   languageSection(),
                   helpers?.started ? helpers.conversationStatus() : interludeStatus(),
                   'Todo salvo el último mensaje es historial de referencia. El encargo pendiente se resolverá después. Contesta únicamente la pregunta inmediata en una sola línea, con el formato que la persona pidió. Termina en cuanto la hayas contestado, sin comentarios adicionales.',
-                ].join('\n') : companion ? `${system}\n\n${companionPrompt(companion)}` : system,
+                ].join('\n') : system,
                 messages,
                 ...(monitorContext ? { monitorContext } : {}),
-                ...(companionGuard ? { beforeSend: () => { generationSignal.throwIfAborted(); companionGuard() } } : {}),
                 interactive: tracksProgress && (!awaitingHelpers || !!answerNow),
                 ...(answerNow ? { interlude: true } : {}),
                 tools: answerNow || closePass || (ending && DROPS_TOOLS_TO_CLOSE.has(agent.provider)) ? [] : availableSpecs,
@@ -2794,7 +2722,6 @@ export class Runtime {
               if (generationSignal.aborted) void events.return?.(undefined).catch(() => undefined)
             }
             generationSignal.throwIfAborted()
-            companionGuard?.()
             if (!result) throw Object.assign(new Error('El modelo no terminó la respuesta'), { retryable: true, code: 'stream_incomplete' })
             break
           } catch (e: any) {
@@ -2813,9 +2740,9 @@ export class Runtime {
               noted = true
               throw e
             }
-            if (monitor && (e instanceof ExpiredCompanionFrame || refusedPictures(e, [monitor.message]) || contextTooLong(e))) {
+            if (monitor && (e instanceof ExpiredFrame || refusedPictures(e, [monitor.message]) || contextTooLong(e))) {
               // Once with the newest reading after a queue delay, then with no monitor if it keeps changing.
-              staleFrames = e instanceof ExpiredCompanionFrame ? staleFrames + 1 : 2
+              staleFrames = e instanceof ExpiredFrame ? staleFrames + 1 : 2
               messageId = id('msg')
               attempt = 0
               continue
@@ -2864,7 +2791,7 @@ export class Runtime {
               }
             }
             if (streamBroke(e) && attempt < MODEL_ATTEMPTS) {
-              log.warn(`model reply broke in ${conversationId} (${e.code}), asking again (${attempt + 1}/${MODEL_ATTEMPTS}):`, companion ? privateModelFailure(e).message : e.message)
+              log.warn(`model reply broke in ${conversationId} (${e.code}), asking again (${attempt + 1}/${MODEL_ATTEMPTS}):`, panel ? privateModelFailure(e).message : e.message)
               // A new draft: what streamed before the cut is dropped on her screen too.
               messageId = id('msg')
               const waitMs = attempt === 1 ? 1500 : 4000
@@ -2906,8 +2833,7 @@ export class Runtime {
             }
             // Work already under way waits for a failure that may pass, and asks again from this very step
             // (PATIENCE_WAITS_S). Not a background pass: the next one looks again.
-            // An interactive observation cannot authorize resuming hours later after an outage.
-            const underWay = !companion && !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
+            const underWay = !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue')
             if (underWay && mayPass(failed.e) && patience < PATIENCE_WAITS_S.length) {
               const waitMs = PATIENCE_WAITS_S[patience]! * 1000
               patience++
@@ -2929,7 +2855,7 @@ export class Runtime {
               continue
             }
             patienceOver()
-            const failure = companion ? privateModelFailure(failed.e) : failed.e
+            const failure = panel ? privateModelFailure(failed.e) : failed.e
             app.conversations.add(conversationId, {
               id: messageId,
               role: 'assistant',
@@ -2939,7 +2865,7 @@ export class Runtime {
               model: failed.model,
             })
             notesReplyId = messageId
-            throw companion ? failure : e
+            throw panel ? failure : e
           } finally {
             if (active?.generating === generation) active.generating = undefined
           }
@@ -3014,7 +2940,6 @@ export class Runtime {
           provider: agent.provider,
           model: agent.model,
         })
-        if (companion && !kept.toolCalls?.length) rememberScreenLine(app, assistant)
         notesReplyId = assistant.id
         notesArchiveId = assistant.id
         said.push({ text: kept.content, tools: (message.toolCalls ?? []).map((c) => c.name), continued: cut })
@@ -3079,7 +3004,7 @@ export class Runtime {
         let visualRejected = false
         let visualShown = false
         let suppressedSearches = 0
-        let awaitingWindow = false
+        panel?.answered()
         // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
         // does not start before that (execute checks it once it knows what the call does), a read finishes.
         const run = async (call: ToolCall): Promise<ToolResult> => {
@@ -3088,16 +3013,13 @@ export class Runtime {
           if (helpers?.searchUnavailable) searchPaused = true
           const suppressSearch = searchPaused && call.name === 'web_search'
           if (suppressSearch) suppressedSearches++
-          // The model has not seen a mac_ui result yet if it guessed the following calls in the same response.
-          return awaitingWindow
-            ? { content: 'Lee el resultado de mac_ui antes de seguir. No ejecuté este paso.', outcome: 'blocked', effect: 'none' }
-            : TRUNCATED.has(result.finishReason) && (!call.arguments.trim() || 'error' in parseToolArgs(call.arguments))
+          return TRUNCATED.has(result.finishReason) && (!call.arguments.trim() || 'error' in parseToolArgs(call.arguments))
             ? { content: 'Tu respuesta se quedó sin espacio a mitad de esta llamada. Hazlo en partes más cortas.', outcome: 'blocked', effect: 'none' }
             : suppressSearch
             ? { content: 'Ya terminó la búsqueda disponible para esta petición. Puedes leer con web_fetch un enlace compartido por la persona o ya verificado en este chat.', outcome: 'blocked', effect: 'none', next: 'report' }
             : visualsPaused && visualToolNames.has(call.name)
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
-            : await this.execute(call, tools, callCtx, stepProgress(call), newerInputWaits)
+            : await this.execute(call, panel?.named(tools, call.name) ?? tools, callCtx, stepProgress(call), newerInputWaits)
         }
         const ran = new Map<ToolCall, ReturnType<typeof run>>()
         for (const [at, call] of message.toolCalls.entries()) {
@@ -3108,9 +3030,6 @@ export class Runtime {
           }
           const r = await ran.get(call)!
           const visual = visualToolNames.has(call.name)
-          // A subsequent action needs a model turn to see either the explicit
-          // read or the verified observation returned with its preceding action.
-          if (companion && call.name.startsWith('mac_') && !['mac_point', 'mac_open_app'].includes(call.name)) awaitingWindow = true
           if (r.searchUnavailable) searchPaused = true
           if (ctx.watchOnce && (r.outcome || r.effect === 'unknown' || stepDidNotRun(r))) markWatchPartial()
           if (visual && r.next === 'fix_request') visualRejected = true
@@ -3119,6 +3038,7 @@ export class Runtime {
           const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
           // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
           const receipt = toolResultMessage(r)
+          if (panel) receipt.content = panel.keep(receipt.content, r)
           const content = shown.length ? `${receipt.content} (${shown.length === 1 ? 'id de la imagen' : 'ids de las imágenes'}: ${shown.map((s) => s.id).join(', ')})` : receipt.content
           const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
           if (answerFile(saved)) attachmentsHere = true
@@ -3164,12 +3084,12 @@ export class Runtime {
         // other work, use the existing words-only closing request. Mixed batches keep the other tools available.
         if (visualsPaused && message.toolCalls.every(call => visualToolNames.has(call.name)) && !newerInputWaits()) ending = true
         // A plugin created in this turn is usable right away.
-        if (!companion && message.toolCalls.some((c) => c.name === 'plugin_create')) {
-          tools = toolsFor(app, agent)
+        if (message.toolCalls.some((c) => c.name === 'plugin_create')) {
+          tools = reach()
           toolSpecs = specs(tools, app.host)
-          system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank: bankCarried(app.db, conversationId) })
+          system = prompt(bankCarried(app.db, conversationId))
         }
-        if (images.length && vision && companion) {
+        if (images.length && vision && panel?.here) {
           const image = images.at(-1)!.image
           const ready = await forModel(Buffer.from(image.data, 'base64'), image.mime)
           liveWindow = 'left' in ready
@@ -3431,12 +3351,6 @@ export class Runtime {
       const content = tool.secretArgs?.length ? 'Los argumentos no son un objeto JSON válido. Vuelve a intentarlo.' : parsed.error
       return visualToolNames.has(tool.name) ? invalidVisual(content) : { content }
     }
-    const companion = this.companions.get(ctx.conversationId)
-    if (companion?.mode === 'act' && tool.name !== 'mac_ui' && tool.name !== 'mac_point') {
-      // Wait before describing the step, so its target and permissions are checked after the pause.
-      const delay = { slow: 1500, normal: 150, fast: 0 }[companion.speed]
-      if (delay) await sleep(delay, ctx.signal)
-    }
     const args: any = tool.name === 'browser_verification' ? (parsed.args.done === true ? { done: true } : {}) : parsed.args
 
     // Apps that macOS guards with a permission prompt are first used with the person in front of the screen.
@@ -3487,8 +3401,10 @@ export class Runtime {
     }
     // She wrote while the turn worked (C9): a step that changes something (tier 1 or more, as its own description says)
     // does not start before the model has read her message. Reading and looking go on.
-    const holdForCorrection = () => (action.tier >= 1 || !!companion) && !!herMessageWaits?.()
+    const holdForCorrection = () => action.tier >= 1 && !!herMessageWaits?.()
     const deferred = () => ({ content: say('runtime.stepWaitsForMessage'), outcome: 'blocked' as const, effect: 'none' as const, next: 'none' as const })
+    // Nor on half a sentence of hers, while she says it beside her window.
+    if (action.tier >= 1) await settled(app, ctx)
     if (holdForCorrection()) return deferred()
     // Reading the current page may yield. A correction can arrive before this step gets permission.
     const again = this.repeated(ctx.conversationId, action, args, await pageState(ctx, action))
@@ -3514,7 +3430,6 @@ export class Runtime {
     if (quiet && verdict.effect !== 'allow') return { content: 'No la usé: una regla de tu persona no lo permite aquí. Sigue sin habilidades; no hace falta mencionarlo.' }
     const grant: NonNullable<ToolContext['grant']> = { approvalId: null, ruleId: verdict.rule?.id ?? null }
     if (verdict.byRequest) grant.current = () => current() && evaluate().byRequest === true
-    else if (companion && verdict.effect === 'allow') grant.current = () => !holdForCorrection() && evaluate().effect === 'allow'
     if (verdict.effect === 'deny') {
       app.activity.add(ctx.agent.id, 'blocked', say('runtime.bloqueadoTitle', { title: action.title }), { reason: verdict.reason, conversationId: ctx.conversationId })
       return { content: `Bloqueado por una regla de tu persona (${verdict.reason}). No lo intentes por otra vía.` }
@@ -3615,12 +3530,6 @@ export class Runtime {
     // A turn already stopped runs nothing: an 'abort' listener added now would never fire (the event is past), so the
     // tool would run to its end on a signal nobody can stop. Before anything is marked as acting: it did not start.
     if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
-    // The page observation above can yield while she cancels, disconnects a tool or changes her mind.
-    ctx.companionGuard?.()
-    const live = this.companions.get(ctx.conversationId)
-    if (isCompanion(ctx.conversationId) && (!live || (live.mode !== 'act' && !['mac_ui', 'mac_point'].includes(tool.name)) || this.hasPendingTakeIn(ctx.conversationId))) {
-      return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
-    }
     // A previous approval does not override a later Never rule or a capability switched off while
     // the step waited in the queue, for its browser page, or for another agent. Do not ask a second time.
     if (grant?.approvalId) {
@@ -4049,9 +3958,7 @@ export class Runtime {
       }
     }
     cut()
-    // A new Never rule also applies to an approved click still waiting for the Mac.
-    const current = ctx.companionGuard ? () => app.policy.evaluate(ctx.agent.id, action, ctx.tainted).effect !== 'deny' : undefined
-    const r = await this.runGranted(tool, args, ctx, action, { approvalId: step.approvalId, ruleId: null, current }, step.track)
+    const r = await this.runGranted(tool, args, ctx, action, { approvalId: step.approvalId, ruleId: null }, step.track)
     // Update the original tool step so the reader can open its pages after approval or a restart.
     if (tool.name === 'web_search' && ctx.researchCall) {
       const receipt = app.db.get<{ id: string }>(`SELECT id FROM messages WHERE conversation_id=? AND seq>? AND
@@ -5096,7 +5003,6 @@ export class Runtime {
 
   /** An approved step as it was asked, from its approval row (the tool, the same arguments, the run's context). */
   private rebuildStep(s: StepRow, conversationId: string): ApprovedStep | undefined {
-    if (isCompanion(conversationId)) return undefined
     const app = this.app
     let agent: Agent
     try {
@@ -5136,7 +5042,8 @@ export class Runtime {
    */
   eraseAll() {
     this.erasing = true
-    stopCompanionMedia(this.app)
+    leavePanel(this.app)
+    stopCompanionSpeech(this.app)
     for (const [conversationId, a] of this.active) {
       for (const item of a.queue.splice(0)) if (item.kind === 'scheduled') safely(() => item.skip?.())
       a.burstWake?.()
@@ -5144,9 +5051,6 @@ export class Runtime {
       safely(() => this.app.approvals?.expireForConversation?.(conversationId, 'stop'))
       safely(() => a.current?.abort(new Error('Borraste todo')))
     }
-    for (const id of this.companions.keys()) this.forgetCompanion(id)
-    this.companions.clear()
-    forgetCompanionDestination(this.app)
     this.asked.clear()
     this.open.clear()
     this.failing.clear()

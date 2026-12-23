@@ -353,9 +353,9 @@ function hiding<M extends { content: string; reasoning?: string; context?: strin
   return out
 }
 
-export function createConversation(db: Db, agentId: string, kind: Conversation['kind'], title: string, incognito: boolean, scope?: { bank: number; tainted: boolean; deferPublish?: boolean; companion?: boolean }): Conversation {
+export function createConversation(db: Db, agentId: string, kind: Conversation['kind'], title: string, incognito: boolean, scope?: { bank: number; tainted: boolean; deferPublish?: boolean; id?: string }): Conversation {
   const ts = now()
-  const conversationId = id(scope?.companion && incognito ? 'cmp' : 'cnv')
+  const conversationId = scope?.id ?? id('cnv')
   db.insert('conversations', { id: conversationId, agent_id: agentId, kind, title: title && plainTitle(title), created_at: ts, updated_at: ts, incognito: incognito ? 1 : 0, bank: scope?.bank ?? 0, tainted: scope?.tainted ? 1 : 0 })
   const conversation = toConversation(db.get('SELECT * FROM conversations WHERE id = ?', conversationId)!)
   if (!scope?.deferPublish) bus.publish({ type: 'conversation.updated', conversation: incognito ? { ...conversation, title: '' } : conversation })

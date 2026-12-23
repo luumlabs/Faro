@@ -1465,6 +1465,10 @@ export const MIGRATIONS: string[] = [
    DROP TRIGGER research_forgotten_update;
    DROP VIEW private_research_rooms;
    DROP TABLE research_checkpoints;`,
+  // Faro on Screen talks in a chat like any other. What was kept of its private rooms was never to leave this Mac, so
+  // it does not become one: it goes with them.
+  `DROP TABLE companion_history;
+   DELETE FROM conversations WHERE id GLOB 'cmp_*';`,
 ]
 
 /**

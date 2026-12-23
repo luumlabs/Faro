@@ -1026,11 +1026,6 @@ export function webChannel(url: unknown): boolean {
 /** Conversation → the place (a site, an app) a code of her channels was just written in, and until when that counts. */
 const written = new Map<string, { place: string; until: number }>()
 
-export function forgetChannelCodes(conversationId: string) {
-  codes.delete(conversationId)
-  written.delete(conversationId)
-}
-
 /** A code of her channels was written in `place`: what sends it from there is judged as the code was (codeJustWritten). */
 export function noteCodeWritten(conversationId: string, place: string | undefined) {
   if (!place) return

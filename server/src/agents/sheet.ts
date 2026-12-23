@@ -17,8 +17,7 @@ import { toConversation, type Conversation } from './conversations.ts'
 export const IS_MAIN = "(c.is_main = 1 AND EXISTS (SELECT 1 FROM agents a WHERE a.id = c.agent_id AND a.role = 'main'))"
 
 // A background pass becomes hers only when she writes in it. A task she requested has its own entry from the start.
-// Never a room of Faro on Screen: it is erased as it closes.
-const HERS = `c.id NOT GLOB 'cmp_*' AND (c.kind = 'chat' OR (c.kind = 'task' AND (
+const HERS = `(c.kind = 'chat' OR (c.kind = 'task' AND (
   EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.role = 'user' AND h.source IN ('mac', 'iphone'))
   OR (c.incognito = 0 AND EXISTS (SELECT 1 FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
     AND (t.origin_conversation_id IS NOT NULL OR EXISTS (SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id))

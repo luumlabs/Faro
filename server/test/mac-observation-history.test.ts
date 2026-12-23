@@ -117,7 +117,7 @@ test('provider history only references a paired result inside the chosen window 
   const app = new App({ dataDir: dir })
   try {
     const main = app.agents.create({ template: 'main', provider: 'local', model: 'fixture' })
-    const room = createConversation(app.db, main.id, 'chat', '', true, { bank: 0, tainted: false, companion: true, deferPublish: true })
+    const room = createConversation(app.db, main.id, 'chat', '', true, { bank: 0, tainted: false, deferPublish: true })
     const human = 'Revisa el inventario sin realizar cambios.'
     app.conversations.add(room.id, { role: 'user', source: 'mac', content: human })
     function read(id: string, content: string, orphan = false) {

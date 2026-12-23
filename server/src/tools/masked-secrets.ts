@@ -362,13 +362,6 @@ function clip(r: Reading): Reading {
 /** Conversation → the readings of what the agent has typed in a row in one place (a page's site), and when its last key was. */
 const runs = new Map<string, { where: string; readings: Reading[]; at: number }>()
 
-/** A deleted conversation has no later keystroke to compare with these runs. */
-export function forgetMaskedTyping(conversationId: string) {
-  runs.delete(conversationId)
-  masked.delete(conversationId)
-  own.delete(conversationId)
-}
-
 /** The run of `where`, if its last key there was a moment ago. */
 function liveRun(conversationId: string, where: string) {
   const run = runs.get(conversationId)

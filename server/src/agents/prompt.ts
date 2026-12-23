@@ -1,4 +1,4 @@
-import { isCompanion } from './companion.ts'
+import { SCREEN_GUIDE } from './companion.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import type { App } from '../app.ts'
 import type { Agent } from './agents.ts'
@@ -126,9 +126,10 @@ const PROACTIVE_GUIDE = `# When to write to her without her writing to you
 
 /**
  * `memory` and `skills` are the conversation's frozen memory section and skills index (memory/snapshot.ts); without
- * them, the live ones are used.
+ * them, the live ones are used. `beside`: it is over what she has in front (services/companion-live.ts), with a few
+ * of its tools at hand and the rest a step away, so what guides the others stays out.
  */
-export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: string = memorySection(app, agent).text, skills: string = skillsSection(app, agent, tools), opts: { bank?: number; conversationId?: string } = {}): string {
+export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: string = memorySection(app, agent).text, skills: string = skillsSection(app, agent, tools), opts: { bank?: number; conversationId?: string; beside?: boolean } = {}): string {
   const parts = [
     `You are a Faro agent: ${WHERE[app.host === 'server' ? 'server' : 'app']}. ${constitution(app.host)}`,
     `# Who you are\nYour name is ${agent.name}, your person's personal assistant. ${agent.tagline ? `${agent.tagline}.` : ''}\n${agent.persona}`.trim(),
@@ -137,7 +138,7 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   // Its own skills right after its memory: Hermes' memory guidance with skill_manage («skills come first»).
   if (skills) parts.push(skills)
   const products = tools.some(t => t.name === 'web_search' && (t.parameters.properties as Record<string, unknown>)?.products)
-  const plugins = isCompanion(opts.conversationId) ? [] : app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
+  const plugins = opts.beside ? [] : app.plugins.skills(opts.conversationId ? app.runtime?.routineIn?.(opts.conversationId) : undefined, products)
   if (plugins.length && tools.length) parts.push(`# Your plugins' instructions\n${plugins.map((s) => `## ${s.name}\n${s.instructions}`).join('\n\n')}`)
   const groups = new Set(tools.map((t) => t.group))
   // Not in its list: switched off or not its own (a permission or a connection the person can give), or not on this
@@ -146,16 +147,15 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   const missing: string[] = []
   const absent: string[] = []
   for (const [group, name, none] of [['browser', 'browser', 'no browser'], ['mac', 'Mac control', 'no Mac to drive'], ['payments', 'payments', 'no payments']] as const) {
-    if (groups.has(group)) continue
+    if (groups.has(group) || (opts.beside && !lacks.has(group))) continue
     if (lacks.has(group)) absent.push(none)
     else missing.push(name)
   }
   if (tools.some(t => t.name === 'conversation_title')) parts.push('Use conversation_title to name the subject of this chat. Preserve its focus, her titles and Faro. Session suggestions are handled separately.')
   if (groups.has('web')) parts.push(RESEARCH_GUIDE)
   // The line on mac_ui only where there is mac_ui: a Faro Server base's own desktop comes in the same group, with its own tools.
-  if (isCompanion(opts.conversationId)) {
-    if (tools.some(t => t.name === 'mac_click')) parts.push(EFFECT_GUIDE)
-  } else if (groups.has('browser') || groups.has('mac')) {
+  if (opts.beside) parts.push(EFFECT_GUIDE, SCREEN_GUIDE, ...(groups.has('browser') ? [BROWSING_WEB(inMacAppSandbox())] : []))
+  else if (groups.has('browser') || groups.has('mac')) {
     const store = inMacAppSandbox()
     const guide = [store ? STORE_BROWSING_HEAD : BROWSING_HEAD]
     if (groups.has('browser')) guide.push(BROWSING_WEB(store))
