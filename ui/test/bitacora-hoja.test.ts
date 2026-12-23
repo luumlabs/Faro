@@ -98,7 +98,9 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
   const opened: string[] = []
   let state = 0
   const mod = load('views/Bitacora.tsx', {
-    react: { useState: (init: unknown) => [state++ === 1 ? o.history ?? init : init, () => {}], useEffect: () => {} },
+    react: { useState: (init: unknown) => [state++ === 1 ? o.history ?? init : init, () => {}], useEffect: () => {}, useContext: () => true },
+    '../api/back.ts': { useBack: () => {} },
+    '../art/sky-motion.ts': {},
     '../chat/hooks.ts': { useNow: () => nowMs },
     '../chat/Handoff.tsx': { HeldControlBar: stub('HeldControlBar') },
     '../api/asks.ts': { pendingNow: () => true },
@@ -139,7 +141,9 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
 function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026-11-23T12:00:00.000Z')) {
   const stub = (name: string) => (p: any) => ({ type: name, props: p })
   const mod = load('views/Bitacora.tsx', {
-    react: { useState: (init: unknown) => [init, () => {}], useEffect: () => {} },
+    react: { useState: (init: unknown) => [init, () => {}], useEffect: () => {}, useContext: () => true },
+    '../api/back.ts': { useBack: () => {} },
+    '../art/sky-motion.ts': {},
     '../chat/hooks.ts': { useNow: () => nowMs },
     '../chat/Handoff.tsx': { HeldControlBar: stub('HeldControlBar') },
     '../api/asks.ts': { pendingNow: () => true },
