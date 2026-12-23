@@ -14,8 +14,8 @@ import { updateFiles, updateStateDir } from '../../src/update-state.ts'
 
 type Updater = typeof import('../../src/updater.ts')
 
-export interface Copy {
-  updater: Updater
+/** The app on disk, and what GitHub says to it: all there is before its updater runs. */
+export interface Installed {
   /** The update state on disk, as update-state.ts lays it out. */
   files: ReturnType<typeof updateFiles>
   /** Faro.app and the folders beside it. */
@@ -31,8 +31,12 @@ export interface Copy {
   downloads: string
 }
 
+export interface Copy extends Installed {
+  updater: Updater
+}
+
 /** A Faro `here`, installed, that GitHub offers `offers`; `before` writes what an earlier run left. */
-export async function installedFaro(t: { after(fn: () => void): void }, here: Release, offers: Release, before: (copy: Copy) => void = () => {}): Promise<Copy> {
+export async function installedFaro(t: { after(fn: () => void): void }, here: Release, offers: Release, before: (copy: Installed) => void = () => {}): Promise<Copy> {
   const root = mkdtempSync(join(tmpdir(), 'faro-updater-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const app = join(root, 'Faro.app')
@@ -58,11 +62,11 @@ export async function installedFaro(t: { after(fn: () => void): void }, here: Re
   }
 
   const beside = siblings(app)
-  const copy = {
+  const copy: Installed = {
     files: updateFiles(updateStateDir(data)), app, beside, online: true, downloads: updateDownloadDir(data),
     download: () => new Response('none', { status: 404 }),
     journal: (was: Release, to: Release): InstallJournal => ({ from: was, to, target: app, backup: beside.backup, stageDir: beside.stageDir, at: new Date().toISOString() }),
-  } as Copy
+  }
   mkdirSync(copy.files.dir, { recursive: true })
   const electron = {
     app: { isPackaged: true, getVersion: () => here.version, getAppPath: () => resources, getPath: () => data, once() {}, quit() {} },
@@ -87,6 +91,5 @@ export async function installedFaro(t: { after(fn: () => void): void }, here: Re
   const given: Record<string, unknown> = { electron, 'node:child_process': { ...system, execFile: signing } }
   const module = { exports: {} as Updater }
   new Function('module', 'exports', 'require', '__dirname', bundle.outputFiles[0]!.text)(module, module.exports, (id: string) => given[id] ?? real(id), resources)
-  copy.updater = module.exports
-  return copy
+  return Object.assign(copy, { updater: module.exports })
 }

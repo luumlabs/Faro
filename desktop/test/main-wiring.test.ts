@@ -105,14 +105,14 @@ test('a page of Faro gets the address and the token once the server is up, whene
   const server = { url: 'http://127.0.0.1:47820', adminToken: 'of the start before', up: () => {}, whenUp: () => new Promise<void>((resolve) => (server.up = resolve)) }
   const ask = runInNewContext(transformSync(`(${door})`, { loader: 'ts' }).code, { server, isFaroPage: (e: { own: boolean }) => e.own }) as (e: { own: boolean }) => Promise<unknown>
   assert.equal(await ask({ own: false }), null)
-  let given: unknown
-  const asked = ask({ own: true }).then((c) => (given = c))
+  const asked = ask({ own: true })
+  let answered = false
+  void asked.then(() => (answered = true))
   await new Promise((r) => setImmediate(r))
-  assert.equal(given, undefined, 'nothing while the port may be anybody\'s')
+  assert.equal(answered, false, 'nothing while the port may be anybody\'s')
   server.adminToken = 'of this one'
   server.up()
-  await asked
-  assert.deepEqual({ ...(given as object) }, { baseUrl: 'http://127.0.0.1:47820', token: 'of this one' })
+  assert.deepEqual({ ...(await asked as object) }, { baseUrl: 'http://127.0.0.1:47820', token: 'of this one' })
 })
 
 test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from', () => {

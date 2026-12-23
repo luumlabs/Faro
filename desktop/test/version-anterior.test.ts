@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { installedFaro, type Copy } from './support/updater.ts'
+import { installedFaro, type Installed } from './support/updater.ts'
 
 /*
  * What becomes of the version an update replaced (updater.ts): kept beside the app for a while, for whoever wants to
@@ -15,7 +15,7 @@ const HOUR = 60 * 60_000
 
 const read = (file: string) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null)
 /** As the helper leaves it: the new version in its place and the one before beside it. */
-const updated = (confirmedAt?: string) => (copy: Copy) => {
+const updated = (confirmedAt?: string) => (copy: Installed) => {
   mkdirSync(copy.beside.backup, { recursive: true })
   writeFileSync(`${copy.beside.backup}/which`, 'old')
   writeFileSync(copy.files.journal, JSON.stringify({ ...copy.journal(before, here), ...(confirmedAt ? { confirmedAt } : {}) }))
