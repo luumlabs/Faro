@@ -789,8 +789,8 @@ enum Act {
         return (now, moved == nil && !breaks && !(replace && before == text))
     }
 
-    /// Keys for a text, with the app in front only once for all of it when it is typed there. Between two short runs Esc
-    /// stops it, and so does her coming back to a Mac where the app was brought in front for it: how far it got is said.
+    /// Keys for a text, with the app in front only once for all of it when it is typed there. Between two short runs her
+    /// stop ends it, and so does her coming back to a Mac where the app was brought in front for it: how far it got is said.
     private static func typeRuns(_ lines: [String], _ c: Engine.Ctx, fg: Bool, recovered: Bool, window: AXUIElement?, selectAll: Bool, pace: Int,
                                  lineBreak: () throws -> Void = {}) async throws -> InputRoute {
         let total = lines.reduce(lines.count - 1) { $0 + $1.count }

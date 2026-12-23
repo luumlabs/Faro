@@ -41,7 +41,7 @@ public final class Flags: @unchecked Sendable {
         public var wasCurrent: Bool
     }
 
-    /// Stops a session: it stays refused until the server starts another one. Without one (Esc, the lock), the session
+    /// Stops a session: it stays refused until the server starts another one. Without one (her stop, the lock), the session
     /// that acted last. With one (the server stopping that run), exactly that one: an act of it still waiting in the
     /// queue is refused when it comes up, and another run that acted last is left alone.
     @discardableResult
@@ -62,7 +62,7 @@ public final class Flags: @unchecked Sendable {
         with { book.isCancelled(session) }
     }
 
-    /// How many times everything was stopped (Esc, the lock): what was asked before the last one, by whichever run, is not begun.
+    /// How many times everything was stopped (by her, by the lock): what was asked before the last one, by whichever run, is not begun.
     public var stops: Int { with { _stops } }
 
     public func clearAbort() { with { _abort = false } }

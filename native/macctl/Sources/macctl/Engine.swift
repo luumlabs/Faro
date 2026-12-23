@@ -167,7 +167,7 @@ enum Engine {
     /// Opens an app, or brings it forward (`activate`). Only LaunchServices and NSRunningApplication, from this
     /// process: no Accessibility needed (reading and operating an app need it; opening one never did). The rules
     /// stay: an installed bundle in the Applications folders, never one on the deny list, nothing while the person
-    /// holds the Mac or after her Esc, and coming forward only when the screen is unlocked.
+    /// holds the Mac or after her stop, and coming forward only when the screen is unlocked.
     static func open(_ a: Req) async throws -> JSON {
         let q = try a.requireString("app").trimmingCharacters(in: .whitespacesAndNewlines)
         try Session.checkCanAct(a.string("session"))

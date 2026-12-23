@@ -268,7 +268,7 @@ enum Input {
     /// Types arbitrary Unicode (accents, emoji, CJK) independent of keyboard layout.
     static func type(_ text: String, chunk: Int, delayMs: Int) {
         for seg in TypeChunker.segments(text, graphemesPerEvent: chunk) {
-            // Esc (or the server) stops typing between two characters; so does another app coming to the front.
+            // Her stop, or the server's, comes between two characters; so does another app coming to the front.
             if Flags.shared.abortRequested { return }
             switch seg {
             case .key(let code):
