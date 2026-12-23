@@ -13,7 +13,7 @@ import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type Review
 import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
-import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
 import { Entry, Fail, Faint, Line, Remove, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
 import { useMacUpdate } from '../api/updates.ts'
@@ -229,6 +229,7 @@ function MacState() {
   const updates = bridge?.updates
   const [login, setLogin] = useState<boolean | null>(null)
   const update = useMacUpdate(true)
+  const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
   const { busy, failed, run } = useAct()
 
   // El acceso a la Mac (lo que falta y lo que lo arregla) y la pantalla bloqueada están en ajustes/Mac.tsx.
@@ -245,6 +246,7 @@ function MacState() {
 
   const u = updateWords(update)
   const notes = update?.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
+  const detail = [updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
   const canRollback = !!update?.previous && !!updates?.rollback && update.status !== 'downloading' && update.status !== 'verifying' && update.status !== 'restarting'
   return (
     <>
@@ -254,7 +256,7 @@ function MacState() {
         </Line>
       ) : null}
       {update && u.line ? (
-        <Line label={<span aria-live="polite">{u.line}</span>} detail={notes || undefined}>
+        <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
           {u.action === 'install' ? (
             <Word disabled={busy} onClick={() => void run(() => updates!.install())}>
               {t('ajustes.actualizar')}

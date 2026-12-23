@@ -763,6 +763,14 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
   }
 }
 
+/** Lo que instalar ahora interrumpe (`goals`: a qué va cada trabajo en marcha), y que sigue solo al volver. */
+export function updateInterrupts(s: UpdateState | null | undefined, goals: string[]): string {
+  const closes = s?.status === 'available' ? !s.blocked : s?.status === 'downloading' || s?.status === 'verifying' || s?.status === 'restarting'
+  if (!closes || !goals.length) return ''
+  const goal = goals.length === 1 ? clip(goals[0]!, 60) : ''
+  return goal ? t('ajustes.alActualizarSigueCon', { goal }) : t('ajustes.alActualizarSigue')
+}
+
 // ── Avisos con el iPhone cerrado ──
 
 /** Lo que dice el servidor de la llave de avisos (GET /api/push/status › apns). */

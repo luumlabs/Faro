@@ -16,6 +16,7 @@ import {
   sentence,
   tailnetWords,
   baseLoginUrl,
+  updateInterrupts,
   updateWords,
   vaultWords,
   type Rule,
@@ -194,6 +195,16 @@ test('updates in one line, and the one thing that can be done now', () => {
   assert.equal(updateWords({ status: 'downloading', current }).line, 'Descargando la versión nueva…')
   assert.deepEqual(updateWords({ status: 'error', current, error: { message: 'Sin conexión.' } }), { line: 'Sin conexión.', action: 'check' })
   assert.deepEqual(updateWords(null), { line: '' })
+})
+
+test('an update says what it interrupts and that it goes on by itself, only while something is under way', () => {
+  const available = { status: 'available' as const, available: { version: '0.5.0' } }
+  assert.equal(updateInterrupts(available, []), '')
+  assert.equal(updateInterrupts(available, ['Prepara el informe de ventas']), 'Faro se cierra un momento y, al volver, sigue solo con «Prepara el informe de ventas».')
+  assert.equal(updateInterrupts({ status: 'verifying' }, ['Prepara el informe', '']), 'Faro se cierra un momento y, al volver, sigue solo con lo que está haciendo.')
+  assert.equal(updateInterrupts(available, ['']), 'Faro se cierra un momento y, al volver, sigue solo con lo que está haciendo.')
+  assert.equal(updateInterrupts({ ...available, blocked: 'dev' }, ['Prepara el informe']), '', 'nothing closes where it cannot be installed')
+  assert.equal(updateInterrupts({ status: 'current' }, ['Prepara el informe']), '')
 })
 
 test('the notification key in one line: what is true of it, and never what Apple answered', async () => {

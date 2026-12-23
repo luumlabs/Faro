@@ -257,6 +257,8 @@ export default {
   reiniciando: 'Reiniciando Faro…',
   buscar: 'Buscar',
   actualizar: 'Actualizar',
+  alActualizarSigueCon: 'Faro se cierra un momento y, al volver, sigue solo con «{goal}».',
+  alActualizarSigue: 'Faro se cierra un momento y, al volver, sigue solo con lo que está haciendo.',
   versionAnterior: 'Versión anterior guardada: {version}.',
   volverAnterior: 'Volver',
   siVolver: 'Sí, volver',

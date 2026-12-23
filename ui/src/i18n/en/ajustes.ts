@@ -257,6 +257,8 @@ export default {
   reiniciando: 'Restarting Faro…',
   buscar: 'Check',
   actualizar: 'Update',
+  alActualizarSigueCon: 'Faro closes for a moment and, once back, goes on by itself with “{goal}”.',
+  alActualizarSigue: 'Faro closes for a moment and, once back, goes on by itself with what it is doing.',
   versionAnterior: 'Previous version kept: {version}.',
   volverAnterior: 'Go back',
   siVolver: 'Yes, go back',
