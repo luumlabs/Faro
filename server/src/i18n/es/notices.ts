@@ -8,6 +8,8 @@ export default {
   terminoTarea: 'Tarea terminada · {title}',
   nameTermino: '{name} terminó',
   tuRespuestaEstaLista: 'Tu respuesta está lista.',
+  quedoAMedias: '{name} se quedó a medias',
+  loRetomo: 'Escríbeme en el chat y lo retomo.',
   nameNecesitaQueIniciesSesion: '{name} necesita que inicies sesión',
   conectorRuta: 'Abre Faro › Ajustes › Conexiones para volver a conectarla.',
 }

@@ -43,7 +43,7 @@ import { isMoney, type Action } from '../gate/policy.ts'
 import type { Approval, AskInput } from '../gate/approvals.ts'
 import { passRefusal } from '../gate/background.ts'
 import { noNewsResult, ownWork, PASS_CEILING, passStats, reminderClash, runMark, turnNotes, type UnattendedKind } from '../services/vigia.ts'
-import { followUpDone, waitsOnHer } from '../services/notices.ts'
+import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
 import { id, localHour, log, parseJson, sha256, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
@@ -4953,6 +4953,7 @@ export class Runtime {
     }
     // Approved steps that waited behind an earlier ask on the same site or app wait for it again, as before the restart.
     for (const conversationId of [...this.asked.keys()]) safely(() => this.release(conversationId))
+    for (const { conversationId } of [...rows, ...steps]) if (conversationId && !this.active.has(conversationId)) safely(() => leftHalfway(app, conversationId))
   }
 
   /**

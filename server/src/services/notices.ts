@@ -1,4 +1,5 @@
 import { isCompanion } from '../agents/companion.ts'
+import type { Conversation } from '../agents/conversations.ts'
 import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
@@ -27,7 +28,8 @@ const TXT = {
 /*
  * The notices that are not an agent's notify_user, and what the apps need to show every notice the same way on
  * the Mac and the iPhone:
- *   - the answer to what she asked for, when it is ready and she is not there to see it (or it took long);
+ *   - the answer to what she asked for, when it is ready and she is not there to see it (or it took long), and the
+ *     work that stopped half-way and waits for a word of hers;
  *   - a connection that needs them to sign in again;
  *   - what the iPhone schedules as local notifications for times known in advance (the morning brief, a
  *     reminder), so they arrive with the app closed, since Faro has no push relay;
@@ -44,12 +46,27 @@ const WAIT_MAX_MS = 6 * 3_600_000
 /** A connection just added is being set up on screen: the sign-in page is already open. */
 const CONNECTOR_NEW_MS = 10 * 60_000
 
+/** The chats whose work goes on from before, after a restart or a pause: hers there, or what waits for a yes of hers. */
+function awaited(app: App): string[] {
+  return app.db.all<{ id: string }>(`SELECT DISTINCT c.id FROM conversations c JOIN
+      (SELECT conversation_id, opts AS how FROM run_queue WHERE kind IN ('person', 'resume')
+       UNION ALL SELECT conversation_id, step FROM approvals WHERE step_state IN ('asked', 'queued', 'running')) w ON w.conversation_id = c.id
+    WHERE c.kind = 'chat' AND NOT coalesce(json_extract(w.how, '$.background'), 0)`).map((r) => r.id)
+}
+
 /** Watches the bus for answers the person waited for and connections to sign in to. Returns the unsubscribe. */
 export function watchNotices(app: App): () => void {
   const waiting = new Map<string, number>()
+  const goesOn = () => {
+    for (const id of awaited(app)) waiting.set(id, Date.now())
+  }
+  goesOn()
   return bus.subscribe((e: FaroEvent) => {
     try {
-      if (e.type === 'message.created') {
+      if (e.type === 'activity') {
+        const { kind, detail } = e.item as { kind: string; detail: { paused?: boolean } }
+        if (kind === 'pause' && !detail.paused) goesOn()
+      } else if (e.type === 'message.created') {
         const m = e.message as { role?: string; source?: string; conversationId?: string; createdAt?: string } | undefined
         if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId || isCompanion(m.conversationId)) return
         if (waiting.size > 200) waiting.clear()
@@ -66,9 +83,10 @@ export function watchNotices(app: App): () => void {
         // and its answer comes with the turn that ends it.
         if (!late && waitsOnHer(app, conversationId)) return
         waiting.delete(conversationId)
-        if (e.error || e.stopped || late) return
+        if (late) return
         // A quick answer with her at one of her devices is seen on screen.
         if (Date.now() - since < LONG_RUN_MS && pushService(app).present()) return
+        if (e.error || e.stopped) return leftHalfway(app, conversationId, since)
         answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
       } else if (e.type === ('mcp.auth' as FaroEvent['type'])) {
         connectorNeedsSignIn(app, String(e.serverId ?? ''))
@@ -142,10 +160,28 @@ export function answersWaiting(db: App['db'], conversationId: string): number {
   return Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'reply' AND thread = ? AND created_at > ?", thread, opened)?.n ?? 0)
 }
 
+/**
+ * The agent already said something itself (notify_user, a question): one notice is enough. A handoff's own notice was
+ * about the window, not the answer.
+ */
+const rangItself = (app: App, conversationId: string, since: number) =>
+  !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread != ?)', conversationId, new Date(since).toISOString(), handoffThread(conversationId))
+
+/**
+ * What she asked for stopped half-way and waits for a word of hers: it failed, her screen locked, or Faro closed in
+ * the middle of a step. Its chat ends in the line that says so; without a notice she would wait for an answer that is
+ * not coming.
+ */
+export function leftHalfway(app: App, conversationId: string, since = Date.now()) {
+  const conversation = app.conversations.get(conversationId)
+  const line = app.conversations.messages(conversationId, { limit: 1 })[0]
+  if (conversation.kind !== 'chat' || (line?.source !== 'interrupted' && line?.source !== 'error') || rangItself(app, conversationId, since)) return
+  const said = !conversation.incognito && fitForNotice(firstSentence(line.content, 2000)) ? firstSentence(line.content) : ''
+  tellOfChat(app, conversation, say('notices.quedoAMedias', { name: app.agents.get(conversation.agentId).name }), said || say('notices.loRetomo'), `cut:${line.id}`)
+}
+
 function answerReady(app: App, conversationId: string, agentId: string, since: number, runId: string, task?: Task) {
-  // The agent already said something itself (notify_user, a question): one notice is enough. A handoff's own
-  // notice was about the window, not the answer.
-  if (app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread != ?)', conversationId, new Date(since).toISOString(), handoffThread(conversationId))) return
+  if (rangItself(app, conversationId, since)) return
   const agent = app.agents.list().find((a) => a.id === agentId)
   if (!agent) return
   // What it answered, in its first sentence; nothing of an incognito chat is kept, a notice's words included. A
@@ -162,16 +198,20 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
   const said = answer && fitForNotice(firstSentence(answer.content, 2000)) ? firstSentence(answer.content) : ''
   // Identity of the fact (this run of this conversation), not a time window: the same run never notifies twice, and
   // two different runs of the same chat are two answers (docs/proactividad-v3.md §4).
-  const key = `answer:${conversationId}:${runId || since}`
+  tellOfChat(app, conversation, title, said || say('notices.tuRespuestaEstaLista'), `answer:${conversationId}:${runId || since}`)
+}
+
+/** The notice of a chat that has something for her: how its work ended. */
+function tellOfChat(app: App, conversation: Conversation, title: string, body: string, key: string) {
   if (app.notifications.sent(key)) return
-  const thread = answerThread(conversationId)
+  const thread = answerThread(conversation.id)
   const n = app.notifications.send({
-    agentId,
-    conversationId,
+    agentId: conversation.agentId,
+    conversationId: conversation.id,
     kind: 'reply',
     urgency: 'normal',
     title,
-    body: said || say('notices.tuRespuestaEstaLista'),
+    body,
     // An answer made after reading a page or an e-mail may carry its words: the lock screen shows less of it.
     tainted: conversation.tainted,
     thread,

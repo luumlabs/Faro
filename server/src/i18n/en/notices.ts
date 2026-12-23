@@ -8,6 +8,8 @@ export default {
   terminoTarea: 'Task complete · {title}',
   nameTermino: '{name} is done',
   tuRespuestaEstaLista: 'Your answer is ready.',
+  quedoAMedias: '{name} stopped halfway',
+  loRetomo: 'Write to me in the chat and I’ll pick it up.',
   nameNecesitaQueIniciesSesion: '{name} needs you to sign in',
   conectorRuta: 'Open Faro › Settings › Connections to connect it again.',
 }

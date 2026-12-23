@@ -4,12 +4,15 @@ import { createServer, type Server } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { App as AppT } from '../src/app.ts'
+import type { ChatRequest } from '../src/providers/types.ts'
 
 /*
  * «Faro terminó» (services/notices.ts answerReady): when the turn she asked for ends and she is not there to see
  * it, one notice with the first sentence of the answer, which opens that conversation.
- *   - none when she is at one of her devices and it was quick, when the run was Faro's own (a pass, a routine), when
- *     it failed, or when the agent already rang for it (notify_user, a question);
+ *   - none when she is at one of her devices and it was quick, when the run was Faro's own (a pass, a routine), or
+ *     when the agent already rang for it (notify_user, a question);
+ *   - work that failed, or that a restart cut in the middle of a step, says that it stopped halfway and why;
  *   - not yet while the work only waits on her (a permission, a window she was handed): then with the turn that
  *     ends it;
  *   - what a lock screen shows of it is what any notice shows; at night it arrives without a sound.
@@ -25,6 +28,9 @@ const { bus } = await import('../src/bus.ts')
 const { pushService, targetOf } = await import('../src/services/push.ts')
 const { handoffThread } = await import('../src/services/handoff.ts')
 const { firstSentence, LONG_RUN_MS, watchNotices } = await import('../src/services/notices.ts')
+const { coreTools } = await import('../src/tools/core.ts')
+const { boot, model } = await import('./support/faro.ts')
+const { until } = await import('./support/wait.ts')
 
 const ADMIN = 'a'.repeat(32)
 const KEY = 'k'.repeat(43)
@@ -458,5 +464,80 @@ test('a completed scheduled job names its own room, with generic wording for pro
     await later(app, agent.id, protectedRoom.id, 'Detalle de prueba que sólo pertenece a la sala.')
     assert.equal(replies()[0]?.title, 'Tarea terminada')
     assert.equal(replies()[0]?.body, 'Tu respuesta está lista.')
+  }
+})
+
+/** A model at work until its turn is cut. */
+const working = (req: ChatRequest) => new Promise<never>((_resolve, reject) => req.signal?.addEventListener('abort', () => reject(req.signal!.reason), { once: true }))
+const replies = (app: AppT) => app.notifications.list().filter((n) => n.kind === 'reply' && !n.read)
+
+test('what she asked for goes on after a restart or a pause, and its end is told as if nothing had happened', async (t) => {
+  const { app, agent, dir, idle } = await boot(t)
+  const off = watchNotices(app)
+  const chat = app.conversations.create(agent.id)
+  const asks = async (from: AppT, text: string) => {
+    model.reply = working
+    const before = model.calls.length
+    from.runtime.send(chat.id, { text, source: 'iphone' })
+    await until(() => model.calls.length > before)
+  }
+  await asks(app, 'Busca un hotel en Lisboa y dime')
+  app.db.setSetting('paused', true)
+  app.runtime.stop(chat.id)
+  await idle()
+  assert.equal(replies(app).length, 0)
+  model.reply = () => 'Encontré tres hoteles en Lisboa, cerca del río.'
+  app.db.setSetting('paused', false)
+  app.runtime.resumeHeld()
+  app.activity.add(null, 'pause', 'Faro volvió a trabajar', { paused: false })
+  await idle()
+  assert.deepEqual(replies(app).map((n) => n.body), ['Encontré tres hoteles en Lisboa, cerca del río.'])
+
+  await asks(app, 'Ahora uno en Oporto')
+  await app.stop()
+  off()
+  const again = new App({ dataDir: dir })
+  const offAgain = watchNotices(again)
+  t.after(async () => (offAgain(), await again.stop()))
+  model.reply = () => 'En Oporto queda uno libre junto al puente.'
+  again.recoverCut()
+  await until(() => !again.runtime.isRunning(chat.id))
+  assert.deepEqual(replies(again).map((n) => [n.title, n.body]), [[`${agent.name} terminó`, 'En Oporto queda uno libre junto al puente.']])
+})
+
+test('work that waits for a word of hers says so wherever she is: cut in the middle of a step, or failed', async (t) => {
+  const { app, agent, dir, idle } = await boot(t)
+  const off = watchNotices(app)
+  const chat = app.conversations.create(agent.id), secret = app.conversations.create(agent.id, 'chat', '', true)
+  model.reply = () => Promise.reject(new Error('El servicio no responde'))
+  for (const c of [chat, secret]) app.runtime.send(c.id, { text: 'Rellena el formulario del taller', source: 'iphone' })
+  await idle()
+  const failed = replies(app)
+  assert.deepEqual(failed.map((n) => n.title), Array(2).fill(`${agent.name} se quedó a medias`))
+  assert.equal(failed.find((n) => n.conversationId === secret.id)!.body, 'Escríbeme en el chat y lo retomo.')
+  assert.ok(app.conversations.messages(chat.id).at(-1)!.content.startsWith(failed.find((n) => n.conversationId === chat.id)!.body.replace('…', '')))
+
+  const tool = coreTools.find((x) => x.name === 'notify_user')!
+  const original = { describe: tool.describe, run: tool.run }
+  t.after(() => void Object.assign(tool, original))
+  let acting = false
+  Object.assign(tool, {
+    describe: () => ({ tool: 'notify_user', category: 'notify', tier: 1, title: 'Enviar el formulario', details: {} }),
+    run: (_args: unknown, ctx: any) => new Promise((_resolve, reject) => (acting = true, ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }))),
+  })
+  model.reply = () => ({ calls: [{ name: 'notify_user', args: { title: 'x', body: 'y' } }] })
+  app.runtime.send(chat.id, { text: 'Inténtalo otra vez', source: 'iphone' })
+  assert.equal(replies(app).filter((n) => n.conversationId === chat.id).length, 0, 'writing there resolves the one before')
+  await until(() => acting)
+  await app.stop()
+  off()
+  for (const _ of [1, 2]) {
+    const again = new App({ dataDir: dir })
+    const offAgain = watchNotices(again)
+    again.recoverCut()
+    await until(() => !again.runtime.isRunning(chat.id))
+    assert.deepEqual(replies(again).filter((n) => n.conversationId === chat.id).map((n) => [n.title, n.body]), [[`${agent.name} se quedó a medias`, 'Se interrumpió: Faro se cerró mientras trabajaba en esto.']], 'once, however many times it starts')
+    offAgain()
+    await again.stop()
   }
 })
