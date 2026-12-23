@@ -2710,11 +2710,11 @@ async function noteScreenCodes(ctx: ToolContext): Promise<void> {
   }
 }
 
-const macScreenshot = defineTool<{ app?: string }>({
+const macScreenshot = defineTool<{ app?: string; display?: number }>({
   name: 'mac_screenshot',
   group: 'mac',
   description: 'Captura la ventana de una app (aunque esté tapada) o, sin app, la pantalla, cuando mac_ui no basta; sus x/y en píxeles sirven para mac_click.',
-  parameters: obj({ app: str('App (por defecto la pantalla principal)') }),
+  parameters: obj({ app: str('App (por defecto la pantalla)'), display: num('Qué pantalla, si hay varias') }),
   describe: (a) => ({ tool: 'mac_screenshot', category: 'mac', tier: 0, title: sayx('computer.capturaDeV', { v: a.app ?? 'la pantalla' }), details: {}, app: a.app }),
   async run(a, ctx) {
     if (a.app) {
@@ -2723,7 +2723,8 @@ const macScreenshot = defineTool<{ app?: string }>({
       return { content: `Captura de ${st.app?.name ?? a.app}${st.window ? ` («${st.window}»)` : ''}: ${st.screenshot?.width}×${st.screenshot?.height} px.`, images: image ? [image] : undefined, tainted: true, ...(image ? { progressObserved: 'capture-screen' as const } : {}) }
     }
     const out = shotPath()
-    const info = await reading<any>(ctx, 'screenshot', { out, 'max-width': 1440 }, 40_000)
+    const display = a.display ?? 1
+    const info = await reading<any>(ctx, 'screenshot', { out, 'max-width': 1440, ...(display !== 1 && { display: display - 1 }) }, 40_000)
     if (onVault(info?.pages)) {
       dropImage(info)
       throw new ToolError('No hago una captura de la pantalla ahora: en ella hay una ventana de navegador con un gestor de contraseñas de tu persona. Captura la app que necesites (mac_screenshot con app) o léela con mac_ui.')
@@ -2731,7 +2732,7 @@ const macScreenshot = defineTool<{ app?: string }>({
     await noteScreenCodes(ctx)
     rememberShot(ctx, undefined, info, true)
     const img = await takeImage(info)
-    return { content: `Captura de la pantalla ${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
+    return { content: `Captura de la pantalla ${info.displays > 1 ? `${display} de ${info.displays}, ` : ''}${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
   },
 })
 

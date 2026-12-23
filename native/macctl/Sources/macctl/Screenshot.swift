@@ -52,7 +52,7 @@ enum Screenshot {
             let denied = content.applications.filter { Safety.deny.isDenied($0.bundleIdentifier) || $0.processID == me || hiding.contains($0.processID) }
             filter = SCContentFilter(display: display, excludingApplications: denied, exceptingWindows: [])
             rect = CGDisplayBounds(display.displayID)
-            extra.set("displayId", .int(Int(display.displayID)))
+            extra.set("displays", .int(displays.count))
         }
 
         guard rect.width >= 1, rect.height >= 1 else {

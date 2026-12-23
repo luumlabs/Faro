@@ -74,3 +74,18 @@ test('the picture she is shown is of the window the last step worked in, though 
     assert.deepEqual([pictured, app, Buffer.from(data, 'base64').toString()], [[901], 'Correo de prueba', 'png'])
   } finally { cleanup() }
 })
+
+test('a picture of one of several screens says which, and the others can be asked for', async () => {
+  const { ctx, cleanup } = makeWorld()
+  const asked: unknown[] = []
+  fakeEngine((cmd, args) => {
+    if (cmd !== 'screenshot') return {}
+    asked.push(args.display)
+    writeFileSync(args.out, 'png')
+    return { path: args.out, width: 1440, height: 900, scale: 1, origin: { x: 0, y: 0 }, displays: 2 }
+  })
+  try {
+    const picture = async (args: object) => String((await mac('mac_screenshot').run(args, ctx)).content)
+    assert.deepEqual([await picture({}), await picture({ display: 2 }), asked], ['Captura de la pantalla 1 de 2, 1440×900.', 'Captura de la pantalla 2 de 2, 1440×900.', [undefined, 1]])
+  } finally { cleanup() }
+})
