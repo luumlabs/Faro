@@ -77,7 +77,7 @@ test('the form on screen: one private route, signed from the iPhone, its field e
   const form = all.slice(all.indexOf('export function ProtonKey'))
   assert.ok(form.length > 500)
   // Her words go by the signed call (Face ID on the iPhone, plain on the Mac), to the form's own route.
-  assert.match(form, /api\(\)\.signed\('POST', `\/api\/connectors\/proton\/key-request\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token, \.\.\.keyFields\(values\) \}, t\('ajustes\.motivoGuardarContrasena'\)\)/)
+  assert.match(form, /api\(\)\.signed\('POST', `\/api\/connectors\/proton\/key-request\/\$\{encodeURIComponent\(request\.id\)\}\/save`, \{ token: request\.token, \.\.\.keyFields\(values\) \}\)/)
   // The password never passes through React state, a draft or the conversation's store.
   assert.match(form, /<Field name="password" label=\{t\('chat\.protonClaveContrasena'\)\} secret \/>/)
   assert.doesNotMatch(form, /useState<string>|localStorage|setDraft|sendMessage/)

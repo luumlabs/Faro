@@ -166,8 +166,9 @@ public final class FaroSecurePlugin extends Plugin {
             if (authenticators == 0 || BiometricManager.from(getContext()).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
                 call.reject("Set up device authentication to continue.", "BIOMETRY_UNAVAILABLE"); return;
             }
+            // The description and not the subtitle: that one is a single line, and what is signed has to be read whole.
             BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder()
-                .setTitle(getContext().getString(R.string.app_name)).setSubtitle(title).setAllowedAuthenticators(authenticators);
+                .setTitle(getContext().getString(R.string.app_name)).setDescription(title).setAllowedAuthenticators(authenticators);
             if (!methods.credential()) builder.setNegativeButtonText(getContext().getString(android.R.string.cancel));
             try {
                 prompt = new BiometricPrompt(getActivity(), ContextCompat.getMainExecutor(getContext()), new BiometricPrompt.AuthenticationCallback() {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { canonicalJson, plainRequest, PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofAction, proofMessage, proofOf, proofPlan, proofRequest, sha256Hex } from '../../shared/proof.ts'
 import { capRaised } from '../../shared/widening.ts'
 
@@ -92,11 +92,10 @@ test('the screens that can widen something go through the one function that sign
   // One implementation: plain unless the iPhone and widening; then a fresh nonce, Face ID over the shared message,
   // and the proof sent with the request. A cancelled Face ID is her sentence, not a raw error.
   // (A property like get/post, so a view that was handed the client's functions still signs.)
-  assert.match(client, /signed = async <T = any>\(method: string, path: string, body: unknown, reason\?: string, widens = true\): Promise<T> => \{/)
+  assert.match(client, /signed = async <T = any>\(method: string, path: string, body: unknown, widens = true\): Promise<T> => \{/)
   assert.match(client, /if \(proofPlan\(platform, widens\) === 'plain'\) return plainRequest\(method, body\)/)
   assert.match(client, /this\.post<\{ nonce: string \}>\('\/api\/rules\/nonce'\)/)
-  // (The sentence Face ID shows is the phone's own, from the message: mobile/plugins/faro-secure SigningReason.swift.)
-  assert.match(client, /FaroSecure\.sign\(\{ message: proofMessage\(method, path, nonce, body\), reason: reason \|\| proofReason\(path\), lang \}\)/)
+  assert.match(client, /FaroSecure\.sign\(\{ message: proofMessage\(method, path, nonce, body\), lang \}\)/)
   // (The error names the base to pair again with: a Faro Server base, by the store's host.)
   assert.match(client, /catch \(e\) \{\n\s*throw biometricError\(e, this\.baseHost\?\.\(\)\)/)
   assert.match(read('../src/api/store.ts'), /c\.baseHost = \(\) => state\.host/)
@@ -105,24 +104,24 @@ test('the screens that can widen something go through the one function that sign
   assert.match(read('../src/api/approvals.ts'), /catch \(e\) \{\n\s*throw biometricError\(e, getState\(\)\.host\)/)
   assert.match(client, /return proofRequest\(method, body, \{ nonce, signature \}\)/)
   // `signed` and `signedBlob` (a file answer, never parsed) are the same proof sent two ways.
-  assert.match(client, /const sent = await this\.proof\(method, path, body, reason, widens\)\n\s*return this\.request<T>\(method, path, sent\.body, sent\.headers\)/)
-  assert.match(client, /const sent = await this\.proof\(method, path, body, reason, widens\)\n\s*return this\.request<Blob>\(method, path, sent\.body, sent\.headers, 'blob'\)/)
+  assert.match(client, /const sent = await this\.proof\(method, path, body, widens\)\n\s*return this\.request<T>\(method, path, sent\.body, sent\.headers\)/)
+  assert.match(client, /const sent = await this\.proof\(method, path, body, widens\)\n\s*return this\.request<Blob>\(method, path, sent\.body, sent\.headers, 'blob'\)/)
   // Nothing of a request is written anywhere on the way.
   assert.doesNotMatch(client, /console\.|localStorage|sessionStorage/)
-  assert.match(acts, /export function signed<T = unknown>\(method: 'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE', path: string, body: unknown, reason: string, widens = true\): Promise<T> \{\n\s*return api\(\)\.signed<T>\(method, path, body, reason, widens\)/)
+  assert.match(acts, /export function signed<T = unknown>\(method: 'GET' \| 'POST' \| 'PUT' \| 'PATCH' \| 'DELETE', path: string, body: unknown, widens = true\): Promise<T> \{\n\s*return api\(\)\.signed<T>\(method, path, body, widens\)/)
 
   // Each caller, with what makes it a widening.
   const callers: [string, RegExp][] = [
-    ['../src/ajustes/acts.ts', /signedBlob\('GET', '\/api\/export', undefined, t\('ajustes\.motivoExportar'\)\)/],
+    ['../src/ajustes/acts.ts', /signedBlob\('GET', '\/api\/export', undefined\)/],
     // On Android the app itself fetches it where she picks, with the same proof (api/keep-file.ts).
-    ['../src/ajustes/acts.ts', /keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export', t\('ajustes\.motivoExportar'\)\), name, 'application\/json'\)/],
-    ['../src/api/client.ts', /const sent = await this\.proof\('GET', path, undefined, reason, true\)\n\s*return \{ url: await this\.url\(path\), headers: \{ authorization: `Bearer \$\{this\.conn\.token\}`, \.\.\.sent\.headers \} \}/],
-    ['../src/ajustes/acts.ts', /signed<Provider>\('POST', `\/api\/providers\/\$\{id\}\/connect`, \{ apiKey \}, t\('ajustes\.motivoLlave'\)\)/],
-    ['../src/api/asks.ts', /api\(\)\.signed\('POST', ENDPOINTS\.answer\(id\), \{ \.\.\.c, vaultEditToken: renderedToken \}, tx\('ajustes\.motivoCofre'\)\)/],
-    ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/cards', \{[^}]*\}, t\('ajustes\.motivoGuardarTarjeta'\)\)/],
-    ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/logins', \{[^}]*\}, t\('ajustes\.motivoGuardarContrasena'\)\)/],
-    ['../src/ajustes/Modelo.tsx', /signed\('PUT', '\/api\/budget', \{ monthlyUsd: cap\.usd \}, t\('ajustes\.motivoTope'\), capRaised\(b\.monthlyUsd, cap\.usd\)\)/],
-    ['../src/ajustes/Modelo.tsx', /signed\('PUT', '\/api\/budget', c\.clear, t\('ajustes\.motivoTope'\)\)/],
+    ['../src/ajustes/acts.ts', /keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export'\), name, 'application\/json'\)/],
+    ['../src/api/client.ts', /const sent = await this\.proof\('GET', path, undefined, true\)\n\s*return \{ url: await this\.url\(path\), headers: \{ authorization: `Bearer \$\{this\.conn\.token\}`, \.\.\.sent\.headers \} \}/],
+    ['../src/ajustes/acts.ts', /signed<Provider>\('POST', `\/api\/providers\/\$\{id\}\/connect`, \{ apiKey \}\)/],
+    ['../src/api/asks.ts', /api\(\)\.signed\('POST', ENDPOINTS\.answer\(id\), \{ \.\.\.c, vaultEditToken: renderedToken \}\)/],
+    ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/cards', \{[^}]*\}\)/],
+    ['../src/ajustes/Cofre.tsx', /signed\('POST', '\/api\/vault\/logins', \{[^}]*\}\)/],
+    ['../src/ajustes/Modelo.tsx', /signed\('PUT', '\/api\/budget', \{ monthlyUsd: cap\.usd \}, capRaised\(b\.monthlyUsd, cap\.usd\)\)/],
+    ['../src/ajustes/Modelo.tsx', /signed\('PUT', '\/api\/budget', c\.clear\)/],
   ]
   for (const [file, call] of callers) assert.match(read(file), call, `${file}: ${call.source.slice(0, 60)}`)
   // None of those routes is still called plainly from the new interface.
@@ -142,13 +141,25 @@ test('the screens that can widen something go through the one function that sign
   assert.match(read('../src/views/Ajustes.tsx'), /api\(\)\.del\(`\/api\/preferences\/\$\{p\.id\}`\)/)
   // The secret fields stay out of React state.
   assert.doesNotMatch(read('../src/ajustes/Cofre.tsx'), /useState<[^>]*>\([^)]*\)[^\n]*(password|cvc|number)/i)
+})
 
-  // Every sentence Face ID shows exists in both languages, at the end of the catalog.
-  const es = read('../src/i18n/es/ajustes.ts')
-  const en = read('../src/i18n/en/ajustes.ts')
-  for (const key of ['motivoPrueba', 'motivoLlave', 'motivoCofre', 'motivoTope', 'motivoGuardarContrasena', 'motivoGuardarTarjeta', 'motivoExportar']) {
-    assert.match(es, new RegExp(`\\n  ${key}: '`), `es: ${key}`)
-    assert.match(en, new RegExp(`\\n  ${key}: '`), `en: ${key}`)
+test('the phone says in its own words what is signed: the same list on both systems, with everything the page signs and nothing else', () => {
+  const list = (file: string) => [...read(`../../mobile/${file}`).matchAll(/[({]"(faro-[^"]+|[A-Z]+ \/api\/[^"]+)", "([^"]+)", "([^"]+)"[)}]/g)].map((row) => row.slice(1))
+  const said = list('plugins/faro-secure/ios/Sources/FaroSecureCore/SigningReason.swift')
+  assert.deepEqual(list('android/app/src/main/java/com/faro/mobile/SigningReason.java'), said)
+
+  const src = new URL('../src/', import.meta.url)
+  const signed = new Set<string>()
+  for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f))) {
+    const text = readFileSync(new URL(file, src), 'utf8')
+    for (const [, method, path] of text.matchAll(/\bsigned(?:Blob)?(?:<\w+>)?\(\s*'([A-Z]+)',\s*([^,]+)/g)) {
+      const named = /^ENDPOINTS\.(\w+)/.exec(path!)?.[1]
+      const written = named ? new RegExp(`${named}: \\(id: string\\) => (.+),`).exec(text)![1]! : path!
+      signed.add(`${method} ${written.replace(/\$\{.*?\}/g, '*').slice(1, -1)}`)
+    }
+    for (const [, path] of text.matchAll(/\bsignedFileRequest\('([^']+)'/g)) signed.add(`GET ${path}`)
+    // (A permission card is said with what it approves, not from the list.)
+    for (const [, act] of text.matchAll(/`(faro-[a-z-]+:v\d+:)/g)) if (act !== 'faro-approval:v2:') signed.add(act!)
   }
-  assert.match(es, /motivoExportar: [^\n]*\n\}\n$/)
+  assert.deepEqual([...signed].sort(), said.map(([what]) => what).sort())
 })

@@ -178,7 +178,7 @@ test('signedBlob hands back the bytes the server sent, untouched: the body is ne
   let texts = 0
   Response.prototype.text = function (this: Response) { texts++; return real.call(this) }
   try {
-    const { result, parsed } = await watched(() => client.signedBlob('GET', '/api/export', undefined, 'motivo'))
+    const { result, parsed } = await watched(() => client.signedBlob('GET', '/api/export', undefined))
     assert.ok(result instanceof Blob)
     assert.deepEqual(new Uint8Array(await result.arrayBuffer()), exact)
     assert.equal(texts, 0)
@@ -197,11 +197,10 @@ test('on the iPhone the bytes come with her proof: Face ID over the export, and 
   const client = new PhoneClient({ baseUrl: 'http://127.0.0.1:9', token: 'tok' })
   const exact = new TextEncoder().encode(small)
   fake.exported = () => new Response(exact)
-  const { result, parsed } = await watched(() => client.signedBlob('GET', '/api/export', undefined, 'Exportar'))
+  const { result, parsed } = await watched(() => client.signedBlob('GET', '/api/export', undefined))
   assert.deepEqual(new Uint8Array(await result.arrayBuffer()), exact)
   assert.equal(fake.signed.length, 1)
   assert.match(fake.signed[0]!.message, /^faro:GET \/api\/export:v1\nn-1\n/)
-  assert.equal(fake.signed[0]!.reason, 'Exportar')
   const sent = fake.requests.at(-1)!
   assert.equal(sent.headers['x-faro-proof-nonce'], 'n-1')
   assert.equal(sent.headers['x-faro-proof-signature'], 'firma')
@@ -212,7 +211,7 @@ test('on the iPhone the bytes come with her proof: Face ID over the export, and 
 test('a refusal is still read as JSON, so her sentence reaches her; a stream cut half way is an error, never a short file', async () => {
   const client = new FaroClient({ baseUrl: 'http://mac', token: 'tok' })
   fake.exported = () => Response.json({ error: 'Falta la prueba de Face ID.', code: 'proof' }, { status: 403 })
-  await assert.rejects(client.signedBlob('GET', '/api/export', undefined, 'x'), (e: any) => e.status === 403 && e.message === 'Falta la prueba de Face ID.' && e.code === 'proof')
+  await assert.rejects(client.signedBlob('GET', '/api/export', undefined), (e: any) => e.status === 403 && e.message === 'Falta la prueba de Face ID.' && e.code === 'proof')
   fake.exported = () =>
     new Response(
       new ReadableStream({
@@ -222,7 +221,7 @@ test('a refusal is still read as JSON, so her sentence reaches her; a stream cut
         },
       }),
     )
-  await assert.rejects(client.signedBlob('GET', '/api/export', undefined, 'x'), /terminated/)
+  await assert.rejects(client.signedBlob('GET', '/api/export', undefined), /terminated/)
 })
 
 /** A body Faro streams by hand: `send` hands over a chunk, `end` finishes it, and an abort of the request errors it, as fetch does. */
@@ -244,7 +243,7 @@ test('a transfer that is slow but keeps moving outlasts the total limit; one tha
     // Slow and steady: a chunk every 4 minutes (inside the idle limit) for 5 chunks, 20 minutes in all, four times the total.
     let src!: ReturnType<typeof manual>
     fake.exported = (init) => ((src = manual(init)), new Response(src.body, { headers: { 'content-type': 'application/json' } }))
-    const slow = client.signedBlob('GET', '/api/export', undefined, 'x')
+    const slow = client.signedBlob('GET', '/api/export', undefined)
     await settle()
     for (let i = 0; i < 5; i++) {
       src.send(1000)
@@ -259,7 +258,7 @@ test('a transfer that is slow but keeps moving outlasts the total limit; one tha
 
     // Stalled: one chunk, then nothing for longer than the idle limit.
     fake.exported = (init) => ((src = manual(init)), new Response(src.body))
-    const stalled = client.signedBlob('GET', '/api/export', undefined, 'x')
+    const stalled = client.signedBlob('GET', '/api/export', undefined)
     const outcome = stalled.then(() => 'file', (e: any) => e?.name)
     await settle()
     src.send(1000)

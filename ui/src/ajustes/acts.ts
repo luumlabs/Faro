@@ -17,9 +17,9 @@ import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, typ
 
 const freshNonce = async () => String((await api().post<{ nonce: string }>('/api/rules/nonce')).nonce)
 
-async function faceId(message: string, reason: string): Promise<string> {
+async function faceId(message: string): Promise<string> {
   try {
-    return (await FaroSecure.sign({ message, reason, lang })).signature
+    return (await FaroSecure.sign({ message, lang })).signature
   } catch (e) {
     throw biometricError(e, getState().host)
   }
@@ -29,17 +29,17 @@ async function faceId(message: string, reason: string): Promise<string> {
  * Su regla: Face ID es para el dinero y para el Cofre, no para trabajar con Faro. Lo que toca dinero o secretos (un
  * tope más alto, una tarjeta, una contraseña, la llave de un modelo) y exportarlo todo: en la Mac es una petición
  * corriente; en el iPhone lo firma ella con Face ID. La firma ata un número de un solo uso de la Mac a esa petición
- * exacta (su ruta y su cuerpo: shared/proof.ts), así que no sirve para otra cosa ni otra vez. `reason` es la frase
- * que enseña Face ID. `widens`: si el cambio da más mano (shared/widening.ts); lo que la quita nunca pide nada. El
- * cuerpo va derecho a la petición: aquí no se guarda ni se repite.
+ * exacta (su ruta y su cuerpo: shared/proof.ts), así que no sirve para otra cosa ni otra vez. `widens`: si el cambio
+ * da más mano (shared/widening.ts); lo que la quita nunca pide nada. El cuerpo va derecho a la petición: aquí no se
+ * guarda ni se repite.
  */
-export function signed<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown, reason: string, widens = true): Promise<T> {
-  return api().signed<T>(method, path, body, reason, widens)
+export function signed<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown, widens = true): Promise<T> {
+  return api().signed<T>(method, path, body, widens)
 }
 
 /** `signed` for an answer that is a file: the bytes come back as a Blob, never parsed (api/client.ts `signedBlob`). */
-export function signedBlob(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown, reason: string, widens = true): Promise<Blob> {
-  return api().signedBlob(method, path, body, reason, widens)
+export function signedBlob(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown, widens = true): Promise<Blob> {
+  return api().signedBlob(method, path, body, widens)
 }
 
 /** Ponerlo en pausa y reanudarlo, desde cualquier parte. */
@@ -68,7 +68,7 @@ export async function setAutonomy(mode: 'auto' | 'ask') {
       if (platform === 'mobile') {
         const nonce = String((await client.post<{ nonce: string }>('/api/rules/nonce')).nonce)
         if (api() !== client) return
-        const signature = await faceId(autonomySigningMessage(nonce, mode), t('ajustes.activarAutonomo'))
+        const signature = await faceId(autonomySigningMessage(nonce, mode))
         if (api() !== client) return
         return client.post('/api/autonomy', { mode, nonce, signature })
       }
@@ -86,7 +86,7 @@ export async function removeRule(rule: Rule) {
     if (platform === 'desktop' && window.faroDesktop?.deleteRulesStrong) return window.faroDesktop.deleteRulesStrong([rule.id])
     if (platform === 'mobile') {
       const nonce = await freshNonce()
-      const signature = await faceId(ruleDeleteSigningMessage(nonce, [rule.id]), t('ajustes.motivoRegla'))
+      const signature = await faceId(ruleDeleteSigningMessage(nonce, [rule.id]))
       return api().post('/api/rules/delete', { ids: [rule.id], nonce, signature })
     }
   }
@@ -99,7 +99,7 @@ export async function eraseEverything(confirm: string) {
     if (platform === 'desktop' && window.faroDesktop) return window.faroDesktop.decideStrong('', 'erase', { confirm })
     if (platform === 'mobile') {
       const nonce = await freshNonce()
-      const signature = await faceId(eraseSigningMessage(nonce), t('ajustes.motivoBorrar'))
+      const signature = await faceId(eraseSigningMessage(nonce))
       return api().post('/api/erase', { confirm, nonce, signature })
     }
     return api().post('/api/erase', { confirm })
@@ -140,14 +140,14 @@ export async function exportEverything(): Promise<ExportFile | undefined> {
   const name = `faro-${new Date().toISOString().slice(0, 10)}.json`
   // On Android the app itself fetches it where the person picks: its web view keeps no download.
   if (nativeSaves()) {
-    await keepSignedNatively(() => api().signedFileRequest('/api/export', t('ajustes.motivoExportar')), name, 'application/json').catch((e) => {
+    await keepSignedNatively(() => api().signedFileRequest('/api/export'), name, 'application/json').catch((e) => {
       throw keptCopyError(e)
     })
     return undefined
   }
   // The bytes the server streamed go to the file as they are: her history may be hundreds of MB, and a parse followed
   // by a re-stringify would hold it several times over (and stop at the longest string the web view can build).
-  const bytes = await signedBlob('GET', '/api/export', undefined, t('ajustes.motivoExportar'))
+  const bytes = await signedBlob('GET', '/api/export', undefined)
   // Only the label changes (the server adds a charset): a slice of a Blob shares its bytes, it does not copy them.
   const blob = bytes.slice(0, bytes.size, 'application/json')
   if (platform === 'mobile' && typeof File !== 'undefined' && navigator.canShare) {
@@ -184,7 +184,7 @@ const putProvider = (status: Provider) => setState((s) => ({ providers: s.provid
  * firma ella: con otra llave, lo que Faro piense iría a la cuenta de quien la puso.
  */
 export async function connectKey(id: string, apiKey: string) {
-  putProvider(await signed<Provider>('POST', `/api/providers/${id}/connect`, { apiKey }, t('ajustes.motivoLlave')))
+  putProvider(await signed<Provider>('POST', `/api/providers/${id}/connect`, { apiKey }))
 }
 
 export async function selectLocalModel(server: string, model: string) {

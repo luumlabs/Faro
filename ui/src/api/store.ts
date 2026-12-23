@@ -1156,7 +1156,7 @@ export async function sendMessage(conversationId: string, payload: { text: strin
     // keeps her words with its mask and opens that provider's form): nothing is signed for them.
     // Never held for the link either (`how` does not apply): a secret goes on a link that is up, or not at all.
     const c = await readyToSend(sender)
-    await sendingClient(c).signed('POST', `/api/conversations/${conversationId}/messages`, { text: payload.text, requestId: payload.requestId ?? crypto.randomUUID() }, tx('ajustes.motivoGuardarContrasena'), !isOneTimeCodeText(payload.text) && (!providerKeyIn(payload.text) || isVaultSecretText(textBesideKeys(payload.text))))
+    await sendingClient(c).signed('POST', `/api/conversations/${conversationId}/messages`, { text: payload.text, requestId: payload.requestId ?? crypto.randomUUID() }, !isOneTimeCodeText(payload.text) && (!providerKeyIn(payload.text) || isVaultSecretText(textBesideKeys(payload.text))))
     if (client !== c) return false
     // The Mac has saved it by now: a reload that fails must not turn that into «no se guardó» (and a second save).
     void loadMessages(conversationId).catch(() => undefined)

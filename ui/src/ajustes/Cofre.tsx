@@ -105,7 +105,7 @@ function CardForm({ onDone }: { onDone: () => void }) {
         const expiry = parseExpiry(f.expiry ?? '')
         if (!expiry) throw new Error(t('ajustes.fechaNoValida'))
         if (!(f.name ?? '').trim()) throw new Error(t('ajustes.faltaNombre'))
-        await signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() }, t('ajustes.motivoGuardarTarjeta'))
+        await signed('POST', '/api/vault/cards', { number: f.number ?? '', ...expiry, cvc: (f.cvc ?? '').trim(), name: (f.name ?? '').trim() })
       }}
     >
       <Field name="number" label={t('ajustes.numeroTarjeta')} secret numeric wide />
@@ -128,7 +128,7 @@ function LoginForm({ onDone }: { onDone: () => void }) {
       action={method === 'email_code' ? t('chat.cuentaGuardar') : t('ajustes.guardarContrasena')}
       onDone={onDone}
       // With the email alone no password travels at all (an undefined field is left out of what is sent and signed).
-      send={(f) => signed('POST', '/api/vault/logins', { domain: (f.domain ?? '').trim(), username: (f.username ?? '').trim(), authMethod: method, password: method === 'password' ? (f.password ?? '') : undefined }, t('ajustes.motivoGuardarContrasena'))}
+      send={(f) => signed('POST', '/api/vault/logins', { domain: (f.domain ?? '').trim(), username: (f.username ?? '').trim(), authMethod: method, password: method === 'password' ? (f.password ?? '') : undefined })}
     >
       <Field name="domain" label={t('ajustes.sitio')} wide />
       <CredentialMethod method={method} choose={setMethod} />
@@ -171,7 +171,6 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
             agents: canEditAgents ? selectedAgents : undefined,
             password: rotated || undefined,
           },
-          t('ajustes.motivoEditarCofre'),
         )
       }}
     >
@@ -253,7 +252,7 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
           <span />
         )}
         {/* Solo deja de verse cuando el servidor la ha quitado. */}
-        <Remove busy={remove.busy} onRemove={() => void remove.run(() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined, t('ajustes.motivoBorrarCofre'))).then((ok) => ok && onChanged())} />
+        <Remove busy={remove.busy} onRemove={() => void remove.run(() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined)).then((ok) => ok && onChanged())} />
       </div>
       <Fail>{remove.failed}</Fail>
     </>

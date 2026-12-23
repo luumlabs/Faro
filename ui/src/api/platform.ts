@@ -179,7 +179,8 @@ interface FaroSecurePlugin {
   /** Drops the pending key (the pairing it was made for failed). */
   discardKey(): Promise<void>
   publicKey(): Promise<{ publicKey: string | null; secureEnclave: boolean }>
-  sign(options: { message: string; reason: string; lang?: string }): Promise<{ signature: string }>
+  /** `reason`: what a permission card approves; the phone itself says the rest, from the message. */
+  sign(options: { message: string; reason?: string; lang?: string }): Promise<{ signature: string }>
   authenticate(options: { reason: string }): Promise<{ ok: boolean }>
   setItem(options: { key: string; value: string }): Promise<void>
   getItem(options: { key: string }): Promise<{ value: string | null }>

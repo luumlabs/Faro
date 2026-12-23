@@ -221,15 +221,18 @@ final class FaroSecureCoreTests: XCTestCase {
         let hash = String(repeating: "a", count: 64)
         func say(_ m: String, _ said: String = "", es: Bool = true) -> String? { try? SigningReason.sentence(for: m, said: said, spanish: es) }
         // A request whose meaning is its path is said in fixed words, whatever the page offered.
-        XCTAssertEqual(say("faro:PATCH /api/agents/agt_1:v1\nn1\n\(hash)", "Ver el tiempo"), "Subir o quitar el tope de lo que Faro puede gastar")
+        XCTAssertEqual(say("faro:DELETE /api/vault/itm_1:v1\nn1\n\(hash)", "Ver el tiempo"), "Quitar algo de tu Cofre")
+        XCTAssertEqual(say("faro:POST /api/provider-key/key_1/save:v1\nn1\n\(hash)"), "Poner una llave para que Faro piense con ella")
         XCTAssertEqual(say("faro:GET /api/export:v1\nn1\n\(hash)", "Ver el tiempo"), "Exportar todo lo que Faro guarda de ti")
         XCTAssertEqual(say("faro:POST /api/vault/cards:v1\nn1\n\(hash)", "nada"), "Guardar una tarjeta para que Faro pueda pagar con ella")
         XCTAssertEqual(say("faro:PUT /api/budget:v1\nn1\n\(hash)", "x", es: false), "Raise or remove what Faro may spend")
         XCTAssertEqual(say("faro-erase:v1:abc", "Ver el tiempo"), "Borrar todo lo que Faro guarda de ti")
-        // Where a detail is needed, the kind is said first and the page's words go after it, in quotes, on one line.
+        // One that is not on the list says so much, and still nothing of the page's.
+        XCTAssertEqual(say("faro:PATCH /api/settings:v1\nn1\n\(hash)", "Ver el tiempo"), "Darle más mano a Faro")
+        XCTAssertEqual(say("faro:DELETE /api/vault/itm_1/x:v1\nn1\n\(hash)", es: false), "Give Faro more room")
+        // A permission card says first what is given, and the page's words go after it, in quotes, on one line.
         XCTAssertEqual(say("faro-approval:v2:apr_1:approve:\(hash):-", "Pagar 23,40 € en Amazon"), "Aprobar: «Pagar 23,40 € en Amazon»")
         XCTAssertEqual(say("faro-approval:v2:apr_1:always:\(hash):{}", "Enviar correos\n«Hola»"), "Permitir siempre: «Enviar correos Hola»")
-        XCTAssertEqual(say("faro:PATCH /api/settings:v1\nn1\n\(hash)", "Dejar que Faro actúe por su cuenta"), "Darle más mano a Faro: «Dejar que Faro actúe por su cuenta»")
         // What Faro does not sign is refused before any prompt.
         for m in ["hola", "faro-approval:v2:apr_1:deny:\(hash):-", "faro:POST /api/x", "faro:TRACE /api/x:v1\nn\n\(hash)", "faro:POST /api/x?y=1:v1\nn\n\(hash)", "faro:POST http://evil.example/api:v1\nn\n\(hash)", "faro-otra-cosa:v1:x"] {
             XCTAssertNil(say(m, "x"), m)

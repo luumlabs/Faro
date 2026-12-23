@@ -181,7 +181,7 @@ test('the chat, the picture viewer and Ajustes keep through it on Android, and t
   assert.match(media, /\{unsent === index \? t\(shares \? 'chat\.imagenNoCompartida' : 'chat\.imagenNoGuardada'\) : t\(shares \? 'chat\.compartirImagen' : 'chat\.guardarImagen'\)\}/)
   assert.match(media, /if \(unsent !== undefined && unsent !== index\) setUnsent\(undefined\)/, 'and only for the picture it was')
   assert.match(media, /const shares = \(nativeKeep\(\) && !nativeSaves\(\)\) \|\| sharesFiles\(\)\n\s*const leaves = shares \|\| nativeKeep\(\) \|\| platform !== 'mobile'/)
-  assert.match(read('../src/ajustes/acts.ts'), /if \(nativeSaves\(\)\) \{\n\s*await keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export', t\('ajustes\.motivoExportar'\)\), name, 'application\/json'\)\.catch\(\(e\) => \{\n\s*throw keptCopyError\(e\)/)
+  assert.match(read('../src/ajustes/acts.ts'), /if \(nativeSaves\(\)\) \{\n\s*await keepSignedNatively\(\(\) => api\(\)\.signedFileRequest\('\/api\/export'\), name, 'application\/json'\)\.catch\(\(e\) => \{\n\s*throw keptCopyError\(e\)/)
   assert.match(read('../../mobile/android/app/src/main/java/com/faro/mobile/MainActivity.java'), /registerPlugin\(FaroFilesPlugin\.class\);/)
   const plugin = read('../../mobile/android/app/src/main/java/com/faro/mobile/FaroFilesPlugin.java')
   assert.match(plugin, /@CapacitorPlugin\(name = "FaroFiles"\)/)

@@ -9,7 +9,6 @@ export default {
   cuidadoso: 'Cuidadoso',
   autonomoDetalle: 'Hago lo que me pides de principio a fin. Los pagos requieren tu autorización, ahora o por adelantado.',
   cuidadosoDetalle: 'Trabajo por mi cuenta y te consulto antes de acciones sensibles, como enviar mensajes, borrar archivos o pagar.',
-  activarAutonomo: 'Activar el modo autónomo de Faro',
   modoSinCambio: 'No se pudo cambiar el modo.',
   seguimiento: 'Seguimiento',
   resumenTrabajo: 'Seguimiento, búsqueda y voz',
@@ -95,7 +94,6 @@ export default {
   dictadoQue: 'Con el modelo SenseVoice (240 MB), lo que dices se transcribe en tu Mac y no sale de ella: entiende inglés, chino, japonés, coreano y cantonés, pero no español.',
 
   // 3. Cómo lo quieres
-  motivoRegla: 'Quitar esta regla: Faro podrá hacer más sin preguntarte',
   reglaPermite: 'No te pregunto para {que}.',
   reglaPregunta: 'Te pregunto siempre antes de {que}.',
   reglaNunca: 'Nunca: {que}.',
@@ -276,7 +274,6 @@ export default {
   escribeFrase: 'Escribe <b>{frase}</b> para confirmar.',
   fraseBorrar: 'borrar todo',
   fraseLabel: 'Frase para confirmar',
-  motivoBorrar: 'Borrar todo lo que Faro guarda de ti',
 
   // Con qué pienso: desconectar, entrar con una cuenta, lo que gasto
   modeloSinConectar: 'Sin conexión con {label}',
@@ -382,12 +379,6 @@ export default {
   pushClave: 'Key ID',
   pushArchivo: 'El contenido del archivo .p8',
   pushGuardar: 'Guardar llave',
-  motivoPrueba: 'Confirmar que eres tú: esto le da más mano a Faro',
-  motivoLlave: 'Conectar esta llave para que Faro piense con ella',
-  motivoCofre: 'Cambiar esta cuenta del Cofre como propone Faro',
-  motivoTope: 'Subir o quitar el tope de lo que Faro puede gastar',
-  motivoGuardarContrasena: 'Guardar esta contraseña para que Faro pueda usarla',
-  motivoGuardarTarjeta: 'Guardar esta tarjeta para que Faro pueda pagar con ella',
   avisosApagadosIos: 'Los avisos están apagados en los Ajustes de este {device}: actívalos allí para recibirlos.',
   avisosSinSegundoPlano: 'La actualización en segundo plano está apagada en este {device}: sin ella, los avisos solo llegan con Faro abierto.',
   avisosBajoConsumo: 'Con el modo de bajo consumo, iOS no deja que Faro mire en segundo plano.',
@@ -425,7 +416,4 @@ export default {
   contrasenaNueva: 'Escribe una contraseña nueva',
   quienLaUsa: 'Quién puede usarla',
   protonPassNotaEditar: 'Su contraseña vive en Proton Pass; aquí solo cambian sus datos y permisos.',
-  motivoEditarCofre: 'Cambiar esta cuenta guardada en tu Cofre',
-  motivoBorrarCofre: 'Quitar este elemento de tu Cofre',
-  motivoExportar: 'Exportar todo lo que Faro guarda de ti',
 }
