@@ -22,7 +22,7 @@ export function repaintAll(doc: Pick<Document, 'documentElement'> = document) {
   delete root.dataset.repaint
 }
 
-/** On iOS: a repaint at every return to the front, and another one `REPAINT_AGAIN_MS` later. */
+/** On the iPad: a repaint at every return to the front, and another one `REPAINT_AGAIN_MS` later. */
 export function startRepaintOnReturn(doc: Doc = document, win: Win = window) {
   let away = doc.visibilityState === 'hidden'
   let again: ReturnType<Win['setTimeout']> | undefined
