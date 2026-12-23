@@ -114,8 +114,6 @@ export interface ToolResult {
    * and the work goes on after it (agents/runtime.ts).
    */
   gaveWay?: true
-  /** This particular provider cannot serve another search in the current turn. */
-  providerPaused?: true
   /** Transient web_fetch receipt for a single direct read. Never taken from page text. */
   pageRedirect?: { from: string; to: string }
   reachResult?: true
@@ -173,7 +171,6 @@ export interface ToolResult {
   redditComments?: import('./reddit-citations.ts').CitedComment[]
   /** What a general search got from Reddit, or why it got nothing: a helper keeps it with its work. */
   redditNote?: string
-  redditWithdrawals?: string[]
   /**
    * Verified result URLs returned by a successful `web_search` (citations or search-engine links only; never errors,
    * denials or LLM prose). Stored in `meta.searchUrls` so provenance only trusts real search-engine results.
@@ -201,7 +198,6 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
     ...(next ? { next } : {}),
     ...(typeof result.page === 'string' && result.page ? { page: result.page } : {}),
     ...(result.redditComments ? { redditComments: result.redditComments } : {}),
-    ...(result.redditWithdrawals?.length ? { redditWithdrawals: result.redditWithdrawals } : {}),
     ...(result.helpers?.length ? { helpers: result.helpers } : {}),
     ...(Array.isArray(result.searchUrls) && result.searchUrls.length ? { searchUrls: result.searchUrls } : {}),
   }

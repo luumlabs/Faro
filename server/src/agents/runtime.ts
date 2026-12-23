@@ -411,7 +411,6 @@ interface RunOptions {
   actedBefore?: boolean
   /** This human request exhausted its available search index. Page and thread reads remain possible. */
   searchPaused?: boolean
-  pausedSearchTools?: string[]
   /** An approved step ended on a question of Faro's own (ToolQuestion): the turn after it only puts it to her. */
   question?: ToolQuestion
 }
@@ -2280,7 +2279,6 @@ export class Runtime {
     let ending = opts.endTurn === true
     let rejectedVisualSteps = 0
     let searchPaused = !!opts.searchPaused
-    const pausedSearchTools = new Set(opts.pausedSearchTools)
     const directSearch = !companion && openedList.length === 1 && conversation.kind === 'chat' && !opts.depth && !opts.round &&
       !opts.background && !opts.pass && !opts.task && !opts.alone && !input.resumingInterrupted && !opts.instructionRevoked
       ? searchCommand(opened) : undefined
@@ -2470,10 +2468,7 @@ export class Runtime {
             replyingDuringWork = !!active?.liveResearch || !!helpers?.started
             rejectedVisualSteps = 0
             // A short question does not reset the search provider's backoff.
-            if (!replyingDuringWork) {
-              searchPaused = false
-              pausedSearchTools.clear()
-            }
+            if (!replyingDuringWork) searchPaused = false
           }
           if (taken?.corrected) {
             // The newly read correction owns subsequent work. The previous instruction
@@ -2633,8 +2628,8 @@ export class Runtime {
           attachments: attachmentsHere, incognito: !!ctx.incognito, privateSearch: app.db.setting('web.privateSearchOnly', false),
           parallelWork: !!ctx.parallelWork,
         })
-        const availableSpecs = searchPaused || pausedSearchTools.size || visualsPaused ? profileSpecs.filter(tool =>
-          !pausedSearchTools.has(tool.name) && !(searchPaused && tool.name === 'web_search') && !(visualsPaused && visualToolNames.has(tool.name))) : profileSpecs
+        const availableSpecs = searchPaused || visualsPaused ? profileSpecs.filter(tool =>
+          !(searchPaused && tool.name === 'web_search') && !(visualsPaused && visualToolNames.has(tool.name))) : profileSpecs
         let messageId = id('msg')
         let result: { message: ChatMessage; usage: Usage; finishReason: string; unread?: number } | undefined
         let partial = ''
@@ -3037,7 +3032,7 @@ export class Runtime {
           comparable = false
           const visual = visualToolNames.has(call.name)
           if (helpers?.searchUnavailable) searchPaused = true
-          const suppressSearch = pausedSearchTools.has(call.name) || searchPaused && call.name === 'web_search'
+          const suppressSearch = searchPaused && call.name === 'web_search'
           if (suppressSearch) suppressedSearches++
           // The model has not seen a mac_ui result yet if it guessed the following calls in the same response.
           const r: ToolResult = awaitingWindow
@@ -3051,7 +3046,6 @@ export class Runtime {
           // read or the verified observation returned with its preceding action.
           if (companion && call.name.startsWith('mac_') && !['mac_point', 'mac_open_app'].includes(call.name)) awaitingWindow = true
           if (r.searchUnavailable) searchPaused = true
-          if (r.providerPaused) pausedSearchTools.add(call.name)
           if (ctx.watchOnce && (r.outcome || r.effect === 'unknown' || stepDidNotRun(r))) markWatchPartial()
           if (visual && r.next === 'fix_request') visualRejected = true
           if (r.visual) visualShown = true
@@ -3249,7 +3243,7 @@ export class Runtime {
               meta: { turnOf },
             },
             // What the rounds before acted goes on with it: its own row starts with nothing done (queue-store.ts).
-            opts: { depth: opts.depth, watchOnce: opts.watchOnce, watchPartial: current?.opts.watchPartial, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId, routineRef: ctx.routineRef, ...(opts.instructionRevoked ? { instructionRevoked: true } : {}), background: opts.background, tainted: ctx.tainted || undefined, cap: opts.cap, incognito: opts.incognito || undefined, round: round + 1, steps, began: new Date(workBegan).toISOString(), ...(searchPaused ? { searchPaused: true } : {}), ...(pausedSearchTools.size ? { pausedSearchTools: [...pausedSearchTools] } : {}), ...(opts.alone ? { alone: 'more' as const } : {}), ...(opts.actedBefore || current?.acted ? { actedBefore: true } : {}) },
+            opts: { depth: opts.depth, watchOnce: opts.watchOnce, watchPartial: current?.opts.watchPartial, humanMessageId: ctx.humanMessageId, workMessageId: ctx.workMessageId, paymentIntentId: ctx.paymentIntentId, routineRef: ctx.routineRef, ...(opts.instructionRevoked ? { instructionRevoked: true } : {}), background: opts.background, tainted: ctx.tainted || undefined, cap: opts.cap, incognito: opts.incognito || undefined, round: round + 1, steps, began: new Date(workBegan).toISOString(), ...(searchPaused ? { searchPaused: true } : {}), ...(opts.alone ? { alone: 'more' as const } : {}), ...(opts.actedBefore || current?.acted ? { actedBefore: true } : {}) },
             ...(current?.continued ? { done: current.done, fail: current.fail, skip: current.skip } : {}),
           })
         } else if (opts.task) {
