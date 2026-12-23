@@ -1,4 +1,4 @@
-import { connectFailed, errorMessage, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
+import { connectFailed, errorMessage, eventBody, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
 import { friendly } from './chatgpt-oauth.ts'
 import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
 import { measuredCacheRead, ProviderError, refusedReply, runsOut, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
@@ -233,13 +233,9 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   let finishReason = 'stop'
   let ended = false
   for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs })) {
-    let ev: any
-    try {
-      ev = JSON.parse(sse.data)
-    } catch {
-      continue
-    }
-    switch (ev.type ?? sse.event) {
+    const ev = eventBody(sse)
+    if (!ev) continue
+    switch (ev.type ?? sse.event ?? (ev.error && 'error')) {
       case 'response.output_text.delta':
         if (typeof ev.delta === 'string' && ev.delta) {
           text += ev.delta

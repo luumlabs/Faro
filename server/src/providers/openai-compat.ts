@@ -1,4 +1,4 @@
-import { getJson, postWithRetry, readSSE, errorMessage } from './http.ts'
+import { errorMessage, eventBody, getJson, postWithRetry, readSSE } from './http.ts'
 import { noteProviderResponse, usageGeneration } from '../services/model-usage-state.ts'
 import {
   ProviderError,
@@ -179,12 +179,8 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       ended = true
       break
     }
-    let chunk: any
-    try {
-      chunk = JSON.parse(sse.data)
-    } catch {
-      continue
-    }
+    const chunk = eventBody(sse)
+    if (!chunk) continue
     // Some providers report failures inside an HTTP 200 stream.
     if (chunk.error) {
       const status = chunk.error.code ?? chunk.error.status
@@ -205,7 +201,8 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
     }
     const choice = chunk.choices?.[0]
     if (!choice) continue
-    const delta = choice.delta ?? {}
+    // A server that does not stream gives its message whole.
+    const delta = choice.delta ?? (begun() ? undefined : choice.message) ?? {}
     const r = delta.reasoning_content ?? delta.reasoning
     if (typeof r === 'string' && r) {
       reasoning += r

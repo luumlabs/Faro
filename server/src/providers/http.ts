@@ -56,10 +56,17 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
         const quiet = Math.round((Date.now() - lastEvent) / 1000)
         throw new ProviderError(`El modelo dejó de enviar la respuesta (${quiet} s sin datos)`, undefined, true, 'stream_idle')
       }
-      if (next.done) break
-      buffer += decoder.decode(next.value, { stream: true })
+      // The last event may come without the line breaks that end it.
+      buffer += next.done ? decoder.decode() + '\n\n' : decoder.decode(next.value, { stream: true })
+      // One JSON object where a stream was asked for, as some services answer a refusal, with a 200: one event, whole.
+      const whole = /^\s*\{/.test(buffer)
       // A line that never ends is not a reply: a hostile or broken stream cannot grow memory without bound.
-      if (buffer.length > MAX_SSE_LINE && buffer.indexOf('\n') < 0) throw new ProviderError('La respuesta del modelo llegó mal formada (una línea sin fin)', undefined, false)
+      if (buffer.length > MAX_SSE_LINE && (whole || buffer.indexOf('\n') < 0)) throw new ProviderError('La respuesta del modelo llegó mal formada (una línea sin fin)', undefined, false)
+      if (whole) {
+        if (!next.done) continue
+        yield { data: buffer }
+        break
+      }
       let newline: number
       while ((newline = buffer.indexOf('\n')) >= 0) {
         let line = buffer.slice(0, newline)
@@ -83,6 +90,7 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
         if (field === 'data') data.push(value)
         else if (field === 'event') event = value
       }
+      if (next.done) break
     }
     finished = true
   } catch (e: any) {
@@ -94,7 +102,12 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
     // Left early (the caller saw the end, or failed): the connection is released, never left reading.
     if (!finished) void reader.cancel().catch(() => undefined)
   }
-  if (data.length) yield { event, data: data.join('\n') }
+}
+
+/** What an event carries. What is no object is no event (a hostile or broken stream): undefined, to be passed over. */
+export function eventBody(sse: SSEMessage): any {
+  const body = parseJson<unknown>(sse.data, undefined)
+  return body && typeof body === 'object' ? body : undefined
 }
 
 export function errorMessage(body: unknown, fallback: string): string {

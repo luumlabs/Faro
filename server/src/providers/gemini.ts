@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { getJson, postWithRetry, readSSE } from './http.ts'
+import { eventBody, getJson, postWithRetry, readSSE } from './http.ts'
 import { measuredCacheRead, ProviderError, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type ReasoningLevel, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { pastArgs } from '../tools/args.ts'
 
@@ -202,14 +202,8 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   let reasoning = ''
   let finish = ''
   for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => !!finish })) {
-    let ev: any
-    try {
-      ev = JSON.parse(sse.data)
-    } catch {
-      continue
-    }
-    // What is not an object is not an event (a hostile or broken stream): skipped, never dereferenced.
-    if (!ev || typeof ev !== 'object') continue
+    const ev = eventBody(sse)
+    if (!ev) continue
     if (ev.error) {
       throw streamError(new ProviderError(String(ev.error.message ?? 'Error de Gemini'), Number(ev.error.code) || undefined), ev.error.status)
     }

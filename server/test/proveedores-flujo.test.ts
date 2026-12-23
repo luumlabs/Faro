@@ -37,6 +37,36 @@ async function collect(gen: AsyncGenerator<StreamEvent>) {
 
 const done = (events: StreamEvent[]) => events.at(-1) as Extract<StreamEvent, { type: 'done' }>
 
+type Adapter = 'anthropic' | 'compat' | 'chatgpt' | 'gemini'
+
+/** What one of them gives with this server for its API (OpenAI's address is fixed: its request is brought here). */
+async function ask(adapter: Adapter, baseUrl: string, asked = req()): Promise<StreamEvent[]> {
+  const real = globalThis.fetch
+  const cfg = { apiKey: 'K', baseUrl, extra: {} }
+  if (adapter === 'chatgpt') globalThis.fetch = ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch
+  try {
+    return await collect(adapter === 'anthropic' ? anthropic.chat(asked, cfg) : adapter === 'compat' ? openAICompatChat(asked, cfg, {}) : adapter === 'gemini' ? gemini.chat(asked, cfg) : chatgpt.chat(asked, { ...cfg, baseUrl: 'https://api.openai.com/v1' }))
+  } finally {
+    globalThis.fetch = real
+  }
+}
+
+const failure = (adapter: Adapter, baseUrl: string): Promise<any> => ask(adapter, baseUrl).then(() => assert.fail('it did not fail'), (e) => e)
+
+/** The same short reply, as each of them sends it: «Hola», 15 tokens in and 9 out. */
+const REPLIES: Record<Adapter, object[]> = {
+  anthropic: [
+    { type: 'message_start', message: { usage: { input_tokens: 15 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hola' } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
+  ],
+  compat: [{ choices: [{ delta: { content: 'Hola' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 15, completion_tokens: 9 } }],
+  chatgpt: [{ type: 'response.output_text.delta', delta: 'Hola' }, { type: 'response.completed', response: { output: [], usage: { input_tokens: 15, output_tokens: 9 } } }],
+  gemini: [{ candidates: [{ content: { parts: [{ text: 'Hola' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 9 } }],
+}
+const said = (events: StreamEvent[]) => [done(events).message.content, done(events).usage.input, done(events).usage.output]
+
 test('B032: an overload inside the stream carries a code the agent loop asks again for (Anthropic, Gemini, OpenAI-style)', async (t) => {
   const a = await sseServer(t, [{ data: { type: 'message_start', message: { usage: {} } } }, { data: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } } }])
   await assert.rejects(collect(anthropic.chat(req(), { apiKey: 'K', baseUrl: a, extra: {} })), (e: any) => e.code === 'stream_busy' && e.retryable && streamBroke(e))
@@ -58,21 +88,7 @@ test('B032: an overload inside the stream carries a code the agent loop asks aga
 })
 
 test('too many requests, said inside the stream, is waited for like an HTTP 429; a limit that does not pass is not', async (t) => {
-  const real = globalThis.fetch
-  t.after(() => { globalThis.fetch = real })
-  const failure = async (adapter: 'anthropic' | 'compat' | 'chatgpt' | 'gemini', event: unknown): Promise<any> => {
-    const baseUrl = await sseServer(t, [{ data: event }])
-    const cfg = { apiKey: 'K', baseUrl, extra: {} }
-    if (adapter === 'chatgpt') globalThis.fetch = ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch
-    try {
-      await collect(adapter === 'anthropic' ? anthropic.chat(req(), cfg) : adapter === 'compat' ? openAICompatChat(req(), cfg, {}) : adapter === 'gemini' ? gemini.chat(req(), cfg) : chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1' }))
-    } catch (e) {
-      return e
-    } finally {
-      globalThis.fetch = real
-    }
-    assert.fail('it did not fail')
-  }
+  const told = async (adapter: Adapter, event: unknown) => failure(adapter, await sseServer(t, [{ data: event }]))
   for (const [adapter, event] of [
     ['anthropic', { type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed your rate limit' } }],
     ['compat', { error: { message: 'Slow down', code: 429 } }],
@@ -80,16 +96,16 @@ test('too many requests, said inside the stream, is waited for like an HTTP 429;
     ['chatgpt', { type: 'response.failed', response: { error: { code: 'rate_limit_exceeded', message: 'Slow down' } } }],
     ['gemini', { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Too many requests per minute' } }],
   ] as const) {
-    const e = await failure(adapter, event)
+    const e = await told(adapter, event)
     assert.deepEqual([e.code, e.retryable, e.status, runsOut(e), streamBroke(e)], ['stream_busy', true, 429, 'busy', true], `${adapter} ${JSON.stringify(event)}`)
   }
-  assert.ok(streamBroke(await failure('anthropic', { type: 'error', error: { type: 'timeout_error', message: 'Timed out' } })))
+  assert.ok(streamBroke(await told('anthropic', { type: 'error', error: { type: 'timeout_error', message: 'Timed out' } })))
   for (const [adapter, event] of [
     ['compat', { error: { message: 'You exceeded your current quota', type: 'insufficient_quota', code: 429 } }],
     ['chatgpt', { type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'x' } } }],
     ['gemini', { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan' } }],
   ] as const) {
-    const e = await failure(adapter, event)
+    const e = await told(adapter, event)
     assert.deepEqual([streamBroke(e), runsOut(e)], [false, 'out'], `${adapter} ${JSON.stringify(event)}`)
   }
 })
@@ -145,33 +161,37 @@ test('a call that ran out of room reaches the turn as far as it got, with the re
 })
 
 test('a reply that has ended is whole, whether its connection stays open or breaks, with what is counted after the end', async (t) => {
-  const real = globalThis.fetch
-  t.after(() => { globalThis.fetch = real })
-  const counted = { choices: [], usage: { prompt_tokens: 15, completion_tokens: 9 } }
-  const replies = {
-    anthropic: [
-      { type: 'message_start', message: { usage: { input_tokens: 15 } } },
-      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hola' } },
-      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
-    ],
-    compat: [{ choices: [{ delta: { content: 'Hola' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
-    chatgpt: [{ type: 'response.output_text.delta', delta: 'Hola' }, { type: 'response.completed', response: { output: [], usage: { input_tokens: 15, output_tokens: 9 } } }],
-    gemini: [{ candidates: [{ content: { parts: [{ text: 'Hola' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 9 } }],
-  }
-  const asked = { ...req(), idleMs: 5_000 }
-  for (const connection of ['open', 'broken']) for (const [adapter, events] of Object.entries(replies)) {
-    const baseUrl = await sseServer(t, events.map((data) => ({ data })), (res) => setTimeout(() => {
-      if (adapter === 'compat') res.write(`data: ${JSON.stringify(counted)}\n\n`)
+  for (const connection of ['open', 'broken']) for (const [adapter, events] of Object.entries(REPLIES) as [Adapter, object[]][]) {
+    // The count of an OpenAI-style reply comes a little after its end.
+    const [last, late] = adapter === 'compat' ? [-1, events.at(-1)] : [events.length, undefined]
+    const baseUrl = await sseServer(t, events.slice(0, last).map((data) => ({ data })), (res) => setTimeout(() => {
+      if (late) res.write(`data: ${JSON.stringify(late)}\n\n`)
       if (connection === 'broken') setTimeout(() => res.destroy(), 20)
     }, 50))
-    const cfg = { apiKey: 'K', baseUrl, extra: {} }
-    globalThis.fetch = adapter === 'chatgpt' ? ((_url: string, init: RequestInit) => real(baseUrl, init)) as typeof fetch : real
     const began = Date.now()
-    const { message, usage } = done(await collect(adapter === 'anthropic' ? anthropic.chat(asked, cfg) : adapter === 'compat' ? openAICompatChat(asked, cfg, {}) : adapter === 'gemini' ? gemini.chat(asked, cfg) : chatgpt.chat(asked, { ...cfg, baseUrl: 'https://api.openai.com/v1' })))
-    assert.deepEqual([message.content, usage.input, usage.output], ['Hola', 15, 9], `${adapter}, ${connection}`)
+    assert.deepEqual(said(await ask(adapter, baseUrl, { ...req(), idleMs: 5_000 })), ['Hola', 15, 9], `${adapter}, ${connection}`)
     assert.ok(Date.now() - began < 4_000, `${adapter}, ${connection}`)
   }
+})
+
+test('a last event without its line break is read, and what is no event is passed over', async (t) => {
+  for (const [adapter, events] of Object.entries(REPLIES) as [Adapter, object[]][]) {
+    const body = [null, 7, ...events].map((data) => `data: ${JSON.stringify(data)}`).join('\n\n')
+    assert.deepEqual(said(await ask(adapter, await sseServer(t, [], (res) => res.end(body)))), ['Hola', 15, 9], adapter)
+  }
+})
+
+test('an answer that is no stream is read whole: the refusal keeps its words and is not asked for again, and the message is the reply', async (t) => {
+  const whole = (body: object) => sseServer(t, [], (res) => { res.write('\n'); res.end(JSON.stringify(body, null, 2)) })
+  for (const adapter of Object.keys(REPLIES) as Adapter[]) {
+    const e = await failure(adapter, await whole({ error: { message: 'That model is not loaded' } }))
+    assert.match(e.message, /That model is not loaded/, adapter)
+    assert.ok(!e.retryable && !streamBroke(e), adapter)
+  }
+  const message = { role: 'assistant', content: 'Hola', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{"path":"/a"}' } }] }
+  const events = await ask('compat', await whole({ choices: [{ message, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 15, completion_tokens: 9 } }))
+  assert.deepEqual(said(events), ['Hola', 15, 9])
+  assert.deepEqual(done(events).message.toolCalls, [{ id: 'c1', name: 'read', arguments: '{"path":"/a"}' }])
 })
 
 test('each call is itself, however an OpenAI-style server numbers or cuts them', async (t) => {

@@ -1,4 +1,4 @@
-import { getJson, postWithRetry, readSSE, errorMessage } from './http.ts'
+import { errorMessage, eventBody, getJson, postWithRetry, readSSE } from './http.ts'
 import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { noteProviderResponse } from '../services/model-usage-state.ts'
 import { parseToolArgs, pastArgs } from '../tools/args.ts'
@@ -176,12 +176,9 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   // Complete only with message_stop (or a stop reason): a stream that just stops is cut.
   let ended = false
   for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, ended: () => ended })) {
-    let ev: any
-    try {
-      ev = JSON.parse(sse.data)
-    } catch {
-      continue
-    }
+    const ev = eventBody(sse)
+    if (!ev) continue
+    if (ev.error) throw streamError(new ProviderError(errorMessage(ev, 'Error de Anthropic')), ev.error.type)
     if (ev.type === 'message_stop') {
       ended = true
       break
@@ -226,8 +223,6 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
         }
         readUsage(ev.usage)
         break
-      case 'error':
-        throw streamError(new ProviderError(errorMessage(ev, 'Error de Anthropic')), ev.error?.type)
     }
   }
   if (!ended) throw new ProviderError('La respuesta de Anthropic se cortó antes de terminar', undefined, true, 'stream_incomplete')
