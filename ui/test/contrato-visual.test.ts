@@ -27,6 +27,7 @@ function load(file: string, dependencies: Record<string, unknown>) {
   const react = {
     memo: (f: unknown) => (own.add(f), f),
     useMemo: (f: () => unknown) => f(),
+    useCallback: (f: unknown) => f,
     useState: (v: unknown) => [v, () => {}],
     useRef: (current: unknown) => ({ current }),
     useContext: () => undefined,
@@ -60,6 +61,7 @@ function stretchBlock(view: Record<string, unknown>) {
   const { own } = load('chat/Thread.tsx', {
     './Visual.tsx': { Visual },
     './Prose.tsx': { Prose },
+    './Reader.tsx': { useReader: () => undefined },
     './context.ts': { VisualContext },
     '../components/chat/thread.ts': { readStretch: () => view, sourcesOf: () => [] },
     '../components/chat/turn.ts': { stretchLabel: () => '' },
