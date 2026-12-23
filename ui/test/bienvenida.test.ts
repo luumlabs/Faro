@@ -59,6 +59,7 @@ const stands = {
 // The screens first, while node has no page (their language stays Spanish); then the page, then react-dom.
 const { Welcome } = await load<{ Welcome: ElementType }>('src/views/Welcome.tsx', stands)
 const { MacAcceso } = await load<{ MacAcceso: ElementType }>('src/ajustes/Mac.tsx', stands)
+const { useFirstTime } = await load<{ useFirstTime: (ready: boolean) => [boolean, () => void] }>('src/views/first-time.ts', stands)
 const dom = installDom()
 withFields(dom)
 withWindowAsks(dom)
@@ -91,6 +92,24 @@ function show(t: TestContext, screen: ElementType, props: Body, state: Body = {}
     },
   }
 }
+
+test('whoever got into the app stays in it when their last model is disconnected', async (t) => {
+  const Frame = () => createElement('p', null, useFirstTime(true)[0] ? 'bienvenida' : 'app')
+  const at = (state: Body) => {
+    const { host } = show(t, Frame, {}, state)
+    return () => words(host)
+  }
+  const now = at({ settings: { onboarding: 'done' } })
+  flushSync(() => base.set({ providers: [{ ...LOCAL, configured: false, enabled: false }] }))
+  assert.equal(now(), 'app')
+  // One from before there was a welcome has never finished it.
+  const before = at({ settings: { onboarding: '' } })
+  flushSync(() => base.set({ providers: [{ ...LOCAL, configured: false, enabled: false }] }))
+  await settle(5)
+  assert.equal(before(), 'app')
+  assert.equal(at({ settings: { onboarding: '' }, providers: [{ ...LOCAL, configured: false, enabled: false }] })(), 'bienvenida')
+  assert.equal(at({ settings: { onboarding: 'started' } })(), 'bienvenida', 'closed half-way')
+})
 
 test('whether the Mac stays awake: an answer that could not be saved is said, and can be tried again', async (t) => {
   let done = false

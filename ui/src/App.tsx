@@ -20,6 +20,7 @@ import { TopSlotsContext, type TopSlots } from './ui/TopSlots.tsx'
 import { Bitacora } from './views/Bitacora.tsx'
 import type { Level } from './views/Ajustes.tsx'
 import { Faro } from './views/Faro.tsx'
+import { useFirstTime } from './views/first-time.ts'
 
 // Each in its own file, drawn the moment it arrives (ui/apart.tsx): nothing of them is read by a start that does not
 // show them.
@@ -227,7 +228,6 @@ export function App() {
   const [settings, setSettings] = useState(false)
   const [settingsStart, setSettingsStart] = useState<Level>('root')
   const [settingsJump, setSettingsJump] = useState(0)
-  const [welcomed, setWelcomed] = useState(false)
   const openSettingsAt = (level?: Level) => {
     setSettingsStart(level === 'modelo' || level === 'conexiones' || level === 'iphone' || level === 'cofre' || level === 'mac' ? level : 'root')
     setSettingsJump((n) => n + 1)
@@ -245,7 +245,7 @@ export function App() {
   // «Reintentar» on a place that broke draws it again (ui/Safe.tsx `reset`).
   const [retries, setRetries] = useState<Partial<Record<Place, number>>>({})
   const views = useRef<Partial<Record<Place, HTMLDivElement | null>>>({})
-  const needsWelcome = useStore((s) => platform !== 'mobile' && (s.settings?.onboarding === 'started' || !s.providers.some((p) => p.configured && p.enabled)))
+  const [welcome, endWelcome] = useFirstTime(ready)
 
   useShell(place, setPlace, openSettingsAt)
   // Los avisos: qué está a la vista (para no repetirlo), y lo que llega mientras no mira.
@@ -329,11 +329,10 @@ export function App() {
       </Waiting>
     )
 
-  // La primera vez en la Mac: su nombre y con qué piensa Faro. El iPhone nunca pasa por aquí.
-  if (needsWelcome && !welcomed)
+  if (welcome)
     return (
-      <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={() => setWelcomed(true)} />}>
-        <Welcome onDone={() => setWelcomed(true)} />
+      <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={endWelcome} />}>
+        <Welcome onDone={endWelcome} />
       </Safe>
     )
 
