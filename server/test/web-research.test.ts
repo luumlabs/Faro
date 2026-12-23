@@ -7,7 +7,9 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
-const { webTools, extractPageMarkdown } = await import('../src/tools/web.ts')
+const { webTools } = await import('../src/tools/web.ts')
+const { ResearchReads } = await import('../src/tools/research-reads.ts')
+const { extractPageMarkdown } = await import('../src/services/html-text.ts')
 const dirs: string[] = []
 after(() => {
   dirs.forEach((d) => rmSync(d, { recursive: true, force: true }))
@@ -104,7 +106,7 @@ test('a long web read validates every slot, preserves order and limits simultane
     assert.equal(action.domain, undefined)
     let active = 0, peak = 0
     const visited: string[] = []
-    scope.researchReads = {
+    scope.researchReads = Object.assign(new ResearchReads(), {
       async share(key: string) {
         const url: string = JSON.parse(key)[0]
         visited.push(url)
@@ -113,7 +115,7 @@ test('a long web read validates every slot, preserves order and limits simultane
         active--
         return { url, title: 'Ficha', text: url === urls[0] ? '🌅'.repeat(9000) + 'a' : 'Ficha ' + url, at: Date.now() }
       },
-    }
+    })
     const report = await reader.run(request, scope)
     assert.deepEqual(visited, urls)
     assert.deepEqual(report.searchUrls, urls)

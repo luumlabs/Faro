@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { htmlToText } from '../src/tools/web.ts'
+import { htmlToText } from '../src/services/html-text.ts'
 
 /*
  * Audit of 10 Nov 2026, M2: a page is whatever a site sends. 400 KB of «<nav » that never closes held the server for

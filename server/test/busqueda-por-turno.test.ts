@@ -11,7 +11,8 @@ import { articleHtml, publicWeb, threadReply } from './support/public-web.ts'
 import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
-import { duck, reach, webTools } from '../src/tools/web.ts'
+import { reach, webTools } from '../src/tools/web.ts'
+import { duck } from '../src/tools/private-index.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
 import type { SourceStatus } from '../src/tools/public-rows.ts'
@@ -217,6 +218,27 @@ test('approving an ordinary model search attaches the evidence to the original t
   assert.match(stored.content, /three sampling sites/)
   // Each way of asking for the web and for Reddit, and once for where else people talk.
   assert.equal(requests, 5)
+})
+
+test('approving a search command attaches the evidence to its own step', async t => {
+  const w = chatWorld(t)
+  unasked(t, 'the command names its index')
+  const service = createServer((_req, res) => {
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ results: [{ url: glacier, title: 'Alto Glacier' }] }))
+  })
+  service.listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  t.after(() => new Promise<void>(resolve => service.close(() => resolve())))
+  w.app.db.setSetting('web.searxngUrl', 'http://127.0.0.1:' + (service.address() as AddressInfo).port)
+  w.app.db.setSetting('autonomy', 'ask')
+  w.app.policy.addRule({ agentId: w.agent.id, category: 'web', tool: 'web_search', effect: 'ask', conditions: {}, note: 'QA', expiresAt: null })
+  await w.turn('/searxng Alto Glacier')
+  const [waiting] = w.replies()
+  assert.equal(waiting!.meta?.searchUrls, undefined)
+  w.app.approvals.decide(w.app.approvals.list('pending')[0]!.id, 'approve', { by: 'desktop', strong: false })
+  await waitFor(() => w.replies()[0]!.meta?.searchUrls, { ms: 6000 })
+  assert.deepEqual(w.replies().map(m => [m.id, m.meta?.searchUrls]), [[waiting!.id, [glacier]]])
 })
 
 const glacier = 'https://survey.example/alto-glacier'

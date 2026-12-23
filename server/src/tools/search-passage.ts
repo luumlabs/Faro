@@ -7,12 +7,6 @@ const words = (s: string) => plainWords(s).map(word => equivalents[word] ?? word
 
 const queryTerms = (query: string) => [...new Set(words(query.slice(0, 900)))].filter(w => w.length >= 3 && !stop.has(w)).slice(0, 14)
 
-/** Which of the search concepts appear in a visible passage, using the same normalization as passage ranking. */
-export function matchedPassageTerms(query: string, text: string): Set<string> {
-  const have = new Set(words(text))
-  return new Set(queryTerms(query).filter(word => have.has(word)))
-}
-
 /** How much of a question a text covers, from 0 to 1, by the phrasing it answers best. A text is read once for all of them. */
 export function questionCoverage(phrasings: readonly string[]) {
   const asked = phrasings.map(phrasing => ({ phrasing, terms: queryTerms(phrasing) })).filter(q => q.terms.length)

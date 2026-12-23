@@ -30,8 +30,8 @@ export interface ToolContext {
   /** Present only on a search command dispatched directly by the host for this human message. */
   commandMessageId?: string
   commandInstanceUrl?: string
-  /** Host-owned assistant message and tool call. Only the chat runtime can resume its pending research. */
-  researchCall?: { messageSeq: number; callId: string; restoring?: true; checkpointOpened?: true }
+  /** The message and the call of this search of a chat: if it waits for her yes, its result goes in that same step. */
+  researchCall?: { messageSeq: number; callId: string }
   signal: AbortSignal
   /** Delegation depth: 0 for a person's request, +1 per task hop (agent_task_create). */
   depth: number
@@ -116,8 +116,6 @@ export interface ToolResult {
   gaveWay?: true
   /** This particular provider cannot serve another search in the current turn. */
   providerPaused?: true
-  /* Identifies the original waiting tool message when a slash command is approved later. */
-  researchReceipt?: { messageId: string }
   /** Transient web_fetch receipt for a single direct read. Never taken from page text. */
   pageRedirect?: { from: string; to: string }
   reachResult?: true
@@ -195,7 +193,6 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
   const meta = {
     ...(result.reachResult ? { reachResult: true } : {}),
     ...(result.researchSources ? { researchSources: result.researchSources } : {}),
-    ...(result.researchReceipt ? { researchReceipt: result.researchReceipt } : {}),
     ...(result.skillRead ? { skillRead: result.skillRead } : {}),
     ...(result.visual ? { visual: result.visual } : {}),
     ...(result.captures?.length ? { captures: result.captures } : {}),

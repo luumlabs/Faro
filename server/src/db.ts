@@ -243,9 +243,7 @@ export const SIDE_TABLES = `
   END;
 `
 
-// A change of privacy also revokes an active web read from a task which inherited that room.
-// The registered row is removed: only the synchronous first event of a fresh call can create it.
-export const RESEARCH_CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000
+// For the migration that made research_checkpoints: a change of privacy also took what a search was reading in that room.
 const researchPrivacyTriggers = [
   ['conversation', 'UPDATE OF incognito, bank ON conversations'],
   ['scheduled', 'UPDATE OF incognito, bank, origin_conversation_id, conversation_id ON tasks'],
@@ -1408,6 +1406,19 @@ export const MIGRATIONS: string[] = [
 
    DROP INDEX IF EXISTS messages_recalled_chat;
    CREATE INDEX messages_recalled_chat ON messages(seq) WHERE tool_name IN ('memory_search', 'memory_open', 'memory_about', 'conversation_recall', 'branch_open', 'branch_search', 'branch_list', 'dossier_inspect');`,
+  // The progress of an unfinished search: one that is cut is done again (its triggers, view and index go with it).
+  `DROP TRIGGER research_privacy_conversation;
+   DROP TRIGGER research_privacy_scheduled;
+   DROP TRIGGER research_privacy_new_scheduled;
+   DROP TRIGGER research_privacy_delegated;
+   DROP TRIGGER research_privacy_new_delegated;
+   DROP TRIGGER research_privacy_thread;
+   DROP TRIGGER research_message_changed;
+   DROP TRIGGER research_tool_answered;
+   DROP TRIGGER research_forgotten_insert;
+   DROP TRIGGER research_forgotten_update;
+   DROP VIEW private_research_rooms;
+   DROP TABLE research_checkpoints;`,
 ]
 
 /**
@@ -1502,8 +1513,6 @@ export class Db {
       this.raw.exec(SIDE_TABLES)
       if (!indexed) this.raw.exec("INSERT INTO said_fts(said_fts) VALUES ('rebuild')")
     })
-    const checkedAt = Date.now()
-    this.raw.prepare('DELETE FROM research_checkpoints WHERE saved_at <= ? OR saved_at > ?').run(checkedAt - RESEARCH_CHECKPOINT_TTL_MS, checkedAt)
     this.ensureStandingBank()
     // What a restored copy does not know (payments and model spend since it was made) comes back from the damaged file.
     if (this.recovered) {

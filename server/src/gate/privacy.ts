@@ -78,7 +78,6 @@ export const NOT_EXPORTED: Record<string, string> = {
   nonces: 'one-time numbers that expire in minutes',
   payment_trust_turns: 'internal marks that tie a payment to the message that asked for it',
   payment_attempts: 'idempotency keys that tie a payment request to its line in ledger',
-  research_checkpoints: 'temporary progress of an unfinished web search; completed evidence is in the conversation',
   ask_reply_policy: 'how a question may be answered (a mark, not content)',
   vault_edit_proposals: 'pending proposals to change an item of the Cofre',
   ask_human_answers: 'the structured copy of each answer, which is in asks',
@@ -369,7 +368,7 @@ export const ERASED_TABLES = [
   'collaboration_grants', 'collaboration_requests', 'agent_messages', 'agent_artifacts', 'agent_tasks', 'agent_threads', 'board_posts', 'board_members', 'boards', 'agent_audit', 'agent_grants',
   // Conversations and what waited in their queues; memory (people cards, episodes, forgotten-fact hashes, profile) and
   // each agent's skills (their files, their ledger, the hashes of what she deleted).
-  'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'messages', 'episodes', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
+  'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'messages', 'episodes', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
   'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',

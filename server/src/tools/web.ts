@@ -9,7 +9,6 @@ import { asksOf, onReddit, openOnce, research, researchText, type Question } fro
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
-import { saveResearchCheckpoint } from '../services/research-checkpoints.ts'
 import { sha256, truncate } from '../util.ts'
 import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
 import { dayOf, type Channel, type SourceStatus } from './public-rows.ts'
@@ -19,8 +18,6 @@ import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
 import { say } from '../i18n/index.ts'
-export { decodeEntities, htmlToText, lowerAscii, extractPageMarkdown } from '../services/html-text.ts'
-export { duck } from './private-index.ts'
 
 export const reach = { run: runAgentReach }
 interface SearchArgs {
@@ -171,6 +168,29 @@ function handOver(ctx: ToolContext, reads: ResearchReads, pages: readonly PageRe
   }
 }
 
+async function search(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
+  const asked = searchArgs(args, ctx)
+  const { query } = asked
+  const scope = scopeOf(ctx)
+  if (args.commandSource) {
+    if (!currentSearchCommand(ctx, args.commandSource, query)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
+    if (args.commandSource !== 'searxng') return { content: say('web.retiredCommand'), endTurn: true }
+    if (!ctx.commandInstanceUrl || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
+  } else if (ctx.action && ctx.action.searchScope !== scope) return { content: say('web.scopeChanged'), outcome: 'blocked' }
+  if (ctx.app.storeWeb && !args.commandSource) return searchLinks(asked, ctx)
+  if (asked.source === 'youtube' && scope !== 'private' && !args.commandSource) return searchVideos(query, asked.limit ?? 5, ctx)
+  let result: ToolResult
+  try { result = await searchWeb(asked, ctx, args.commandSource ? 'searxng' : scope) }
+  catch (error) {
+    ctx.signal?.throwIfAborted()
+    if (!(error instanceof ToolError)) throw error
+    return { content: error.message, outcome: 'blocked', researchSources: [] }
+  }
+  if (!asked.products || !result.searchUrls?.length || !productChat(ctx)) return result
+  const { productResults } = await import('./visual-media.ts')
+  return productResults(ctx, result)
+}
+
 const webSearch = defineTool<SearchArgs>({
   name: 'web_search', group: 'web',
   description: 'Busca en la web y en Reddit, abre lo mejor y devuelve sus pasajes. Atribuye sólo lo leído.',
@@ -200,33 +220,11 @@ const webSearch = defineTool<SearchArgs>({
       details: target ? { Sitio: target } : {}, searchScope: scope, ...(plan && { searchBackup: plan.key }) }
   },
   async run(args, ctx) {
-    const search = searchArgs(args, ctx)
-    const { query } = search
-    const scope = scopeOf(ctx)
-    if (args.commandSource) {
-      if (!currentSearchCommand(ctx, args.commandSource, query)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
-      if (args.commandSource !== 'searxng') return { content: say('web.retiredCommand'), endTurn: true }
-      if (!ctx.commandInstanceUrl || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)) return { content: say('web.scopeChanged'), outcome: 'blocked', endTurn: true }
-    } else if (ctx.researchCall?.restoring || (ctx.action && ctx.action.searchScope !== scope)) return { content: say('web.scopeChanged'), outcome: 'blocked' }
-    // Forgetting or deleting the owning call revokes this in-flight result before it can reach the model.
-    const owner = ctx.researchCall
-    if (owner && !ctx.incognito && !args.commandSource) {
-      owner.checkpointOpened = saveResearchCheckpoint(ctx.app.db, ctx.conversationId, owner.messageSeq, owner.callId, {
-        version: 1, requestKey: sha256(owner.callId), stage: 'discovery', resumed: false, hits: [], attempts: [], readings: [],
-      }) || undefined
-    }
-    if (ctx.app.storeWeb && !args.commandSource) return searchLinks(search, ctx)
-    if (search.source === 'youtube' && scope !== 'private' && !args.commandSource) return searchVideos(query, search.limit ?? 5, ctx)
-    let result: ToolResult
-    try { result = await searchWeb(search, ctx, args.commandSource ? 'searxng' : scope) }
-    catch (error) {
-      ctx.signal?.throwIfAborted()
-      if (!(error instanceof ToolError)) throw error
-      return { content: error.message, outcome: 'blocked', researchSources: [] }
-    }
-    if (!search.products || !result.searchUrls?.length || !productChat(ctx)) return result
-    const { productResults } = await import('./visual-media.ts')
-    return productResults(ctx, result)
+    const began = new Date().toISOString()
+    const found = await search(args, ctx)
+    // What is forgotten while a chat searches does not come back to it with what the search brings.
+    const forgotten = ctx.researchCall && ctx.app.db.get('SELECT 1 FROM memory_tombstones WHERE created_at >= ?', began)
+    return forgotten ? { content: 'Mientras buscaba se pidió olvidar algo y lo encontrado no se guardó. Repite la búsqueda si hace falta.' } : found
   },
 })
 

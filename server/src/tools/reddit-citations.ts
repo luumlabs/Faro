@@ -2,7 +2,6 @@ import { articleDates } from '../../../shared/article-dates.ts'
 import { extractRedditPostId, redditCommentIdentity } from '../../../shared/reddit-comment.ts'
 import type { Message } from '../agents/conversations.ts'
 import type { ThreadComment, ThreadVia } from './reddit-thread.ts'
-import type { SearchHit } from './research-snapshot.ts'
 
 /** A comment that a result showed, kept with it so that it opens as it was read, and who gave it. */
 export interface CitedComment extends ThreadComment {
@@ -21,17 +20,6 @@ function passage(url: string, body: unknown, author?: unknown, published?: unkno
 /** Match whole URLs in the wire text, including citations followed by Markdown punctuation. */
 function writtenAddresses(content: string) {
   return new Set(Array.from(content.slice(0, 400_000).matchAll(/https?:\/\/[^\s<>"'`]+/g), m => m[0].replace(/[).,;:!?\]»”’]+$/, '')))
-}
-
-export function commentsFromHits(hits: SearchHit[], urls: string[], content: string): CitedComment[] {
-  const accepted = new Set(urls)
-  const visible = writtenAddresses(content)
-  return hits.flatMap(h => {
-    if (!accepted.has(h.url) || h.source !== 'reddit' || h.redditEvidence !== 'archive' || h.evidenceProvider !== 'Arctic Shift' || !visible.has(h.url)) return []
-    const author = /^Archivo Arctic Shift · comentario de u\/(.*?) · estado actual en Reddit sin verificar$/.exec(h.meta ?? '')
-    const item = author && passage(h.url, h.snippet, author[1], h.published)
-    return item ? [item] : []
-  })
 }
 
 type Receipt = Pick<Message, 'role' | 'toolName' | 'content' | 'meta' | 'hidden'>
