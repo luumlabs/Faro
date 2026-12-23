@@ -89,6 +89,16 @@ test('waiting ends on time, on stop or when the desktop goes away, never with th
   assert.equal(await bridge.waitForHandback('cnv_3', 5000), 'unconfirmed')
 })
 
+test('a connection that takes the place of a live one: what was asked of the first ends at once, not when its time runs out', async () => {
+  const { bridge, desktop } = connected()
+  desktop.send = () => {}
+  const asked = bridge.call('click', { sessionKey: 'cnv_1', ref: 'e1' }, 60_000)
+  const next = new FakeDesktop()
+  bridge.attach(next as any)
+  await assert.rejects(Promise.race([asked, new Promise((r) => setTimeout(r, 200, 'still waiting'))]), /se desconectó/)
+  assert.deepEqual(await bridge.call('click', { sessionKey: 'cnv_1', ref: 'e1' }), { ok: true }, 'the new one answers')
+})
+
 // Deleting an agent wipes its browser profile — now services/profiles.ts, even when the desktop is away at that
 // moment: test/independencia.test.ts.
 
@@ -105,7 +115,7 @@ test('after Stop nothing more is sent to the desktop, whether or not she holds t
   const why = new AbortController()
   why.abort(new Error('Detenido por ella'))
   await assert.rejects(bridge.call('type', { sessionKey: 'cnv_stop', ref: 'e4', text: 'x' }, { signal: why.signal }), /Detenido por ella/)
-  assert.deepEqual(desktop.sent.map((m) => `${m.op}:${m.params.ref}`), ['click:e1'], 'nothing after the first click was sent')
+  assert.deepEqual(desktop.sent.filter((m) => m.op).map((m) => `${m.op}:${m.params.ref}`), ['click:e1'], 'nothing after the first click was sent')
   // The window in her hands: the same.
   desktop.emit('message', JSON.stringify({ type: 'control', sessionKey: 'cnv_stop2', holder: 'person', controlId: desktop.controlId }))
   await assert.rejects(bridge.call('click', { sessionKey: 'cnv_stop2', ref: 'e5' }, { signal: stop.signal }))

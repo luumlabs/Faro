@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
-import { clickProbe, clickSeen, clickWatch, findText, fitOutline, framePoint, holdsValue, keyChar, looksEmpty, outline, outlineDiff, pageLib, pageScript, parseKeyCombo, pictureMoved, pointProbe, readingChanges, saysText, scrollPage, scrollStill, setValue, tapPoint, textChanges, typePrep, viewState, wheelTrack, withoutValues, writeSecret, type OutlineLine, type Pictured, type ReadingSeen } from '../src/agent-page.ts'
+import { clickProbe, clickSeen, clickWatch, findText, fitOutline, framePoint, holdsValue, inBrief, keyChar, looksEmpty, outline, outlineDiff, pageLib, pageScript, parseKeyCombo, pictureMoved, pointProbe, pressables, readingChanges, saysText, scrollPage, scrollStill, setValue, tapPoint, textChanges, typePrep, viewState, wheelTrack, withoutValues, writeSecret, type OutlineLine, type Pictured, type ReadingSeen } from '../src/agent-page.ts'
 
 /*
  * What the agents' browser runs in a page (src/agent-page.ts), the parts that need no Chromium. The page scripts
@@ -155,9 +155,13 @@ test('text that appeared since the last reading is a change; the same text in an
   assert.deepEqual(textChanges('Carrito\nTotal 10 €', 'Carrito\nTotal 10 €'), { added: [], removed: 0 })
   assert.deepEqual(textChanges('Carrito\nTotal 10 €', 'Carrito\nAñadido al carrito\nTotal 20 €'), { added: ['Añadido al carrito', 'Total 20 €'], removed: 1 })
   assert.deepEqual(textChanges('a\nb', 'b\na'), { added: [], removed: 0 })
-  const many = textChanges('', Array.from({ length: 50 }, (_, i) => `línea ${i}`).join('\n'), 5)
-  assert.equal(many.added.length, 5)
-  assert.ok(textChanges('', 'x'.repeat(300)).added[0]!.endsWith('…'))
+  // Said once more is news: a second product added, a second row equal to the first.
+  assert.deepEqual(textChanges('Añadido al carrito\nTotal', 'Añadido al carrito\nAñadido al carrito\nTotal'), { added: ['Añadido al carrito'], removed: 0 })
+  assert.deepEqual(textChanges('Fila\nFila\nTotal', 'Fila\nTotal'), { added: [], removed: 1 })
+  // Every line, and each one whole, however long it is.
+  const long = 'Tu pedido 5512 sale mañana, pero el total cambió. '.repeat(12).trim()
+  assert.deepEqual(textChanges('Chat', `Chat\n${long}`), { added: [long], removed: 0 })
+  assert.equal(textChanges('', Array.from({ length: 50 }, (_, i) => `línea ${i}`).join('\n')).added.length, 50)
 })
 
 const line = (ref: string, dist: number, dir: OutlineLine['dir'] = '', size = 40): OutlineLine => ({ ref, depth: 0, line: `[${ref}] link "${'x'.repeat(size)}"`, dist, dir })
@@ -173,9 +177,30 @@ test('a long page: what is on screen first, then the nearest; page order kept; w
   assert.deepEqual(refs, [...refs].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), 'page order')
   assert.ok(fit.up > 0 && fit.down > 0)
   assert.equal(fit.shown.length + fit.up + fit.down, 270)
+  // The record told beside a line takes its room too.
+  assert.equal(fitOutline(lines.map((l) => ({ ...l, of: 'Factura de enero' })), 3000).shown.length < fit.shown.length, true)
   // Nearest first: the line just below the view is in before one far below.
   assert.ok(refs.includes('e71') && !refs.includes('e270'))
   assert.ok(fit.shown.reduce((s, l) => s + l.line.length + 1, 0) <= 3000)
+})
+
+test('what the page before had too is told by its name, three or more in a row; what is new, changed, a field or in a record is told whole', () => {
+  const lines = (...said: string[]) => said.map((l, i): OutlineLine => ({ ref: `e${i + 1}`, depth: l.startsWith(' ') ? 1 : 0, line: `[e${i + 1}] ${l.trim()}`, dist: i * 10, dir: i ? 'down' : '' }))
+  const menu = [' link "Inicio" → /', ' link "Ofertas" → /ofertas (actual)', ' button "Más" (cerrado)', ' button (sin nombre; pista: carrito)']
+  const before = new Set(pressables(lines('navigation', ...menu, 'textbox "Buscar" value="taza"', 'link "Ayuda" → /ayuda', 'link "Prensa" → /prensa', 'button "Borrar"')))
+  const now = lines('navigation', ' link "Inicio" → / (actual)', ' link "Ofertas" → /ofertas', ' button "Más" (cerrado)', ' button (sin nombre; pista: carrito)', 'textbox "Buscar" value="taza"', 'link "Ayuda" → /ayuda', 'link "Prensa" → /prensa', 'link "Prensa" → /otra', 'button "Borrar"')
+  const brief = inBrief(now, before)
+  assert.deepEqual(brief.map((l) => l.line), [
+    '[e1] navigation',
+    '[e2] "Inicio" (actual) · [e3] "Ofertas" · [e4] "Más" (cerrado) · [e5] (sin nombre; pista: carrito)',
+    ...now.slice(5).map((l) => l.line),
+  ])
+  assert.deepEqual(brief.flatMap((l) => l.parts ?? l), now, 'and they are the same lines')
+  // Left out of a reading, each of them counts.
+  assert.deepEqual([fitOutline(brief, 40).down, fitOutline(now, 40).down], [now.length - 1, now.length - 1])
+  // One in a record of its own keeps saying which.
+  assert.equal(inBrief(now.map((l) => ({ ...l, of: 'Factura de enero' })), before).length, now.length)
+  assert.deepEqual(inBrief(now, new Set()), now)
 })
 
 test('outline diff by ref: new, changed, gone', () => {
@@ -194,8 +219,8 @@ test('outline diff by ref: new, changed, gone', () => {
 
 test('a reading that did not fit whole is compared too while the page stays scrolled where it was; «gone» is only what left the page', () => {
   const shown = (...refs: string[]) => refs.map((r) => ({ ref: r, line: `[${r}] link "Artículo ${r}"` }))
-  const seen = (refs: string[], o: Partial<ReadingSeen> = {}): ReadingSeen => ({ doc: 'd1', lines: new Map(shown(...refs).map((l) => [l.ref, l.line])), partial: true, scrollY: 400, text: 'Uno\nDos', ...o })
-  const now = (refs: string[], o: Record<string, unknown> = {}) => ({ doc: 'd1', shown: shown(...refs), all: [...shown(...refs), { ref: 'e90' }, { ref: 'e91' }], partial: true, scrollY: 400, text: 'Uno\nDos', ...o })
+  const seen = (refs: string[], o: Partial<ReadingSeen> = {}): ReadingSeen => ({ doc: 'd1', lines: new Map(shown(...refs).map((l) => [l.ref, l.line])), partial: true, scrollY: 400, text: 'Uno\nDos', textWindow: false, ...o })
+  const now = (refs: string[], o: Record<string, unknown> = {}) => ({ doc: 'd1', shown: shown(...refs), all: [...shown(...refs), { ref: 'e90' }, { ref: 'e91' }], partial: true, scrollY: 400, text: 'Uno\nDos', textWindow: false, ...o })
   const refs = Array.from({ length: 20 }, (_, i) => `e${i + 1}`)
   // Nothing changed: not sent again (else the same outline comes back at every step on a site).
   assert.equal(readingChanges(seen(refs), now(refs))!.unchanged, true)
@@ -209,7 +234,7 @@ test('a reading that did not fit whole is compared too while the page stays scro
   assert.deepEqual(pushed.removed, ['[e77] link "Artículo e77"'])
   // Only the text changed: said as a change, never as «unchanged».
   const said = readingChanges(seen(refs), now(refs, { text: 'Uno\nDos\nPago confirmado' }))!
-  assert.deepEqual([said.unchanged, said.few, said.text.added], [false, true, ['Pago confirmado']])
+  assert.deepEqual([said.unchanged, said.few, said.text!.added], [false, true, ['Pago confirmado']])
   // Scrolled since, another document, or no reading before: nothing to compare with, the whole one is given.
   assert.equal(readingChanges(seen(refs), now(refs, { scrollY: 900 })), undefined)
   assert.equal(readingChanges(seen(refs, { partial: false }), now(refs, { scrollY: 900 })), undefined, 'one of the two did not fit')
@@ -219,6 +244,21 @@ test('a reading that did not fit whole is compared too while the page stays scro
   assert.equal(readingChanges(seen(refs, { partial: false }), now(refs, { partial: false, scrollY: 900, all: shown(...refs) }))!.unchanged, true)
   // Most of it changed: the whole reading says it better than a list of changes.
   assert.equal(readingChanges(seen(refs), now(refs.map((r) => `x${r}`)))!.few, false)
+})
+
+test('the text of a reading is compared on its own: another part of a long page, or most of it new, is given again whole, and never called unchanged', () => {
+  const shown = Array.from({ length: 6 }, (_, i) => ({ ref: `e${i + 1}`, line: `[e${i + 1}] button "Botón ${i + 1}"` }))
+  const read = (o: Partial<ReadingSeen>): ReadingSeen => ({ doc: 'd1', lines: new Map(shown.map((l) => [l.ref, l.line])), partial: false, scrollY: 0, text: 'Uno\nDos', textWindow: false, ...o })
+  const next = (o: Record<string, unknown>) => ({ doc: 'd1', shown, all: shown, partial: false, scrollY: 0, text: 'Uno\nDos', textWindow: false, ...o })
+  const part = (from: number) => Array.from({ length: 14 }, (_, i) => `Párrafo ${from + i}: un artículo que sigue`).join('\n')
+  const scrolled = readingChanges(read({ textWindow: true, text: part(0) }), next({ textWindow: true, text: part(10), scrollY: 3000 }))!
+  assert.deepEqual([scrolled.text, scrolled.few, scrolled.unchanged], [undefined, true, false])
+  // The part around the view says nothing of what went from the rest of a page that was read whole.
+  assert.equal(readingChanges(read({ text: part(0) }), next({ textWindow: true, text: part(4) }))!.text, undefined)
+  // The same part: its changes.
+  assert.deepEqual(readingChanges(read({ textWindow: true, text: part(0) }), next({ textWindow: true, text: `${part(0)}\nEnviado` }))!.text, { added: ['Enviado'], removed: 0 })
+  assert.equal(readingChanges(read({ textWindow: true, text: part(0) }), next({ textWindow: true, text: part(0), scrollY: 60 }))!.unchanged, true)
+  assert.equal(readingChanges(read({}), next({ text: Array.from({ length: 40 }, (_, i) => `Resultado ${i}: ${'dato '.repeat(20)}`).join('\n') }))!.text, undefined, 'too much to be told line by line')
 })
 
 test('a screenshot is of one page as it was scrolled: another document or address, or the same one scrolled or resized, is not it', () => {

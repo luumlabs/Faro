@@ -25,6 +25,7 @@ class Contents extends EventEmitter {
   setBackgroundThrottling(allowed: any) { this.throttled = allowed; }
   setAudioMuted(muted: any) { this.muted = muted; }
   loadURL(url: any) { this.url = url; return Promise.resolve(); }
+  downloadURL(url: any) { this.downloaded = url; }
   getTitle() { return this.title; }
   getURL() { return this.url || 'https://example.com/'; }
   isLoading() { return false }
@@ -76,8 +77,8 @@ const context: any = {
   liveViewToken: require('../../shared/live-view.ts').liveViewToken, BrowserWindow:Window, WebSocket:Socket, ...input, randomUUID, Buffer,
   Map,Set,Date,Promise,JSON,String,Number,Math,URL,Error,Boolean,encodeURIComponent,
   setInterval:()=>0,clearInterval:()=>{},setTimeout:()=>({unref(){}}),clearTimeout:()=>{},
-  harden:()=>storageSession,LEGACY_PARTITION:'synthetic', ...require('../src/live-frame.ts'),MAX_WINDOWS:6,IDLE_MS:1800000,ROOMY_IDLE_MS:7200000,
-  tx:(x: any)=>x,collaborationPages:new Map(),privateProfiles:new Set(),NEEDS_PAGE: new Set(),
+  harden:()=>storageSession,LEGACY_PARTITION:'synthetic', ...require('../src/live-frame.ts'),MAX_WINDOWS:6,IDLE_MS:1800000,ROOMY_IDLE_MS:7200000,REST_MS:300000,
+  tx:(x: any)=>x,conversationPages:new Map(),privateProfiles:new Set(),NEEDS_PAGE: new Set(),
   ...require('../../shared/verification-providers.ts'), ...require('../../shared/vault-hosts.ts'), takeChallengeResponse: () => undefined,
   withoutValues: require('../src/agent-page.ts').withoutValues, holdsValue: null,
   hostOf:(raw: any)=>new URL(raw).hostname,siteOf:require('../src/agent-profile.ts').siteOf,
@@ -649,8 +650,9 @@ test('a new tab or a window without opener is not a pop-up: the window that aske
  const tab=childOf(main,{opener:false});opens(main,tab,'https://example.com/terms');
  assert.equal(tab.isDestroyed(),true);assert.equal(context.stillborn.has(tab.webContents.id),true);
  assert.equal(s.win,main);assert.equal(s.opener,undefined);assert.equal(s.unread,undefined);assert.equal(main.webContents.url,'https://example.com/terms');
- // Nothing that is not a web page, with or without opener.
+ // Nothing that is not a web page, with or without opener (what the page made itself is kept as a file).
  for(const url of ['javascript:alert(1)','file:///etc/hosts','data:text/html,x','blob:https://example.com/1','chrome://settings']){assert.equal(asks(main,url).action,'deny',url);assert.equal(main.webContents.url,'https://example.com/terms')}
+ assert.equal(main.webContents.downloaded,'blob:https://example.com/1');
  const empty=childOf(main,{opener:false});opens(main,empty,'about:blank');assert.equal(empty.isDestroyed(),true);assert.equal(main.webContents.url,'https://example.com/terms');
  // A window that did not come out in this profile, sandboxed and isolated, is not kept either.
  for(const prefs of [{sandbox:false,contextIsolation:true,nodeIntegration:false},{sandbox:true,contextIsolation:true,nodeIntegration:true}]){const weak=childOf(main);weak.webContents.getLastWebPreferences=()=>prefs;opens(main,weak);assert.equal(weak.isDestroyed(),true);assert.equal(s.win,main)}
@@ -766,6 +768,43 @@ test('a pop-up goes with its conversation: the idle sweep, a page that is destro
  const {browser,session:s}=await fresh(),main=s.win;opens(main,childOf(main));
  s.lastUsed=0;browser.reap();
  assert.equal(browser.sessions.has('fixture'),false);assert.equal(browser.closed.get('fixture').url,'https://example.com/');
+});
+
+test('a window nobody is at rests after five minutes, its pop-up with it and only once; a step, a look or a person at it wakes both', async () => {
+ const {browser,session:s}=await fresh(),main=s.win,child=childOf(main);opens(main,child);
+ const pages=[main.webContents,child.webContents],acquire=context.acquireBrowserDebugger;let orders= [] as any[],released=0;
+ for(const wc of pages)wc.debugger={sendCommand:async(method: any,{state}: any)=>{orders.push(`${pages.indexOf(wc)} ${method} ${state}`)}};
+ context.acquireBrowserDebugger=()=>()=>{released++};
+ const resting=()=>pages.map(wc=>!!wc.throttled);
+ const alone=async(minutes: any)=>{orders=[];released=0;s.lastUsed=Date.now()-minutes*60_000;browser.reap();await new Promise<void>(resolve=>setImmediate(resolve));return resting()};
+ try{
+  assert.deepEqual(await alone(4),[false,false]);assert.equal(orders.length,0);
+  // Hidden, and let go at once: a page left frozen would not get what its network brings.
+  assert.deepEqual(await alone(6),[true,true]);assert.equal(released,2);
+  assert.deepEqual(orders.sort(),['0 Page.setWebLifecycleState active','0 Page.setWebLifecycleState frozen','1 Page.setWebLifecycleState active','1 Page.setWebLifecycleState frozen']);
+  assert.deepEqual(await alone(20),[true,true]);assert.equal(orders.length,0,'it rests already');
+  for(const use of [()=>browser.live('fixture'),()=>browser.watch('fixture',true),()=>browser.takeControl('fixture')]){
+   use();assert.deepEqual(resting(),[false,false]);
+   // Looked at, or in a person's hands, it does not rest however long nothing happens.
+   if(s.watched||s.control==='person')assert.deepEqual(await alone(20),[false,false]);
+   browser.watch('fixture',false);s.control='agent';assert.deepEqual(await alone(6),[true,true]);
+  }
+ }finally{context.acquireBrowserDebugger=acquire}
+});
+
+test('the window of a conversation with a step that waits for a yes is the last one closed, for being idle or to make room', async () => {
+ const {browser,socket,session:s}=await fresh();s.lastUsed=0;
+ await socket.receive({type:'awaiting',sessions:['fixture']});
+ browser.reap();assert.equal(browser.sessions.get('fixture'),s,'its page opens again by itself; what was filled in on it does not');
+ for(let i=1;i<=5;i++)browser.session(`c${i}`,'synthetic').lastUsed=Date.now()-1000+i;
+ // Six windows, and a seventh: another one gives its place, though it was used later.
+ browser.session('c6','synthetic');assert.deepEqual([...browser.sessions.keys()],['fixture','c2','c3','c4','c5','c6']);
+ // Every one of them waits: the one unused for longest, as always.
+ await socket.receive({type:'awaiting',sessions:['fixture','c2','c3','c4','c5','c6']});
+ browser.session('c7','synthetic');assert.deepEqual([...browser.sessions.keys()],['c2','c3','c4','c5','c6','c7']);
+ // Answered: it is a window like the others again.
+ browser.sessions.get('c2').lastUsed=0;browser.reap();assert.ok(browser.sessions.has('c2'));
+ await socket.receive({type:'awaiting',sessions:[]});browser.reap();assert.equal(browser.sessions.has('c2'),false);
 });
 
 // ── What the Cofre wrote is Faro's to know, not the page's to say ──
@@ -1089,11 +1128,11 @@ test('wiping an agent\'s browser when Pass will not open or clear: the rest is w
 
 test('a Stop that lands before the typing starts, or after its last character, stops it: nothing is typed or sent, and an older Stop does not stop a later one', async () => {
  const f=await fillable(),{browser,session:s,socket}=f;
- Object.assign(context,{pageScript:(fn: any)=>fn,clickProbe:'clickProbe',typePrep:'typePrep',multiline:'multiline',typedCheck:'typedCheck',setValue:'setValue'});
+ Object.assign(context,{pageScript:(fn: any)=>fn,clickProbe:'clickProbe',typePrep:'typePrep',multiline:'multiline',typedCheck:'typedCheck',keysGoTo:'keysGoTo',setValue:'setValue'});
  s.control='agent';const timer=context.setTimeout;context.setTimeout=(f: any)=>{f();return 0};
  const sent= [] as any[];s.win.webContents.sendInputEvent=(e: any)=>sent.push(e.type+':'+e.keyCode);
  let at: string | null=null;
- browser.exec=async(_frame: any,script: any)=>{if(at===script)await socket.receive({id:randomUUID(),op:'type_stop',params:{sessionKey:'fixture'}});return script==='typePrep'?'focused':script==='typedCheck'?true:script==='multiline'?false:null};
+ browser.exec=async(_frame: any,script: any)=>{if(at===script)await socket.receive({id:randomUUID(),op:'type_stop',params:{sessionKey:'fixture'}});return script==='typePrep'?'focused':script==='typedCheck'?true:script==='multiline'?false:script==='keysGoTo'?'':null};
  const typing=async(params: any)=>{const id=randomUUID();await socket.receive({id,op:'type',params:{sessionKey:'fixture',ref:'e1',expectedDomain:'example.com',...params}});return socket.sent.find((m: any)=>m.id===id)};
  // Stop during the preparation (before the first character): not one key goes in.
  at='typePrep';

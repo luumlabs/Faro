@@ -8,9 +8,10 @@
  *
  * What makes agent browsing fail in practice, and what this does about it (as Playwright's ref model, browser-use
  * and the computer-use agents do):
- *  - a ref goes stale when a framework re-renders the same element: each ref keeps a fingerprint (role, name, a few
- *    attributes and the row it sits in), and a ref whose element vanished is found again only when exactly one
- *    element has that fingerprint (a list of identical «Archivar» buttons is never guessed);
+ *  - a page draws again what it already showed, and not always with the same nodes: a list that reuses its rows gives
+ *    the node of one record to another. So a ref keeps what was read (role, name and, where several share them, what
+ *    its record says) and is good only for that: on its own node while that still says it, on another one when
+ *    exactly one says it now, and otherwise on none (a list of identical «Archivar» buttons is never guessed);
  *  - web components hide their controls in shadow roots: the outline, the lookups and the hit test go through open
  *    shadow roots;
  *  - long pages: every element is read, and the ones nearest the visible part go first, with a note of how many
@@ -36,8 +37,6 @@ export function pageLib() {
     'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=switch],[role=combobox],[role=textbox],[role=searchbox],[role=slider],[role=spinbutton],[role=treeitem],[role=gridcell],[role=row][aria-selected],[data-date],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])'
   const CONTAINER = 'nav,main,form,dialog,aside,[role=dialog],[role=alertdialog],[role=navigation],[role=main],[role=search],[role=form],[role=menu],[role=listbox],[role=tablist],[role=grid],table'
   const STRUCT = CONTAINER + ',h1,h2,h3,h4,h5,h6,[role=heading],[role=alert],iframe'
-  /** The small containers an element's fingerprint takes its context from (a mail row, a list item). */
-  const ROW = 'li,tr,[role=row],[role=listitem],[role=option],article,[role=article]'
 
   // ── Secrets: fields the agent never types into ──
   const SENS_AC = /(^|\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year)(\s|$)/i
@@ -157,7 +156,8 @@ export function pageLib() {
   // ── Visibility, names and roles ──
   const isVisible = (el: Element) => {
     const r = el.getBoundingClientRect()
-    if (r.width < 2 || r.height < 2) return false
+    // Inside a closed `<details>`, a box still has its size.
+    if (r.width < 2 || r.height < 2 || !el.checkVisibility()) return false
     const s = getComputedStyle(el)
     return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05
   }
@@ -259,13 +259,12 @@ export function pageLib() {
     if (!control || control.tagName !== 'INPUT' || !['checkbox', 'radio', 'file'].includes((control.type || '').toLowerCase())) return null
     return !isVisible(control) && isVisible(el) && norm((el as HTMLElement).innerText) ? control : null
   }
+  const POINTED = /^(div|span|li|img|svg|p|td|th|section|article|figure|header|footer|h[1-6])$/i
   /**
    * What the page draws as clickable without saying so (a React card or row: cursor pointer, no role, no onclick):
    * the outermost element with the pointer, with some text or a title, not already an element nor holding one.
    */
-  const pointerOnes = (skip: Set<Element>, limit: number): Element[] => {
-    const out: Element[] = []
-    const cands = deepAll('div,span,li,img,svg,p,td,th,section,article,figure,header,footer,h1,h2,h3,h4,h5,h6', 9000)
+  const pointerOnes = (els: Element[], skip: Set<Element>): Element[] => {
     const cursor = new Map<Element, boolean>()
     const pointer = (x: Element | null): boolean => {
       if (!x) return false
@@ -276,18 +275,14 @@ export function pageLib() {
       }
       return v
     }
-    for (const el of cands) {
-      if (out.length >= limit) break
-      if (skip.has(el) || el.matches(ACT) || el.closest(ACT)) continue
+    return els.filter((el) => {
+      if (!POINTED.test(el.tagName) || !pointer(el) || pointer(parentOf(el)) || skip.has(el) || el.closest(ACT)) return false
       const r = el.getBoundingClientRect()
-      if (r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.6) continue
-      if (!pointer(el) || pointer(parentOf(el))) continue
-      if (!isVisible(el) || el.querySelector('a[href],button,input,select,textarea')) continue
+      if (r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.6) return false
+      if (!isVisible(el) || el.querySelector('a[href],button,input,select,textarea')) return false
       const text = norm((el as HTMLElement).innerText || el.getAttribute('title') || el.getAttribute('aria-label') || (el as HTMLImageElement).alt || '')
-      if (!text || text.length > 300) continue
-      out.push(el)
-    }
-    return out
+      return !!text && text.length <= 300
+    })
   }
   const IMPLICIT: Record<string, string> = { A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', SUMMARY: 'button', NAV: 'navigation', MAIN: 'main', FORM: 'form', DIALOG: 'dialog', ASIDE: 'complementary', HEADER: 'banner', FOOTER: 'contentinfo', TABLE: 'table', IFRAME: 'iframe', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading' }
   const roleOf = (el: Element) => {
@@ -343,6 +338,14 @@ export function pageLib() {
     for (let x: Element | null = inner; x; x = flatParent(x)) if (x === outer) return true
     return false
   }
+  /** What is drawn inside a node, in order: a web component's own content, and in a slot what was put in it. */
+  const drawnIn = (n: Node): Node[] => {
+    const slotted = n.nodeName === 'SLOT' ? (n as HTMLSlotElement).assignedNodes() : []
+    if (slotted.length) return slotted
+    const out: Node[] = []
+    for (let x = ((n as Element).shadowRoot ?? n).firstChild; x; x = x.nextSibling) out.push(x)
+    return out
+  }
   /**
    * A click that lands on `hit` is a click on `el`: `el` itself, something inside it (in its shadow tree, or a child
    * drawn in one of its slots: a web component's button whose label is its light-DOM text), what it is inside of, or
@@ -350,10 +353,10 @@ export function pageLib() {
    */
   const reaches = (el: Element, hit: Element | null) =>
     !!hit && (hit === el || composedContains(el, hit) || flatContains(el, hit) || composedContains(hit, el) || (hit.closest?.('label') as HTMLLabelElement | null)?.control === el)
-  /** Every element matching `selector`, in page order, inside open shadow roots too. */
-  const deepAll = (selector: string, limit = 5000): Element[] => {
+  /** Every element matching `selector` in the page, or inside `from`, in page order, inside open shadow roots too. */
+  const deepAll = (selector: string, limit = Infinity, from?: Element): Element[] => {
     const out: Element[] = []
-    const visit = (root: Document | ShadowRoot) => {
+    const visit = (root: Document | ShadowRoot | Element) => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
       for (let n = walker.nextNode() as Element | null; n && out.length < limit; n = walker.nextNode() as Element | null) {
         if (n.matches(selector)) out.push(n)
@@ -361,8 +364,16 @@ export function pageLib() {
         if (shadow) visit(shadow)
       }
     }
-    visit(document)
+    visit(from ?? document)
+    if (from?.shadowRoot) visit(from.shadowRoot)
     return out
+  }
+  /** How far from what shows on the screen an element is, in pixels (0: on it), and on which side when it is above or below. */
+  const away = (el: Element): Pick<OutlineLine, 'dist' | 'dir'> => {
+    const r = el.getBoundingClientRect()
+    if (r.bottom <= 0) return { dist: 1 - r.bottom, dir: 'up' }
+    if (r.top >= innerHeight) return { dist: r.top - innerHeight + 1, dir: 'down' }
+    return { dist: r.right <= 0 || r.left >= innerWidth ? 1 : 0, dir: '' }
   }
   /** What a click at (x, y) really lands on, inside shadow roots too. */
   const deepHit = (x: number, y: number): Element | null => {
@@ -434,128 +445,367 @@ export function pageLib() {
   }
 
   // ── Refs that survive a re-render ──
-  /** What an element is, independent of the DOM node: role, name, a few stable attributes and the row it is in. */
-  const identity = (el: Element, rows: Map<Element, string>, labels?: Labels) => {
-    const row = parentOf(el)?.closest?.(ROW) as HTMLElement | null
-    let context = ''
-    if (row) {
-      // Read once per row in a pass (a list of 500 rows is 500 reads, not one per element in each row).
-      const known = rows.get(row)
-      context = known ?? norm((row.textContent || '').slice(0, 400)).slice(0, 60)
-      if (known === undefined) rows.set(row, context)
+  /** `t` without its numbers, which say how a thing is now («Filtros (2)», «12 sin leer», a price), not what it is. */
+  const numbersAside = (t: string) => norm(t.replace(/[\s([·:–-]*\d[\d.,:]*[\s)\]]*/g, ' ')) || t
+  /** What in a box is not said but done or written there. */
+  const UNSAID = 'button,[role=button],select,textarea,script,style,noscript,template,[contenteditable]:not([contenteditable=false])'
+  /** How much of what a record says is kept to know it again. */
+  const RECORD_TEXT = 400
+  /** What `box` says, in page order and inside web components too, up to RECORD_TEXT characters; `shown`: only what is seen of it, and nothing the person wrote. */
+  const saidIn = (box: Element, shown = false): string => {
+    let out = ''
+    const hidden = (el: Element) => {
+      const { display, visibility } = getComputedStyle(el)
+      return display === 'none' || visibility !== 'visible' || el.matches(HERS)
     }
-    const id = el.id && !generated(el.id) ? el.id : ''
-    const caption = labelOf(el, labels)
-    const label = norm(caption).slice(0, 60)
-    const name = el.getAttribute('name') || ''
-    const href = el.getAttribute('href') || ''
-    const placeholder = el.getAttribute('placeholder') || ''
-    const key = JSON.stringify([roleOf(el), label, el.tagName, el.getAttribute('type') || '', name, id, href, placeholder])
-    // An unnamed icon is not a safe match when its row changed.
-    return { fp: key + context, core: label || name || id || href || placeholder ? key : '', caption, row: !!row }
+    const visit = (n: Node) => {
+      const words = n.nodeType === 3 ? norm(n.nodeValue) : ''
+      if (words) out += (out ? ' ' : '') + words
+      if (n.nodeType !== 1 || (n !== box && (n as Element).matches(UNSAID)) || (shown && hidden(n as Element))) return
+      for (const x of drawnIn(n)) {
+        if (out.length >= RECORD_TEXT) return
+        visit(x)
+      }
+    }
+    visit(box)
+    return out.slice(0, RECORD_TEXT)
   }
-  // A framework can copy a DOM attribute, but a cloned node is not the one we read.
-  // Keep no disconnected DOM tree alive. Lookups of live elements, including those
-  // deep inside components, don't need to walk the document or build selectors.
-  type Anchor = { node: WeakRef<Element>; fp: string; core: string; unique: boolean; checkRow: boolean; rebound?: boolean }
+  /**
+   * What an element is, whatever node the page draws it with. A link is the page it goes to and a field is what its form
+   * calls it; anything else is only its words (`worded`). What a field holds or suggests is not its name, nor is all the
+   * text of a region the region's.
+   */
+  const identity = (el: Element, labels?: Labels) => {
+    const attr = (n: string) => el.getAttribute(n) || ''
+    const region = el.matches(CONTAINER)
+    const caption = region ? attr('aria-label') || attr('title') : labelOf(el, labels)
+    const field = isField(el) && !/^(?:submit|button|reset|image)$/i.test(attr('type'))
+    const written = !field && (el as HTMLElement).isContentEditable && !attr('aria-label') && !attr('aria-labelledby')
+    const words = written ? '' : norm(caption).slice(0, 60)
+    const id = el.id && !generated(el.id) ? el.id : ''
+    const href = el.tagName === 'A' && !/^javascript:/i.test(attr('href')) ? attr('href') : ''
+    const page = href.split(/[?#]/)[0]!
+    const worded = !region && !(page && page === href) && !(field && (attr('name') || id))
+    const own = region ? words : worded && !(field && caption === attr('placeholder')) ? numbersAside(words || iconHint(el)) : ''
+    return {
+      kind: [el.tagName, roleOf(el), attr('name'), id, page, own].join('\n'),
+      name: numbersAside(words),
+      full: words + '\n' + href,
+      /** Where a link goes, when its address says it (not a bare «#»). */
+      to: /\w/.test(href) ? href : '',
+      named: !!(words || own || attr('name') || id || page),
+      caption, region, worded,
+    }
+  }
+  type Known = ReturnType<typeof identity> & {
+    el: Element
+    /** The page has more of its kind. */
+    others: boolean
+    /** Where to look for which one it is: its record among the others or, when there is no other, what is around it. */
+    box?: Element
+    says: string
+  }
+  /**
+   * For elements in page order, the biggest box around each that holds none of the others: its row in a list, whatever the
+   * page makes rows of. Where nothing parts them, the box they share.
+   */
+  const recordsOf = (els: Element[]): Element[] => {
+    const paths = els.map((el) => {
+      const up: Element[] = []
+      for (let x: Element | null = el; x; x = parentOf(x)) up.push(x)
+      return up.reverse()
+    })
+    const shared = (a: Element[], b: Element[] = []) => {
+      let n = 0
+      while (n < a.length && a[n] === b[n]) n++
+      return n
+    }
+    return paths.map((path, i) => path[Math.max(0, Math.min(path.length - 2, Math.max(shared(path, paths[i - 1]), shared(path, paths[i + 1]))))]!)
+  }
+  /** What each of these elements (in page order) is and, where several are of a kind, the record each one is in. */
+  const tellApart = (els: Element[], labels: Labels = new Map()): Known[] => {
+    const texts = new Map<Element, string>()
+    const says = (box: Element) => {
+      if (!texts.has(box)) texts.set(box, saidIn(box))
+      return texts.get(box)!
+    }
+    const known = els.map((el): Known => ({ el, ...identity(el, labels), others: false, says: '' }))
+    const kinds = new Map<string, Known[]>()
+    for (const x of known) {
+      const kind = kinds.get(x.kind)
+      if (kind) kind.push(x)
+      else kinds.set(x.kind, [x])
+    }
+    for (const kind of kinds.values()) {
+      const records = kind.length > 1 ? recordsOf(kind.map((x) => x.el)) : undefined
+      for (const [i, x] of kind.entries()) {
+        x.others = !!records
+        if (x.region) continue
+        let box = records?.[i] ?? (x.worded ? parentOf(x.el) : null)
+        while (!records && box && !says(box)) box = parentOf(box)
+        if (box) Object.assign(x, { box, says: says(box) })
+      }
+    }
+    return known
+  }
+  /**
+   * How the record of each of these starts, for the ones that read the same as others (the «Borrar» of every row): what
+   * tells which is which. Once a record, and not where the lines before it in its record tell it already.
+   */
+  const recordNames = (known: Pick<Known, 'el' | 'caption' | 'to'>[]): string[] => {
+    const alike = new Map<string, number[]>()
+    for (const [i, x] of known.entries()) {
+      if (x.el.matches(STRUCT)) continue
+      const reads = roleOf(x.el) + '\n' + (norm(x.caption) || iconHint(x.el))
+      const same = alike.get(reads)
+      if (same) same.push(i)
+      else alike.set(reads, [i])
+    }
+    const count = (all: string[]) => all.reduce((n, x) => n.set(x, (n.get(x) ?? 0) + 1), new Map<string, number>())
+    const cut = (t: string, most: number) => (t.length > most ? t.slice(0, most).replace(/\s+\S*$/, '') + '…' : t)
+    const records = new Map<number, { box: Element; name: string }>()
+    for (const same of alike.values()) {
+      // Links to one page are one thing, however many there are.
+      if (new Set(same.map((i) => known[i]!.to || i)).size < 2) continue
+      const boxes = recordsOf(same.map((i) => known[i]!.el))
+      if (new Set(boxes).size < same.length) continue
+      const before = same.map((i, k) => {
+        let said = ''
+        for (let j = i - 1; j >= 0 && i - j <= 12 && composedContains(boxes[k]!, known[j]!.el); j--) said += norm(known[j]!.caption) + '\n'
+        return said.trim()
+      })
+      const told = count(before)
+      const says = boxes.map((box, k) => (before[k] && told.get(before[k]!) === 1 ? '' : saidIn(box, true)))
+      const starts = says.map((t) => cut(t, 40))
+      const times = count(starts)
+      for (const [k, i] of same.entries()) if (says[k]) records.set(i, { box: boxes[k]!, name: times.get(starts[k]!)! > 1 ? cut(says[k]!, 90) : starts[k]! })
+    }
+    const named = new Set<Element>()
+    return known.map((_, i) => {
+      const record = records.get(i)
+      if (!record || named.has(record.box)) return ''
+      named.add(record.box)
+      return record.name
+    })
+  }
+  /** What tells `x` from others of its kind: how its record starts, numbers aside, or (`exact`) all that is known of it. */
+  const mark = (x: Pick<Known, 'full'>, says: string, exact: boolean) => (exact ? x.full + '\n' + says : numbersAside(says.slice(0, 80)))
+  /** What only `x` is in the page, if anything is. */
+  const keyOf = (x: Known, exact: boolean) => [x.kind, x.name, x.others ? mark(x, x.says, exact) : ''].join('\n')
+  /** What a ref was given for. Neither keeps a node the page dropped alive nor needs the document walked to find its own. */
+  type Anchor = Pick<Known, 'kind' | 'others' | 'to'> & {
+    node: WeakRef<Element>
+    box?: WeakRef<Element>
+    /** `mark` of what its box said, and which of the two it is. */
+    said: string
+    exact: boolean
+    /** `keyOf` it, when nothing else in the whole page had the same. */
+    key?: string
+    /** Found on another node since the page was read. */
+    rebound?: boolean
+  }
   const anchors = () => ((window as any).__faroAnchors ||= new Map()) as Map<string, Anchor>
-  const live = (ref: string, anchor: Anchor | undefined) => {
-    const el = anchor?.node.deref()
+  /** The element a ref was given to, whatever it is by now. A copy the page made of it, ref and all, is not it. */
+  const nodeOf = (ref: string): Element | null => {
+    const el = anchors().get(ref)?.node.deref()
     return el?.isConnected && el.ownerDocument === document && el.getAttribute('data-faro-ref') === ref ? el : null
   }
-  const tagOf = (el: Element, fp?: string) => {
-    const ref = el.getAttribute('data-faro-ref')
-    if (!ref) return null
-    const anchor = anchors().get(ref)
-    if (!anchor || anchor.node.deref() !== el) return null
-    if (anchor.checkRow && fp !== undefined && fp !== anchor.fp) return null
-    return ref
+  /**
+   * Whether the element a ref was given to is still what was read there: a page gives the node of one record to another.
+   * What is around the only one of its kind may change (a counter, a notice), unless the page has `others` now.
+   */
+  const still = (a: Anchor, x: Pick<Known, 'el' | 'kind' | 'full'> & Partial<Known>, others: () => boolean) => {
+    if (a.kind !== x.kind) return false
+    const box = a.box?.deref()
+    const same = !a.box || (!!box && composedContains(box, x.el) && mark(x, box === x.box ? x.says! : saidIn(box), a.exact) === a.said)
+    return same || (!a.others && !others())
   }
-  const remember = (el: Element, ref: string, control: ReturnType<typeof identity>, unique: boolean, single: boolean) => {
-    const entries = anchors()
-    const node = entries.get(ref)?.node
-    entries.set(ref, { node: node?.deref() === el ? node : new WeakRef(el), fp: control.fp,
-      core: single ? control.core : '', unique, checkRow: !single && control.row })
-    if (el.getAttribute('data-faro-ref') !== ref) el.setAttribute('data-faro-ref', ref)
-  }
-  /** Rebind a vanished node only to an unambiguous match. A changing counter
-   * beside a unique control is fine. A second row's identical button is not,
-   * even if that row is now the only one left. Secrets require the original node. */
-  const findRef = (ref: string, strict = false): Element | null => {
-    const anchor = anchors().get(ref)
-    if (!anchor || (strict && anchor.rebound)) return null
-    const tagged = live(ref, anchor)
-    if (tagged) {
-      // A virtual list may recycle the node itself for another record.
-      if (anchor.checkRow && identity(tagged, new Map()).fp !== anchor.fp) return null
-      return tagged
-    }
-    if (strict || !anchor.unique) return null
-    const rows = new Map<Element, string>()
+  /** What shows in the page of the kind a ref was given for; undefined when there is too much of it to be sure. */
+  const alike = (a: Anchor): Known[] | undefined => {
     const labels: Labels = new Map()
-    let exact: Element | undefined, similar: Element | null | undefined
-    const candidates = deepAll(ACT + ',' + STRUCT, 5001)
-    if (candidates.length > 5000) return null // cannot establish uniqueness from a prefix
-    for (const el of candidates) {
-      if (!isVisible(el)) continue
-      const match = identity(el, rows, labels)
-      if (match.fp === anchor.fp) {
-        if (exact) return null
-        exact = el
+    const all = deepAll(ACT + ',' + STRUCT, 5001)
+    if (all.length > 5000) return undefined
+    return tellApart(all.filter((el) => a.kind.startsWith(el.tagName + '\n') && identity(el, labels).kind === a.kind && isVisible(el)), labels)
+  }
+  /**
+   * The element a ref names now, or null: then the page has to be read again. Its own node while it is still what was
+   * read; otherwise (drawn again, moved to another row) the only element that is that now. Where a `secret` goes, only
+   * the very node that was read. Once something was `written` in it, its own node whatever its name says by then («3/140»).
+   */
+  const findRef = (ref: string, why?: 'secret' | 'written'): Element | null => {
+    const a = anchors().get(ref)
+    if (!a || (why === 'secret' && a.rebound)) return null
+    const node = nodeOf(ref)
+    if (node && (why === 'written' || still(a, { el: node, ...identity(node) }, () => alike(a)?.some((x) => x.el !== node) ?? true))) return node
+    if (why === 'secret' || !a.key) return null
+    const now = alike(a)?.filter((x) => keyOf(x, a.exact) === a.key) ?? []
+    if (now.length !== 1) return null
+    const [x] = now as [Known]
+    if (!refOf(x)) {
+      x.el.setAttribute('data-faro-ref', ref)
+      Object.assign(a, { node: new WeakRef(x.el), box: x.box && new WeakRef(x.box), rebound: true })
+    }
+    return x.el
+  }
+  /** The ref an element has, while it is what that was given for. */
+  const refOf = (x: Known, others = x.others): string | undefined => {
+    const ref = x.el.getAttribute('data-faro-ref')
+    const a = ref ? anchors().get(ref) : undefined
+    return a && nodeOf(ref!) === x.el && still(a, x, () => others) ? ref! : undefined
+  }
+  /** The ref of an element that only says something else now («Seguir», and then «Siguiendo»): it goes where it went, or its record is the one it was. */
+  const renamed = (x: Known): string | undefined => {
+    const ref = x.el.getAttribute('data-faro-ref')
+    const a = ref ? anchors().get(ref) : undefined
+    if (!a || nodeOf(ref!) !== x.el) return undefined
+    const box = a.box?.deref()
+    return (x.to ? x.to === a.to : !!box && composedContains(box, x.el) && mark(x, saidIn(box), a.exact) === a.said) ? ref! : undefined
+  }
+  /**
+   * The refs of what a reading gives, numbered after `base`, each kept with what it is given for. An element keeps the one
+   * it has while it is what that was given for; what the page drew again, or moved to another node, gets its old one back
+   * (a ref read before goes on working, and is not told as gone and new); and one that was only renamed keeps its own.
+   * That, only from a reading of the `whole` page: a search, or a page too long, cannot tell that nothing else is the same.
+   */
+  const giveRefs = (known: Known[], o: { prefix: string; base: number; whole: boolean }): string[] => {
+    const entries = anchors()
+    const had = known.map((x) => refOf(x, x.others || !o.whole))
+    const refs = [...had]
+    const keys = known.map((x) => (x.others ? [keyOf(x, false), keyOf(x, true)] : [keyOf(x, false)]))
+    /** Which one has each key, when only one has it. */
+    const holder = new Map<string, number | undefined>()
+    keys.forEach((own, i) => own.forEach((key) => holder.set(key, holder.has(key) ? undefined : i)))
+    if (had.includes(undefined)) {
+      const kept = new Set(had)
+      for (const [ref, a] of entries) {
+        if (kept.has(ref)) continue
+        const i = o.whole && a.key ? holder.get(a.key) : undefined
+        if (i !== undefined && !had[i]) refs[i] = ref
+        // Bound old metadata on long-lived, constantly redrawn pages.
+        else if (entries.size > 10000) entries.delete(ref)
       }
-      if (anchor.core && match.core === anchor.core) similar = similar === undefined ? el : null
     }
-    const found = exact ?? similar
-    if (!found) return null
-    if (!tagOf(found)) {
-      found.setAttribute('data-faro-ref', ref)
-      anchor.node = new WeakRef(found)
-      // A later secret write must not trust a node inferred by a non-strict probe.
-      anchor.rebound = true
-    }
-    return found
+    const w = window as any
+    let n = Math.max(Number(w.__faroRefN) || 0, o.base)
+    const given = new Set(refs)
+    known.forEach((x, i) => {
+      const own = o.whole && !refs[i] ? renamed(x) : undefined
+      const ref = (refs[i] ??= own && !given.has(own) ? own : o.prefix + 'e' + ++n)
+      if (had[i] && !o.whole) return
+      const exact = !o.whole || (x.others && holder.get(keys[i]![0]!) !== i)
+      const key = keys[i]!.at(exact ? -1 : 0)!
+      entries.set(ref, {
+        kind: x.kind, others: x.others, to: x.to, exact,
+        node: new WeakRef(x.el), box: x.box && new WeakRef(x.box), said: mark(x, x.says, exact),
+        // An icon with no name is known again only by its record.
+        ...(o.whole && holder.get(key) === i && (x.named || x.others) ? { key } : {}),
+      })
+      if (x.el.getAttribute('data-faro-ref') !== ref) x.el.setAttribute('data-faro-ref', ref)
+    })
+    w.__faroRefN = n
+    return refs as string[]
   }
 
-  /** The text near what is on screen (from half a screen above to two below), joined by block. */
+  // ── What the page says ──
+  /** What is in the page and not on it. */
+  const UNREAD = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/
+  /**
+   * The words of `from` as the page shows them. `innerText` says it all but what web components draw: what has one
+   * inside is read piece by piece, each in its place, with the same line breaks.
+   */
+  const pageText = (from: HTMLElement | null = document.body): string => {
+    if (!from) return ''
+    const through = new Set<Element>()
+    for (const el of deepAll('*', undefined, from)) {
+      if (!el.shadowRoot && !(el.nodeName === 'SLOT' && (el as HTMLSlotElement).assignedNodes().length)) continue
+      for (let x: Element | null = el; x && !through.has(x); x = parentOf(x)) through.add(x)
+    }
+    const read = (n: Node): string => {
+      if (n.nodeType === 3) return String(n.nodeValue).replace(/\s+/g, ' ')
+      if (n.nodeType !== 1 || UNREAD.test(n.nodeName)) return ''
+      if (n.nodeName === 'BR') return '\n'
+      const { display, visibility } = getComputedStyle(n as Element)
+      if (display === 'none') return ''
+      const text = through.has(n as Element) ? [...drawnIn(n)].map((x) => (x.nodeType === 3 && visibility !== 'visible' ? '' : read(x))).join('') : ((n as HTMLElement).innerText ?? '')
+      return /^(inline|contents)/.test(display) ? text : display === 'table-cell' ? text + '\t' : '\n' + text + '\n'
+    }
+    return through.has(from) ? read(from).replace(/\n +/g, '\n') : (from.innerText ?? '')
+  }
+  /** Calls `visit` with each piece of text of the page and the element it is in, in the order they are drawn, inside web components too. */
+  const eachText = (visit: (t: Text, p: HTMLElement) => void) => {
+    const walk = (n: Node, p: HTMLElement) => {
+      if (n.nodeType === 3) return visit(n as Text, p)
+      if (n.nodeType === 1 && !UNREAD.test(n.nodeName)) for (const x of drawnIn(n)) walk(x, n as HTMLElement)
+    }
+    walk(document.body || document.documentElement, document.documentElement)
+  }
+
+  /** The text around the view (from half a screen above to two below), a line to a block, in page order; what does not fit in `limit` is what is farthest from the view. */
   const visibleText = (limit: number) => {
     const BLOCK = 'p,div,li,td,th,tr,h1,h2,h3,h4,h5,h6,section,article,header,footer,nav,main,aside,form,ul,ol,table,blockquote,pre,dd,dt,figcaption,label,button,a'
-    const out: string[] = []
-    let size = 0
+    const lines: { text: string; dist: number }[] = []
     let lastBlock: Element | null = null
-    const rects = new Map<Element, boolean>()
-    const near = (el: Element) => {
-      let v = rects.get(el)
-      if (v === undefined) {
+    /** How far from the view an element is, in pixels; undefined: too far, or not drawn. */
+    const dists = new Map<Element, number | undefined>()
+    const distance = (el: Element) => {
+      if (!dists.has(el)) {
         const r = el.getBoundingClientRect()
-        v = r.width > 0 && r.height > 0 && r.bottom > -innerHeight / 2 && r.top < innerHeight * 2
-        rects.set(el, v)
+        const near = r.width > 0 && r.height > 0 && r.bottom > -innerHeight / 2 && r.top < innerHeight * 2
+        dists.set(el, near ? Math.max(0, -r.bottom, r.top - innerHeight) : undefined)
       }
-      return v
+      return dists.get(el)
     }
-    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n && size < limit; n = walker.nextNode()) {
+    eachText((n, p) => {
       const t = norm(n.nodeValue)
-      const p = n.parentElement
-      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || !near(p)) continue
-      const block = p.closest(BLOCK)
-      out.push((out.length && block !== lastBlock ? '\n' : out.length ? ' ' : '') + t)
-      size += t.length + 1
+      const dist = t ? distance(p) : undefined
+      if (dist === undefined) return
+      let block: Element | null = null
+      for (let x: Element | null = p; x && !block; x = (x.getRootNode() as ShadowRoot).host ?? null) block = x.closest(BLOCK)
+      const line = lines.at(-1)
+      if (line && block === lastBlock) Object.assign(line, { text: line.text + ' ' + t, dist: Math.min(line.dist, dist) })
+      else lines.push({ text: t, dist })
       lastBlock = block
+    })
+    const kept = new Map<object, string>()
+    let room = limit
+    for (const line of [...lines].sort((a, b) => a.dist - b.dist)) {
+      if (room <= 0) break
+      kept.set(line, line.text.slice(0, room))
+      room -= line.text.length + 1
     }
-    return out.join('').slice(0, limit)
+    return lines.flatMap((line) => kept.get(line) ?? []).join('\n')
   }
 
-  /** How long the page's DOM has been still (a MutationObserver installed on first use). */
+  /** A pause in the page's changes: with one this long (ms), it has finished what it was doing. */
+  const PAUSE = 250
+  /**
+   * How long the page's DOM has been still, and for how long it has been changing without a pause if it is not (a
+   * MutationObserver installed on first use). What a countdown or a ticker does says nothing of a step and is left
+   * out: a node that has gone a second without a pause, and is not growing (a list being filled, a reply being written).
+   */
   const quiet = () => {
     const w = window as any
     if (!w.__faroMO) {
-      w.__faroLast = performance.now()
-      w.__faroMO = new MutationObserver(() => {
-        w.__faroLast = performance.now()
-      })
-      w.__faroMO.observe(document, { subtree: true, childList: true, characterData: true })
+      const page = (w.__faroMO = { since: performance.now(), at: performance.now() })
+      const runs = new WeakMap<Node, { since: number; at: number; most: number }>()
+      new MutationObserver((records) => {
+        const now = performance.now()
+        const moved = (x: { since: number; at: number }) => {
+          if (now - x.at >= PAUSE) x.since = now
+          x.at = now
+        }
+        for (const node of new Set(records.map((r) => r.target))) {
+          let run = runs.get(node)
+          if (!run) runs.set(node, (run = { since: now, at: now, most: 0 }))
+          moved(run)
+          const size = node.nodeValue?.length ?? node.childNodes.length + (node.firstChild?.nodeValue?.length ?? 0)
+          if (size > run.most || now - run.since < 1000) moved(page)
+          run.most = run.since === now ? size : Math.max(run.most, size)
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true })
     }
-    return { still: performance.now() - w.__faroLast, ready: document.readyState }
+    const still = performance.now() - w.__faroMO.at
+    return { still, restless: still < PAUSE ? performance.now() - w.__faroMO.since : 0, ready: document.readyState }
   }
 
   /**
@@ -720,7 +970,8 @@ export function pageLib() {
     if (na.length && ne.length) return ne.length === 1 && na.includes(ne[0]!)
     if (act.includes(exp) || act.toLowerCase().includes(exp.toLowerCase())) return true
     if (phoneLike && expDigits.length >= 2 && digits(act) === expDigits) return true
-    const stripFmt = (s: string) => s.toLowerCase().replace(/[\s\-_/.()]+/g, '')
+    // Quotes, dashes and dots too: an editor draws its own.
+    const stripFmt = (s: string) => s.toLowerCase().replace(/[\s\-_/.()"'“”‘’«»–—…]+/g, '')
     const se = stripFmt(exp)
     const sa = stripFmt(act)
     if (se.length >= 3 && /[a-z0-9]/i.test(se) && !/^\d+$/.test(se) && sa.includes(se)) return true
@@ -753,7 +1004,40 @@ export function pageLib() {
     return 'overlay'
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, identity, anchors, tagOf, live, remember, findRef, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf }
+  /** The file input an element stands for: itself, its label's, or the only one inside it. With several, only the page knows which. */
+  const fileInput = (el: any): HTMLInputElement | undefined => {
+    const own = [el, el?.control].find((x) => x?.tagName === 'INPUT' && x.type === 'file')
+    if (own) return own
+    const inside = [el, el?.shadowRoot].flatMap((x) => [...(x?.querySelectorAll?.('input[type=file]') ?? [])])
+    return inside.length === 1 ? inside[0] : undefined
+  }
+
+  /** What is written in: an editable block, a text area, an input that is not a button, a box or a file. */
+  const writable = (el: any): boolean => !!el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|file|hidden)$/.test(el.type))
+  /** What a field holds, as it shows it. */
+  const held = (el: any): string => String(writable(el) && 'value' in el ? (el.value ?? '') : el.innerText || el.textContent || '')
+  /**
+   * How a field with a picker of the browser's own takes its value: whole and in this shape. A key only moves through
+   * the parts it draws, in the order of the Mac's language.
+   */
+  const SHAPE: Record<string, string> = { date: 'AAAA-MM-DD', time: 'HH:MM', month: 'AAAA-MM', week: 'AAAA-Wnn', 'datetime-local': 'AAAA-MM-DDTHH:MM', color: '#rrggbb' }
+  const shapeOf = (el: any): string | undefined => (el.tagName !== 'INPUT' ? undefined : el.type === 'range' ? `${el.min || 0}–${el.max || 100}` : SHAPE[el.type])
+  /** What a key presses instead of writing in it: a space pushes a button and ticks a box, a letter picks from a list. */
+  const PRESSED = /^(button|link|checkbox|radio|switch|tab|option|slider|file|menuitem\w*)$/
+  /**
+   * The field that text typed on an element goes to: itself, or what it is drawn around (a combobox, a label): its
+   * label's, the one inside it with the focus, or the only one that shows. An element with none is its own (an editor
+   * that draws what it is typed), unless it is pressed; with several, only a reading can tell which.
+   */
+  const fieldOf = (el: any): HTMLElement | undefined => {
+    if (writable(el)) return el
+    const inside = [...(el.control ? [el.control] : []), ...deepAll('input,textarea,[contenteditable]', 50, el)].filter((x, i, all) => all.indexOf(x) === i && writable(x) && !x.parentElement?.isContentEditable && isVisible(x))
+    const focused = inside.find((x) => (x.getRootNode() as Document | ShadowRoot).activeElement === x)
+    if (focused || inside.length === 1) return focused ?? inside[0]
+    return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
+  }
+
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -769,6 +1053,10 @@ export interface OutlineLine {
   ref: string
   depth: number
   line: string
+  /** The record it is in, where others read the same (pageLib recordNames): told beside the line, whose words are only the element's. */
+  of?: string
+  /** Several lines told in one (`inBrief`): each of them whole. */
+  parts?: OutlineLine[]
   /** Distance in pixels from the visible part of the page (0: on screen). */
   dist: number
   /** Where it is when off screen. */
@@ -783,9 +1071,13 @@ export interface OutlineResult {
   /** The text is the part around the view, not the whole page. */
   textWindow: boolean
   lines: OutlineLine[]
+  /** How many elements above and below the view are not among the lines, on a page with too many of them. */
+  left: { up: number; down: number }
   /** The highest ref number used, so refs never repeat on the next page. */
   n: number
   scroll: { y: number; height: number; view: number }
+  /** What the page said in a dialog since the last reading (agent-browser.ts DIALOGS). */
+  dialogs: [string, string][]
 }
 
 /*
@@ -793,56 +1085,36 @@ export interface OutlineResult {
  * can act on, each with its role, accessible name and state, and a ref that stays the same for that element while
  * the page lives (`data-faro-ref`). Indentation follows landmarks, dialogs and forms. Secrets are never reported.
  * Refs keep counting from `base` across pages of the same window: a ref from an earlier page never names an element
- * of this one.
+ * of this one. `peek`: a look the agent is not given, so it names nothing: its refs stay as it last read them.
+ * `records`: controls that read the same say the record they are in.
  */
-export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number }): OutlineResult {
+export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: number; peek?: boolean; records?: boolean }): OutlineResult {
   const w = window as any
+  const dialogs: [string, string][] = o.peek ? [] : (w.__faroDialogs ?? []).splice(0)
+  // A frame with no room of its own (a pixel, one kept hidden) shows nothing, whatever is written in it.
+  if (o.prefix && (innerWidth < 2 || innerHeight < 2)) return { url: location.href, title: '', doc: '', text: '', textWindow: false, lines: [], left: { up: 0, down: 0 }, n: 0, scroll: { y: 0, height: 0, view: 0 }, dialogs }
   // Visible elements, labels standing in for their hidden inputs, then what only a pointer cursor marks.
-  const candidates = L.deepAll(L.ACT + ',' + L.STRUCT + ',label', 6000)
-  const found = candidates.filter((el) => (el.tagName === 'LABEL' && !el.matches(L.ACT) ? !!L.standIn(el) : L.isVisible(el)))
-  const pointers = new Set(L.pointerOnes(new Set(found), 300))
-  // In page order, the pointer ones among the rest.
-  const keep = new Set([...found, ...pointers])
-  const all = (pointers.size ? L.deepAll('*', 20000).filter((el) => keep.has(el)) : found).slice(0, 2500)
+  const page = L.deepAll('*')
+  const found = new Set(page.filter((el) => (el.matches(L.ACT + ',' + L.STRUCT) ? L.isVisible(el) : el.tagName === 'LABEL' && !!L.standIn(el))))
+  const pointers = new Set(L.pointerOnes(page, found))
+  // In page order, the pointer ones among the rest. Of too many, the nearest to the view.
+  const every = page.filter((el) => found.has(el) || pointers.has(el)).map((el) => ({ el, ...L.away(el) }))
+  const near = new Set([...every].sort((a, b) => a.dist - b.dist).slice(0, 2500))
+  const at = every.filter((x) => near.has(x))
+  const all = at.map((x) => x.el)
+  const left = { up: 0, down: 0 }
+  for (const x of every) if (!near.has(x)) left[x.dir || 'down']++
   // A truncated outline cannot establish that an action occurs only once in the document.
-  const complete = candidates.length < 6000 && all.length === keep.size
+  const complete = all.length === every.length
   const containers = new Set(all.filter((el) => el.matches(L.CONTAINER)))
-  let n = Math.max(Number(w.__faroRefN) || 0, o.base)
-  const entries = L.anchors()
-  const rows = new Map<Element, string>()
+  const known = L.tellApart(all)
+  const refs = o.peek ? [] : L.giveRefs(known, { prefix: o.prefix, base: o.base, whole: complete })
+  const records = o.records ? L.recordNames(known) : []
   const lines: OutlineLine[] = []
-  const vh = innerHeight
-  const vw = innerWidth
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
-  // A framework drew an element again (a new node for the same «Archivar» of the same row): it gets its old ref back
-  // when exactly one new element and exactly one vanished ref share the fingerprint, so a ref read before keeps
-  // working and the diff does not show it as gone and new.
-  const labels = new Map()
-  const fpCount = new Map<string, number>()
-  const coreCount = new Map<string, number>()
-  let fresh = false
-  const controls = all.map(el => {
-    const control = L.identity(el, rows, labels)
-    const ref = L.tagOf(el, control.fp)
-    if (!ref) fresh = true
-    fpCount.set(control.fp, (fpCount.get(control.fp) ?? 0) + 1)
-    coreCount.set(control.core, (coreCount.get(control.core) ?? 0) + 1)
-    return { el, ref, control }
-  })
-  const orphans = new Map<string, string | null>()
-  if (fresh) {
-    for (const [r, entry] of entries) {
-      if (L.live(r, entry)) continue
-      if (complete && entry.unique && fpCount.get(entry.fp) === 1) orphans.set(entry.fp, orphans.has(entry.fp) ? null : r)
-      // Bound old metadata on long-lived, constantly redrawn pages.
-      if (entries.size > 10000) entries.delete(r)
-    }
-  }
-  for (const { el, ref: current, control } of controls) {
+  for (const [i, { el, region, caption }] of known.entries()) {
+    const ref = refs[i] ?? ''
     const h = el as HTMLInputElement
-    const { fp, core, caption } = control
-    const ref = current ?? orphans.get(fp) ?? o.prefix + 'e' + ++n
-    L.remember(el, ref, control, complete && fpCount.get(fp) === 1, complete && coreCount.get(core) === 1)
     let depth = 0
     for (let a = L.parentOf(el); a && depth < 6; a = L.parentOf(a)) if (containers.has(a)) depth++
     // A label standing in for its hidden input: the input's role, type and state, the label's name and place.
@@ -856,9 +1128,9 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     // Landmarks and forms are named only by their own label, not by all the text inside (that would churn diffs).
     // A rich text field she typed in by hand and has not given (L.HERS) is named, never read.
     const mine = (el as HTMLElement).isContentEditable && !!el.closest(L.HERS)
-    const name = el.matches(L.CONTAINER) ? el.getAttribute('aria-label') || el.getAttribute('title') || '' : mine ? el.getAttribute('aria-label') || el.getAttribute('placeholder') || '' : caption
+    const name = mine ? el.getAttribute('aria-label') || el.getAttribute('placeholder') || '' : caption
     if (name) line += ' ' + q(name)
-    else if (!el.matches(L.CONTAINER) && !/^(heading|iframe)$/.test(role) && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
+    else if (!region && !/^(heading|iframe)$/.test(role) && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
       // An icon-only control: what its test id, icon or class says, marked as a hint (not its name).
       const hint = L.iconHint(el)
       line += hint ? ' (sin nombre; pista: ' + hint + ')' : ' (sin nombre)'
@@ -885,6 +1157,8 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
         line += of ? ` (sensible: código de un solo uso, casilla ${box} de ${of})` : ' (sensible: código de un solo uso)'
       } else if (secret) line += ' (sensible: solo tu persona o el cofre)'
       else if (h.value) line += ' value=' + q(String(h.value).slice(0, 60))
+      const shape = L.shapeOf(h)
+      if (shape) line += ' (' + shape + ')'
     } else if (mine) line += ' (lo escribió tu persona)'
     else if ((el as HTMLElement).isContentEditable && (el as HTMLElement).innerText && !name) line += ' value=' + q((el as HTMLElement).innerText.slice(0, 60))
     if (tag === 'SELECT') {
@@ -894,31 +1168,63 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
     if (type === 'file') line += h2.files?.length ? ' (' + h2.files.length + ' archivo(s))' : ' (subir archivo)'
     if (type === 'checkbox' || type === 'radio' || el.hasAttribute('aria-checked')) line += h2.checked || el.getAttribute('aria-checked') === 'true' ? ' ✓' : ' ☐'
     const st: string[] = []
-    if (el.getAttribute('aria-expanded')) st.push(el.getAttribute('aria-expanded') === 'true' ? 'abierto' : 'cerrado')
+    const expanded = tag === 'SUMMARY' ? String(!!el.parentElement?.hasAttribute('open')) : el.getAttribute('aria-expanded')
+    if (expanded) st.push(expanded === 'true' ? 'abierto' : 'cerrado')
     if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) st.push('actual')
     if (h2.required || el.getAttribute('aria-required') === 'true') st.push('obligatorio')
-    if (el.getAttribute('aria-invalid') === 'true') st.push('con error')
+    // What the browser itself finds wrong in a field it says in a bubble that nobody sees here (never of a secret's: it can tell its length).
+    const wrong = !secret && el.matches?.(':user-invalid') ? L.norm(h2.validationMessage).slice(0, 90) : ''
+    if (wrong || el.getAttribute('aria-invalid') === 'true') st.push('con error' + (wrong ? ': ' + wrong : ''))
     if (h2.disabled || el.getAttribute('aria-disabled') === 'true') st.push('desactivado')
     if ((el.getRootNode() as Document | ShadowRoot).activeElement === el) st.push('con foco')
     if (st.length) line += ' (' + st.join(', ') + ')'
-    const r = el.getBoundingClientRect()
-    const dir: OutlineLine['dir'] = r.bottom <= 0 ? 'up' : r.top >= vh ? 'down' : ''
-    const dist = dir === 'up' ? -r.bottom + 1 : dir === 'down' ? r.top - vh + 1 : r.right <= 0 || r.left >= vw ? 1 : 0
-    lines.push({ ref, depth, line, dist, dir })
+    lines.push({ ref, depth, line, ...(records[i] ? { of: records[i] } : {}), dist: at[i]!.dist, dir: at[i]!.dir })
   }
-  w.__faroRefN = n
   w.__faroDoc = w.__faroDoc || Math.random().toString(36).slice(2)
-  const body = (document.body?.innerText || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  const body = L.pageText().replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   const limit = o.fullText ? 40000 : 6000
   const textWindow = !o.fullText && body.length > limit
   let text = textWindow ? L.visibleText(limit) : body.slice(0, limit)
   // What she typed by hand in a rich text field while she held the window is not read back to the agent until she gives it (L.HERS).
-  for (const el of document.querySelectorAll(L.HERS)) {
+  for (const el of L.deepAll(L.HERS)) {
     const typed = (el as HTMLElement).isContentEditable ? (el as HTMLElement).innerText.trim() : ''
     if (typed.length > 1) text = text.split(typed).join('(lo escribió tu persona)')
   }
   const de = document.scrollingElement || document.documentElement
-  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, n, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: vh } }
+  return { url: location.href, title: document.title, doc: w.__faroDoc, text, textWindow, lines, left, n: w.__faroRefN, scroll: { y: Math.round(de.scrollTop), height: Math.round(de.scrollHeight), view: innerHeight }, dialogs }
+}
+
+/** A link or a button of a reading: its reference, what it is (role, name, address) and its state. */
+const PRESSABLE = /^\[(\S+)\] ((?:link|button) ("[^"]*"|\(sin nombre[^)]*\))(?: → \S+)?)( \(.*\))?$/
+
+/** What the links and buttons among these lines are, whatever their reference and state: to know them on the next page. */
+export const pressables = (lines: OutlineLine[]): string[] => lines.flatMap((l) => PRESSABLE.exec(l.line)?.[2] ?? [])
+
+/**
+ * The lines, with the links and buttons that the page before had too (`before`: a site's menu, its footer) by their name
+ * alone, the ones in a row told in one line. They are pressed by reference like any other: what they are is what they were.
+ */
+export function inBrief(lines: OutlineLine[], before: Set<string>): OutlineLine[] {
+  const out: OutlineLine[] = []
+  let row: { line: OutlineLine; brief: string }[] = []
+  const close = () => {
+    const parts = row.map((x) => x.line)
+    if (row.length < 3) out.push(...parts)
+    else {
+      const nearest = parts.reduce((a, b) => (b.dist < a.dist ? b : a))
+      out.push({ ...nearest, ref: parts[0]!.ref, line: row.map((x) => x.brief).join(' · '), parts })
+    }
+    row = []
+  }
+  for (const line of lines) {
+    const [, ref, what = '', name, state = ''] = (!line.of && PRESSABLE.exec(line.line)) || []
+    const known = before.has(what)
+    if (!known || row[0]?.line.depth !== line.depth) close()
+    if (known) row.push({ line, brief: `[${ref}] ${name}${state}` })
+    else out.push(line)
+  }
+  close()
+  return out
 }
 
 /**
@@ -926,7 +1232,7 @@ export function outline(L: Lib, o: { prefix: string; fullText: boolean; base: nu
  * order, with how many were left out on each side.
  */
 export function fitOutline(lines: OutlineLine[], budget: number): { shown: OutlineLine[]; up: number; down: number } {
-  const cost = (l: OutlineLine) => l.line.length + l.depth * 2 + 1
+  const cost = (l: OutlineLine) => l.line.length + (l.of ? l.of.length + 3 : 0) + l.depth * 2 + 1
   const total = lines.reduce((s, l) => s + cost(l), 0)
   if (total <= budget) return { shown: lines, up: 0, down: 0 }
   const order = [...lines.keys()].sort((a, b) => lines[a]!.dist - lines[b]!.dist || a - b)
@@ -946,8 +1252,8 @@ export function fitOutline(lines: OutlineLine[], budget: number): { shown: Outli
   const shown: OutlineLine[] = []
   lines.forEach((l, i) => {
     if (keep.has(i)) shown.push(l)
-    else if (l.dir === 'up') up++
-    else down++
+    else if (l.dir === 'up') up += l.parts?.length ?? 1
+    else down += l.parts?.length ?? 1
   })
   return { shown, up, down }
 }
@@ -970,17 +1276,18 @@ export function outlineDiff(prev: Map<string, string>, next: { ref: string; line
 /**
  * Text lines that appeared since the last reading of the same page, and how many went (a message shown, a total
  * updated, an error under a field): what the element diff alone misses, so «nothing changed» is never said wrongly.
+ * Counted, not only compared: a second «Añadido al carrito» is news too.
  */
-export function textChanges(prev: string, next: string, max = 20): { added: string[]; removed: number } {
-  const lines = (t: string) => String(t ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 400)
-  const before = new Set(lines(prev))
-  const now = lines(next)
-  const after = new Set(now)
-  const added: string[] = []
-  for (const l of now) if (!before.has(l) && !added.includes(l)) added.push(l)
-  let removed = 0
-  for (const l of before) if (!after.has(l)) removed++
-  return { added: added.slice(0, max).map((l) => (l.length > 160 ? l.slice(0, 159) + '…' : l)), removed }
+export function textChanges(prev: string, next: string): { added: string[]; removed: number } {
+  const lines = (t: string) => String(t ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const left = new Map<string, number>()
+  for (const l of lines(prev)) left.set(l, (left.get(l) ?? 0) + 1)
+  const added = lines(next).filter((l) => {
+    const n = left.get(l)
+    if (n) left.set(l, n - 1)
+    return !n
+  })
+  return { added, removed: [...left.values()].reduce((sum, n) => sum + n, 0) }
 }
 
 /** What the agent was given of a page the last time it read it. */
@@ -993,32 +1300,45 @@ export interface ReadingSeen {
   /** Where the page was scrolled to. */
   scrollY: number
   text: string
+  /** The text is only the part around the view. */
+  textWindow: boolean
 }
+
+/** The most characters of new text, and of elements, told as changes: more than this is read better whole. */
+const FEW = { text: 3000, elements: 6000 }
 
 /**
  * What changed between the last reading the agent was given and this one, when a diff says it truly: the same
  * document and, if either reading did not fit whole, the same scroll position (what is shown is then the same part
  * of the page). Compared among the lines shown; «gone» only for what is not on the page at all any more (`all`), never
  * for what is merely off the part shown. `undefined`: the readings cannot be compared, the whole one is given.
- * `few`: the changes are few enough to be given instead of the whole reading.
+ * `few`: the elements changed little enough to be told by their changes. No `text`: that one is given again whole
+ * (most of it is new, or it is another part of a long page).
  */
 export function readingChanges(
   prev: ReadingSeen | undefined,
-  next: { doc: string; shown: { ref: string; line: string }[]; all: { ref: string }[]; partial: boolean; scrollY: number; text: string },
-): { added: string[]; changed: string[]; removed: string[]; text: { added: string[]; removed: number }; unchanged: boolean; few: boolean } | undefined {
+  next: { doc: string; shown: { ref: string; line: string }[]; all: { ref: string }[]; partial: boolean; scrollY: number; text: string; textWindow: boolean },
+): { added: string[]; changed: string[]; removed: string[]; text?: { added: string[]; removed: number }; unchanged: boolean; few: boolean } | undefined {
   if (!prev || prev.doc !== next.doc) return undefined
   if ((prev.partial || next.partial) && prev.scrollY !== next.scrollY) return undefined
   const d = outlineDiff(prev.lines, next.shown)
   const here = new Set(next.all.map((l) => l.ref))
   const removed = [...prev.lines].filter(([ref]) => !here.has(ref)).map(([, line]) => line)
-  const text = textChanges(prev.text, next.text)
-  const n = d.added.length + d.changed.length + removed.length
-  return { added: d.added, changed: d.changed, removed, text, unchanged: !n && !text.added.length && !text.removed, few: n * 2 < next.shown.length || (!n && next.shown.length > 0) }
+  const samePart = prev.textWindow === next.textWindow && (!next.textWindow || prev.scrollY === next.scrollY)
+  const text = samePart || prev.text === next.text ? textChanges(prev.text, next.text) : undefined
+  const size = (lines: string[]) => lines.reduce((sum, l) => sum + l.length, 0)
+  const elements = [...d.added, ...d.changed, ...removed]
+  return {
+    added: d.added, changed: d.changed, removed,
+    text: text && size(text.added) <= FEW.text ? text : undefined,
+    unchanged: !elements.length && !!text && !text.added.length && !text.removed,
+    few: elements.length * 2 < next.shown.length && size(elements) <= FEW.elements,
+  }
 }
 
 /** Her «Listo, sigue»: what she typed by hand in this frame is given to the agent (L.HERS no longer holds it). */
 export function giveTyped(L: Lib) {
-  for (const el of L.deepAll('[data-faro-person]', 20000)) el.setAttribute('data-faro-given', '1')
+  for (const el of L.deepAll('[data-faro-person]')) el.setAttribute('data-faro-given', '1')
   return true
 }
 
@@ -1120,13 +1440,19 @@ export function holdsValue(L: Lib, a: { values: string[] }) {
     return out
   }
   if (says(textOf(document))) return true
-  return L.deepAll('*', 50000).some((el) => says((el as HTMLInputElement).value) || (!!el.shadowRoot && says(textOf(el.shadowRoot))) || [...el.attributes].some((attr) => says(attr.value)))
+  return L.deepAll('*').some((el) => says((el as HTMLInputElement).value) || (!!el.shadowRoot && says(textOf(el.shadowRoot))) || [...el.attributes].some((attr) => says(attr.value)))
 }
 
 /** Whether `words` say `text`, case and spacing aside (as `textShown` and `findText` look for it in the page). */
 export function saysText(words: string, text: string): boolean {
   const flat = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase()
   return !!flat(text) && flat(words).includes(flat(text))
+}
+
+/** A long number (a card) as it may be written, its digits grouped by spaces, hyphens or full stops; undefined for anything else. */
+export function groupedNumber(value: string): RegExp | undefined {
+  const digits = value.replace(/[\s.\-\u2010-\u2015]/g, '')
+  return /^\d{8,}$/.test(digits) ? new RegExp([...digits].join('[\\s.\\-\\u2010-\\u2015]{0,3}'), 'g') : undefined
 }
 
 /**
@@ -1141,8 +1467,8 @@ export function withoutValues(text: string, values: readonly string[], mark: str
   let out = text
   for (const value of [...values].sort((a, b) => b.length - a.length)) {
     if (value.length < 3) continue
-    const digits = value.replace(/[\s.\-\u2010-\u2015]/g, '')
-    if (/^\d{8,}$/.test(digits)) out = out.replace(new RegExp([...digits].join('[\\s.\\-\\u2010-\\u2015]{0,3}'), 'g'), mark)
+    const number = groupedNumber(value)
+    if (number) out = out.replace(number, mark)
     for (const said of new Set([value, value.replace(/"/g, "'")])) {
       if (value.length < 6) {
         let whole = ''
@@ -1191,7 +1517,7 @@ export function framePoint(L: Lib, a: { nonce: string; slot: string }) {
     const listener = (event: MessageEvent) => {
       const d = event.data
       if (d?.faroCursor !== a.nonce) return
-      const owner = L.deepAll('iframe,frame', 2000).find((el) => (el as HTMLIFrameElement).contentWindow === event.source) as HTMLIFrameElement | undefined
+      const owner = L.deepAll('iframe,frame').find((el) => (el as HTMLIFrameElement).contentWindow === event.source) as HTMLIFrameElement | undefined
       if (!owner || ![d.x, d.y, d.w, d.h].every(Number.isFinite) || d.w <= 0 || d.h <= 0) return finish(null)
       const r = owner.getBoundingClientRect()
       const x = r.left + ((owner.clientLeft + (d.x * owner.clientWidth) / d.w) * r.width) / owner.offsetWidth
@@ -1317,7 +1643,7 @@ export async function scrollStill(L: Lib, a: { cap: number; still: number; obser
   // content locally; neither the old text nor any form values are returned by this observation.
   const section = () => {
     const main = Array.from(document.querySelectorAll<HTMLElement>('main,[role="main"],[role="tabpanel"],article')).find((el) => el.getClientRects().length)
-    const text = ((main || document.body)?.innerText ?? '').slice(0, 16000).trim()
+    const text = L.pageText(main || document.body).slice(0, 16000).trim()
     if (!text) return undefined
     let hash = 2166136261
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
@@ -1375,11 +1701,13 @@ export function connectionProbe(L: Lib, a: { ref?: string; x?: number; y?: numbe
  * Where to click a ref: scrolled into view, a point of it that a click really reaches, or what covers it. The center
  * first; when something is over the center (a badge, a sticky bar's edge, a toast), other points of the part of it
  * on screen. `hit` false with `cover`: something else is on top of all of it (a dialog, a cookie banner). `hit` false
- * without `cover`: it has no place a pointer can reach (no box, or out of what the page shows).
+ * without `cover`: it has no place a pointer can reach (no box, or out of what the page shows). `typing`: the same of
+ * the field that text typed on the ref goes to, and what that holds (never a secret's).
  */
-export function clickProbe(L: Lib, a: { ref: string }) {
-  const el = L.findRef(a.ref) as HTMLElement | null
-  if (!el) return null
+export function clickProbe(L: Lib, a: { ref: string; typing?: boolean }) {
+  const at = L.findRef(a.ref) as HTMLElement | null
+  if (!at) return null
+  const el = (a.typing && L.fieldOf(at)) || at
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior })
   const r = el.getBoundingClientRect()
   const center = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
@@ -1396,8 +1724,7 @@ export function clickProbe(L: Lib, a: { ref: string }) {
   // page only says of it (`marked`): that is pressed or typed into all the same, and the result tells the agent so.
   const disabled = !!(el as HTMLButtonElement).disabled || (typeof el.matches === 'function' && (() => { try { return el.matches(':disabled') } catch { return false } })())
   const marked = el.getAttribute('aria-disabled') === 'true' ? 'disabled' : (el as HTMLInputElement).readOnly || el.getAttribute('aria-readonly') === 'true' ? 'readonly' : undefined
-  const editable = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
-  const value = editable && !L.isSecret(el) ? ('value' in el ? String((el as HTMLInputElement).value ?? '') : String(el.innerText || el.textContent || '')) : undefined
+  const value = a.typing && L.writable(el) && !L.isSecret(el) ? L.held(el) : undefined
   const base = { disabled, ...(marked ? { marked } : {}), label: L.describeShort(el), ...(value !== undefined ? { value } : {}) }
   let over: Element | null = null
   for (const p of points) {
@@ -1406,6 +1733,23 @@ export function clickProbe(L: Lib, a: { ref: string }) {
     over ??= hit
   }
   return { ...base, x: center.x, y: center.y, hit: false, cover: over ? L.describeShort(over) : '', coverKind: over ? L.coverKindOf(over) : ('overlay' as const) }
+}
+
+/**
+ * What can be pressed in whatever lies over an element (clickProbe found it covered), each with its ref: in all of it,
+ * as far out as it goes without holding the element too. Only the buttons when there is more than fits.
+ */
+export function coverControls(L: Lib, a: { ref: string; typing: boolean; prefix: string; base: number; max: number }) {
+  const at = L.findRef(a.ref)
+  const el = at && ((a.typing && L.fieldOf(at)) || at)
+  const r = el?.getBoundingClientRect()
+  let box = r ? L.deepHit(r.left + r.width / 2, r.top + r.height / 2) : null
+  if (!el || !box || L.composedContains(box, el) || L.composedContains(el, box)) return undefined
+  for (let up = L.parentOf(box); up && !L.composedContains(up, el); up = L.parentOf(up)) box = up
+  const all = [box, ...L.deepAll(L.ACT, Infinity, box)].filter((x) => x.matches(L.ACT) && L.isVisible(x))
+  const shown = (all.length > a.max ? all.filter((x) => L.roleOf(x) === 'button') : all).slice(0, a.max)
+  const refs = L.giveRefs(L.tellApart(shown), { prefix: a.prefix, base: a.base, whole: false })
+  return { lines: shown.map((x, i) => `[${refs[i]}] ${L.roleOf(x)} «${L.norm(L.nameOf(x)).slice(0, 60) || L.iconHint(x)}»`), n: (window as any).__faroRefN as number }
 }
 
 /** A trusted press is about to be sent to this frame: note whether one arrives (`clickSeen` asks). */
@@ -1432,19 +1776,23 @@ export function jsClick(L: Lib, a: { ref: string; how: 'click' | 'dblclick' | 'c
   return true
 }
 
-/**
- * Focuses a field for typing (selecting what it holds unless appending). «focused» only when typed keys would really
- * reach it: in a frame, only if that frame has the page's focus (else trusted typing would land in another frame).
- */
 /** A field where Enter makes a new line (a textarea, or an editable block): her line breaks are typed as Enter there. */
 export function multiline(L: Lib, a: { ref: string }) {
-  const el = L.findRef(a.ref) as HTMLElement | null
+  const at = L.findRef(a.ref)
+  const el = at && L.fieldOf(at)
   return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 
+/**
+ * Focuses a field for typing (selecting what it holds unless appending). «focused» only when typed keys would really
+ * reach it: in a frame, only if that frame has the page's focus (else trusted typing would land in another frame).
+ * `shape`: no keys for this one, its value goes whole.
+ */
 export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolean }) {
-  const el = L.findRef(a.ref) as HTMLInputElement | null
-  if (!el) return 'missing'
+  const at = L.findRef(a.ref)
+  if (!at) return 'missing'
+  const el = L.fieldOf(at) as HTMLInputElement | undefined
+  if (!el) return 'nofield'
   if (el.hasAttribute('data-faro-secret') || L.isPasswordField(el)) return 'secret'
   // Only what the browser itself keeps from the keys; a field the page marks read-only or disabled is typed into.
   if (!!el.disabled || (typeof el.matches === 'function' && (() => { try { return el.matches(':disabled') } catch { return false } })())) return 'disabled'
@@ -1475,6 +1823,8 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
       el.setSelectionRange(end, end)
     } catch {}
   }
+  const shape = L.shapeOf(el)
+  if (shape) return { shape }
   const root = el.getRootNode() as Document | ShadowRoot
   const active = root.activeElement
   const focused = active === el || (!!active && el.contains(active))
@@ -1482,14 +1832,30 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
 }
 
 /**
+ * Where a key typed now goes in this frame: '' to the field `ref` is, the name of another field (a page moves on by
+ * itself, a chat takes the focus), or null to none: outside a field, the page takes each key as a shortcut of its own.
+ */
+export function keysGoTo(L: Lib, a: { ref: string; main: boolean }): string | null {
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+  if (!el || !(a.main || document.hasFocus())) return null
+  const at = L.findRef(a.ref, 'written')
+  if (at && L.fieldOf(at)?.contains(el)) return ''
+  return L.writable(el) && !L.isPasswordField(el) ? L.describeShort(el) : null
+}
+
+/**
  * Whether the field now holds the typed text, plus empty/unchanged state for safe controlled retries. When it does
- * not, what it holds instead (`holds`, as much as a reading shows), for the agent to be told; never from a secret's
- * field, nor from one she typed in by hand, which a reading never shows either (outline).
+ * not, what it holds instead (`holds`, as much as a reading shows, and `kept` characters of the `of` it should have
+ * when that is not all), for the agent to be told; never from a secret's field, nor from one the person typed in
+ * by hand, which a reading never shows either (outline).
  */
 export function typedCheck(L: Lib, a: { ref: string; text: string; before?: string; append?: boolean }) {
-  const el = L.findRef(a.ref) as HTMLInputElement | null
-  if (!el) return { ok: false, empty: true, unchanged: false }
-  const v = 'value' in el ? String((el as HTMLInputElement).value ?? '') : String((el as HTMLElement).innerText || (el as HTMLElement).textContent || '')
+  const at = L.findRef(a.ref, 'written')
+  if (!at) return { ok: false, empty: true, unchanged: false }
+  const el = L.fieldOf(at) as HTMLInputElement | undefined
+  if (!el) return { ok: false, empty: false, unchanged: false }
+  const v = L.held(el)
   const inputType = el.tagName === 'INPUT' ? (el.getAttribute('type') || el.type || '').toLowerCase() : undefined
   const clean = (x: unknown) =>
     String(x ?? '')
@@ -1509,16 +1875,23 @@ export function typedCheck(L: Lib, a: { ref: string; text: string; before?: stri
       return true
     }
   })()
-  return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: clean(v).slice(0, 60) }) }
+  const holds = clean(v)
+  return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: holds.slice(0, 60), ...(holds.length > 60 ? { kept: holds.length, of: clean(expected).length } : {}) }) }
 }
 
-/** Sets the field's value the way React/Vue/contenteditable frameworks notice. */
+/**
+ * Sets the field's value the way React/Vue/contenteditable frameworks notice. «shape»: this field would be left empty
+ * by that text (L.shapeOf), and keeps what it had.
+ */
 export function setValue(L: Lib, a: { ref: string; text: string; append: boolean }) {
-  const el = L.findRef(a.ref) as any
-  if (!el) return 'missing'
+  const at = L.findRef(a.ref, 'written')
+  if (!at) return 'missing'
+  const el = L.fieldOf(at) as any
+  if (!el || !L.writable(el)) return 'nofield'
   el.focus?.()
-  const prev = 'value' in el ? String(el.value ?? '') : String((el as HTMLElement).innerText || el.textContent || '')
+  const prev = L.held(el)
   const next = a.append ? prev + a.text : a.text
+  if (next && L.shapeOf(el) && !Object.assign(el.cloneNode(), { value: next }).value) return 'shape'
   if ('value' in el) {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
@@ -1530,7 +1903,7 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
     el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, composed: true, data: a.text, inputType }))
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
-  } else if (el.isContentEditable) {
+  } else {
     const sel = getSelection()
     if (sel) {
       const r = document.createRange()
@@ -1548,11 +1921,36 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
       ;(el as HTMLElement).textContent = next
       ;(el as HTMLElement).dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType: 'insertText' }))
     }
-  } else {
-    ;(el as HTMLElement).textContent = next
-    ;(el as HTMLElement).dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: a.text, inputType: 'insertText' }))
   }
   return 'ok'
+}
+
+/**
+ * Picks an option of a native list by its text or its value, whatever its capitals and accents, or by part of its text
+ * (from the start of a word) when only one has it. Otherwise nothing is picked and `options` says what there is: the
+ * ones it could have been («several»), or all of them («none»; «off»: the page has that one turned off).
+ */
+export function chooseOption(L: Lib, a: { ref: string; option: string }) {
+  const el = L.findRef(a.ref) as HTMLSelectElement | null
+  if (!el) return { e: 'missing' }
+  if (el.tagName !== 'SELECT') return { e: 'notselect' }
+  const plain = (t: string) => L.norm(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const words = (t: string) => ' ' + plain(t).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const want = plain(a.option)
+  const all = [...el.options].map((o) => ({ at: o.index, text: L.norm(o.text), value: o.value, off: o.disabled || !!(o.parentElement as HTMLOptGroupElement).disabled }))
+  type Option = (typeof all)[number]
+  const ways: ((o: Option) => boolean)[] = [(o) => plain(o.text) === want, (o) => plain(o.value) === want, (o) => words(o.text).includes(words(want))]
+  const found = (want ? ways.map((is) => all.filter(is)).find((some) => some.length) : undefined) ?? []
+  const told = (some: Option[]) => some.slice(0, 30).map((o) => o.text + (some.some((x) => x !== o && x.text === o.text && x.value !== o.value) ? ' (' + o.value + ')' : '') + (o.off ? ' (desactivada)' : ''))
+  if (!found.length) return { e: 'none', options: told(all) }
+  if (found.some((o) => o.text !== found[0]!.text || o.value !== found[0]!.value)) return { e: 'several', options: told(found) }
+  const one = found.find((o) => !o.off)
+  if (!one) return { e: 'off', options: told(all) }
+  el.focus()
+  el.selectedIndex = one.at
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+  return { ok: one.text }
 }
 
 /**
@@ -1562,7 +1960,7 @@ export function setValue(L: Lib, a: { ref: string; text: string; append: boolean
  * characters than there are boxes from that one on. Runs in the field's own frame (agent-browser.ts `fill`).
  */
 export function writeSecret(L: Lib, a: { ref: string; value: string }) {
-  const el = L.findRef(a.ref, true) as HTMLInputElement | null
+  const el = L.findRef(a.ref, 'secret') as HTMLInputElement | null
   if (!el || !('value' in el)) return 'missing'
   const write = (field: HTMLInputElement, text: string, typed: boolean) => {
     field.focus()
@@ -1640,7 +2038,27 @@ export function scrollPage(L: Lib, a: { ref?: string; horizontal: boolean; amoun
 /** Whether `text` shows in this frame now (case and spacing aside): what browser_wait polls. */
 export function textShown(L: Lib, a: { text: string }) {
   const want = L.norm(a.text).toLowerCase()
-  return !!want && L.norm(document.body?.innerText || '').toLowerCase().includes(want)
+  return !!want && L.norm(L.pageText()).toLowerCase().includes(want)
+}
+
+/**
+ * Whether the page has answered a step with something new of its own: an alert, a dialog (one with nothing to press in
+ * it only says to wait), a field marked as wrong, a message of the browser's. `before`: what there is already is kept,
+ * to be told from it; in another document, whatever shows is new.
+ */
+export function pageAnswers(L: Lib, a: { before: boolean }): boolean {
+  const w = window as any
+  const now = new Map<unknown, string>()
+  if (w.__faroDialogs?.length) now.set(w, String(w.__faroDialogs.length))
+  for (const el of L.deepAll('[role=alert],[role=dialog],[role=alertdialog],dialog[open],[aria-invalid=true],:user-invalid')) {
+    if (!L.isVisible(el)) continue
+    const alert = el.getAttribute('role') === 'alert'
+    const says = alert ? L.norm((el as HTMLElement).innerText) : 'open'
+    if (says && (alert || L.writable(el) || L.deepAll(L.ACT, 1, el).length)) now.set(el, says)
+  }
+  const was: typeof now | undefined = w.__faroAnswers
+  if (a.before) w.__faroAnswers = now
+  return [...now].some(([x, says]) => was?.get(x) !== says)
 }
 
 /** A text block found by browser_find is given whole up to this many characters; a longer one, this much of it around the match. */
@@ -1652,50 +2070,33 @@ export const FIND_BLOCK = 300
  * blocks come whole (up to FIND_BLOCK characters) with a ref of their own, so the agent can act on what it found
  * without reading the page again. The first match is scrolled into view.
  */
-export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; scroll: boolean; block: number }) {
+export function findText(L: Lib, a: { text: string; prefix: string; base: number; max: number; block: number; records?: boolean }) {
   const w = window as any
   const want = L.norm(a.text).toLowerCase()
   if (!want) return { lines: [], n: 0, total: 0 }
-  let n = Math.max(Number(w.__faroRefN) || 0, a.base)
-  const lines: string[] = []
-  const used = new Set<Element>()
+  const found: { el: Element; line: string }[] = []
   const labels = new Map()
-  const rows = new Map<Element, string>()
   let total = 0
-  let first: Element | null = null
   const q = (t: unknown) => '"' + L.norm(t).slice(0, 90).replace(/"/g, "'") + '"'
-  const refOf = (el: Element) => {
-    const control = L.identity(el, rows, labels)
-    const current = L.tagOf(el, control.fp)
-    if (current) return current
-    const ref = a.prefix + 'e' + ++n
-    // A text search only samples its matches. It cannot prove a control unique.
-    L.remember(el, ref, control, false, false)
-    return ref
-  }
   // Elements first: their name has the text.
-  for (const el of L.deepAll(L.ACT + ',label', 8000)) {
+  for (const el of L.deepAll(L.ACT + ',label')) {
     const stand = el.tagName === 'LABEL' ? L.standIn(el) : null
     if (el.tagName === 'LABEL' && !stand) continue
     if (!stand && !L.isVisible(el)) continue
     const name = L.norm(L.nameOf(el, labels))
     if (!name.toLowerCase().includes(want)) continue
     total++
-    if (lines.length >= a.max) continue
-    used.add(el)
-    first ??= el
-    lines.push('[' + refOf(el) + '] ' + L.roleOf(stand ?? el) + ' ' + q(name))
+    if (found.length < a.max) found.push({ el, line: L.roleOf(stand ?? el) + ' ' + q(name) })
   }
+  const used = found.map((x) => x.el)
   // Then text blocks that are not those elements: the block itself, with a ref.
   const BLOCKS = 'p,li,td,th,h1,h2,h3,h4,h5,h6,dd,dt,label,figcaption,blockquote,div'
-  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
   const seen = new Set<Element>()
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
-    const p = t.parentElement
+  L.eachText((t, p) => {
     // What she typed by hand in a rich text field is hers until she gives the window back: not quoted (outline says it the same way).
-    if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || seen.has(p) || p.closest(L.HERS)) continue
+    if (seen.has(p) || p.closest(L.HERS)) return
     const block = (p.closest(BLOCKS) ?? p) as HTMLElement
-    if (seen.has(block)) continue
+    if (seen.has(block)) return
     // Editors frequently split one paragraph into thousands of inline spans.
     // A miss on its visible text already ruled out that whole block. An empty
     // block falls back to this text node only, so keep checking its siblings.
@@ -1703,26 +2104,26 @@ export function findText(L: Lib, a: { text: string; prefix: string; base: number
     if (body) seen.add(block)
     const text = body || L.norm(t.nodeValue)
     const at = text.toLowerCase().indexOf(want)
-    if (at < 0 || [...used].some((u) => u.contains(block) || block.contains(u))) continue
+    if (at < 0 || used.some((u) => u.contains(block) || block.contains(u))) return
     seen.add(block)
     seen.add(p)
     // The innermost block that says it: the wrapper around that paragraph is not a second place where it is said.
-    if ([...block.querySelectorAll(BLOCKS)].some((inner) => !inner.closest(L.HERS) && L.textOf(inner as HTMLElement).toLowerCase().includes(want))) continue
+    if ([...block.querySelectorAll(BLOCKS)].some((inner) => !inner.closest(L.HERS) && L.textOf(inner as HTMLElement).toLowerCase().includes(want))) return
     const r = block.getBoundingClientRect()
-    if (r.width < 1 || r.height < 1) continue
+    if (r.width < 1 || r.height < 1) return
     total++
-    if (lines.length >= a.max) continue
-    first ??= block
+    if (found.length >= a.max) return
     // The ref is of the smallest element that holds the match; the words are its whole block's.
     const own = L.textOf(p).toLowerCase().includes(want) ? p : block
     // All of it when it fits; else as much as fits, with the match inside.
     const from = text.length <= a.block ? 0 : Math.max(0, Math.min(at - Math.floor((a.block - want.length) / 3), text.length - a.block))
     const near = (from ? '…' : '') + text.slice(from, from + a.block) + (from + a.block < text.length ? '…' : '')
-    lines.push('[' + refOf(own) + '] ' + 'texto: «' + near + '»')
-  }
-  w.__faroRefN = n
-  if (a.scroll && first) (first as HTMLElement).scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
-  return { lines, n, total }
+    found.push({ el: own, line: 'texto: «' + near + '»' })
+  })
+  const known = L.tellApart(found.map((x) => x.el), labels)
+  const refs = L.giveRefs(known, { prefix: a.prefix, base: a.base, whole: false })
+  const records = a.records ? L.recordNames(known) : []
+  return { lines: found.map((x, i) => '[' + refs[i] + '] ' + x.line + (records[i] ? ' · ' + records[i] : '')), n: w.__faroRefN as number, total }
 }
 
 /** Whether the page is still: DOM untouched for a while, and the document parsed. */

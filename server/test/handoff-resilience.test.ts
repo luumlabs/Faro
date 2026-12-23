@@ -13,6 +13,7 @@ import { nativeViewState, touchNativeControl } from '../src/services/native-view
 import {
   listActiveHandoffs,
   sweepStaleHandoffs,
+  UNUSED_NOTE,
   wireHandoffs,
 } from '../src/services/handoff.ts'
 import {
@@ -239,7 +240,7 @@ test('a Mac hold nobody touched is kept while she works at the Mac, and given ba
   assert.match(uiRes.content, /TextEdit/)
 })
 
-test('browser handoff detects stale holds, auto-releases expired holds without false Done resume, and unblocks routines', async (t) => {
+test('browser handoff detects stale holds, auto-releases expired holds saying so without a false Done, and unblocks routines', async (t) => {
   const w = setupWorld(t)
   await w.bridge.call('takeover', { sessionKey: w.routineConv.id })
   w.bridge.handoff(w.routineConv.id, { why: 'Resuelve el captcha', site: 'example.test' })
@@ -254,11 +255,74 @@ test('browser handoff detects stale holds, auto-releases expired holds without f
   assert.equal(w.bridge.control(w.routineConv.id)?.stale, true)
   assert.equal(listActiveHandoffs(w.app).find((h) => h.conversationId === w.routineConv.id)?.stale, true)
 
-  // Past expire threshold -> released (how: 'released', NOT 'done'!) so no false resume occurs
+  // Past expire threshold -> released (how: 'released', NOT 'done'!): the agent goes on knowing that nobody came.
   await sweepStaleHandoffs(w.app, { now: ctrl.lastActivityAt + HANDOFF_EXPIRE_MS + 1000 })
   assert.equal(w.bridge.isHeld(w.routineConv.id), false)
-  assert.equal(w.resumed.length, 0, 'auto-expired browser handoff must release without claiming Done')
+  assert.deepEqual(w.resumed.map((r) => r.slice(0, 4)), [['resume', w.routineConv.id, UNUSED_NOTE, 'browser']])
+  assert.doesNotMatch(UNUSED_NOTE, /Listo, sigue|devolvió|terminó/)
   assert.ok(w.desktop.sent.some((m) => m.op === 'release' && m.params.sessionKey === w.routineConv.id))
+})
+
+/** What the person finds of a window that waited for them: their unread notices and the lines left in that chat. */
+const left = (w: ReturnType<typeof setupWorld>, key: string) => ({
+  notices: w.db.all<{ title: string; body: string; thread: string }>('SELECT title, body, thread FROM notifications WHERE conversation_id = ? AND read = 0', key),
+  lines: w.conversations.messages(key).map((m) => m.content),
+})
+
+test('a «Te toca» nobody came to: one notice in its place and one line in the chat; the agent is woken once, and again only after the person writes', async (t) => {
+  const w = setupWorld(t)
+  const key = w.chatA.id
+  const forget = async () => {
+    await w.bridge.call('takeover', { sessionKey: key })
+    w.bridge.handoff(key, { why: 'Escribe el código', site: 'vecinos.test' })
+    w.app.notifications.send({ agentId: 'agt_1', title: 'Te toca en vecinos.test', body: 'Escribe el código', urgency: 'high', conversationId: key, thread: `browser:${key}` })
+    await sweepStaleHandoffs(w.app, { now: w.bridge.control(key)!.lastActivityAt + HANDOFF_EXPIRE_MS + 1000 })
+  }
+  await forget()
+  const once = left(w, key)
+  assert.equal(once.notices.length, 1, 'the one that says it, and not the one that asked')
+  assert.match(`${once.notices[0]!.title}. ${once.notices[0]!.body}`, /Te esperé en vecinos\.test\. Pasaron 30 minutos .*«sigue»/)
+  assert.notEqual(once.notices[0]!.thread, `browser:${key}`, 'that thread says the person still holds a window')
+  assert.deepEqual(once.lines, [`${once.notices[0]!.title}. ${once.notices[0]!.body}`])
+  assert.equal(w.resumed.length, 1)
+  // Handed over again by the turn that went on, and forgotten again: said, and nobody is woken for ever.
+  await forget()
+  assert.equal(left(w, key).lines.length, 2)
+  assert.equal(w.resumed.length, 1)
+  w.conversations.add(key, { role: 'user', content: 'sigue', source: 'mac' })
+  await forget()
+  assert.equal(w.resumed.length, 2)
+})
+
+test('a window that waited for the person and closed, or that they took and left, is said and continues nothing; one they stopped, or that nothing waited for, says nothing', async (t) => {
+  const w = setupWorld(t)
+  const key = w.chatA.id
+  const control = (holder: string, how?: string, reason = 'handoff') => w.desktop.emit('message', JSON.stringify({ type: 'control', sessionKey: key, holder, controlId: w.desktop.controlId, reason, ...(how ? { how, source: 'destroyed' } : {}) }))
+  const expire = () => sweepStaleHandoffs(w.app, { now: w.bridge.control(key)!.lastActivityAt + HANDOFF_EXPIRE_MS + 1000 })
+  // Taken by the person, and nothing waited for it.
+  control('person', undefined, 'person')
+  await expire()
+  // Handed over, and stopped by the person.
+  control('person')
+  w.bridge.stopHandoff(key)
+  assert.deepEqual(left(w, key), { notices: [], lines: [] })
+  // Taken by the person, and a step of the agent's was turned away: Faro waits for it.
+  w.bridge.holdWaitMs = 5
+  control('person', undefined, 'person')
+  await assert.rejects(w.bridge.call('snapshot', { sessionKey: key }), /sigue con él/)
+  await expire()
+  assert.match(left(w, key).lines[0]!, /Te esperé un rato\. Pasaron 30 minutos/)
+  // Handed over, and the window closed.
+  control('person')
+  control('agent', 'gone')
+  assert.match(left(w, key).lines[1]!, /Se cerró el navegador/)
+  assert.equal(w.resumed.length, 0)
+  // Faro restarted meanwhile: all that is left of it is its notice.
+  w.app.notifications.markRead('all')
+  w.app.notifications.send({ agentId: 'agt_1', title: 'Te toca en vecinos.test', body: 'Escribe el código', urgency: 'high', conversationId: key, thread: `browser:${key}` })
+  w.desktop.emit('message', JSON.stringify({ type: 'controls', sessions: [] }))
+  assert.deepEqual(left(w, key).notices.map((n) => n.title), ['Se cerró el navegador que tenías'])
+  assert.equal(left(w, key).lines.length, 3)
 })
 
 test('unified /api/handoffs routes list active handoffs and allow returning/releasing both surfaces cleanly', async (t) => {

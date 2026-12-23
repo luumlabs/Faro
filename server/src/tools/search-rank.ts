@@ -1,6 +1,6 @@
 import { extractRedditPostId } from '../../../shared/reddit-comment.ts'
+import { SHARED_HOSTING } from '../../../shared/shared-hosting.ts'
 import { reciprocalRankFusion } from '../memory/graph-rank.ts'
-import { SHARED_HOSTING } from '../services/sites.ts'
 import { siteOf } from './provenance.ts'
 import { questionCoverage, plainWords } from './search-passage.ts'
 

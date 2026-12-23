@@ -68,6 +68,9 @@ import { sanitizeInput, type RemoteInput } from './remote-input.ts'
  * {type: 'viewport', sessionKey, width, height} the phone's page size (0 × 0: the window's own size again). The
  * desktop answers taps with {type: 'focus', sessionKey, editable, kind} so the phone can raise its keyboard.
  *
+ * Windows that wait. {type: 'awaiting', sessions} is every conversation with a step waiting for the person's yes, whole each
+ * time it changes and on every connection: the desktop, which keeps few windows, closes theirs last.
+ *
  * Pop-ups. A page's pop-up («Sign in with Google») is a hidden window of the same conversation, and while it is open
  * it is the page every operation, frame and input above is about; nothing here chooses between them. A frame of one
  * carries {popup: {opener: host}} and a frame of a page whose pop-up Faro refused {popup: {refused: true}}
@@ -108,9 +111,11 @@ export interface ControlState {
   resumable: boolean
   /** She was told she still holds it and Faro waits: once per hold. */
   reminded?: true
+  /** It is being taken back because nobody used it for this long (ms). */
+  unusedMs?: number
 }
 
-export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'stale'> & {
+export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'stale' | 'unusedMs'> & {
   idleMs: number
   stale: boolean
 }
@@ -126,8 +131,10 @@ export interface CallOptions {
   unseen?: boolean
 }
 
+/** An operation that ended before anything of it reached the page: nothing was pressed, written or sent. */
+export class Untouched extends Error {}
 /** An agent's operation turned away here because of her hands on the window, in the sentence the agent reads. */
-export class ControlRefusal extends Error {}
+export class ControlRefusal extends Untouched {}
 
 /** An agent's operations on the page: the ones that wait while she holds a window she took (the desktop's op names). */
 const AGENT_OPS = new Set(['open', 'reload', 'snapshot', 'describe', 'focused', 'text', 'click', 'describeAt', 'clickAt', 'wait', 'find', 'hover', 'type', 'select', 'upload', 'fill', 'key', 'scroll', 'back', 'screenshot'])
@@ -174,6 +181,8 @@ export class BrowserBridge {
   private unread = new Set<string>()
   /** How long an agent's operation waits for a window she took (tools/browser.ts HANDOFF_WAIT_MS: the same short wait). */
   holdWaitMs = 75_000
+  /** The conversations with a step that waits for the person's yes (services/handoff.ts wires it). */
+  awaiting: () => string[] = () => []
 
   onConnect(hook: () => void) {
     this.connectHooks.push(hook)
@@ -316,11 +325,15 @@ export class BrowserBridge {
     return result?.ok === true
   }
 
-  /** The handoff ended without human confirmation (Stop, UI release, or expiration): the window returns cleanly. */
-  async release(sessionKey: string) {
+  /**
+   * The handoff ended without human confirmation (Stop, UI release, or expiration): the window returns cleanly. Only
+   * one left `unusedMs` still has something waiting for it (services/handoff.ts).
+   */
+  async release(sessionKey: string, unusedMs?: number) {
     const s = this.held.get(sessionKey)
     if (!s) return
-    s.resumable = false
+    if (unusedMs === undefined) s.resumable = false
+    else s.unusedMs = unusedMs
     if (this.connected) {
       await this.call('release', { sessionKey, controlId: s.controlId }).catch((e) => log.warn('browser release:', e?.message ?? e))
     }
@@ -339,9 +352,8 @@ export class BrowserBridge {
     for (const s of [...this.held.values()]) {
       const idle = handoffIdleMs(s.lastActivityAt, now)
       if (idle >= expireMs) {
-        s.resumable = false
         expired.push(s.sessionKey)
-        await this.release(s.sessionKey)
+        await this.release(s.sessionKey, idle)
       } else if (idle >= staleMs && !s.stale) {
         s.stale = true
         stale.push(s.sessionKey)
@@ -575,6 +587,7 @@ export class BrowserBridge {
 
   attach(socket: WebSocket) {
     this.socket?.close()
+    this.unanswered()
     this.socket = socket
     log.info('browser bridge connected')
     bus.publish({ type: 'browser.status', connected: true })
@@ -644,17 +657,13 @@ export class BrowserBridge {
       if (!p) return
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(msg.error))
+      if (msg.error) p.reject(msg.untouched ? new Untouched(msg.error) : new Error(msg.error))
       else p.resolve(msg.result)
     })
     socket.on('close', () => {
       if (this.socket !== socket) return
       this.socket = undefined
-      for (const [, p] of this.pending) {
-        clearTimeout(p.timer)
-        p.reject(new Error('El navegador interno se desconectó'))
-      }
-      this.pending.clear()
+      this.unanswered()
       // Nobody can give these back now; kept aside in case the desktop says they are still held once it is back.
       for (const [key, s] of this.held) {
         this.orphaned.set(key, { ...s, waiting: false })
@@ -667,7 +676,17 @@ export class BrowserBridge {
     })
     // Only now can the desktop's answers reach a waiting call.
     for (const [sessionKey, drive] of this.watched) this.tellWatch(sessionKey, true, drive)
+    this.tellAwaiting()
     for (const hook of this.connectHooks) hook()
+  }
+
+  /** What was asked of a connection that went away will not be answered on another. */
+  private unanswered() {
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer)
+      p.reject(new Error('El navegador interno se desconectó'))
+    }
+    this.pending.clear()
   }
 
   call<T = any>(op: string, params: Record<string, unknown>, options: number | CallOptions = {}): Promise<T> {
@@ -677,7 +696,7 @@ export class BrowserBridge {
     // the desktop no more. An operation already sent is not recalled.
     if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('Detenido'))
     if (!this.connected) {
-      return Promise.reject(new Error('El navegador interno no está disponible: abre la app Faro en tu Mac.'))
+      return Promise.reject(new Untouched('El navegador interno no está disponible: abre la app Faro en tu Mac.'))
     }
     // The agent's own page operations (never the handoff's quiet readings, which run while she holds the window).
     const key = params.sessionKey
@@ -699,7 +718,7 @@ export class BrowserBridge {
   }
 
   private send<T>(op: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
-    if (!this.connected) return Promise.reject(new Error('El navegador interno se desconectó'))
+    if (!this.connected) return Promise.reject(new Untouched('El navegador interno se desconectó'))
     const requestId = id('brq')
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -726,6 +745,11 @@ export class BrowserBridge {
   private tellWatch(sessionKey: string, on: boolean, drive: boolean, again = false) {
     if (this.connected) this.socket!.send(JSON.stringify({ type: 'watch', sessionKey, on, drive: on && drive, ...(again ? { again: true } : {}) }))
   }
+
+  /** Which windows the desktop closes last: said when a step begins or stops waiting for a yes (app.ts). */
+  tellAwaiting() {
+    if (this.connected) this.socket!.send(JSON.stringify({ type: 'awaiting', sessions: this.awaiting() }))
+  }
 }
 
 function leaseId(value: unknown): string | undefined {
@@ -743,7 +767,7 @@ const FOCUS_KINDS = new Set(['text', 'password', 'otp', 'email', 'tel', 'number'
 const STREAM_STATES = new Set(['opening', 'ready', 'loading', 'withheld', 'unavailable', 'error', 'private'])
 
 function view(s: ControlState, now = Date.now()): ControlView {
-  const { resumable: _r, reminded: _m, stale: _s, ...rest } = s
+  const { resumable: _r, reminded: _m, stale: _s, unusedMs: _u, ...rest } = s
   const idleMs = handoffIdleMs(s.lastActivityAt, now)
   const stale = Boolean(s.stale || isHandoffStale(s.lastActivityAt, now))
   return { ...rest, idleMs, stale }

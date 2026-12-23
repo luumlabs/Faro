@@ -19,21 +19,23 @@ import { fromIncognito } from './incognito.ts'
 import { jarFor } from '../services/profiles.ts'
 import { assertPublicUrl } from './netguard.ts'
 import { detectSecret } from '../memory/memory.ts'
+import { downloadNotes, takeDownloads } from './downloads.ts'
 import { agentWorkDir, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
 import { EFFECT_WEIGHT, effectNote, effectParams, readEffect, readPurpose, withRetryVerification, type Effect } from './effects.ts'
 import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, rememberHandoff, rememberOpened, siteOf, urlOrigin } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { guardBatchStep } from '../agents/step-guards.ts'
+import { changesOutside, declaredEffect, guardBatchStep } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
-import { ControlRefusal } from '../services/bridge.ts'
+import { ControlRefusal, Untouched } from '../services/bridge.ts'
 import { language, say } from '../i18n/index.ts'
 import { awaitAutomaticChallenge, requireVerification, verificationAction, clearVerification, verificationNote, verificationBlocked, beginVerification, finishVerification, observeVerification, requireVerificationHandoff, retryRejectedVerification, verificationRejection, verificationRejectionNote, VerificationRejected } from '../services/browser-verification.ts'
 import { knownChallengeMark } from '../../../shared/verification-providers.ts'
 import { vaultHost } from '../../../shared/vault-hosts.ts'
 import { challengeOutcomeText, type ChallengeLease } from '../../../shared/challenge-session.ts'
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_WORDS } from '../../../shared/upload.ts'
+import type { HandedFile } from '../../../shared/handed-file.ts'
 import { CHAT_MARK, OWNER_MARK, UPLOAD_COPY_KEEP_MS, dropUploadCopies, uploadRoot } from './upload-copies.ts'
 import { closeCodeWait, codesAllowed, keepGivenCode, noteCodeUsed, openCodeWait, takeGivenCode, withoutCodesPut } from '../services/codes.ts'
 import { awaitCode, CODE_FROM, noCodeYet, waitSeconds } from './code-finder.ts'
@@ -202,14 +204,17 @@ const browserOpen = defineTool<{ url: string }>({
     await assertPublicUrl(a.url)
     // Opened before anything untrusted was read, or named by the person: a site she knows (browser_handoff).
     const clean = !ctx.tainted || urlOrigin(ctx, a.url) === 'person'
-    const r = await ctx.app.bridge.call<{ url: string; title: string }>('open', { sessionKey: ctx.conversationId, url: a.url, ...openJar(ctx) }, { signal: ctx.signal })
+    const r = await ctx.app.bridge.call<{ url: string; title: string; downloads?: HandedFile[] }>('open', { sessionKey: ctx.conversationId, url: a.url, ...openJar(ctx) }, { signal: ctx.signal })
     rememberOpened(ctx, a.url, clean)
+    if (r.downloads) return { content: `Esa dirección es un archivo, no una página.${pageNotes({ downloads: await takeDownloads(ctx, r.downloads) })}`, effect: 'none', tainted: true }
     const loading = (r as { loading?: boolean })?.loading ? ' (todavía carga algo, pero ya se puede leer)' : ''
     // The first reading comes with it: one step instead of open → read. A page that opened on an automatic challenge
     // («Just a moment…», nothing to press) is given the moment it takes to pass by itself before it is called blocked.
-    const read = await readPage(ctx, { full: true })
-    const snap = read && (await awaitAutomaticChallenge(ctx, read, () => readPage(ctx, { full: true })))
-    if (!snap) return { content: `${page(r)}${loading}`, tainted: true }
+    let why = ''
+    const failed = (reason: string) => (why = reason)
+    const read = await readPage(ctx, { full: true, failed })
+    const snap = read && (await awaitAutomaticChallenge(ctx, read, () => readPage(ctx, { full: true, failed })))
+    if (!snap) return { content: `${page(r)}${loading}\n\nLa página se abrió, pero no pude leerla${why}. Vuelve a leerla.`, tainted: true }
     const verification = verificationNote(ctx, snap)
     const observed = !verification.outcome && !snap.loading && !loadFailed(snap) && !vaultHost(snap.url)
     return { content: `${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId).replace(/^[^\n]*/, (first) => `${first}${loading}`)}`, outcome: verification.outcome, effect: 'none', next: verification.next, tainted: true, ...(observed ? { progressObserved: 'open-page' as const } : {}), ...(verification.endTurn ? { endTurn: true } : {}) }
@@ -222,10 +227,16 @@ export interface Snapshot {
   title: string
   text?: string
   elements?: string
+  /** Which record each of these controls is in, by reference, where others read the same (twelve «Borrar» in a table): never the control's own words. */
+  records?: Record<string, string>
   diff?: string
   unchanged?: boolean
+  /** With `diff`: only the elements were compared (there may be no change in them); the text is given again whole. */
+  textWhole?: boolean
   /** The text is the part around the view (the page is longer). */
   textWindow?: boolean
+  /** How many links and buttons are told by their name alone: the page before it on the same site had them too (its menu, its footer). */
+  brief?: number
   /** Elements left out because they did not fit, above and below the view. */
   omitted?: { up: number; down: number }
   /** Where the view is on a page taller than the window. */
@@ -234,6 +245,8 @@ export interface Snapshot {
   loading?: boolean
   /** What the page said in a dialog since the last reading (answered by the desktop: desktop/src/agent-browser.ts). */
   dialogs?: { kind: string; text: string }[]
+  /** Files the page handed over since the last reading. */
+  downloads?: HandedFile[]
   /** The window had been closed (for being idle, or by its own page) and was opened again on this page. */
   reopened?: string
   /** With `reopened`: the window had been closed by its own page, not for being idle. */
@@ -253,10 +266,11 @@ export interface Snapshot {
 }
 
 /**
- * What happened to the page besides its content: dialogs it showed, a window opened again, a pop-up that came in front
- * or went. Untrusted page words; a pop-up's opener is a host as the browser says it, never the page's own account.
+ * What happened to the page besides its content: dialogs it showed, files it handed over, a window opened again, a
+ * pop-up that came in front or went. Untrusted page words; a pop-up's opener is a host as the browser says it, never
+ * the page's own account.
  */
-function pageNotes(r: Pick<Snapshot, 'dialogs' | 'reopened' | 'closedByPage' | 'popup' | 'popupClosed' | 'popupRefused'>): string {
+function pageNotes(r: Pick<Snapshot, 'dialogs' | 'downloads' | 'reopened' | 'closedByPage' | 'popup' | 'popupClosed' | 'popupRefused'>): string {
   const out: string[] = []
   if (r.popup) {
     const host = typeof r.popup.opener === 'string' && /^[a-z0-9.-]{1,253}$/i.test(r.popup.opener) ? r.popup.opener : ''
@@ -274,6 +288,7 @@ function pageNotes(r: Pick<Snapshot, 'dialogs' | 'reopened' | 'closedByPage' | '
     else if (d.kind === 'prompt') out.push(`La página pidió un dato («${t}») y no lo di; si hace falta, escríbelo en un campo de la página.`)
     else out.push(`La página dijo: «${t}».`)
   }
+  out.push(...downloadNotes(r.downloads ?? []))
   return out.length ? `\n${out.join('\n')}` : ''
 }
 
@@ -661,6 +676,9 @@ function readable(raw: Snapshot, conversationId?: string): Snapshot {
   return { ...raw, text, elements: hide(raw.elements), diff: hide(raw.diff), title: hide(raw.title ?? ''), dialogs: raw.dialogs?.map((d) => ({ ...d, text: hide(String(d.text ?? '')) })) }
 }
 
+/** The elements of a reading, or what changed in them, with the record of each control that has one. */
+const withRecords = (lines = '', records: Snapshot['records'] = {}) => lines.replace(/^(?:[+~] )?\s*\[(\S+)\] .*$/gm, (line, ref) => (Object.hasOwn(records, ref) ? `${line} · ${records[ref]}` : line))
+
 /** The page as the model reads it: changes since the last read when there are few, else the whole outline. */
 export function snapshotText(raw: Snapshot, fullText = false, conversationId?: string): string {
   // Her mail as a web page: a code it shows is hers, and with no sender a page could be told by, nobody's to ask for.
@@ -673,23 +691,28 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
   }
   // Nothing to read on the browser's error page, and nothing is on its way: said as what it is, every time.
   if (loadFailed(r)) return `${page(r)}${pageNotes(r)}\n\n${LOAD_FAILED}`
-  if (r.unchanged) return `${page(r)}${pageNotes(r)}\n\nSin cambios desde la última lectura.`
-  if (r.diff) return `${page(r)}${pageNotes(r)}\n\n## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(r.diff, 9000)}`
-  const notes: string[] = []
+  const notes = r.scroll ? [position(r.scroll)] : []
+  const told = (...parts: string[]) => `${page(r)}${pageNotes(r)}${notes.length ? `\n${notes.join(' ')}` : ''}\n\n${parts.join('\n\n')}`
+  if (r.unchanged) return told('Sin cambios desde la última lectura.')
+  const changes = r.diff ? `## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(withRecords(r.diff, r.records), 9000)}` : ''
+  if (changes && !r.textWhole) return told(changes)
   if (r.loading) notes.push('La página aún no muestra nada (está cargando). Espera un momento y vuelve a leerla; si sigue vacía, haz browser_screenshot.')
-  if (r.scroll) notes.push(position(r.scroll))
   if (r.textWindow) notes.push('El texto es el de la zona visible; full_text: true da todo el de la página.')
+  if (r.brief && !r.textWhole) notes.push(`${r.brief} enlaces y botones que ya estaban en la página anterior van solo con su nombre; full: true los da enteros.`)
+  const text = `## Texto\n${truncate(r.text ?? '', fullText ? 20_000 : 6000)}`
+  if (r.textWhole) return told(text, changes || '## Elementos\nLos mismos que en la última lectura.')
   const om = r.omitted
   const more = om && (om.up || om.down) ? `\n… y ${[om.up ? `${om.up} más arriba` : '', om.down ? `${om.down} más abajo` : ''].filter(Boolean).join(' y ')} (fuera de la vista: desplázate con browser_scroll y vuelve a leer para verlos)` : ''
-  return `${page(r)}${pageNotes(r)}${notes.length ? `\n${notes.join(' ')}` : ''}\n\n## Texto\n${truncate(r.text ?? '', fullText ? 20_000 : 6000)}\n\n## Elementos\n${truncate(r.elements ?? '', 12_000)}${more}`
+  return told(text, `## Elementos\n${truncate(withRecords(r.elements, r.records), 12_000)}${more}`)
 }
 
 /**
  * How the desktop ends a refusal that sends the agent to read the page again (desktop/src/agent-browser.ts): a
  * reference that names nothing now, an element the page does not let be pressed yet, a frame or a file field that
- * went away. Not the ones with no page to read (closed, or in her hands).
+ * went away. Some are said in the app's language (desktop/src/i18n). Not the ones with no page to read (closed, or in
+ * the person's hands).
  */
-const READ_AGAIN = / Léela otra vez con browser_snapshot(?: y usa las referencias nuevas)?\.|; vuelve a leer la página/
+const READ_AGAIN = / (?:Léela otra vez con|Read the page again with) browser_snapshot(?: y usa las referencias nuevas)?\.|; vuelve a leer la página/
 const NO_PAGE = /No hay una página abierta|tiene el control de este navegador/
 
 /**
@@ -708,13 +731,22 @@ export async function withPageNow(ctx: ToolContext, said: string): Promise<strin
   return `${refusal}\n\nEsta es la página ahora, con sus referencias nuevas:\n\n${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}`
 }
 
+/** A reading as the desktop gives it, with the files the page handed over taken to the work folder. */
+async function snapshot(ctx: ToolContext, params: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+  const snap = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, ...params, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal })
+  if (snap?.downloads) snap.downloads = await takeDownloads(ctx, snap.downloads)
+  return snap
+}
+
 /**
  * The page now, as the desktop reads it after an action (a diff on the same page, all of it on a new one). A reading
- * that fails is an unknown result; one turned away because she took the window ends the step saying so, at once.
+ * that fails is an unknown result (`failed`: why); one turned away because the person took the window ends the step
+ * saying so, at once.
  */
-async function readPage(ctx: ToolContext, opts: { full?: boolean } = {}): Promise<Snapshot | undefined> {
-  const snap = await ctx.app.bridge.call<Snapshot>('snapshot', { sessionKey: ctx.conversationId, ...(opts.full ? { full: true } : {}), ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal }).catch((e) => {
+async function readPage(ctx: ToolContext, opts: { full?: boolean; failed?: (why: string) => void } = {}): Promise<Snapshot | undefined> {
+  const snap: Snapshot | undefined = await snapshot(ctx, opts.full ? { full: true } : {}, ctx.signal).catch((e) => {
     if (e instanceof ControlRefusal) throw e
+    opts.failed?.(` (${String(e?.message ?? e).replace(/\.$/, '')})`)
     return undefined
   })
   if (!snap?.url) return undefined
@@ -770,11 +802,28 @@ interface Stepped extends ViewReceipt {
   clipboardChanged?: boolean
   /** Typed a key at a time, and the field did not show the text as expected afterwards: not written again. */
   unconfirmed?: boolean
-  /** With `unconfirmed`: what the field holds instead (none on a password manager's page). */
+  /** With `unconfirmed`: what the field holds instead (none on a password manager's page), and how much when that is only its start. */
   holds?: string
+  kept?: number
+  of?: number
+  /** The other field the focus was in by then. */
+  focus?: string
   /** What the page marks on the element it acted on all the same: aria-disabled, or a read-only field. */
   marked?: 'disabled' | 'readonly'
+  /** What became of the text the step was to bring (`expect`), and how long it was waited for, in ms. */
+  expected?: { text: string; came: 'shown' | 'before' | 'answered' | 'no'; waited: number }
 }
+
+const EXPECT = { expect: str('Texto que debe salir después, p. ej. «Pedido confirmado»: lo espera y dice si salió') }
+const elapsed = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`
+/** What became of the text a step was to bring. One that was there before it proves nothing. */
+const expectedNote = ({ text, came, waited }: NonNullable<Stepped['expected']>) =>
+  ({
+    shown: `Apareció «${text}» (${elapsed(waited)}).`,
+    before: `«${text}» ya estaba en la página antes de este paso.`,
+    answered: `«${text}» no apareció: la página respondió otra cosa (${elapsed(waited)}).`,
+    no: `«${text}» no apareció en ${elapsed(waited)}.`,
+  })[came]
 
 /** What the page marks on the element the step acted on all the same: the step was done, the page may not take it. */
 const markedNote = (r: Pick<Stepped, 'marked'> | undefined, step: 'click' | 'type') => {
@@ -799,21 +848,25 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
  */
 async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
-  const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx)
+  if (r?.expected) prefix += `${expectedNote(r.expected)}\n\n`
+  viewObserved ||= r?.expected?.came === 'shown'
+  let why = ''
+  const failed = (reason: string) => (why = reason)
+  const observed: Snapshot | undefined = r?.challenge ? r : await readPage(ctx, { failed })
   // A redirect after a click can be the same passive check as the first navigation.
   // Wait on the existing page only. Never repeat the submitted action to get past it.
-  const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true }))
+  const snap = observed && await awaitAutomaticChallenge(ctx, observed, () => readPage({ ...ctx, browserNoReopen: true }, { full: true, failed }))
   const stale = r?.documentChanged || (viewObserved && (!snap || !sameObservedView(r, snap)))
   if (stale) prefix = ''
   // `effect` says what was reached, never success (docs/proactividad-v3.md §2): unknown = it may have been sent and
   // could not be checked, so the next step is to observe the state before repeating a write.
-  if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+  if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado${why}. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   const verification = verificationNote(ctx, snap)
   if (verification.note) return { content: `${prefix}${verification.note}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, outcome: verification.outcome, effect: verification.outcome === 'blocked' ? 'none' : 'unknown', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   if (stale) return { content: `${say('browserTools.observationPageChanged')}\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   if (snap.loading) return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}${loadFailed(snap) ? '' : '\n\nLa página todavía carga. Espera o consulta el estado antes de repetir una escritura.'}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   // A measured viewport change or a text match can leave the accessibility outline identical.
-  if (snap.unchanged && !snap.dialogs?.length && !viewObserved)
+  if (snap.unchanged && !snap.dialogs?.length && !snap.downloads?.length && !viewObserved)
     return { content: `${prefix}${page(snap)}${pageNotes(snap)}${suffix}\n\nLa página no cambió ${what}. Esto no confirma que la acción fallara ni que terminara. Espera o consulta el estado; antes de repetir una escritura, usar otra tecla o cambiar de vía, comprueba si ya se realizó.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, effect: 'observed', next: 'none', tainted: true }
 }
@@ -830,7 +883,7 @@ const browserSnapshot = defineTool<{ full_text?: boolean; full?: boolean; screen
   parameters: obj({ full_text: bool('Todo el texto de la página (por defecto se resume)'), full: bool('La lectura completa aunque haya pocos cambios'), screenshot: bool('Adjuntar una captura (si el diseño importa)') }),
   describe: () => ({ tool: 'browser_snapshot', category: 'browser', tier: 0, title: say('browserTools.leerLaPagina'), details: {} }),
   async run(a, ctx) {
-    const s = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, fullText: !!a.full_text, full: !!a.full || !!a.full_text, screenshot: !!a.screenshot, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal })
+    const s = await snapshot(ctx, { fullText: !!a.full_text, full: !!a.full || !!a.full_text, whole: !!a.full, screenshot: !!a.screenshot }, ctx.signal)
     s.captioned = await captioned(ctx, s.url, s.elements)
     // The desktop takes no picture of a password manager; were one to come, it stops here. By where the picture says
     // it was taken, too: the page may have moved between the reading and the picture.
@@ -1161,11 +1214,29 @@ async function keyVerification(ctx: ToolContext, key: string, consume = false) {
 }
 
 /**
- * Single use: a pay step that relied on an authorization (a click, Enter in a field, a key) spends it, so a second
- * «pagar» needs a new one (asked, or within her limits). Counted in her budgets from now on.
+ * What presses, writes or sends in the page goes through here. From then on its work may be done, whatever comes back
+ * (a timeout, a window that closed), unless the desktop gave up before touching the page (ToolContext.step).
  */
-async function spendAuthorization(ctx: ToolContext, domain: string | undefined) {
-  if (ctx.action?.category !== 'payments' || ctx.action.tier >= 2) return
+async function act<T = Stepped>(ctx: ToolContext, op: 'click' | 'clickAt' | 'type' | 'key' | 'select' | 'upload' | 'fill', params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  ctx.signal?.throwIfAborted()
+  const step = (ctx.step ??= {})
+  const before = step.reached
+  step.reached = true
+  try {
+    return await ctx.app.bridge.call<T>(op, { sessionKey: ctx.conversationId, ...params }, { signal: ctx.signal, timeoutMs })
+  } catch (e) {
+    if (e instanceof Untouched) step.reached = before
+    throw e
+  }
+}
+
+/**
+ * Single use: a pay step that relied on an authorization (a click, Enter in a field, a key) spends it, so a second
+ * «pagar» needs a new one (asked, or within her limits). Counted in her budgets from now on. Where nothing was pressed
+ * after all, it is still good.
+ */
+async function paying<T>(ctx: ToolContext, domain: string | undefined, press: () => Promise<T>): Promise<T> {
+  if (ctx.action?.category !== 'payments' || ctx.action.tier >= 2) return press()
   const initial = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (!initial || initial.id !== ctx.action.paymentAuthorization) throw new ToolError('El permiso de ese pago ya no está vigente. No se envió el pago.')
   await assertTotalShown(ctx, initial, domain)
@@ -1173,12 +1244,22 @@ async function spendAuthorization(ctx: ToolContext, domain: string | undefined) 
   if (ctx.signal.aborted || !auth || auth.id !== initial.id) throw new ToolError('El permiso del pago cambió. No se envió el pago.')
   // Consume BEFORE dispatch: a timeout/disconnect may mean the charge succeeded. Never replay that lease.
   ctx.app.vault.mark(auth.id, 'submitted')
-  // What was paid and where rides with the row, so «He hecho» says it in whatever language she reads (services/today.ts).
-  const paid = { ledgerId: auth.id, status: 'submitted', amountCents: auth.amountCents, currency: auth.currency, merchant: auth.merchant, domain: auth.domain, conversationId: ctx.conversationId }
-  ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.pagoTofixedCurrencyEn', { toFixed: (auth.amountCents / 100).toFixed(2), currency: auth.currency, merchant: auth.merchant }), paid)
+  const untouched = () => ctx.step?.reached === false
+  try {
+    return await press()
+  } catch (e: any) {
+    throw untouched() && !ctx.signal.aborted ? new ToolError(`${e?.message ?? e} No se pagó nada: la autorización de este pago sigue valiendo.`) : e
+  } finally {
+    if (untouched()) ctx.app.vault.mark(auth.id, auth.status)
+    else {
+      // What was paid and where rides with the row, so «He hecho» says it in whatever language she reads (services/today.ts).
+      const paid = { ledgerId: auth.id, status: 'submitted', amountCents: auth.amountCents, currency: auth.currency, merchant: auth.merchant, domain: auth.domain, conversationId: ctx.conversationId }
+      ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.pagoTofixedCurrencyEn', { toFixed: (auth.amountCents / 100).toFixed(2), currency: auth.currency, merchant: auth.merchant }), paid)
+    }
+  }
 }
 
-const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: Effect; para_que: string; double?: boolean; button?: 'left' | 'right' }>({
+const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: Effect; para_que: string; expect?: string; double?: boolean; button?: 'left' | 'right' }>({
   name: 'browser_click',
   group: 'browser',
   description:
@@ -1189,6 +1270,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       x: num('Sin ref: píxeles desde la izquierda de la última captura'),
       y: num('Sin ref: píxeles desde arriba'),
       ...effectParams(),
+      ...EXPECT,
       double: bool('Doble clic'),
       button: str('Botón', { enum: ['left', 'right'] }),
     },
@@ -1206,19 +1288,17 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
       if (ctx.action?.domain && here !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a mirarla')
       const described = await ctx.app.bridge.call<Described>('describeAt', { sessionKey: ctx.conversationId, ...at }, { signal: ctx.signal })
       const verificationDocumentId = await requireVerification(ctx, described, true)
-      await spendAuthorization(ctx, here)
       clickedOn(ctx, url)
-      const r = await ctx.app.bridge.call<{ url: string; title: string; under?: string }>('clickAt', { sessionKey: ctx.conversationId, ...at, count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
+      const r = await paying(ctx, here, () => act<{ url: string; title: string; under?: string }>(ctx, 'clickAt', { ...at, count, button, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
       return afterAction(ctx, r, 'tras el clic', { suffix: underNote(ctx, r) })
     }
     const before = await describeRef(ctx, a.ref)
     const domain = domainOf(before.url)
     if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
-    if (before.file) return { content: `Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.` }
+    if (before.file) throw new ToolError(`Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.`)
     const verificationDocumentId = await requireVerification(ctx, before, true)
-    await spendAuthorization(ctx, domain)
     clickedOn(ctx, before.url)
-    const r = await ctx.app.bridge.call<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>('click', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), count, button, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
+    const r = await paying(ctx, domain, () => act<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(a.ref), count, button, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, 'tras el clic', { suffix: scriptedNote(r) + markedNote(r, 'click') })
   },
 })
@@ -1229,7 +1309,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
  * Whose it is is looked at again here (secretSource): a step approved a while ago, a code that expired meanwhile.
  * `channel`: it was a code read in her Mensajes or her mail.
  */
-async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: string, submit: boolean, effect: unknown): Promise<{ at: { url: string; title: string }; channel: boolean }> {
+async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: string, submit: boolean, effect: unknown, expect?: string): Promise<{ at: { url: string; title: string }; channel: boolean }> {
   const channel = secretSource(ctx, d, text) === 'channel'
   const url = await secureUrl(ctx)
   const domain = domainOf(url)
@@ -1237,11 +1317,11 @@ async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: st
   if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; no escribo la contraseña aquí')
   // The site the code is written on (the desktop checks it is still this one) is the one judged, whatever page the field was read on.
   if (channel) await assertCodePlace(ctx, url, text, effect)
-  await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: text, expectedDomain: domain, kind: 'login' }, { signal: ctx.signal })
+  await act(ctx, 'fill', { ref: checkRef(ref), value: text, expectedDomain: domain, kind: 'login' })
   // Written and not sent: what sends it next is looked at as this step was (assertCodeSend).
   if (channel && !submit) noteCodeWritten(ctx.conversationId, domain)
   const at = submit
-    ? await ctx.app.bridge.call<{ url: string; title: string }>('key', { sessionKey: ctx.conversationId, key: 'Enter' }, { signal: ctx.signal })
+    ? await act<{ url: string; title: string }>(ctx, 'key', { key: 'Enter', expect })
     : await ctx.app.bridge.call<{ url: string; title: string }>('location', { sessionKey: ctx.conversationId })
   return { at, channel }
 }
@@ -1250,7 +1330,7 @@ async function typeSecret(ctx: ToolContext, d: Described, ref: unknown, text: st
  * Types into a field that is not a secret's, and keeps what was typed as part of the run on that page: checked
  * again here, with what the run is by now (a step approved a while ago, a batch's earlier steps already typed).
  */
-async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: string; submit: boolean; append: boolean; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
+async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: string; submit: boolean; append: boolean; expect?: string; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
   const place = typingPlace(d.url)
   assertNotMasked(ctx, asTyped(p.text), 'browser', typedSoFar(ctx.conversationId, place, typedAt(p.append)))
   // Typed a key at a time (desktop agent-browser typeKeys): a long text takes its time, and a stop stops it there.
@@ -1258,13 +1338,13 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
   // Stopped already (a step's last round trip ended just as she pressed Stop): an abort listener added now never fires.
   ctx.signal?.throwIfAborted()
   ctx.signal?.addEventListener('abort', stop, { once: true })
-  const r = await ctx.app.bridge.call<Stepped>('type', { sessionKey: ctx.conversationId, ...p }, { signal: ctx.signal, timeoutMs: 45_000 + Array.from(p.text).length * 40 }).finally(() => ctx.signal?.removeEventListener('abort', stop))
+  const r = await act(ctx, 'type', p, 45_000 + Array.from(p.text).length * 40).finally(() => ctx.signal?.removeEventListener('abort', stop))
   noteTyped(ctx.conversationId, place, typedAt(p.append) + asTyped(p.text))
   // Typed, and the field does not show it as expected (a chat may have taken part of it, a field may have read an
   // amount or a date its own way): not written again, so it never goes twice; the steps after it wait for a new
   // reading. What the field holds is said as the page shows it (never a password manager's, nor a code Faro put).
   if (r?.unconfirmed) {
-    const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo muestra ahora: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}».` : ''
+    const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo ${r.kept ? `guarda ${r.kept} de ${r.of} caracteres` : 'muestra ahora'}: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}${r.kept ? '…' : ''}».${r.focus ? ` El foco pasó a otro campo (${r.focus}): el resto pudo ir ahí.` : ''}` : ''
     throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds} No lo volví a escribir para no duplicarlo: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
   }
   return r
@@ -1274,50 +1354,49 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
  * A key goes to the page, with the characters it types kept as part of the run there (typeText). Tab only moves the
  * focus: whatever is being typed, its cursor is no longer known (keyText), with no question to the page for it.
  */
-async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
+async function pressKey(ctx: ToolContext, p: { key: string; repeat?: number; expect?: string; expectedDocumentId?: string; expectedDomain?: string }): Promise<Stepped> {
   const typed = keyText(p.key, p.repeat)
   if (typed === CURSOR.lost) cursorLost(ctx.conversationId)
   const place = typed && typed !== CURSOR.lost ? typingPlace(await currentUrl(ctx).catch(() => undefined)) : undefined
   if (place !== undefined) assertNotMasked(ctx, typed, 'browser', typedSoFar(ctx.conversationId, place))
-  const r = await ctx.app.bridge.call<Stepped>('key', { sessionKey: ctx.conversationId, ...p }, { signal: ctx.signal })
+  const r = await act(ctx, 'key', p)
   if (place !== undefined) noteTyped(ctx.conversationId, place, typed)
   return r
 }
 
-const browserType = defineTool<{ ref: string; text: string; submit?: boolean; append?: boolean; efecto?: Effect; para_que?: string }>({
+const browserType = defineTool<{ ref: string; text: string; submit?: boolean; append?: boolean; efecto?: Effect; para_que?: string; expect?: string }>({
   name: 'browser_type',
   group: 'browser',
   description:
     'Escribe en un campo [eN] (reemplaza su contenido, salvo append). Con submit di qué hace Enter ahí (efecto) y para qué. Usuario y contraseña: browser_fill_login; tarjetas: browser_fill_card. Nunca pidas contraseñas ni códigos por chat.',
-  parameters: obj({ ref: str('Referencia del campo'), text: str('Texto a escribir'), submit: bool('Pulsar Enter después'), append: bool('Añadir al final en vez de reemplazar'), ...effectParams() }, ['ref', 'text']),
+  parameters: obj({ ref: str('Referencia del campo'), text: str('Texto a escribir'), submit: bool('Pulsar Enter después'), append: bool('Añadir al final en vez de reemplazar'), ...effectParams(), ...EXPECT }, ['ref', 'text']),
   describe: (a, ctx) => typeAction(ctx, a.ref, a.text, !!a.submit, a.efecto, a.para_que, 'browser_type', typedAt(a.append)),
   async run(a, ctx) {
     const d = await describeRef(ctx, a.ref)
     const verificationDocumentId = await requireVerification(ctx, d, true)
     if (d.sensitive || channelText(ctx, a.text)) {
-      const wrote = await typeSecret(ctx, d, a.ref, a.text, !!a.submit, a.efecto)
+      const wrote = await typeSecret(ctx, d, a.ref, a.text, !!a.submit, a.efecto, a.expect)
       return afterAction(ctx, wrote.at, a.submit ? 'al pulsar Enter' : 'al escribir', { prefix: `${wrote.channel ? 'Escribí el código en su campo' : 'Escribí en el campo la contraseña que te dio tu persona'} (no se lee de vuelta).\n` })
     }
     // Enter that pays (declared «pagar») spends the authorization like the pay button would.
-    if (a.submit) await spendAuthorization(ctx, domainOf(d.url))
-    const r = await typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const write = () => typeText(ctx, d, { ref: checkRef(a.ref), text: a.text, submit: !!a.submit, append: !!a.append, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const r = await (a.submit ? paying(ctx, domainOf(d.url), write) : write())
     return afterAction(ctx, r, a.submit ? 'al pulsar Enter' : 'al escribir', { suffix: markedNote(r, 'type') })
   },
 })
 
-const browserKey = defineTool<{ key: string; repeat?: number; efecto?: Effect; para_que?: string }>({
+const browserKey = defineTool<{ key: string; repeat?: number; efecto?: Effect; para_que?: string; expect?: string }>({
   name: 'browser_key',
   group: 'browser',
   description:
     'Pulsa una tecla o combinación en la página: Tab, Escape, PageDown, Enter, "Control+A", "Meta+Enter"… Con Enter, Espacio o un atajo di efecto y para_que; para moverte no hace falta.',
-  parameters: obj({ key: str('Tecla o combinación'), repeat: num('Veces (por defecto 1)'), ...effectParams() }, ['key']),
+  parameters: obj({ key: str('Tecla o combinación'), repeat: num('Veces (por defecto 1)'), ...effectParams(), ...EXPECT }, ['key']),
   describe: (a, ctx) => keyAction(ctx, a.key, a.efecto, a.para_que, 'browser_key', keyText(a.key, a.repeat)),
   async run(a, ctx) {
     if (ctx.action?.category === 'payments' && a.repeat !== undefined && a.repeat !== 1) throw new ToolError('Un pago se envía una sola vez, sin repetir teclas.')
     if (ctx.action?.category === 'payments' && domainOf(await secureUrl(ctx)) !== ctx.action.domain) throw new ToolError('La página cambió antes de enviar la tecla de pago.')
     const verificationDocumentId = await keyVerification(ctx, a.key, true)
-    await spendAuthorization(ctx, ctx.action?.domain)
-    const r = await pressKey(ctx, { key: a.key, repeat: a.repeat, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain })
+    const r = await paying(ctx, ctx.action?.domain, () => pressKey(ctx, { key: a.key, repeat: a.repeat, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
     return afterAction(ctx, r, `tras pulsar ${String(a.key).slice(0, 30)}`)
   },
 })
@@ -1337,6 +1416,9 @@ const browserScroll = defineTool<{ direction: 'up' | 'down' | 'left' | 'right'; 
   },
 })
 
+/** The option that was picked, as the page writes it: what was asked for may be only part of it. */
+const chosenNote = (ctx: ToolContext, r: { url: string; selected?: string }) => (r?.selected ? ` «${hideVaultSecrets(r.url, r.selected, ctx.conversationId)}»` : '')
+
 const browserSelect = defineTool<{ ref: string; option: string }>({
   name: 'browser_select',
   group: 'browser',
@@ -1351,8 +1433,8 @@ const browserSelect = defineTool<{ ref: string; option: string }>({
   async run(a, ctx) {
     const d = await describeRef(ctx, a.ref)
     const expectedDocumentId = await requireVerification(ctx, d, true)
-    const r = await ctx.app.bridge.call<any>('select', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain }, { signal: ctx.signal })
-    return afterAction(ctx, r, 'al elegirlo', { prefix: `Elegido «${hideVaultSecrets(r.url, String(r.selected ?? ''), ctx.conversationId)}». ` })
+    const r = await act<Stepped & { selected?: string }>(ctx, 'select', { ref: checkRef(a.ref), option: a.option, expectedDocumentId, expectedDomain: ctx.action?.domain })
+    return afterAction(ctx, r, 'al elegirlo', { prefix: `Elegido${chosenNote(ctx, r)}. ` })
   },
 })
 
@@ -1567,14 +1649,16 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
     let r: any
     try {
       if (ctx.action?.domain && domainOf(await currentUrl(ctx)) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
-      if (!d.file) await spendAuthorization(ctx, domainOf(d.url))
-      checkWork()
-      r = await ctx.app.bridge.call('upload', { sessionKey: ctx.conversationId, ref: checkRef(a.ref), files: sealed.paths, allowClick: !d.file && ctx.action?.browserUploadClick === true, expectedDocumentId, expectedDomain: ctx.action?.domain ?? domainOf(d.url) }, { signal: ctx.signal })
+      const send = () => {
+        checkWork()
+        return act<any>(ctx, 'upload', { ref: checkRef(a.ref), files: sealed.paths, allowClick: !d.file && ctx.action?.browserUploadClick === true, expectedDocumentId, expectedDomain: ctx.action?.domain ?? domainOf(d.url) })
+      }
+      r = await (d.file ? send() : paying(ctx, domainOf(d.url), send))
     } catch (e) {
       sealed.drop()
       throw e
     }
-    return { content: `Subido${paths.length > 1 ? 's' : ''}: ${paths.map((p) => basename(p)).join(', ')}. ${page(r)}`, tainted: true }
+    return afterAction(ctx, r, 'tras subirlo', { prefix: `Subido${paths.length > 1 ? 's' : ''}: ${paths.map((p) => basename(p)).join(', ')}.\n\n` })
   },
 })
 
@@ -1701,6 +1785,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
       // Stop ends the batch: the body of a tool goes on after its run was cut, and the steps left must not be sent.
       ctx.signal?.throwIfAborted()
       let note = ''
+      const reached = ctx.step?.reached
       try {
         const target = ['click', 'type', 'select'].includes(s.action)
           ? (s.action === 'click' && atPoint(s) ? await ctx.app.bridge.call<Described>('describeAt', { sessionKey: key, ...checkPoint(s.x, s.y) }, { signal: ctx.signal }) : await describeRef(ctx, s.ref)) : undefined
@@ -1715,7 +1800,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
           const here = domainOf(url)
           if (ctx.action?.domain && here !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a mirarla')
           clickedOn(ctx, url)
-          const r = await ctx.app.bridge.call<{ url: string; under?: string; copyUndone?: boolean }>('clickAt', { sessionKey: key, ...at, count: 1, button: 'left', ...expected }, { signal: ctx.signal })
+          const r = await act<{ url: string; under?: string; copyUndone?: boolean }>(ctx, 'clickAt', { ...at, count: 1, button: 'left', ...expected })
           copied ||= copyNote(r)
           const under = underWords(ctx, r, 60)
           note = ` en ${at.x}, ${at.y}${under ? ` (había: ${under})` : ''}`
@@ -1723,7 +1808,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
           const d = await describeRef(ctx, s.ref)
           if (ctx.action?.domain && domainOf(d.url) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
           clickedOn(ctx, d.url)
-          const r = await ctx.app.bridge.call<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>('click', { sessionKey: key, ref: checkRef(s.ref), ...expected }, { signal: ctx.signal })
+          const r = await act<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(s.ref), ...expected })
           copied ||= copyNote(r)
           if (r?.trusted === false) note = ' (por script: puede que la página lo ignore)'
           if (r?.marked === 'disabled') note += ' (la página lo marca como desactivado: se pulsó igualmente)'
@@ -1736,7 +1821,10 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
             if (r?.marked) note = ` (la página marca el campo como ${r.marked === 'disabled' ? 'desactivado' : 'de solo lectura'}: se escribió igualmente)`
           }
         } else if (s.action === 'key') copied ||= copyNote(await pressKey(ctx, { key: String(s.key ?? ''), ...expected }))
-        else if (s.action === 'select') await ctx.app.bridge.call('select', { sessionKey: key, ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected }, { signal: ctx.signal })
+        else if (s.action === 'select') {
+          const r = await act<Stepped & { selected?: string }>(ctx, 'select', { ref: checkRef(s.ref), option: String(s.option ?? ''), ...expected })
+          note = chosenNote(ctx, r)
+        }
         else if (s.action === 'scroll') {
           const result = await ctx.app.bridge.call<Stepped & { moved?: boolean }>('scroll', { sessionKey: key, direction: s.direction ?? 'down', ref: s.ref ? checkRef(s.ref) : undefined, pages: s.pages }, { signal: ctx.signal })
           if (result?.moved === true) measuredScrolls.push(result)
@@ -1749,11 +1837,15 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
       } catch (e: any) {
         if (e instanceof VerificationRejected) throw new VerificationRejected(`${e.message}${done.length ? `\nInputs anteriores: ${done.join(', ')}` : ''}`)
         throw new ToolError(`Paso ${i + 1} (${s.action}): ${e?.message ?? e}${done.length ? ` — antes se hicieron: ${done.join(', ')}` : ''}`)
+      } finally {
+        // Filling in a form sends nothing: when its «Enviar» could not be pressed, it was not sent.
+        if (ctx.step && !changesOutside({ tier: 1, category: 'browser', effect: declaredEffect({ steps: [s] }) })) ctx.step.reached = reached
       }
     }
-    const snap = scrollChallenge ?? await readPage(ctx)
+    let why = ''
+    const snap = scrollChallenge ?? await readPage(ctx, { failed: (reason) => (why = reason) })
     const sent = `Inputs enviados: ${done.join(', ')}.${copied}`
-    if (!snap) return { content: `${sent}\nNo pude leer el resultado. Comprueba el estado antes de repetir una escritura o cambiar de vía.`, outcome: 'unverified', tainted: true }
+    if (!snap) return { content: `${sent}\nNo pude leer el resultado${why}. Comprueba el estado antes de repetir una escritura o cambiar de vía.`, outcome: 'unverified', tainted: true }
     const verification = verificationNote(ctx, snap)
     const allScrollsMeasured = measuredScrolls.length > 0 && measuredScrolls.length === a.steps.length
     if (!verification.note && (scrollPageChanged || (allScrollsMeasured && measuredScrolls.some(r => !sameObservedView(r, snap))))) {
@@ -1805,12 +1897,15 @@ const browserScreenshot = defineTool<{}>({
   },
 })
 
+/** `arrived`: files were on their way when the wait began, and they came. */
+interface WaitedPage { url: string; title: string; met: boolean; waited: number; arrived?: boolean }
+
 /**
  * browser_wait on a password manager: the desktop's own wait looks for the text in the page as it is, and would say
  * whether a guess is inside a revealed secret. Here the page is looked at as the model reads it, secrets hidden: a
  * text that is only inside one never «appears».
  */
-async function waitReadable(ctx: ToolContext, text: string, gone: boolean, seconds: number): Promise<{ url: string; title: string; met: boolean; waited: number }> {
+async function waitReadable(ctx: ToolContext, text: string, gone: boolean, seconds: number): Promise<WaitedPage> {
   const started = Date.now()
   const quiet = ctx.browserNoReopen ? { noReopen: true } : {}
   let met = false
@@ -1843,10 +1938,11 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
     const protectedPage = !!text && vaultHost(await currentUrl(ctx).catch(() => undefined))
     const r = protectedPage
       ? await waitReadable(ctx, text, !!a.hasta_que_desaparezca, seconds)
-      : await ctx.app.bridge.call<{ url: string; title: string; met: boolean; waited: number }>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal })
+      : await ctx.app.bridge.call<WaitedPage>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal })
     // With no text the desktop comes back as soon as the page is still (at once, on a page that already was): the
-    // seconds the agent asked for are waited out here (a payment that settles, a code on its way).
-    if (!text && asked) await sleep(seconds * 1000 - (Date.now() - started), ctx.signal)
+    // seconds the agent asked for are waited out here (a payment that settles, a code on its way), unless what was on
+    // its way were files, and they came.
+    if (!text && asked && !r?.arrived) await sleep(seconds * 1000 - (Date.now() - started), ctx.signal)
     const secs = Math.max(1, Math.round((!text && asked ? Date.now() - started : (r?.waited ?? 0)) / 1000))
     const said = !text
       ? asked
@@ -2098,7 +2194,7 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
       // Shown as «sitio nuevo»: she knows it from now on, but it is not one of her own sites (tools/provenance.ts).
       rememberHandoff(ctx, site, unknown)
       // The page as she left it (what she typed in fields is never in it: desktop/src/agent-browser.ts).
-      let snap = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, full: true, noReopen: true }).catch(() => undefined)
+      let snap = await snapshot(ctx, { full: true, noReopen: true }).catch(() => undefined)
       // A code she gave under the card goes into the page's code field now (or waits for browser_code).
       closeCodeWait(ctx.conversationId)
       const given = await putGivenCode(ctx, site, snap)
@@ -2245,12 +2341,12 @@ const fillLogin = defineTool<{ username_ref?: string; password_ref?: string; acc
     if (!item) throw new ToolError(`No tienes credenciales guardadas para ${domain} que puedas usar.${missingNote(ctx, domain, parent)} Usa browser_handoff para que tu persona entre ella misma.`)
     if (passRef && item.authMethod === 'email_code') throw new ToolError(say('vault.passwordlessNoSecret'))
     // The user name is no secret (the agent is told it): the desktop keeps it out of what it guards on the page.
-    if (userRef) await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: userRef, value: item.username ?? '', expectedDomain: domain, kind: 'login', secret: false }, { signal: ctx.signal })
+    if (userRef) await act(ctx, 'fill', { ref: userRef, value: item.username ?? '', expectedDomain: domain, kind: 'login', secret: false })
     if (passRef) {
       const secret = await ctx.app.vault.secret<{ password: string }>(item.id, ctx.action?.title, ctx.agent.id, { incognito: fromIncognito(ctx) })
       // Recheck scope after a potentially slow Pass read; a revocation/navigation cannot redirect the secret.
       if (domainOf(await secureUrl(ctx)) !== domain || !loginsHere(ctx, domain).items.some((i) => i.id === item.id)) throw new ToolError('La página o el permiso de esta cuenta cambió antes de rellenar.')
-      await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: passRef, value: secret.password, expectedDomain: domain, kind: 'login' }, { signal: ctx.signal })
+      await act(ctx, 'fill', { ref: passRef, value: secret.password, expectedDomain: domain, kind: 'login' })
     }
     ctx.app.activity.add(ctx.agent.id, 'credentials', say('browserTools.usoLaCuentaLabelEnDomain', { label: item.label, domain }))
     return {
@@ -2405,7 +2501,7 @@ const fillCard = defineTool<{ authorization: string; number_ref: string; exp_ref
     for (const [ref, k, secret] of refs) if (ref && value(k)) {
       if (ctx.signal.aborted || ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)?.id !== entry.id) throw new ToolError('El permiso del pago cambió al rellenar la tarjeta.')
       // The number and its code are what the desktop guards on the page afterwards; a name or a month is not told from the page's own words.
-      await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: value(k), expectedDomain: domain, kind: 'card', secret }, { signal: ctx.signal })
+      await act(ctx, 'fill', { ref: checkRef(ref), value: value(k), expectedDomain: domain, kind: 'card', secret })
     }
     return { content: 'Tarjeta rellenada (no se te muestra). Revisa con browser_snapshot que el total coincida con lo autorizado y pulsa el botón de pago.' }
   },
@@ -2497,7 +2593,7 @@ async function putCode(ctx: ToolContext, ref: unknown, code: string, domain: str
   const url = await secureUrl(ctx)
   if (new URL(url).origin !== origin) throw new ToolError('La página cambió; no pongo el código aquí. Vuelve a leerla.')
   beforeWrite?.()
-  await ctx.app.bridge.call('fill', { sessionKey: ctx.conversationId, ref: checkRef(ref), value: code, expectedDomain: domain, ...(expectedDocumentId ? { expectedDocumentId } : {}), kind: 'login' }, { signal: ctx.signal })
+  await act(ctx, 'fill', { ref: checkRef(ref), value: code, expectedDomain: domain, ...(expectedDocumentId ? { expectedDocumentId } : {}), kind: 'login' })
   // Hers from now on: what the page says of it never reaches the model, and the agent never types it anywhere.
   noteCodeUsed(ctx.conversationId, code)
   rememberMasked(ctx.conversationId, code)
@@ -2594,13 +2690,15 @@ async function putGivenCode(ctx: ToolContext, site: string | undefined, snap: Sn
 /**
  * Every browser_* tool, without the codes Faro put in this conversation lately however a page says them back (grouped,
  * spaced out, in small letters: services/codes.ts withoutCodesPut; the desktop takes out only what it filled as it is),
- * and with the site its browser reported in the step (ToolResult.page).
+ * with the site its browser reported in the step (ToolResult.page), and with word of whether it got to touch the page
+ * (ToolContext.step).
  */
 function located<A>(tool: Tool<A>): Tool<A> {
   return {
     ...tool,
     async run(args, ctx) {
       const step: { origin?: string } = {}
+      ;(ctx.step ??= {}).reached = false
       const r = await stepSite.run(step, () => tool.run(args, ctx))
       if (typeof r?.content !== 'string') return r
       return { ...r, content: withoutCodesPut(ctx.conversationId, r.content, HIDDEN), ...(step.origin ? { page: step.origin } : {}) }

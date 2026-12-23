@@ -27,6 +27,12 @@ test('reading a long page: where the view is, that the text is the visible part,
   assert.match(s, /… y 12 más arriba y 340 más abajo \(fuera de la vista: desplázate con browser_scroll/)
   const end = snapshotText({ url: PAGE, title: 'Entrada', text: '', elements: '', scroll: { y: 8150, height: 9050, view: 900 } })
   assert.match(end, /pantalla 11 de 11 \(el final\)/)
+  // Where the view is, with only the changes too; and the text again whole beside elements that did not change.
+  const scroll = { y: 1800, height: 9000, view: 900 }
+  for (const o of [{ unchanged: true }, { diff: '+ [e9] button "Seguir"' }]) assert.match(snapshotText({ url: PAGE, title: 'Entrada', scroll, ...o }), /Vista: pantalla 3 de 10\./)
+  const further = snapshotText({ url: PAGE, title: 'Entrada', text: 'Hola', elements: '[e1] link "Uno"', diff: '', textWhole: true, textWindow: true, scroll })
+  assert.match(further, /Vista: pantalla 3 de 10\. El texto es el de la zona visible[\s\S]*## Texto\nHola\n\n## Elementos\nLos mismos que en la última lectura\.$/)
+  assert.match(snapshotText({ url: PAGE, title: 'Entrada', text: 'Hola', elements: '[e1] link "Uno"', diff: '~ [e1] link "Dos"', textWhole: true }), /## Texto\nHola\n\n## Cambios[^\n]*\n~ \[e1\] link "Dos"$/)
   // An app's empty shell after waiting: the agent is told it is loading, not that the page is empty.
   assert.match(snapshotText({ url: PAGE, title: '', text: 'Cargando…', elements: '', loading: true }), /aún no muestra nada \(está cargando\)/)
   // Short pages keep the old shape.
@@ -91,6 +97,10 @@ test('a page that still loads something opens anyway, and says so (with its firs
   assert.match(r.content, /\[e1\] link "Más información"/, 'no browser_snapshot needed after opening')
   assert.equal(r.progressObserved, 'open-page')
   assert.equal((await tool('browser_snapshot').run({}, ctx)).progressObserved, 'read-page')
+  // Opened, and not read: it says so, and why.
+  const { call } = ctx.app.bridge
+  ctx.app.bridge.call = async (op: string, ...rest: unknown[]) => { if (op === 'snapshot') throw new Error('La página se cerró.'); return call(op, ...rest) }
+  assert.match((await tool('browser_open').run({ url: 'https://93.184.216.34/' }, ctx)).content, /no pude leerla \(La página se cerró\)/)
 })
 
 // Three cases: «está cargando» on Chromium's own error page, browser_wait {segundos: N} back within a second,

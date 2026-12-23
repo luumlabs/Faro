@@ -160,7 +160,7 @@ function kindByExtension(ext: string): Exclude<FileKind, 'any'> | undefined {
  */
 export const fileDate = (st: Pick<Stats, 'mtimeMs' | 'birthtimeMs' | 'ctimeMs'>) => Math.max(st.mtimeMs, st.birthtimeMs > 0 ? st.birthtimeMs : st.ctimeMs)
 
-const sizeWords = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`)
+export const sizeWords = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`)
 
 /** One line of what was found, and when it is from (to put the newest first). */
 interface Found {

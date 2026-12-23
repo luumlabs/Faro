@@ -119,6 +119,40 @@ test('browser_type on a field that reads «1.250» its own way: not reported as 
   assert.equal(field.value, '1,25', 'written once, not again')
 })
 
+test('a field that keeps a part of a long text: Enter is not pressed on half a message, and the agent hears how much of it went in', async () => {
+  const text = 'Buenos días: escribo por la avería del portal, que sigue abierto por las noches. '.repeat(7).trim()
+  for (const submit of [false, true]) {
+    const field = new Field()
+    field.format = (v) => v.slice(0, 240)
+    const page = await oneElementPage('https://vecinos.example/contacto', field, { framed: true })
+    const said = await page.run('browser_type', { ref: 'e1', text, submit, efecto: 'enviar', para_que: 'Avisar de la avería' }).then(() => 'escrito', (e: Error) => e.message)
+    assert.match(said, new RegExp(`El campo guarda 240 de ${text.length} caracteres: «Buenos días: escribo por la avería[^»]*…»`))
+    assert.equal(field.keys.includes('Enter'), false)
+  }
+})
+
+test('a page that takes the focus while it is typed in gets not one key more, Enter included; when it goes to another field, the agent hears which', async () => {
+  const lost = new Field()
+  lost.focused = () => (lost.value.length < 5 ? '' : null)
+  const { run } = await oneElementPage('https://avisos.test/', lost)
+  await assert.rejects(run('browser_type', { ref: 'e1', text: 'Llego tarde', submit: true, efecto: 'enviar', para_que: 'Enviar el aviso' }), /Escribí 5 de 11 caracteres y no pulsé nada más/)
+  assert.equal(lost.value, 'Llego')
+  assert.equal(lost.keys.includes('Enter'), false)
+
+  const moved = new Field()
+  moved.format = (v) => v.slice(0, 2)
+  moved.focused = () => 'textbox «Mes»'
+  const { type } = await oneElementPage('https://avisos.test/', moved)
+  await assert.rejects(type('2412'), /muestra ahora: «24»\. El foco pasó a otro campo \(textbox «Mes»\)/)
+})
+
+test('a long text whose quotes and dashes the page draws its own way is what was typed', async () => {
+  const text = `${'Un párrafo cualquiera de la carta. '.repeat(8)}Dijo "vale" - o eso entendí - y añadió: 'ya veremos'...`
+  const drawn = text.replace('"vale"', '“vale”').replaceAll(' - ', ' — ').replace("'ya veremos'...", '‘ya veremos’…')
+  assert.equal(lib.typedMatches(drawn, text), true)
+  assert.equal(lib.typedMatches(drawn.replace('vale', 'valen'), text), false)
+})
+
 test('on a password manager the field\'s contents are never said', async () => {
   const field = new Field()
   field.format = (v) => (v === '1.250' ? '1,25' : v)

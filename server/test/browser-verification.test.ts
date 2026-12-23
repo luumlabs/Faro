@@ -8,7 +8,7 @@ import { Policy } from '../src/gate/policy.ts'
 import { Approvals } from '../src/gate/approvals.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { Runtime } from '../src/agents/runtime.ts'
-import { awaitAutomaticChallenge, retireVerificationClicks, verificationAction, verificationBlocked, verificationControl, verificationRejection, grantVerification, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
+import { awaitAutomaticChallenge, retireVerificationClicks, verificationAction, verificationBlocked, verificationControl, verificationRejection, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
 import { browserTools } from '../src/tools/browser.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
@@ -253,7 +253,6 @@ test('verification directly hands control to the person with no permission card 
   assert.equal(e.notices.length, 1)
   assert.equal(result.endTurn, true)
   assert.match(result.content, /sigue bloqueada/)
-  await assert.rejects(grantVerification(e.ctx), /restricción de Faro/)
   await assert.rejects(requireVerification(e.ctx, challenge, true), /CAPTCHA/)
 })
 
@@ -261,21 +260,29 @@ test('a legacy approval cannot authorize the new one-shot path or generic CAPTCH
   const e = fixture(t), a = await e.oldAsk()
   e.approvals.decide(a.approval.id, 'approve', { by: 'desktop', strong: false }); await a.decided
   const authorized = { ...e.ctx, grant: { approvalId: a.approval.id, ruleId: null } }
-  for (const run of [() => grantVerification(authorized), () => requireVerification(authorized, challenge, true)]) {
-    await assert.rejects(run(), (error: any) => {
-      assert.match(error.message, /Este paso ordinario no ha enviado un clic automático/)
-      assert.match(error.message, /no ha enviado un clic automático/)
-      assert.match(error.message, /permisos anteriores/)
-      assert.match(error.message, /no un rechazo técnico del sitio/)
-      assert.match(error.message, /puede seguir rechazando la verificación manual/)
-      assert.doesNotMatch(error.message, /sólo ella puede completar|permiso denegado/)
-      return true
-    })
-  }
+  await assert.rejects(requireVerification(authorized, challenge, true), (error: any) => {
+    assert.match(error.message, /Este paso ordinario no ha enviado un clic automático/)
+    assert.match(error.message, /no ha enviado un clic automático/)
+    assert.match(error.message, /permisos anteriores/)
+    assert.match(error.message, /no un rechazo técnico del sitio/)
+    assert.match(error.message, /puede seguir rechazando la verificación manual/)
+    assert.doesNotMatch(error.message, /sólo ella puede completar|permiso denegado/)
+    return true
+  })
   const reading = await e.run('browser_snapshot', { full: true })
   assert.match(reading.content, /no ha intentado un clic automático/)
   assert.match(reading.content, /[Ee]l sitio puede seguir rechazando/)
   assert.equal(e.calls.filter(x => ['click', 'clickAt', 'key'].includes(x.op)).length, 0)
+})
+
+test('the look right before a step is Faro’s own: it is not the agent’s reading, and the step is for the document it saw', async t => {
+  const e = fixture(t)
+  e.move({ title: 'Oferta de trabajo', text: 'Puesto: ingeniería', elements: '[e3] button "Solicitar"' })
+  await e.run('browser_click', { ref: 'e3', efecto: 'navegar', para_que: 'Ver la oferta' })
+  const click = e.calls.findIndex(x => x.op === 'click')
+  assert.deepEqual(e.calls.slice(0, click).filter(x => x.op === 'snapshot').map(x => x.args.peek), [true])
+  assert.equal(e.calls[click]!.args.expectedDocumentId, 'page:1')
+  assert.deepEqual(e.calls.slice(click).filter(x => x.op === 'snapshot').map(x => x.args.peek), [undefined])
 })
 
 test('same barrier cannot loop through {}, done:false or direct captcha handoff', async t => {
@@ -332,7 +339,6 @@ test('closing an attempt is neutral and invalidates only matching pending verifi
   assert.equal(e.approvals.get(matching.approval.id).decidedBy, VERIFICATION_CLOSED)
   for (const a of [differentInstruction, differentDocument, otherTool, otherAgent]) assert.equal(e.approvals.get(a.approval.id).status, 'pending')
   assert.throws(() => e.approvals.decide(matching.approval.id, 'approve', { by: 'desktop', strong: false }))
-  await assert.rejects(grantVerification({ ...e.ctx, grant: { approvalId: matching.approval.id } }), /CAPTCHA/)
 })
 
 test('an approved version-26 continuation is inert and cannot carry or reactivate the old lease', async t => {
@@ -343,7 +349,6 @@ test('an approved version-26 continuation is inert and cannot carry or reactivat
   assert.match(result.text, /permiso de verificación anterior/)
   assert.equal(result.carried, undefined)
   assert.equal(e.calls.filter(x => x.op === 'takeover').length, 0)
-  await assert.rejects(grantVerification({ ...e.ctx, grant: { approvalId: a.approval.id } }), /CAPTCHA/)
 })
 
 test('changing document between description and execution never hands the new page over', async t => {
@@ -624,7 +629,7 @@ test('the wait does not start when there is nothing to wait for, and Stop and th
   assert.ok(Date.now() - from < SOON)
   // browser_open is where it runs: before the page is called blocked.
   const open = readFileSync(new URL('../src/tools/browser.ts', import.meta.url), 'utf8')
-  assert.match(open, /const read = await readPage\(ctx, \{ full: true \}\)\s*const snap = read && \(await awaitAutomaticChallenge\(ctx, read, \(\) => readPage\(ctx, \{ full: true \}\)\)\)\s*if \(!snap\)[^\n]*\n\s*const verification = verificationNote\(ctx, snap\)/)
+  assert.match(open, /const read = await readPage\(ctx, \{ full: true, failed \}\)\s*const snap = read && \(await awaitAutomaticChallenge\(ctx, read, \(\) => readPage\(ctx, \{ full: true, failed \}\)\)\)\s*if \(!snap\)[^\n]*\n\s*const verification = verificationNote\(ctx, snap\)/)
 })
 
 test('a verification she passed returns the window by itself: said as it happened, and read before going on', async t => {

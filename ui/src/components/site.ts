@@ -1,3 +1,5 @@
+import { SHARED_HOSTING } from '../../../shared/shared-hosting.ts'
+
 /*
  * How a site's name is written wherever she decides by it (the label over a live page, the heading of a private
  * form, the line that says where «Entrar» leads). Pure, proved in ui/test/site.test.ts.
@@ -9,14 +11,6 @@
 
 const SECOND_LEVEL = new Set(['com', 'co', 'org', 'net', 'gob', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'mil', 'nom'])
 
-/**
- * Domains under which anyone can have a name of their own: «evil.vercel.app» is not Vercel's, nor the same site as
- * «good.vercel.app». Not the whole public-suffix list — the ones a sign-in page or a small server is likely to be on.
- */
-const SHARED = new Set(
-  'github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com appspot.com run.app herokuapp.com onrender.com fly.dev azurewebsites.net cloudfront.net amazonaws.com ngrok.io ngrok.app ngrok-free.app trycloudflare.com glitch.me repl.co replit.app replit.dev blogspot.com wordpress.com hf.space supabase.co deno.dev railway.app'.split(' '),
-)
-
 /** A host as it is compared and shown: lowercase, no final dot. */
 function clean(host: string): string {
   return String(host ?? '').trim().toLowerCase().replace(/\.+$/, '')
@@ -24,8 +18,8 @@ function clean(host: string): string {
 
 /**
  * «accounts.google.com» → «google.com», «www.bbva.com.ar» → «bbva.com.ar»: close enough to the registrable domain
- * (the server's own rule, server/src/tools/provenance.ts `siteOf`, plus the shared domains above). An address made of
- * numbers, or one word, is whole.
+ * (the server's own rule, server/src/tools/provenance.ts `siteOf`), and a name under a shared domain is not the same
+ * site as another one's: «evil.vercel.app» is not «good.vercel.app». An address made of numbers, or one word, is whole.
  */
 export function registrable(host: string): string {
   const h = clean(host)
@@ -34,7 +28,7 @@ export function registrable(host: string): string {
   if (parts.length <= 2) return parts.join('.')
   const second = parts.at(-2)!
   const own = parts.slice(second.length <= 3 && SECOND_LEVEL.has(second) ? -3 : -2)
-  return (SHARED.has(own.join('.')) ? parts.slice(-own.length - 1) : own).join('.')
+  return (SHARED_HOSTING.has(own.join('.')) ? parts.slice(-own.length - 1) : own).join('.')
 }
 
 /** The longest a site's name is written before its left end gives way. */

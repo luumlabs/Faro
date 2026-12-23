@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { transformSync } from 'esbuild'
 import * as liveFrame from '../src/live-frame.ts'
-import { FIND_BLOCK, readingChanges } from '../src/agent-page.ts'
+import { FIND_BLOCK, inBrief, pressables, readingChanges } from '../src/agent-page.ts'
 import { challengeMark, knownChallengeMark, verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
 import { vaultHost } from '../../shared/vault-hosts.ts'
 
@@ -115,21 +115,21 @@ const context: any = {
   LEGACY_PARTITION: 'synthetic', ...liveFrame,
   MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000, OUTLINE_BUDGET: 10_000,
   tx: (key: string, vars?: Record<string, string>) => (vars?.host ? `${key}:${vars.host}` : key),
-  collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   hostOf: (raw: string) => { try { return new URL(raw).hostname } catch { return '' } }, flushSoon() {},
   sleep: (ms = 0) => new Promise((r) => setTimeout(r, Math.min(ms, 1))), netBusy: () => false,
   verificationProviderHost, verificationProviderHosts, vaultHost,
   // The page scripts are named, never run: a test only needs to know which one was sent where.
-  DIALOGS: 'SCRIPT:dialogs', STAYS: 'SCRIPT:stays', DIALOGS_SAID: 'SCRIPT:dialogs-said', EDIT_RECTS: 'SCRIPT:edit-rects',
+  DIALOGS: 'SCRIPT:dialogs', STAYS: 'SCRIPT:stays', EDIT_RECTS: 'SCRIPT:edit-rects',
   focusProbe: () => 'SCRIPT:focus', pageScript: (fn: any) => `SCRIPT:${fn}`, outline: 'outline', quietProbe: 'quiet', connectionProbe: 'connection', clickProbe: 'click', textShown: 'text-shown', findText: 'find',
   paintBrowserCursor: function paintBrowserCursor() {}, acquireBrowserDebugger: () => () => undefined,
-  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, readingChanges, FIND_BLOCK,
+  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, inBrief, pressables, readingChanges, FIND_BLOCK,
 }
 runInNewContext(`${notes}\nglobalThis.challengeResponses = challengeResponses; globalThis.takeChallengeResponse = takeChallengeResponse`, context)
 runInNewContext(js, context)
 
-const answers = (code: string) => code === 'SCRIPT:outline' ? { url: 'https://shop.example.test/login', title: 'Entrar', doc: 'doc-1', text: 'Entrar', lines: [{ ref: 'e1', depth: 0, line: 'button "Entrar"', dist: 0, dir: '' }], n: 1, scroll: { y: 0, height: 900, view: 900 } }
-  : code === 'SCRIPT:quiet' ? { still: 1000, ready: 'complete' } : code === 'SCRIPT:dialogs-said' ? [] : undefined
+const answers = (code: string) => code === 'SCRIPT:outline' ? { url: 'https://shop.example.test/login', title: 'Entrar', doc: 'doc-1', text: 'Entrar', lines: [{ ref: 'e1', depth: 0, line: 'button "Entrar"', dist: 0, dir: '' }], left: { up: 0, down: 0 }, n: 1, scroll: { y: 0, height: 900, view: 900 } }
+  : code === 'SCRIPT:quiet' ? { still: 1000, ready: 'complete' } : undefined
 
 async function fresh(url = 'https://example.test/') {
   const socket = new Socket()
@@ -272,6 +272,43 @@ test('the windows of an incognito chat are traced from the first one, and the ch
   assert.equal(kept.win.isDestroyed(), false)
   assert.equal(browser.traced.has('kept'), true)
   assert.equal(s.win.isDestroyed() || other.win.isDestroyed(), false, 'ordinary chats keep their windows')
+})
+
+test('a page full of frames: the one with the card is read behind thirty with nothing in them, and the ones left out are counted', async () => {
+  const { browser, child, navigate } = await fresh()
+  navigate('https://shop.example.test/checkout')
+  const pixel = (src: string) => Object.assign(child(src), { executeJavaScript: async (code: string) => (code === 'SCRIPT:outline' ? { url: src, text: '', lines: [], left: { up: 0, down: 0 }, n: 0, dialogs: [] } : undefined) })
+  for (let i = 0; i < 30; i++) pixel(`https://px${i}.example/`)
+  child('https://card.example.test/')
+  const read = async () => (await browser.dispatch('snapshot', { sessionKey: 'fixture', full: true })).elements as string
+  assert.match(await read(), /\(marco shop\.example\.test\)\n {2}button "Entrar"/)
+  assert.doesNotMatch(await read(), /framesLeft/)
+  for (let i = 30; i < 60; i++) pixel(`https://px${i}.example/`)
+  assert.match(await read(), /agentBrowser\.framesLeft/)
+})
+
+test('a frame that never answers is named and holds nothing: not a reading, nor a wait past its own limit; it is waited for less until it answers again', async () => {
+  const { browser, child, navigate } = await fresh()
+  navigate('https://shop.example.test/checkout')
+  const advert = child('https://advert.example/'), own = child('https://shop.example.test/embed')
+  const { executeJavaScript } = advert
+  const dispatch = async (op: string, params = {}) => {
+    const start = Date.now()
+    return { r: await browser.dispatch(op, { sessionKey: 'fixture', ...params }), ms: Date.now() - start }
+  }
+  context.AgentBrowser.FRAME_MS = 1500
+  advert.executeJavaScript = () => new Promise(() => {})
+  const first = await dispatch('snapshot', { full: true })
+  assert.match(first.r.elements, /agentBrowser\.frameSilent:advert\.example/)
+  assert.equal(first.r.elements.match(/button "Entrar"/g).length, 2, 'the page and its other frame are read')
+  assert.ok(own.scripts.length > 0 && first.ms < 3000, `${first.ms} ms`)
+  assert.ok((await dispatch('snapshot', { full: true })).ms < 1400, 'the second time it is waited for less')
+  const waited = await dispatch('wait', { text: 'Pago confirmado', seconds: 1 })
+  assert.ok(waited.r.met === false && waited.ms < 3000, `${waited.ms} ms`)
+  // A frame that cannot be asked may be asking for a password.
+  assert.equal((await dispatch('text')).r.password, true)
+  advert.executeJavaScript = executeJavaScript
+  assert.doesNotMatch((await dispatch('snapshot', { full: true })).r.elements, /frameSilent/)
 })
 
 test('on an ordinary page a provider’s frame is named from the outside and never entered', async () => {

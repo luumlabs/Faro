@@ -2,7 +2,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request, Server } from 'node:http'
 import { connect } from 'node:net'
-import { checkedAddress, checkedAddresses, startAgentProxy, type AgentProxy, type RefusedWhy } from '../src/agent-proxy.ts'
+import { checkedAddresses, startAgentProxy, type AgentProxy, type RefusedWhy } from '../src/agent-proxy.ts'
 import { insideChecker, type Interfaces } from '../../shared/inside-address.ts'
 import { until } from '../../server/test/support/wait.ts'
 
@@ -64,9 +64,9 @@ function tunnel(authority: string): Promise<string> {
 }
 
 test('the address checked is the one connected to; inside answers are refused, and a name with none says so', async () => {
-  assert.equal(await checkedAddress('public.test', opts), '127.0.0.1')
-  for (const h of ['rebind.test', 'mixed.test', 'localhost', '127.0.0.2']) await assert.rejects(checkedAddress(h, opts), /inside/, h)
-  await assert.rejects(checkedAddress('nowhere.test', opts), /unresolved/)
+  assert.deepEqual(await checkedAddresses('public.test', opts), ['127.0.0.1'])
+  for (const h of ['rebind.test', 'mixed.test', 'localhost', '127.0.0.2']) await assert.rejects(checkedAddresses(h, opts), /inside/, h)
+  await assert.rejects(checkedAddresses('nowhere.test', opts), /unresolved/)
 })
 
 test('plain http goes to the checked address with the page\'s own Host; a rebound name gets 403', async () => {
@@ -242,8 +242,8 @@ test('a connection reset while the address is being checked is not an uncaught e
 test('the proxy refuses what the server refuses, and the networks this Mac is on, IPv6 included', async () => {
   // The default check, on literal addresses: no DNS, and nothing is connected to.
   for (const ip of ['[::1]', '::127.0.0.1', '64:ff9b::10.0.0.1', '2002:c0a8:101::1', 'fec0::1', 'ff02::1', '::ffff:7f00:1', 'fe80::1%en0'])
-    await assert.rejects(checkedAddress(ip, {}), /inside/, ip)
-  assert.equal(await checkedAddress('2606:4700:4700::1111', {}), '2606:4700:4700::1111')
+    await assert.rejects(checkedAddresses(ip, {}), /inside/, ip)
+  assert.deepEqual(await checkedAddresses('2606:4700:4700::1111', {}), ['2606:4700:4700::1111'])
 
   const home: Interfaces = {
     en0: [

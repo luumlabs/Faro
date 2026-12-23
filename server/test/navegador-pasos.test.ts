@@ -67,6 +67,12 @@ test('a reference that is gone comes with the page as it is now: one step, not t
   for (const went of ['Error: El marco de e7 ya no existe; vuelve a leer la página', 'Error: El campo de archivo desapareció; vuelve a leer la página', 'Error: No encuentro e3; vuelve a leer la página']) {
     assert.match(await withPageNow(ctx, went), /^Error: [^\n;]+\.\n\nEsta es la página ahora, con sus referencias nuevas:\n\nAhora en: Carrito/, went)
   }
+  // And the ones the desktop says in the app's language, in both.
+  for (const lang of ['es', 'en']) for (const key of ['typingAway', 'typeDisabled']) {
+    const words = readFileSync(new URL(`../../desktop/src/i18n/${lang}/agentBrowser.ts`, import.meta.url), 'utf8')
+    const said = words.split(`  ${key}: '`)[1]!.split("',\n")[0]!
+    assert.match(await withPageNow(ctx, `Error: ${said}`), /^Error: (?:(?!browser_snapshot)[^\n])+\.\n\nEsta es la página ahora, con sus referencias nuevas:\n\nAhora en: Carrito/, said)
+  }
   // Any other refusal is as it was (also the ones with no page to read); so is this one when the page cannot be read.
   for (const other of [
     'Error: La página cambió desde que se aprobó; vuelve a leerla',
@@ -253,6 +259,25 @@ test('the Mac line goes in the turn context only when there is one', () => {
   assert.doesNotMatch(contextBlock({ ...base, macNote: '  ' }), /\n\n/)
 })
 
+test('controls that read the same are told with the record each is in, whose words are never taken for theirs', async () => {
+  const elements = '[e1] heading 1 "Hilo"\n[e2] button "Responder"\n  [f1:e3] button "Responder"\n[e4] link "Más" → /mas'
+  const records = { e2: 'Ana: me salió un captcha', 'f1:e3': 'Luis: a mí también' }
+  const whole = await run('browser_snapshot', { full: true }, fake({ snapshot: { url: PAGE, title: 'Hilo', text: 'Hilo', elements, records } }).ctx)
+  assert.match(whole.content, /\[e1\] heading 1 "Hilo"\n\[e2\] button "Responder" · Ana: me salió un captcha\n {2}\[f1:e3\] button "Responder" · Luis: a mí también\n\[e4\] link "Más" → \/mas$/)
+  assert.equal(whole.outcome, undefined, 'somebody writing about captchas is not a human verification')
+  const changed = await run('browser_snapshot', {}, fake({ snapshot: { url: PAGE, title: 'Hilo', text: 'Hilo', elements, records, diff: '+ [e2] button "Responder"\n- [e9] button "Responder"\n+ texto: «Ana: me salió un captcha»' } }).ctx)
+  assert.match(changed.content, /\+ \[e2\] button "Responder" · Ana: me salió un captcha\n- \[e9\] button "Responder"\n\+ texto/)
+})
+
+test('links and buttons told by their name alone are said to be, and full: true asks for them whole', async () => {
+  const { ctx, calls } = fake({ snapshot: { url: PAGE, title: 'Taza', text: 'Taza azul', elements: '[e1] "Inicio" · [e2] "Cocina" · [e3] "Mesa"', brief: 3 } })
+  const next = await run('browser_snapshot', {}, ctx)
+  assert.match(next.content, /\n3 enlaces y botones que ya estaban en la página anterior van solo con su nombre; full: true los da enteros\.\n\n## Texto/)
+  await run('browser_snapshot', { full: true }, ctx)
+  await run('browser_snapshot', { full_text: true }, ctx)
+  assert.deepEqual(calls.filter((c) => c.op === 'snapshot').map((c) => [c.params.full, c.params.whole]), [[false, false], [true, true], [true, false]])
+})
+
 test('a dialog the page showed, or a window opened again, is said with the reading', async () => {
   const { ctx } = fake({ snapshot: { url: PAGE, title: 'Carrito', unchanged: true, dialogs: [{ kind: 'confirm', text: '¿Vaciar el carrito?' }, { kind: 'alert', text: 'Fecha inválida' }, { kind: 'prompt', text: '¿Tu nombre?' }] } })
   const r = await run('browser_click', { ref: 'e4', efecto: 'borrar', para_que: 'Vaciar el carrito' }, ctx)
@@ -276,6 +301,35 @@ test('browser_wait and browser_find: what they waited for or found, then the pag
   assert.match((await run('browser_find', { texto: 'nada' }, none.ctx)).content, /No encuentro «nada» en la página/)
   assert.equal((await tool('browser_find').describe({ texto: 'x' }, f.ctx)).tier, 0, 'reading: never asked')
   assert.equal((await tool('browser_wait').describe({}, f.ctx)).tier, 0)
+})
+
+test('what a step is expected to bring goes with it, and the answer opens with what became of it', async () => {
+  const text = 'Pedido confirmado'
+  const at = { url: PAGE, title: 'Gracias', documentId: 'd:1' }
+  const steps: [string, any, string][] = [
+    ['browser_click', { ref: 'e4', efecto: 'enviar', para_que: 'pedir' }, 'click'],
+    ['browser_click', { x: 10, y: 20, efecto: 'enviar', para_que: 'pedir' }, 'clickAt'],
+    ['browser_type', { ref: 'e4', text: 'Madr' }, 'type'],
+    ['browser_key', { key: 'Enter', efecto: 'enviar', para_que: 'pedir' }, 'key'],
+  ]
+  for (const [came, said] of [
+    ['shown', /^Apareció «Pedido confirmado» \(2 s\)\.\n\nAhora en: /],
+    ['before', /^«Pedido confirmado» ya estaba en la página antes de este paso\.\n\n/],
+    ['answered', /^«Pedido confirmado» no apareció: la página respondió otra cosa \(2 s\)\.\n\n/],
+    ['no', /^«Pedido confirmado» no apareció en 2 s\.\n\n/],
+  ] as const) for (const [name, a, op] of steps) {
+    const stepped = { ...at, expected: { text, came, waited: 1800 } }
+    const { ctx, calls } = fake({ click: stepped, clickAt: stepped, type: stepped, key: stepped, describeAt: { tag: 'button', url: PAGE }, focused: { url: PAGE }, snapshot: { ...at, unchanged: true } })
+    const r: any = await run(name, { ...a, expect: text }, ctx)
+    assert.equal(calls.find((c) => c.op === op)?.params.expect, text, `${name} ${came}`)
+    assert.match(r.content, said, `${name} ${came}`)
+    // Seen to come, it is proof of the step whatever the outline says; anything else proves nothing.
+    assert.equal(r.effect, came === 'shown' ? 'observed' : 'unknown', `${name} ${came}`)
+  }
+  // Nothing expected, nothing said.
+  const { ctx, calls } = fake({ snapshot: { ...at, unchanged: true } })
+  assert.match((await run('browser_click', steps[0]![1], ctx)).content as string, /^Ahora en: /)
+  assert.equal(calls.find((c) => c.op === 'click')?.params.expect, undefined)
 })
 
 test('a batch of steps stops at Stop: the steps left are never sent, even to a bridge that does not look at the signal', async () => {
@@ -316,6 +370,14 @@ test('measured scrolling and a positive text observation stay verified when the 
   for (const uncertain of [await scroll({}), await scroll({ moved: true }, { ...readings, loading: true }),
     await scroll({ moved: true }, { ...readings, url: 'https://manual.example/another' }), await wait(false), await wait(true, true)]) {
     assert.equal(uncertain.outcome, 'unverified')
+  }
+})
+
+test('a page that cannot be read after a step says why', async () => {
+  const step = { action: 'scroll', direction: 'down' }
+  const answers = { scroll: { url: PAGE, title: 'Carrito', moved: true }, snapshot: () => { throw new Error('La página se cerró.') } }
+  for (const [name, args] of [['browser_scroll', step], ['browser_actions', { steps: [step] }]] as const) {
+    assert.match((await run(name, args, fake(answers).ctx)).content, /No pude leer el resultado \(La página se cerró\)\./, name)
   }
 })
 

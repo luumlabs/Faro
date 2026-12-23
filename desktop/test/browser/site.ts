@@ -20,6 +20,18 @@ export interface Site {
   close: () => void
 }
 
+/** A page that says «Factura 2041», as small as a PDF gets. */
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 43>>stream
+BT /F1 18 Tf 40 100 Td (Factura 2041) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+`
+
 const page = (title: string, body: string, head = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title>${head}<style>body{font:14px sans-serif;margin:16px}</style></head><body>${body}</body></html>`
 
 function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: { http: number; https: number }) {
@@ -86,6 +98,168 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </main>`,
         ),
       )
+    case '/documento': {
+      // Two uploads in one form, each button with its own hidden input, as the forms that ask for an ID are made.
+      const side = (id: string, name: string) => `<button type="button" onclick="${id}.click()">Subir ${name}</button><input type="file" id="${id}" hidden onchange="s_${id}.textContent = '${name}: ' + this.files[0].name"><p id="s_${id}">${name}: falta</p>`
+      return html(page('Documento', `<h1>Tu documento</h1><form>${side('front', 'anverso')}${side('back', 'reverso')}</form>`))
+    }
+    case '/envueltos':
+      // Fields drawn inside something else that is what the reading names, as component libraries make them.
+      return html(
+        page(
+          'Envueltos',
+          `<h1>Reserva</h1><form onsubmit="return false">
+          <div role="combobox" aria-label="Ciudad" aria-expanded="false"><input name="ciudad"></div>
+          <div role="textbox" aria-label="Nota"><textarea name="nota"></textarea></div>
+          <div role="textbox" aria-label="Firma"><p contenteditable style="min-height:1em;width:200px">&nbsp;</p></div>
+          <div role="combobox" aria-label="Fechas"><input name="desde"><input name="hasta"></div>
+          <div role="textbox" aria-label="Acceso"><input type="password"></div>
+          <x-calle role="textbox" aria-label="Calle"></x-calle>
+          <button type="button" onclick="window.pressed = (window.pressed ?? 0) + 1">Buscar una casa</button>
+          <select aria-label="Orden"><option>Precio</option><option>Distancia</option></select>
+          <div role="textbox" aria-label="Lienzo" tabindex="0" style="height:40px;background:#eee" onkeypress="window.lienzo = (window.lienzo ?? '') + event.key"></div>
+          </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
+        ),
+      )
+    case '/foco':
+      // After five characters the page takes the focus from the field: to its chat, to nothing, into a frame of another site, or to a button.
+      return html(
+        page(
+          'Foco',
+          `<textarea aria-label="Mensaje" id="m"></textarea><input aria-label="Chat" id="chat"><button id="borrar" onclick="atajos.textContent += ' ¡borrado!'">Borrar todo</button><p id="atajos">Atajos:</p>
+           <div id="fecha"><input aria-label="Día" maxlength="2"><input aria-label="Mes" maxlength="2"><input aria-label="Año" maxlength="4"></div>
+           <iframe id="marco" src="https://entrar.otro-sitio.test:${ports.https}/foco-marco" title="Ayuda"></iframe>
+           <script>
+             let n = 0
+             const to = { chat: () => chat.focus(), nada: () => m.blur(), marco: () => marco.contentWindow.postMessage('foco', '*'), borrar: () => borrar.focus() }
+             m.addEventListener('input', () => { if (++n === 5) to['${u.searchParams.get('a')}']() })
+             addEventListener('keydown', (e) => { if (!e.target.matches('input,textarea,button')) atajos.textContent += ' ' + e.key })
+             for (const box of fecha.children) box.addEventListener('input', () => { if (box.value.length === box.maxLength) box.nextElementSibling?.focus() })
+           </script>`,
+        ),
+      )
+    case '/foco-marco':
+      return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
+    case '/plegado':
+      return html(page('Plegado', `<details><summary>Envío</summary><button>Cambiar dirección</button></details><details open><summary>Pago</summary><button>Cambiar tarjeta</button></details>`))
+    case '/en-marcha':
+      // It draws and counts all the time, as a page with an animation does, and so does a frame of another site in it.
+      return html(
+        page(
+          'En marcha',
+          `<p>Sumados: <span id="sum">0</span></p><button onclick="sum.textContent = Number(sum.textContent) + 1">Sumar uno</button>
+           ${u.searchParams.has('carga') ? '<img src="/slow-image?ms=800" alt="">' : ''}
+           ${u.searchParams.has('marco') ? '' : `<iframe src="https://entrar.otro-sitio.test:${ports.https}/en-marcha?marco" title="Reloj"></iframe>`}
+           <script>
+             var drawn = 0, ticks = 0, loaded
+             ;(function draw() { drawn++; requestAnimationFrame(draw) })()
+             setInterval(() => ticks++, 20)
+             onload = () => { loaded = ticks }
+           </script>`,
+        ),
+      )
+    case '/sin-parar':
+      // Never still: a node that changes twenty times a second, or a board where some price or other always is.
+      return html(
+        page(
+          'Sin parar',
+          `<p>Sumados: <span id="sum">0</span></p><p id="tick"></p><table><tr id="board">${'<td>100</td>'.repeat(40)}</tr></table>
+           <button onclick="sum.textContent = Number(sum.textContent) + 1">Sumar uno</button>
+           <button onclick="fetch('/api/items').then((r) => r.json()).then((xs) => { reply.textContent = xs.join(', ') })">Pedir lista</button>
+           <button id="rows">Cargar filas</button><button id="answer">Responder</button><ul id="list"></ul><p id="reply"></p>
+           <script>
+             const times = (n, ms, each) => { let i = 0; const t = setInterval(() => { each(++i); if (i === n) clearInterval(t) }, ms) }
+             rows.onclick = () => times(8, 120, (i) => list.insertAdjacentHTML('beforeend', '<li>Fila ' + i + '</li>'))
+             answer.onclick = () => times(15, 80, (i) => { reply.textContent = (i > 1 ? reply.textContent : '') + ' palabra' + i })
+             if ('${u.searchParams.get('con')}' === 'contador') setInterval(() => { tick.textContent = 'Quedan ' + (1e6 - (performance.now() | 0)) }, 50)
+             else setInterval(() => { board.children[Math.random() * 40 | 0].textContent = 100 + (Math.random() * 900 | 0) }, 40)
+           </script>`,
+        ),
+      )
+    case '/esperado':
+      // Each button brings something else: a confirmation after a while (and a box that says to wait), a refusal, nothing.
+      return html(
+        page(
+          'Esperado',
+          `<p>Total: 30 €</p>
+           <button onclick="out.innerHTML = '<div role=dialog aria-modal=true>Procesando tu pago</div>'; fetch('/api/items').then(() => setTimeout(() => { out.innerHTML = '<h2>Pedido confirmado</h2>' }, 900))">Pagar</button>
+           <button onclick="setTimeout(() => { out.innerHTML = '<p role=alert>Tu tarjeta fue rechazada</p>' }, 300)">Pagar con la otra</button>
+           <button>Sin efecto</button>
+           <form action="/slow"><label>Correo <input name="correo" type="email" required></label><button>Enviar</button></form>
+           <label>Ciudad <input id="city"></label><ul id="options"></ul><div id="out"></div>
+           <script>
+             let t
+             city.oninput = () => { clearTimeout(t); t = setTimeout(() => fetch('/api/items').then(() => { options.innerHTML = '<li><button>Madrid Barajas</button></li>' }), 300) }
+           </script>`,
+        ),
+      )
+    case '/tienda':
+    case '/cocina': {
+      // A shop whose menu and footer are the same on every page.
+      const links = (names: string[], from: string) => names.map((name) => `<a href="/${name.toLowerCase().replace(/[^a-z]+/g, '-')}?ref=${from}">${name}</a>`).join(' ')
+      const product = u.searchParams.get('p') !== '1'
+      return html(
+        page(
+          'Tienda',
+          `<nav>${links(['Novedades', 'Cocina', 'Mesa', 'Jardín', 'Textil', 'Regalos'], 'menu')} <button aria-expanded="false">Ofertas</button></nav> <a href="/carrito">Carrito${product ? ' (1)' : ''}</a>
+           <main><h1>${product ? 'Taza azul' : 'Tazas'}</h1>${product ? '<p>12,50 €</p><button>Comprar</button>' : '<a href="/tienda?p=2">Taza azul</a>'}</main>
+           <h2>Ayuda</h2>${links(['Envíos', 'Devoluciones', 'Contacto', 'Garantía'], 'pie')}<h2>Empresa</h2>${links(['Quiénes somos', 'Empleo', 'Prensa'], 'pie')}`,
+        ),
+      )
+    }
+    case '/repetidos':
+      return html(
+        page(
+          'Facturas',
+          `<table>${['enero', 'febrero'].map((mes, i) => `<tr><td><input type="checkbox"></td><td><span style="display:none">Ficha interna</span>Factura de ${mes} <time>hace 3 min</time></td><td><a href="/factura/870${i + 1}">Descargar</a> <button>Borrar</button></td></tr>`).join('')}</table>
+           <ul>${['Taza', 'Plato'].map((name, i) => `<li><a href="/p/${i + 1}">${name}</a> 12,50 € <button>Añadir</button></li>`).join('')}</ul>`,
+        ),
+      )
+    case '/listas':
+      return html(
+        page(
+          'Listas',
+          `<form><select aria-label="Pago"><option value="">Elige</option><option value="1">Al contado</option><option value="12">12 cuotas</option><option value="2">2 cuotas</option></select>
+           <select aria-label="Talla"><option>L</option><option>M</option><option disabled>S (agotada)</option><option>XS</option></select>
+           <select aria-label="Hora"><option value="t">10:00</option><option value="t">11:00</option></select>
+           <select aria-label="Provincia"><option>Álava</option><option>Ávila</option><option>Palencia</option></select>
+           <select aria-label="Turno"><optgroup label="Lunes"><option value="l9">9:00</option></optgroup><optgroup label="Martes"><option value="m9">9:00</option></optgroup><optgroup label="Domingo" disabled><option value="d8">8:00</option></optgroup></select></form>`,
+        ),
+      )
+    case '/fechas':
+      // Fields that the browser draws with a picker of its own.
+      return html(
+        page(
+          'Reserva',
+          `<h1>Reserva</h1><form onsubmit="return false">
+           <label>Entrada <input type="date" name="entrada"></label><label>Salida <input type="date" name="salida" value="2026-12-27"></label>
+           <label>Hora <input type="time" name="hora"></label><label>Mes <input type="month" name="mes"></label><label>Semana <input type="week" name="semana"></label>
+           <label>Cita <input type="datetime-local" name="cita"></label><label>Color <input type="color" name="color"></label>
+           <label>Precio <input type="range" name="precio" min="20" max="400" step="10"></label></form>
+           <script>window.changes = []; addEventListener('change', (e) => changes.push(e.target.name + '=' + e.target.value))</script>`,
+        ),
+      )
+    case '/descargas':
+      return html(
+        page(
+          'Tus archivos',
+          `<h1>Tus archivos</h1><p><a href="/archivo?nombre=factura%20de%20marzo.csv">Factura</a> <a href="/archivo?nombre=factura%20de%20marzo.csv" target="_blank">Factura en otra pestaña</a>
+           <a href="/archivo?nombre=copia.zip&lento=1">Todo en un archivo</a> <a href="/archivo?nombre=cortado.zip&corta=1">Copia vieja</a> <a href="/archivo?nombre=manual.pdf">Manual</a></p>
+           <button onclick="window.open('/archivo?nombre=recibo.csv', 'recibo', 'width=300,height=200')">Recibo</button>
+           <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['nota de la página'])); a.download = 'notas.txt'; a.click()">Exportar notas</button>
+           <button onclick="fetch('/archivo?nombre=manual.pdf').then((r) => r.blob()).then((b) => window.open(window.URL.createObjectURL(b)))">Factura en PDF</button>`,
+        ),
+      )
+    case '/archivo': {
+      const name = u.searchParams.get('nombre')!
+      const text = u.searchParams.get('dice') ?? (name.endsWith('.pdf') ? PDF : 'Concepto;Importe\nCafé;4,50\n')
+      const [slow, cut] = [u.searchParams.has('lento'), u.searchParams.has('corta')]
+      const type = name.endsWith('.pdf') ? { 'content-type': 'application/pdf' } : { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"` }
+      res.writeHead(200, { ...type, ...(slow || cut ? { 'content-length': '2000000' } : {}) })
+      if (!slow && !cut) return res.end(text)
+      res.write(Buffer.alloc(1_000_000))
+      return setTimeout(() => (cut ? res.destroy() : res.end(Buffer.alloc(1_000_000))), cut ? 200 : 8000)
+    }
     case '/landing':
       return html(page('Llegada', `<h1>Llegaste</h1><p>Desde ${u.searchParams.get('from') ?? 'directo'}</p>`))
     case '/hints':
@@ -169,6 +343,18 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       )
     case '/frame-inner':
       return html(page('Interior', `<button onclick="this.textContent='Hecho dentro ' + (event.isTrusted ? 'real' : 'script')">Dentro</button><p>Texto del marco interior</p>`))
+    case '/muchos-marcos':
+      // A checkout as big shops have it: dozens of frames with nothing in them and an advert, before the card's.
+      return html(
+        page(
+          'Pago con anuncios',
+          `<h1>Pago</h1>${'<iframe src="/vacio" width="1" height="1"></iframe>'.repeat(30)}
+          <iframe title="anuncio" src="http://entrar.otro-sitio.test:${ports.http}/anuncio" width="300" height="60"></iframe>
+          <iframe title="pasarela" src="${pay}/card" width="400" height="160"></iframe>`,
+        ),
+      )
+    case '/anuncio':
+      return html(page('Anuncio', `<p>Anuncio de lámparas</p>`))
     case '/card':
       return html(page('Tarjeta', `<label>Titular <input id="holder"></label><label>Número de tarjeta <input id="cc" autocomplete="cc-number"></label><button onclick="this.textContent='Pagado en marco ' + (event.isTrusted ? 'real' : 'script')">Pagar en marco</button><p>Total a pagar en la pasarela: 42,00 €</p>`))
     case '/pago':
@@ -289,12 +475,26 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </script>`,
         ),
       )
+    case '/componentes':
+      // A cart built with web components, one inside another, with slots and a table, as some shops are.
+      return html(
+        page(
+          'Pedido',
+          `<h1>Tu pedido</h1><x-resumen><b>Entrega el jueves</b><i slot="nada">Sin ranura</i></x-resumen><p>Atención al cliente</p><script>
+          const define = (name, inside) => customElements.define(name, class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = inside } })
+          define('x-precio', '<span><slot></slot> €</span>')
+          define('x-resumen', '<style>p{margin:0}</style><p><slot></slot> en casa</p><table><tr><td>Envío:</td><td><x-precio>4,99</x-precio></td></tr><tr><td>Total:</td><td><x-precio>129,99</x-precio></td></tr></table><details><summary>Más</summary><p>Plegado</p></details><p style="visibility:hidden">Invisible</p><input type="password" aria-label="Clave"><button>Pagar</button>')
+          </script>`,
+        ),
+      )
     case '/covered':
       return html(
         page(
           'Aviso',
-          `<h1>Oferta</h1><button id="buy" onclick="document.getElementById('o').textContent='Comprado ' + (event.isTrusted ? 'real' : 'script')">Comprar</button><p id="o"></p>
-          <div id="banner" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end"><div style="background:#fff;padding:20px;width:100%">Usamos cookies <button onclick="document.getElementById('banner').remove()">Aceptar cookies</button></div></div>`,
+          `<h1>Oferta</h1><button id="buy" onclick="document.getElementById('o').textContent='Comprado ' + (event.isTrusted ? 'real' : 'script')">Comprar</button> <label>Nota <input></label><p id="o"></p>
+          <script>
+            window.cover = () => document.body.insertAdjacentHTML('beforeend', '<div id="banner" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end"><div style="background:#fff;padding:20px;width:100%">Usamos cookies <button onclick="banner.remove()">Rechazar</button> <button onclick="banner.remove()">Aceptar cookies</button> <a href="/landing">Más información</a></div></div>')
+          </script>`,
         ),
       )
     case '/slotted':
@@ -519,6 +719,16 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
     }
     case '/big':
       return html(page('Grande', `<h1>Índice</h1>${Array.from({ length: 1500 }, (_, i) => `<p><a href="/landing?from=item-${i + 1}">Artículo número ${i + 1} con un título bastante largo</a></p>`).join('')}`))
+    case '/inmensa': {
+      const card = (name: string) => `<div style="cursor:pointer" class="tarjeta">${name}</div>`
+      return html(
+        page(
+          'Inmensa',
+          `${Array.from({ length: 400 }, (_, i) => card(`Tarjeta ${i + 1}`)).join('')}${Array.from({ length: 8500 }, (_, i) => `<p><a href="/landing?from=${i + 1}">Fila ${i + 1}</a></p>`).join('')}
+           ${card('Última tarjeta')}<button onclick="document.title = 'Final pulsado'">Botón del final</button>`,
+        ),
+      )
+    }
     case '/fields':
       return html(
         page(

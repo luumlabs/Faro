@@ -2,7 +2,7 @@
 # placeholders that read the same in every language.
 # One per line: namespace<TAB>text (\n for a line break). Keep it short: anything she reads goes through t() or say().
 agentBrowser	+ texto: «{l}»
-agentBrowser	- {removed} línea(s) de texto ya no están
+agentBrowser	- {removed} línea(s) de texto ya no se ven
 agentBrowser	Ahí no hay un campo de archivo, y al pulsarlo no se abrió ningún selector: usa el botón de subir de la página.
 agentBrowser	Di qué texto buscar.
 agentBrowser	El campo de archivo desapareció; vuelve a leer la página
@@ -28,7 +28,6 @@ agentBrowser	No encuentro {ref}; vuelve a leer la página
 agentBrowser	No es una lista desplegable nativa: ábrela con un clic y elige la opción con otro clic
 agentBrowser	No existe el sitio {host} (su nombre no se encuentra). Revisa que la dirección esté bien escrita, o búscalo con web_search.
 agentBrowser	No hago capturas de una página con datos del cofre; usa browser_snapshot
-agentBrowser	No hay esa opción. Opciones: {join}
 agentBrowser	No hay nada en ese punto de la página; vuelve a mirarla con browser_screenshot.
 agentBrowser	No hay una página abierta (o Faro se reinició y la ventana se cerró). Usa browser_open primero.
 agentBrowser	No hay una página abierta. Usa browser_open primero.

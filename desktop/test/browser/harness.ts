@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, nativeImage, session, webContents } from 'electron'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import { AgentBrowser, useTestNetwork } from '../../src/agent-browser'
@@ -7,12 +8,13 @@ import { NEW_TABS_A_MINUTE, POPUPS_A_MINUTE } from '../../src/agent-popup'
 import { clickProbe, findText, pageScript, pointProbe } from '../../src/agent-page'
 import { focusProbe } from '../../src/remote-input'
 import { CertificateAsks } from '../../src/client-certificate'
-import { BrowserBridge } from '../../../server/src/services/bridge'
+import { BrowserBridge, Untouched } from '../../../server/src/services/bridge'
 import { browserTools } from '../../../server/src/tools/browser'
 import { urlOrigin } from '../../../server/src/tools/provenance'
 import { fillMedia } from '../../../server/src/tools/visual-media'
 import { readBoard } from '../../../server/src/tools/visual-schema'
 import { noteHerCodes } from '../../../server/src/tools/her-codes'
+import { finalTotalMatches } from '../../../server/src/gate/payment-total'
 import { siteCovers, siteNear } from '../../../server/src/services/sites'
 import { startSite } from './site'
 import { bus } from '../../../server/src/bus'
@@ -53,6 +55,7 @@ if (opt('--screen') && !screen) throw new Error(`--screen ${opt('--screen')}: va
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.faro.test 127.0.0.1, MAP entrar.otro-sitio.test 127.0.0.1')
 app.setName('FaroBrowserHarness')
 app.setPath('userData', join(dir, 'profile'))
+process.env.FARO_WORK_DIR = join(dir, 'trabajo')
 app.dock?.hide()
 app.on('window-all-closed', () => undefined)
 
@@ -104,9 +107,6 @@ const results: Result[] = []
 async function main() {
   await app.whenReady()
   mkdirSync(join(dir, 'site'), { recursive: true })
-  // Faro's data folder, which the app always has: what the tools make in it (the copies an upload hands the page, in
-  // runtimes/subidas) is made one folder at a time inside it, never with the folder itself.
-  mkdirSync(join(dir, 'data'), { recursive: true })
   const site = await startSite(join(dir, 'site'), phase === 2 ? JSON.parse(readFileSync(join(dir, 'ports.json'), 'utf8')) : undefined)
   writeFileSync(join(dir, 'ports.json'), JSON.stringify({ http: site.http, https: site.https }))
   // The throwaway certificate is trusted by this profile only, for the test names only.
@@ -146,7 +146,7 @@ async function main() {
       },
       db: { setting: (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), setSetting() {} },
       agents: { main: () => ({ id: AGENT }) },
-      options: { dataDir: join(dir, 'data') },
+      options: { dataDir: app.getPath('userData') },
       notifications: { send() {} },
     },
     agent: { id: AGENT, name: 'Faro' },
@@ -639,6 +639,62 @@ async function main() {
       expect(/Subido: factura\.pdf/.test(r), r)
       expect(/Archivo: factura\.pdf/.test(await text()), 'la página no recibió el archivo')
     })
+    await scenario('descargas: lo que una página entrega queda en la carpeta de trabajo, dicho con su tamaño y su ruta, venga como venga; nada se queda por el camino', async () => {
+      const waiting = join(app.getPath('userData'), 'descargas')
+      const press = async (re: RegExp) => tool('browser_click', { ref: ref(await snap(), re), efecto: 'navegar', para_que: 'Bajar el archivo' })
+      /** The file a step says it kept: its name, and what is in it. */
+      const kept = (said: string) => {
+        const [, name, path] = said.match(/Se descargó «(.+?)» \(\d+ KB\): (.+)/) ?? []
+        expect(path?.startsWith(join(dir, 'trabajo', AGENT, 'descargas')), said)
+        expect(!/ventana emergente|no cambió/.test(said), said)
+        return { name, path: path!, text: readFileSync(path!, 'utf8') }
+      }
+      await openPage(`${S}/descargas`)
+      const one = kept(await press(/link "Factura"/))
+      expect(one.name === 'factura de marzo.csv' && one.path.endsWith('/factura de marzo.csv') && one.text === 'Concepto;Importe\nCafé;4,50\n', JSON.stringify(one))
+      if (process.platform === 'darwin') expect(/^0081;/.test(execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', one.path], { encoding: 'utf8' })), 'sin la marca de cuarentena')
+      expect(kept(await press(/link "Factura en otra pestaña"/)).path.endsWith('/factura de marzo (2).csv'), 'el segundo pisó al primero')
+      expect(kept(await press(/button "Recibo"/)).name === 'recibo.csv', 'desde una ventana que solo era para el archivo')
+      expect(kept(await press(/button "Exportar notas"/)).text === 'nota de la página', 'el que hace la propia página')
+      expect(kept(await press(/link "Manual"/)).text.startsWith('%PDF'), 'un PDF, que en la ventana solo sería un visor')
+      expect(kept(await press(/button "Factura en PDF"/)).text.startsWith('%PDF'), 'un PDF que la página abre en otra ventana')
+      expect(front().webContents.getURL() === `${S}/descargas` && !popupOpen(), 'la página no siguió donde estaba')
+      const cut = await press(/link "Copia vieja"/)
+      expect(/No se guardó «cortado\.zip»: la descarga no terminó\./.test(cut), cut)
+      // One that takes longer than a step waits is told as it goes, and waited for.
+      const patience = (AgentBrowser as any).FILE_MS
+      ;(AgentBrowser as any).FILE_MS = 500
+      try {
+        const slow = await press(/link "Todo en un archivo"/)
+        expect(/«copia\.zip» se está descargando \(1\.0 MB de 2\.0 MB\)/.test(slow), slow)
+        const started = Date.now()
+        const waited = await tool('browser_wait', { segundos: 20 })
+        expect(/Se descargó «copia\.zip» \(2\.0 MB\)/.test(waited) && Date.now() - started < 10_000, waited)
+      } finally {
+        ;(AgentBrowser as any).FILE_MS = patience
+      }
+      expect(!readdirSync(waiting).length, `quedaron ${readdirSync(waiting)}`)
+      expect(!/descarg(ó|ando)/.test(await snap()), 'lo dijo otra vez')
+    })
+    await scenario('descargas: ni de un gestor de contraseñas, ni en una conversación de incógnito, ni uno que lleva dentro un dato del Cofre; una dirección que es un archivo deja la página donde estaba', async () => {
+      await openPage(`${S}/descargas`)
+      const direct = await open(`${S}/archivo?nombre=manual.pdf`)
+      expect(direct.url === `${S}/descargas` && direct.downloads?.[0]?.state === 'whole', JSON.stringify(direct))
+      const vault = await open(`https://pass.proton.me:${site.https}/archivo?nombre=claves.csv`)
+      expect(vault.downloads?.[0]?.state === 'failed' && /gestor de contraseñas/.test(vault.downloads[0].why), JSON.stringify(vault))
+      const incognito = await bridge.call<any>('open', { sessionKey: 'cnv_descarga_incognito', url: `${H}/archivo?nombre=extracto.csv`, agentId: 'harness-incognito', legacy: false, incognito: true }, 45_000)
+      expect(incognito.downloads?.[0]?.state === 'failed' && /incógnito/.test(incognito.downloads[0].why), JSON.stringify(incognito))
+      await bridge.call('forgetIncognito', { keep: [] })
+      await open(`${S}/app-login`)
+      expect((await call('fill', { ref: ref(await snap(), /Contraseña/), value: 'S3creta!x', expectedDomain: 'shop.faro.test', kind: 'login' })).ok, 'contraseña')
+      await front().webContents.executeJavaScript(`document.body.insertAdjacentHTML('beforeend', '<a href="/archivo?nombre=datos.csv&dice=clave;S3creta!x">Mis datos</a>')`)
+      const secret = await tool('browser_click', { ref: ref(await snap(), /link "Mis datos"/), efecto: 'navegar', para_que: 'Bajar mis datos' })
+      expect(/No se guardó «datos\.csv»: lleva dentro un dato del Cofre\./.test(secret), secret)
+      await front().webContents.executeJavaScript(`document.body.insertAdjacentHTML('beforeend', '<iframe src="/archivo?nombre=manual.pdf" width="600" height="400"></iframe>')`)
+      let shown = ''
+      await until(async () => (shown = await snap()).includes('PDF que muestra la página'), 'no dijo que la página enseña un PDF')
+      expect(shown.includes(`${S}/archivo?nombre=manual.pdf`), shown)
+    })
     await scenario('subir a una página que no tiene campo de archivo hasta que se pulsa su botón', async () => {
       await open(`${H}/subir`)
       const s = await snap()
@@ -655,6 +711,138 @@ async function main() {
       const none = await tool('browser_upload', { ref: ref(await snap(), /button "Solo un botón"/), files: [cover], efecto: 'navegar', para_que: 'Abrir el selector de archivos' })
       expect(/no se abrió ningún selector/.test(none), none)
       return r
+    })
+    await scenario('subir con dos campos de archivo en el mismo formulario: cada botón llena el suyo, y se dice cómo quedó la página', async () => {
+      await open(`${H}/documento`)
+      const s = await snap()
+      mkdirSync(join(dir, 'uploads'), { recursive: true })
+      const said: string[] = []
+      for (const [button, file] of [[/button "Subir reverso"/, 'detras.jpg'], [/button "Subir anverso"/, 'delante.jpg']] as const) {
+        const f = join(dir, 'uploads', file)
+        writeFileSync(f, 'jpg')
+        said.push(await tool('browser_upload', { ref: ref(s, button), files: [f], efecto: 'escribir', para_que: 'Poner esa cara del documento' }))
+      }
+      expect(/anverso: delante\.jpg\s+.*reverso: detras\.jpg/s.test(await text()), `cada cara no quedó en su campo: ${(await text()).slice(-160)}`)
+      expect(/Subido: detras\.jpg/.test(said[0]!) && /reverso: detras\.jpg/.test(said[0]!), `no dice cómo quedó la página: ${said[0]}`)
+    })
+    await scenario('foco: si la página lo quita del campo mientras se escribe, ni una tecla más; y si pasa a otro campo, se dice a cuál', async () => {
+      const type = async (to: string, text: string, submit = false) => {
+        await openPage(`${S}/foco?a=${to}`)
+        await sleep(300)
+        const r = await tool('browser_type', { ref: ref(await snap(), /textbox "Mensaje"/), text, ...(submit ? { submit, efecto: 'enviar', para_que: 'probar' } : {}) })
+        return { r, ...(await front().webContents.executeJavaScript(`({ m: m.value, chat: chat.value, keys: atajos.textContent })`)) }
+      }
+      for (const to of ['nada', 'marco']) {
+        const { r, m, keys } = await type(to, 'Llego en un cuarto de hora')
+        expect(m === 'Llego' && keys === 'Atajos:', `${to}: el campo tiene «${m}» y la página recibió «${keys}»`)
+        expect(/Escribí 5 de 26 caracteres y no pulsé nada más/.test(r), `${to}: ${r}`)
+      }
+      const enter = await type('borrar', 'Llego', true)
+      expect(enter.keys === 'Atajos:' && /Escribí 5 de 5 caracteres y no pulsé nada más/.test(enter.r), `Enter pulsó otra cosa: «${enter.keys}» · ${enter.r}`)
+      const chat = await type('chat', 'Llego en un cuarto de hora')
+      expect(chat.m + chat.chat === 'Llego en un cuarto de hora' && /muestra ahora: «Llego»\. El foco pasó a otro campo \(textbox «Chat»\)/.test(chat.r), `chat: ${chat.r}`)
+      // A date in three boxes moves on by itself: the rest of it goes where it should.
+      const r = await tool('browser_type', { ref: ref(await snap(), /textbox "Día"/), text: '24122026' })
+      const boxes = await front().webContents.executeJavaScript('[...fecha.children].map((x) => x.value).join("/")')
+      expect(boxes === '24/12/2026' && /pasó a otro campo \(textbox «Año»\)/.test(r), `fecha: ${boxes} · ${r}`)
+    })
+    await scenario('lo plegado (<details>) no se da por disponible: se dice que está cerrado, y al abrirlo sale lo de dentro', async () => {
+      await openPage(`${S}/plegado`)
+      const s = await snap()
+      expect(/button "Envío" \(cerrado\)/.test(s) && /button "Pago" \(abierto\)/.test(s) && /button "Cambiar tarjeta"/.test(s), s)
+      expect(!/Cambiar dirección|sin nombre/.test(s), `lo de dentro sale como si se viera: ${s}`)
+      const r = await tool('browser_click', { ref: ref(s, /button "Envío"/), efecto: 'navegar', para_que: 'abrir' })
+      expect(/button "Cambiar dirección"/.test(r) && /button "Envío" \(abierto/.test(r), r)
+    })
+    await scenario('listas: se elige la opción pedida, sin fijarse en tildes, y ninguna cuando no está, está desactivada o hay varias así', async () => {
+      await openPage(`${S}/listas`)
+      const s = await snap()
+      const shown = (list: string) => front().webContents.executeJavaScript(`document.querySelector('[aria-label=${list}]').selectedOptions[0].text`)
+      for (const [list, asked, chosen, said] of [
+        ['Pago', '2 cuota', '2 cuotas', /^Elegido «2 cuotas»/],
+        ['Pago', 'cuotas', '2 cuotas', /hay más de una así: 12 cuotas \| 2 cuotas\./],
+        ['Pago', '', '2 cuotas', /No hay esa opción\. Opciones: Elige \| Al contado \| 12 cuotas \| 2 cuotas/],
+        ['Pago', '1', 'Al contado', /^Elegido «Al contado»/],
+        ['Talla', 'S', 'L', /La página tiene esa opción desactivada\. Opciones: L \| M \| S \(agotada\) \(desactivada\) \| XS/],
+        ['Hora', '11:00', '11:00', /^Elegido «11:00»/],
+        ['Provincia', 'avila', 'Ávila', /^Elegido «Ávila»/],
+        ['Turno', '9:00', '9:00', /hay más de una así: 9:00 \(l9\) \| 9:00 \(m9\)\./],
+        ['Turno', 'm9', '9:00', /^Elegido «9:00»/],
+        ['Turno', '8:00', '9:00', /desactivada/],
+      ] as const) {
+        const r = await tool('browser_select', { ref: ref(s, new RegExp(`"${list}"`)), option: asked })
+        expect(said.test(r) && (await shown(list)) === chosen, `${list} «${asked}»: ${await shown(list)} · ${r}`)
+      }
+      expect((await front().webContents.executeJavaScript(`document.querySelector('[aria-label=Turno]').value`)) === 'm9', 'la hora del otro día')
+    })
+    await scenario('fechas, horas, colores y deslizadores del propio navegador: la lectura dice su forma, el valor entra entero, y con otra forma el campo se queda como estaba', async () => {
+      await openPage(`${S}/fechas`)
+      const fields = [
+        ['Entrada', 'AAAA-MM-DD', '2026-12-24', 'entrada'], ['Hora', 'HH:MM', '09:30', 'hora'], ['Mes', 'AAAA-MM', '2026-12', 'mes'], ['Semana', 'AAAA-Wnn', '2026-W52', 'semana'],
+        ['Cita', 'AAAA-MM-DDTHH:MM', '2026-12-24T09:30', 'cita'], ['Color', '#rrggbb', '#ff8800', 'color'], ['Precio', '20–400', '250', 'precio'],
+      ] as const
+      const page = front().webContents
+      const value = (name: string) => page.executeJavaScript(`document.querySelector('[name=${name}]').value`)
+      const type = async (name: string, text: string) => tool('browser_type', { ref: ref(await snap(), new RegExp(`"${name}"`)), text, efecto: 'escribir', para_que: 'Rellenar la reserva' })
+      for (const [name, shape, text, key] of fields) {
+        const line = (await snap()).split('\n').find((l) => l.includes(`"${name}"`)) ?? ''
+        expect(line.includes(`(${shape})`), `${name}: ${line}`)
+        const said = await type(name, text)
+        expect((await value(key)) === text && !/no muestra|quedó/.test(said), `${name}: ${await value(key)} · ${said}`)
+      }
+      expect((await page.executeJavaScript('changes.length')) === fields.length, 'la página no se enteró de alguno')
+      const wrong = await type('Salida', '28/12/2026')
+      expect(/No escribí en e\d+, que sigue como estaba: ese campo solo toma un valor con la forma AAAA-MM-DD\./.test(wrong) && (await value('salida')) === '2026-12-27', `${wrong} · ${await value('salida')}`)
+      const beyond = await type('Precio', '900')
+      expect(/400/.test(beyond) && (await value('precio')) === '400', beyond)
+    })
+    await scenario('escribir en lo que envuelve a un campo (una lista con su cuadro, una etiqueta, un componente): el texto va al campo, y donde no hay uno claro no se toca nada', async () => {
+      await open(`${H}/envueltos`)
+      const s = await snap()
+      const wc = front().webContents
+      const state = () => wc.executeJavaScript('({ fields: [...document.querySelectorAll("input,textarea")].map((x) => x.value), calle: document.querySelector("x-calle").shadowRoot.querySelector("input")?.value, firma: document.querySelector("[aria-label=Firma] [contenteditable]")?.innerText, lienzo: window.lienzo, pressed: window.pressed ?? 0, pieces: document.querySelectorAll("form *").length })')
+      const before = await state()
+      const type = (what: RegExp, text: string) => tool('browser_type', { ref: ref(s, what), text })
+      for (const [what, text] of [[/combobox "Ciudad"/, 'Sevilla'], [/textbox "Nota"/, 'Llamar antes'], [/textbox "Calle"/, 'Calle Mayor 5'], [/textbox "Firma"/, 'Ana Ruiz']] as const) {
+        const r = await type(what, text)
+        expect(!r.startsWith('Error'), `${what}: ${r}`)
+      }
+      const after = await state()
+      expect(after.fields[0] === 'Sevilla' && after.fields[1] === 'Llamar antes' && after.calle === 'Calle Mayor 5' && after.firma === 'Ana Ruiz', `el texto no llegó a los campos: ${JSON.stringify(after)}`)
+      // Two fields inside, a button, a list: which one is meant cannot be told, or a space would press it.
+      for (const what of [/combobox "Fechas"/, /button "Buscar una casa"/, /combobox "Orden"/]) {
+        const r = await type(what, 'dos o tres')
+        expect(/^Error: No escribí en e\d+: no es un campo de texto/.test(r), `${what}: ${r}`)
+      }
+      // A password's field is a password's whatever is drawn around it.
+      const secret = await type(/textbox "Acceso"/, 'mimosa-azul')
+      expect(/^Error: .*contraseña/s.test(secret), `escribió en el campo de una contraseña: ${secret}`)
+      const last = await state()
+      expect(JSON.stringify([last.fields, last.pressed]) === JSON.stringify([after.fields, before.pressed]), `algo cambió: ${JSON.stringify(last)}`)
+      // An editor that draws what it is typed: the keys reach it, and it is not told as written nor written over.
+      const drawn = await type(/textbox "Lienzo"/, 'hola')
+      expect((await state()).lienzo === 'hola' && /Escribí el texto, pero el campo no lo muestra/.test(drawn), `lienzo: ${JSON.stringify((await state()).lienzo)} · ${drawn}`)
+      expect(last.pieces === before.pieces, 'la página perdió piezas al escribir')
+    })
+    await scenario('el texto de los componentes web se lee, se busca, se espera y vale para el total, en su sitio de la página', async () => {
+      await open(`${H}/componentes`)
+      const s = await snap()
+      const at = ['Tu pedido', 'Entrega el jueves', 'Total:\t129,99 €', 'Atención al cliente'].map((x) => s.indexOf(x))
+      expect(at.every((x, i) => x > (i ? at[i - 1]! : -1)), `el texto no sale, o no en su sitio (${at.join(', ')}):\n${s.slice(0, 900)}`)
+      const page = await call('text')
+      expect(finalTotalMatches(page.text, 12999, 'EUR') && !finalTotalMatches(page.text, 499, 'EUR'), `el total de la página no vale para pagar: ${JSON.stringify(page.text)}`)
+      expect(page.password === true, 'no ve el campo de contraseña que hay dentro de un componente')
+      const found = await tool('browser_find', { texto: 'jueves' })
+      expect(/texto: «Entrega el jueves/.test(found), `no lo encuentra: ${found}`)
+      const waited = await tool('browser_wait', { texto: '129,99 €', segundos: 3 })
+      expect(!/no apareció|sigue sin/i.test(waited), waited)
+      // What is not drawn is not said: a piece with no slot of its own, a closed fold, a hidden one.
+      expect(!/Sin ranura|Plegado|Invisible/.test(page.text + s), `dice lo que no se ve: ${JSON.stringify(page.text)}`)
+      // What the person typed by hand inside a component is theirs until they give the window back.
+      await front().webContents.executeJavaScript(`(() => { const n = document.createElement('div'); n.contentEditable = 'true'; n.setAttribute('data-faro-person', ''); n.textContent = 'Nota a mano'; document.querySelector('x-resumen').shadowRoot.append(n) })()`)
+      const after = (await snap()) + (await tool('browser_find', { texto: 'Nota a mano' })).replace(/«Nota a mano»/g, '')
+      expect(/lo escribió tu persona/.test(after) && !/Nota a mano/.test(after), `lee lo que escribió la persona: ${after}`)
+      return page.text.replace(/\n+/g, ' / ')
     })
     await scenario('desplazar la página y un panel interior (apps cuyo documento no se desplaza)', async () => {
       await open(`${H}/panel`)
@@ -686,6 +874,26 @@ async function main() {
       expect(/Pagado en marco real/.test(await text()) && /Hecho dentro real/.test(await text()), `los clics en marcos no fueron reales: ${(await text()).replace(/\s+/g, ' ').slice(0, 300)}`)
       // What the frames say is in the reading's text, under each frame's name.
       expect(/\(marco pay\.faro\.test\)\n[^]*Total a pagar en la pasarela: 42,00 €/.test(s) && /\(marco shop\.faro\.test\)\n[^]*Texto del marco interior/.test(s), `el texto de los marcos no está en la lectura:\n${s.slice(0, 900)}`)
+    })
+    await scenario('muchos marcos: se lee el de la tarjeta, y uno que no responde se nombra sin parar la lectura', async () => {
+      await open(`${H}/muchos-marcos`)
+      let s = ''
+      await until(async () => /textbox "Titular/.test((s = await snap())) && /Anuncio de lámparas/.test(s), `falta un marco:\n${s.slice(0, 900)}`, 40)
+      const advert = () => front().webContents.mainFrame.framesInSubtree.find((f) => f.url.includes('/anuncio'))!
+      // Its process is busy, as an advert's can be: nothing asked of it is answered meanwhile.
+      await advert().executeJavaScript('void setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 50)')
+      await sleep(150)
+      const timed = async (what: () => Promise<string>) => {
+        const start = Date.now()
+        return { said: await what(), ms: Date.now() - start }
+      }
+      const first = await timed(() => snap())
+      expect(/marco entrar\.otro-sitio\.test: no respondió/.test(first.said) && /textbox "Titular/.test(first.said), first.said.slice(0, 900))
+      expect(first.ms < 5000, `la lectura tardó ${first.ms} ms`)
+      const second = await timed(() => tool('browser_find', { texto: 'Pagar en marco' }))
+      expect(/f\d+:e\d+\] button "Pagar en marco"/.test(second.said) && second.ms < 1500, `${second.ms} ms: ${second.said}`)
+      await until(async () => /Anuncio de lámparas/.test(await snap()), 'el marco no volvió a leerse', 100)
+      return `${first.ms} ms con un marco sin responder; ${second.ms} ms la siguiente`
     })
     await scenario('nueva pestaña y enlace sin opener abren en la misma ventana, una sola vez; window.open abre una ventana emergente', async () => {
       // No opener relationship (a tab of its own in a browser): the conversation's one window goes there, and the
@@ -945,7 +1153,7 @@ async function main() {
     })
     await scenario('emergentes: el agente no actúa a ciegas cuando cambia lo que tiene delante, y la ventana emergente lleva el mismo blindaje que la principal', async () => {
       await openPage(`${H}/signin?mode=post`)
-      const s = await call('snapshot', { full: true })
+      const s = await call('snapshot', { full: true, whole: true })
       const enter = ref(s.elements, /button "Entrar con Proveedor"/)
       await call('click', { ref: enter })
       expect(popupOpen(), 'no se abrió la ventana emergente')
@@ -988,7 +1196,7 @@ async function main() {
       await until(() => !popupOpen() && popup.isDestroyed(), 'una ventana emergente enviada a este Mac siguió abierta')
       expect(committed.length === 0, `la ventana emergente navegó a ${committed.join(', ')}`)
       expect(!site.hits.some((h) => /^127\.0\.0\.1:\d+ \/secret/.test(h)), 'la ventana emergente llegó a pedir una dirección de este Mac')
-      let after = await call('snapshot', { full: true })
+      let after = await call('snapshot', { full: true, whole: true })
       expect(after.popupRefused === true && /^http:\/\/shop\.faro\.test/.test(after.url), JSON.stringify({ url: after.url, refused: after.popupRefused }))
       // A secret for the shop is never written into the provider's pop-up, and the provider's only into its own page.
       await call('click', { ref: ref(after.elements, /button "Entrar con Proveedor"/) })
@@ -1002,7 +1210,7 @@ async function main() {
       expect(/No hago capturas/.test(await call('screenshot').then(() => 'capturó', (e) => String(e.message))), 'hubo captura de la ventana emergente con un dato del Cofre')
       // A pop-up cannot stack pop-ups: what it opens loads inside it.
       for (const control of [/link "Ayuda"/, /button "Más ayuda"/]) {
-        const now = await call('snapshot', { full: true })
+        const now = await call('snapshot', { full: true, whole: true })
         await call('click', { ref: ref(now.elements, control) })
         const help = await call('snapshot', { full: true })
         expect(/\/provider-help/.test(help.url) && help.popup?.opener === 'shop.faro.test' && BrowserWindow.getAllWindows().length === 2, `${control}: ${help.url}, ${BrowserWindow.getAllWindows().length} ventanas`)
@@ -1507,7 +1715,7 @@ async function main() {
       ref(reading, /button "Continuar"/)
       expect(!reading.includes('never-repeat'), 'se mostró el valor de un campo de contraseña')
       await wc.executeJavaScript(`document.querySelector('label').textContent = 'Origen'; window.reads = 0`)
-      const found = await wc.executeJavaScript(pageScript(findText, { text: 'destacado', prefix: '', base: 0, max: 5, scroll: false, block: 200 }))
+      const found = await wc.executeJavaScript(pageScript(findText, { text: 'destacado', prefix: '', base: 0, max: 5, block: 200 }))
       expect(found.total === 1 && found.lines[0].includes('final destacado'), 'no apareció el párrafo después de los fragmentos')
       expect((await wc.executeJavaScript('window.reads')) === 1, 'se leyó varias veces el mismo párrafo sin coincidencias')
       ref(await snap(), /textbox "Origen"/)
@@ -1528,7 +1736,7 @@ async function main() {
         const field = document.querySelector('input')
         field.replaceWith(field.cloneNode(true))
       })()`)
-      const strict = pageScript((L, a: { ref: string }) => !!L.findRef(a.ref, true), { ref: password })
+      const strict = pageScript((L, a: { ref: string }) => !!L.findRef(a.ref, 'secret'), { ref: password })
       expect(!(await wc.executeJavaScript(strict)), 'una copia heredó la referencia estricta del original')
       await wc.executeJavaScript(pageScript((L, a: { ref: string }) => !!L.findRef(a.ref), { ref: password }))
       expect(!(await wc.executeJavaScript(strict)), 'una consulta normal habilitó una escritura estricta en la copia')
@@ -1552,6 +1760,134 @@ async function main() {
       await wc.executeJavaScript(`document.querySelector('li').remove()`)
       expect(!(await wc.executeJavaScript(pageScript(clickProbe, { ref: fresh }))), 'una eliminación dejó el botón de otra fila como único candidato')
       expect(!(await wc.executeJavaScript(probe)), 'se eligió el botón de la única otra fila restante')
+    })
+    await scenario('controles que se leen igual: se dice en qué registro está cada uno, una vez por registro y solo donde nada lo dice antes; no cuenta como cambio, ni se dice en un gestor de contraseñas', async () => {
+      await open(`${H}/repetidos`)
+      const read = await snap()
+      const lines = read.split('\n').filter((l) => /^\s*\[e\d+\] (checkbox|button|link)/.test(l)).map((l) => l.replace(/^\s*\[e\d+\] /, ''))
+      expect(
+        lines.slice(0, 6).join('\n') ===
+          ['checkbox ☐ · Factura de enero hace 3 min Descargar', 'link "Descargar" → /factura/8701', 'button "Borrar"', 'checkbox ☐ · Factura de febrero hace 3 min Descargar', 'link "Descargar" → /factura/8702', 'button "Borrar"'].join('\n'),
+        `las facturas no se distinguen:\n${lines.join('\n')}`,
+      )
+      // The name of each product is a line of its own, right before its button.
+      expect(lines.slice(6).join('\n') === ['link "Taza" → /p/1', 'button "Añadir"', 'link "Plato" → /p/2', 'button "Añadir"'].join('\n'), `se repite lo que ya decía la línea de antes:\n${lines.join('\n')}`)
+      const found = await tool('browser_find', { texto: 'borrar' })
+      expect(/button "Borrar" · Factura de enero.*\n.*button "Borrar" · Factura de febrero/.test(found), found)
+      // What a record says of itself changes by itself: its controls are the same.
+      await front().webContents.executeJavaScript('document.querySelectorAll("time").forEach((t) => (t.textContent = "hace 4 min"))')
+      const later = await snap({})
+      expect(/\+ texto: «Factura de enero hace 4 min/.test(later) && !/^~/m.test(later), `la hora de cada fila cuenta como un cambio de sus controles:\n${later}`)
+      await open(`https://pass.proton.me:${site.https}/repetidos`)
+      const vault = await snap()
+      expect(/button "Borrar"$/m.test(vault) && !/ · Factura/.test(vault), `en un gestor de contraseñas se dicen palabras sueltas de la página:\n${vault}`)
+    })
+    await scenario('la página siguiente del mismo sitio: su menú y su pie, solo por su nombre; lo suyo, entero; todo se pulsa igual y full: true lo da entero', async () => {
+      const elements = (reading: string) => reading.slice(reading.indexOf('## Elementos'))
+      await open(`${H}/tienda?p=1`)
+      const first = await snap()
+      expect(/link "Cocina" → \/cocina\?ref=menu/.test(first) && !/ya estaban en la página anterior/.test(first), `la primera página no se dio entera:\n${first}`)
+      const next = await tool('browser_click', { ref: ref(first, /link "Taza azul"/), efecto: 'navegar', para_que: 'ver el producto' })
+      const row = elements(next).split('\n').find((l) => l.includes('"Cocina"')) ?? ''
+      expect(/^\s*\[e\d+\] "Novedades" · \[e\d+\] "Cocina" · .*\[e\d+\] "Ofertas" \(cerrado\)$/.test(row) && !/→/.test(row), `el menú se repitió:\n${elements(next)}`)
+      // What this page has of its own, or has changed, is told whole; and a heading of the footer keeps its place.
+      expect(/link "Carrito \(1\)" → \/carrito/.test(next) && /button "Comprar"/.test(next) && /heading 2 "Ayuda"\n\[e\d+\] "Envíos"/.test(next), elements(next))
+      const told = Number(/^.*?(\d+) enlaces y botones que ya estaban en la página anterior/m.exec(next)?.[1])
+      expect(told === 14, `dijo ${told}:\n${next}`)
+      const same = await snap({})
+      expect(/Sin cambios desde la última lectura/.test(same), `la misma página ya no se reconoce:\n${same}`)
+      const whole = await snap({ full: true })
+      expect(/link "Cocina" → \/cocina\?ref=menu/.test(whole) && !/ya estaban en la página anterior/.test(whole), `full: true no la dio entera:\n${whole}`)
+      const sizes = [elements(next).length, elements(whole).length]
+      expect(sizes[0]! * 1.7 < sizes[1]!, `no pesa menos: ${sizes}`)
+      const gone = await tool('browser_click', { ref: /\[(e\d+)\] "Cocina"/.exec(row)![1], efecto: 'navegar', para_que: 'ir a Cocina' })
+      expect(/\/cocina\?ref=menu/.test(gone.split('\n')[0]!), gone.slice(0, 300))
+      await open(`https://pay.faro.test:${site.https}/tienda?p=1`)
+      expect(!/ya estaban en la página anterior/.test(await snap({})), 'el menú de un sitio se dio por leído en otro')
+      return `elementos: ${sizes[0]} caracteres en vez de ${sizes[1]}`
+    })
+    await scenario('referencias de registros: una lista da el nodo de uno a otro, y se pulsa el que se leyó, esté donde esté, o ninguno', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      const draw = (html: string) => wc.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(html)}; void 0`)
+      const rows = (...names: string[]) => names.map((n) => `<div class="row"><span>${n}</span> <button>Borrar</button></div>`).join('')
+      const named = (...names: string[]) => names.map((n) => `<div class="row"><button>${n}</button></div>`).join('')
+      const links = (...names: string[]) => names.map((n) => `<div class="row"><a href="/mensajes/${n}">${n}</a></div>`).join('')
+      /** As a framework draws a list again: the nodes it had, in order, with what now goes in each place. */
+      const put = (what: string, ...words: string[]) => `[...document.querySelectorAll('${what}')].forEach((el, i) => { const w = ${JSON.stringify(words)}[i]; if (w === undefined) return el.closest('.row').remove(); el.textContent = w; if (el.href) el.href = '/mensajes/' + w })`
+      const cases: [string, html: string, read: RegExp, change: string, pressed: string | null][] = [
+        ['entra uno arriba', rows('Enero', 'Febrero', 'Marzo'), /"Borrar"/, put('span', 'Nueva', 'Enero', 'Febrero'), 'Enero Borrar'],
+        ['el leído se va', rows('Enero', 'Febrero', 'Marzo'), /"Borrar"/, put('span', 'Febrero', 'Marzo'), null],
+        ['con nombre propio, entra uno arriba', named('Ana', 'Luis', 'Eva'), /"Ana"/, put('button', 'Marta', 'Ana', 'Luis'), 'Ana'],
+        ['con nombre propio, el leído se va', named('Ana', 'Luis', 'Eva'), /"Ana"/, put('button', 'Luis', 'Eva'), null],
+        ['enlaces, entra uno arriba', links('Ana', 'Luis', 'Eva'), /"Ana"/, put('a', 'Marta', 'Ana', 'Luis'), 'Ana'],
+        ['solo los distingue un número', rows('Factura 1041', 'Factura 1042'), /"Borrar"/, put('span', 'Factura 1043', 'Factura 1041'), 'Factura 1041 Borrar'],
+        ['era el único y llega otro encima', rows('Ana'), /"Borrar"/, `document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(rows('Ana'))}); ${put('span', 'Luis', 'Ana')}`, null],
+        ['el mismo botón ya dice otra cosa', named('Seguir'), /"Seguir"/, put('button', 'Siguiendo'), null],
+        ['un día por otro', named('12'), /"12"/, put('button', '13'), null],
+        ['cuenta atrás', named('Reenviar código (29 s)'), /"Reenviar/, put('button', 'Reenviar código (12 s)'), 'Reenviar código (12 s)'],
+        ['el nombre gana un contador', named('Ver resultados'), /"Ver/, put('button', 'Ver 12 resultados'), 'Ver 12 resultados'],
+        ['cambia lo que hay junto a un botón único', rows('Nada nuevo'), /"Borrar"/, put('span', 'Tres avisos'), 'Tres avisos Borrar'],
+        ['cambia el precio de la fila', rows('Camisa 20,00 €', 'Falda 30,00 €'), /"Borrar"/, put('span', 'Camisa 18,50 €', 'Falda 30,00 €'), 'Camisa 18,50 € Borrar'],
+        ['la lista se dibuja con nodos nuevos', rows('Enero', 'Febrero'), /"Borrar"/, `document.body.innerHTML = ${JSON.stringify(rows('Nueva', 'Enero', 'Febrero'))}`, 'Enero Borrar'],
+      ]
+      const wrong: string[] = []
+      for (const [what, html, read, change, pressed] of cases) {
+        await draw(html)
+        const at = ref(await snap(), read)
+        await wc.executeJavaScript(`${change}; void 0`)
+        const got = await wc.executeJavaScript(`(() => { const p = ${pageScript(clickProbe, { ref: at })}; return p && document.elementFromPoint(p.x, p.y).closest('.row').innerText.replace(/\\s+/g, ' ').trim() })()`)
+        if (got !== pressed) wrong.push(`${what}: ${got ?? 'nada'}, y era ${pressed ?? 'nada'}`)
+      }
+      expect(!wrong.length, wrong.join(' · '))
+      // Read again, each record keeps the ref it had, wherever it is now: only what came and went is told as such.
+      const refs = async () => [...(await snap()).matchAll(/\[(e\d+)\] button "Borrar"/g)].map((m) => m[1]!)
+      await draw(rows('Enero', 'Febrero', 'Marzo'))
+      const before = await refs()
+      await wc.executeJavaScript(`${put('span', 'Nueva', 'Enero', 'Febrero')}; void 0`)
+      const after = await refs()
+      expect(after.length === 3 && after[1] === before[0] && after[2] === before[1] && !before.includes(after[0]!), `las referencias no siguen a su registro: ${before} → ${after}`)
+      // One that only says something else is the same control, told as changed.
+      await draw(`<div class="row"><span>Ana</span> <button>Seguir</button></div>${rows('Luis')}`)
+      const follow = ref(await snap(), /button "Seguir"/)
+      await wc.executeJavaScript(`${put('button', 'Siguiendo', 'Borrar')}; void 0`)
+      const told = await snap({})
+      expect(told.includes(`[${follow}] button "Siguiendo"`), `no es el mismo botón con otro nombre: ${follow} → ${told}`)
+      return `${cases.length} casos`
+    })
+    await scenario('el texto nuevo llega entero: la zona a la que se desplaza un artículo largo, una respuesta larga y una frase repetida', async () => {
+      await open(`${H}/landing`)
+      const paragraph = (i: number) => `Párrafo ${i}: ${'un artículo largo que sigue con datos distintos en cada línea y no se corta '.repeat(i % 3 ? 3 : 7)}${i}.`
+      await front().webContents.executeJavaScript(`document.body.innerHTML = '<nav>' + ['Portada', 'Guías', 'Precios', 'Cuenta'].map((t) => '<a href="/landing?de=' + t + '">' + t + '</a> ').join('') + '</nav><main></main>'; document.querySelector('main').append(...${JSON.stringify(Array.from({ length: 60 }, (_, i) => paragraph(i)))}.map((t) => Object.assign(document.createElement('p'), { textContent: t }))); void 0`)
+      await snap()
+      const further = await tool('browser_scroll', { direction: 'down', pages: 3 })
+      const seen = (await front().webContents.executeJavaScript(`[...document.querySelectorAll('main p')].filter((p) => { const r = p.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }).map((p) => p.textContent)`)) as string[]
+      const missing = seen.filter((t) => !further.includes(t))
+      expect(seen.length > 3 && !missing.length, `de ${seen.length} párrafos a la vista faltan ${missing.length}: ${further.slice(0, 400)}`)
+      expect(!/link "Portada"/.test(further), 'repite los elementos, que no cambiaron')
+      expect(/Vista: pantalla \d+ de \d+/.test(further), further.slice(0, 300))
+      // The same view: only what is new in it, whole; a second equal line too.
+      const reply = `Tu pedido sale mañana, pero ${'el total cambió porque el envío urgente no estaba incluido '.repeat(9)}y hay que confirmarlo hoy.`
+      const say = (t: string) => front().webContents.executeJavaScript(`[...document.querySelectorAll('main p')].find((p) => p.getBoundingClientRect().top > 0).before(Object.assign(document.createElement('p'), { textContent: ${JSON.stringify(t)} })); void 0`)
+      await say(reply)
+      const answered = await snap({})
+      expect(answered.includes(`+ texto: «${reply}»`) && !answered.includes('## Texto'), answered.slice(0, 700))
+      await say('Añadido')
+      expect((await snap({})).includes('+ texto: «Añadido»'), 'la primera')
+      await say('Añadido')
+      expect((await snap({})).includes('+ texto: «Añadido»'), 'la segunda, igual que la primera')
+      return `${seen.length} párrafos a la vista; ${further.length} caracteres`
+    })
+    await scenario('lo que la página dijo entre la lectura y el paso se cuenta con el paso: un total, un aviso y un alert', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      await wc.executeJavaScript(`document.body.innerHTML = '<p>Total: 29,99 €</p><p></p><button>Continuar</button>${['Ayuda', 'Envíos', 'Tallas', 'Contacto'].map((x) => `<a href="/${x}">${x}</a>`).join(' ')}'; void 0`)
+      const at = ref(await snap(), /button "Continuar"/)
+      // By itself, while the model thinks; the button does nothing.
+      await wc.executeJavaScript(`(() => { const [total, note] = document.querySelectorAll('p'); total.textContent = 'Total: 129,99 €'; note.textContent = 'Tu sesión ha caducado'; alert('Cambió el precio de tu cesta') })()`)
+      const r = await tool('browser_click', { ref: at, efecto: 'navegar', para_que: 'seguir' })
+      const missing = ['129,99', 'Tu sesión ha caducado', 'Cambió el precio de tu cesta'].filter((said) => !r.includes(said))
+      expect(!missing.length, `no se contó ${missing.join(' · ')}:\n${r}`)
     })
     await scenario('SPA: navegación sin recarga y lista que se vuelve a dibujar (la referencia sigue valiendo)', async () => {
       await open(`${H}/spa`)
@@ -1657,6 +1993,35 @@ async function main() {
       expect(/No encuentro «zzz-no-existe»/.test(none), none)
       return found.split('\n').slice(2, 4).join(' | ')
     })
+    await scenario('lo que se espera de un paso: se aguarda hasta que sale, hasta que la página responde otra cosa o hasta que no viene nada, y se dice cuál', async () => {
+      await open(`${H}/esperado`)
+      const s = await snap()
+      const press = (name: RegExp, expected: string) => tool('browser_click', { ref: ref(s, name), efecto: 'enviar', para_que: 'pedir', expect: expected })
+      const paid = await press(/button "Pagar"/, 'pedido confirmado')
+      expect(/^Apareció «pedido confirmado» \(\d s\)/.test(paid) && /Pedido confirmado/.test(paid.slice(40)), `lo esperado no llegó con el paso: ${paid.slice(0, 300)}`)
+      const again = await press(/button "Sin efecto"/, 'Pedido confirmado')
+      expect(/^«Pedido confirmado» ya estaba en la página antes de este paso/.test(again), `un texto de antes pasó por nuevo: ${again.slice(0, 200)}`)
+      const refused = await press(/button "Pagar con la otra"/, 'Gracias por tu compra')
+      expect(/no apareció: la página respondió otra cosa/.test(refused) && /Tu tarjeta fue rechazada/.test(refused), `el rechazo no se dijo: ${refused.slice(0, 300)}`)
+      const started = Date.now()
+      const nothing = await press(/button "Sin efecto"/, 'Gracias por tu compra')
+      const took = Date.now() - started
+      expect(/^«Gracias por tu compra» no apareció en \d s/.test(nothing) && took < 6000, `sin nada que esperar: ${took} ms, ${nothing.slice(0, 200)}`)
+      // What the browser itself refuses to send says why in a bubble that a hidden window never shows.
+      const empty = await press(/button "Enviar"/, 'Por fin')
+      expect(/respondió otra cosa/.test(empty) && /textbox "Correo".*con error: \S+/.test(empty), `el campo vacío no se dijo: ${empty.slice(0, 400)}`)
+      // Suggestions come with the typing, and the next page with its Enter.
+      const typed = await tool('browser_type', { ref: ref(s, /textbox "Ciudad/), text: 'Madr', expect: 'Barajas' })
+      expect(/^Apareció «Barajas»/.test(typed) && /button "Madrid Barajas"/.test(typed), `las sugerencias no llegaron: ${typed.slice(0, 300)}`)
+      await tool('browser_type', { ref: ref(s, /textbox "Correo/), text: 'nadie@example.test' })
+      const sent = await tool('browser_key', { key: 'Enter', efecto: 'enviar', para_que: 'enviar', expect: 'Ciudad' })
+      expect(/ya estaba/.test(sent), sent.slice(0, 200))
+      await open(`${H}/esperado`)
+      const s2 = await snap()
+      const next = await tool('browser_type', { ref: ref(s2, /textbox "Correo/), text: 'nadie@example.test', submit: true, efecto: 'enviar', para_que: 'enviar', expect: 'Por fin' })
+      expect(/^Apareció «Por fin»/.test(next) && /button "Seguir"/.test(next), `la página siguiente no llegó: ${next.slice(0, 300)}`)
+      return `nada que esperar: ${took} ms`
+    })
     await scenario('diálogos de la página: aviso, confirmación, dato y «¿salir?» no bloquean la ventana oculta', async () => {
       await open(`${H}/dialogs`)
       const s = await snap()
@@ -1729,18 +2094,45 @@ async function main() {
       expect(!r.startsWith('Error'), r)
       expect(/Suscrito lupe@ejemplo\.test \(real\)/.test(await text()), await text())
     })
-    await scenario('un aviso de cookies tapa el botón: se dice qué lo tapa', async () => {
+    await scenario('un paso que falla dice si llegó a tocar la página: tapado, apagado, ido, otra página o sin esa opción, no; escrito y borrado por ella, sí', async () => {
+      const { documentId } = await open(`${H}/`)
+      const run = (js: string) => front().webContents.executeJavaScript(`${js}; void 0`)
+      await run(`document.body.innerHTML = '<button>Enviar</button><button disabled>Apagado</button><button>Ido</button><select aria-label="Talla"><option>S</option></select><p style="margin-top:40vh"><input aria-label="Terco" oninput="this.value = &quot;&quot;"></p><div style="position:fixed;inset:0 60% 80% 0;background:#fff">Usamos cookies</div>'`)
+      const s = await snap()
+      await run(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Ido').remove()`)
+      const steps: [what: string, op: string, params: Record<string, unknown>, touched: boolean][] = [
+        ['tapado', 'click', { ref: ref(s, /"Enviar"/) }, false],
+        ['apagado', 'click', { ref: ref(s, /"Apagado"/) }, false],
+        ['ido', 'click', { ref: ref(s, /"Ido"/) }, false],
+        ['otra página', 'key', { key: 'Enter', expectedDocumentId: `${documentId}x` }, false],
+        ['sin esa opción', 'select', { ref: ref(s, /"Talla"/), option: 'XL' }, false],
+        ['escrito y borrado', 'type', { ref: ref(s, /"Terco"/), text: 'hola' }, true],
+      ]
+      const wrong: string[] = []
+      for (const [what, op, params, touched] of steps) {
+        const failed = await call(op, params).then(() => undefined, (e) => e)
+        if (!failed || failed instanceof Untouched === touched) wrong.push(`${what}: ${failed?.message ?? 'no falló'}`)
+      }
+      expect(!wrong.length, wrong.join(' · '))
+    })
+    await scenario('un aviso de cookies tapa el botón: se dice qué lo tapa y qué se puede pulsar en él', async () => {
       await open(`${H}/covered`)
-      let s = await snap()
-      let r = await tool('browser_click', { ref: ref(s, /button "Comprar"/), efecto: 'navegar', para_que: 'probar' })
-      expect(/lo tapa/.test(r) && /Usamos cookies/.test(r), r)
+      const s = await snap()
+      const buy = ref(s, /button "Comprar"/)
+      const note = ref(s, /textbox "Nota/)
+      // The notice comes once the page has been read: its buttons are not in any reading.
+      await front().webContents.executeJavaScript('window.cover(); 1')
+      const covered = await tool('browser_click', { ref: buy, efecto: 'navegar', para_que: 'probar' })
+      const inside = /Dentro están (.*?)\. Pulsa/.exec(covered)?.[1] ?? ''
+      expect(/lo tapa/.test(covered) && /Usamos cookies/.test(covered) && /^\[e\d+\] button «Rechazar», \[e\d+\] button «Aceptar cookies», \[e\d+\] link «Más información»$/.test(inside), covered)
+      expect(/lo tapa.*button «Rechazar»/.test(await tool('browser_type', { ref: note, text: 'hola' })), 'al escribir no se dijo qué lo tapa')
       // Not clicked through: what is under a dialog is not pressed behind its back.
       expect(!/Comprado/.test(await text()), `el clic atravesó el aviso: ${(await text()).replace(/\s+/g, ' ').slice(0, 200)}`)
-      await tool('browser_click', { ref: ref(s, /button "Aceptar cookies"/), efecto: 'navegar', para_que: 'cerrar aviso' })
-      s = await snap()
-      r = await tool('browser_click', { ref: ref(s, /button "Comprar"/), efecto: 'navegar', para_que: 'probar' })
+      // And with no reading in between, the notice goes and the button is pressed.
+      await tool('browser_click', { ref: ref(inside.replaceAll(', [', '\n['), /button «Rechazar»/), efecto: 'navegar', para_que: 'cerrar aviso' })
+      await tool('browser_click', { ref: buy, efecto: 'navegar', para_que: 'probar' })
       expect(/Comprado real/.test(await text()), await text())
-      return 'aviso dicho y no atravesado; clic real tras cerrarlo'
+      return 'aviso dicho y no atravesado; clic real tras cerrarlo, sin otra lectura'
     })
     await scenario('el centro tapado: se pulsa otro punto del elemento, y la etiqueta dibujada en la ranura de un componente es el propio botón', async () => {
       await open(`${H}/slotted`)
@@ -2000,6 +2392,20 @@ async function main() {
       await tool('browser_click', { ref: ref(s, /button "Botón de abajo"/), efecto: 'navegar', para_que: 'probar' })
       expect(/Abajo pulsado real/.test(await text()), await text())
     })
+    await scenario('página inmensa: al final se leen, se encuentran y se pulsan los controles a la vista, y el resto se cuenta entero', async () => {
+      await open(`${H}/inmensa`)
+      const count = (s: string, side: string) => Number(new RegExp(`(\\d+) más ${side}`).exec(s)?.[1])
+      const top = count(await snap(), 'abajo')
+      await front().webContents.executeJavaScript('scrollTo(0, 1e9)')
+      const s = await snap()
+      expect(/generic-clickable "Última tarjeta"/.test(s) && /link "Fila 8499"/.test(s), `al final no salen los que se ven:\n${s.slice(-900)}`)
+      const listed = (s.match(/^ *\[e\d+\]/gm) ?? []).length
+      expect(top > 8600 && count(s, 'arriba') + listed === 8902, `cuenta ${top} más abajo, y al final ${count(s, 'arriba')} más arriba y ${listed} en la lista`)
+      const found = await tool('browser_find', { texto: 'Botón del final' })
+      await tool('browser_click', { ref: ref(found, /button "Botón del final"/), efecto: 'navegar', para_que: 'probar' })
+      expect(front().webContents.getTitle() === 'Final pulsado', 'no se pulsó')
+      return `${top} más abajo; al final, ${listed} en la lista`
+    })
     await scenario('página enorme: cabe lo cercano a la vista, con aviso de lo que falta; al desplazar aparece', async () => {
       await open(`${H}/big`)
       let s = await snap()
@@ -2043,6 +2449,58 @@ async function main() {
       const went = await scrollSettles(from, 5000)
       expect(fps >= 10 && went.y >= went.end, `${fps} fotogramas por segundo; End se quedó en ${Math.round(went.y)} de ${Math.round(went.end)} tras ${went.ms} ms`)
       return `${fps} fotogramas por segundo; End al final ${went.ms} ms después de su lectura`
+    })
+    await scenario('una página en la que no hay nadie descansa como en una pestaña de fondo, y al primer paso vuelve entera: sus marcos y la que se abra después', async () => {
+      const s = () => internal.sessions.get(KEY)
+      const wc = () => front().webContents
+      // What the page and the frame of another site in it draw and count in a second.
+      const pace = async () => {
+        const count = () => Promise.all(wc().mainFrame.framesInSubtree.map((f) => f.executeJavaScript('[drawn, ticks]') as Promise<[number, number]>))
+        const before = await count()
+        await sleep(1000)
+        return (await count()).map(([d, t], i) => [d - before[i]![0], t - before[i]![1]] as const)
+      }
+      const said: string[] = []
+      const goes = async (what: string, full: boolean) => {
+        const now = await pace()
+        said.push(`${what}: ${now.map(([d, t]) => `${d} fotogramas y ${t} pulsos`).join(', en el marco ')}`)
+        expect(now.length >= 2 && now.every(([d, t]) => (full ? d >= 20 && t >= 25 : d <= 3 && t <= 8)), said.join(' · '))
+      }
+      const alone = async () => {
+        s().lastUsed = Date.now() - 6 * 60_000
+        internal.reap()
+        await sleep(200)
+      }
+      await open(`${H}/en-marcha`)
+      await goes('en uso', true)
+      await alone()
+      await goes('sin nadie', false)
+      const r = await tool('browser_click', { ref: ref(await snap(), /button "Sumar uno"/), efecto: 'organizar', para_que: 'sumar' })
+      expect(/Sumados: 1/.test(r), `el primer paso no llegó: ${r.slice(0, 300)}`)
+      await goes('tras un paso', true)
+      // The next page is whole from its first moment, not from the picture that comes when it has loaded.
+      await alone()
+      await open(`${H}/en-marcha?carga`)
+      const early = (await wc().executeJavaScript('new Promise((r) => { const t = setInterval(() => { if (loaded !== undefined) { clearInterval(t); r(loaded) } }, 20) })')) as number
+      expect(early >= 20, `la página abierta después contó ${early} pulsos mientras cargaba (800 ms)`)
+      await goes('la siguiente', true)
+      const inFrame = await tool('browser_click', { ref: ref(await snap(), /\[f\d+:e\d+\] button "Sumar uno"/), efecto: 'organizar', para_que: 'sumar' })
+      expect(/Sumados: 1/.test(inFrame), `el clic en el marco no llegó: ${inFrame.slice(0, 300)}`)
+      // A frame the page brings later (a bank's box in a payment) runs like the rest.
+      await wc().executeJavaScript("document.body.append(document.querySelector('iframe').cloneNode()); 0")
+      await until(() => wc().mainFrame.framesInSubtree.length === 3, 'el marco nuevo no llegó')
+      await sleep(400)
+      await goes('con otro marco', true)
+      // Somebody looks at it, or takes it.
+      await alone()
+      bridge.watch(KEY, true)
+      await goes('mirada', true)
+      bridge.watch(KEY, false)
+      await alone()
+      browser.takeControl(KEY)
+      await goes('en manos de la persona', true)
+      await browser.handBack(KEY, 'released')
+      return `${said.join(' · ')} · ${early} pulsos al cargar`
     })
     await scenario('una tecla con la que la página se va un momento después: la espera a que se pare el desplazamiento acaba cuando el documento se va, y se lee la página nueva', async () => {
       // How long the key waited for the page to stop scrolling (agent-browser.ts scrollStill): the script in a document
@@ -2516,6 +2974,61 @@ async function main() {
       expect(/Inputs enviados: 1\. type[\s\S]*3\. click[\s\S]*Llegada/.test(r), r.slice(0, 400))
       const back = await tool('browser_back', {})
       expect(/Tienda Faro/.test(back), back)
+    })
+    await scenario('una página que no para de moverse: cada paso espera a lo suyo, no a que la página se pare', async () => {
+      const said: string[] = []
+      for (const mode of ['contador', 'tablero']) {
+        await open(`${H}/sin-parar?con=${mode}`)
+        const s = await snap()
+        const press = (name: RegExp) => tool('browser_click', { ref: ref(s, name), efecto: 'navegar', para_que: 'mirar' })
+        const started = Date.now()
+        for (let i = 0; i < 3; i++) await press(/button "Sumar uno"/)
+        const each = Math.round((Date.now() - started) / 3)
+        expect(each < 1500, `${mode}: cada clic tardó ${each} ms`)
+        said.push(`${mode}: ${each} ms por clic`)
+        expect(/Sumados: 3/.test(await text()), 'no llegaron los tres clics')
+        // What the step itself set off is waited for as on any other page: what comes from the network...
+        const list = await press(/button "Pedir lista"/)
+        expect(/Reserva de hotel/.test(list), `${mode}: se leyó antes de que llegara la lista: ${list.slice(0, 300)}`)
+        if (mode === 'tablero') continue
+        // ...and what the page goes on adding, bit by bit.
+        const rows = await press(/button "Cargar filas"/)
+        expect(/Fila 8/.test(rows), `se leyó a medias: ${rows.slice(-300)}`)
+        const reply = await press(/button "Responder"/)
+        expect(/palabra15/.test(reply), `la respuesta se leyó a medias: ${reply.slice(-300)}`)
+      }
+      return said.join(' · ')
+    })
+    await scenario('ritmo: pasos por segundo en una página quieta y en una que no para de moverse', async () => {
+      const rows = Array.from({ length: 120 }, (_, i) => `<li>Fila ${i + 1} <a href="/landing?fila=${i + 1}">Abrir fila ${i + 1}</a></li>`).join('')
+      const body = `<h1>Ritmo</h1><p id="n">0</p><button onclick="n.textContent = Number(n.textContent) + 1">Sumar uno</button><label>Nombre <input id="t"></label><label>Color <select><option>Rojo<option>Verde<option>Azul</select></label><p id="tick"></p><ul>${rows}</ul>`
+      const said: string[] = []
+      for (const [name, restless] of [['quieta', false], ['sin parar', true]] as const) {
+        await open(`${H}/landing`)
+        await front().webContents.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(body)}; ${restless ? `setInterval(() => { tick.textContent = 'Quedan ' + (performance.now() | 0) }, 100)` : ''}; 1`)
+        const s = await snap()
+        const [sum, field, color] = [ref(s, /button "Sumar uno"/), ref(s, /textbox "Nombre/), ref(s, /combobox "Color/)]
+        const timed = async (n: number, fn: (i: number) => Promise<string>) => {
+          const t0 = Date.now()
+          for (let i = 0; i < n; i++) {
+            const r = await fn(i)
+            expect(!r.startsWith('Error'), r)
+          }
+          return Date.now() - t0
+        }
+        const clicks = await timed(5, () => tool('browser_click', { ref: sum, efecto: 'navegar', para_que: 'sumar' }))
+        const types = await timed(3, (i) => tool('browser_type', { ref: field, text: `Lupe ${i}` }))
+        const selects = await timed(3, (i) => tool('browser_select', { ref: color, option: ['Verde', 'Azul', 'Rojo'][i] }))
+        const reads = await timed(3, () => tool('browser_snapshot', {}))
+        const batch = await timed(1, () => tool('browser_actions', { steps: [
+          { action: 'type', ref: field, text: 'Ana' }, { action: 'select', ref: color, option: 'Verde' },
+          ...Array.from({ length: 6 }, () => ({ action: 'click', ref: sum, efecto: 'navegar', para_que: 'sumar' })),
+        ] }))
+        expect((await front().webContents.executeJavaScript('n.textContent')) === '11', 'no llegaron todos los clics')
+        const total = clicks + types + selects + reads + batch
+        said.push(`${name}: ${(22 / (total / 1000)).toFixed(2)} pasos/s (clic ${Math.round(clicks / 5)} ms, escribir ${Math.round(types / 3)}, elegir ${Math.round(selects / 3)}, leer ${Math.round(reads / 3)}, tanda de 8: ${batch} ms)`)
+      }
+      return said.join(' · ')
     })
     await scenario('procedencia: tras leer contenido de fuera, solo se abren direcciones leídas tal cual', async () => {
       said.length = 0

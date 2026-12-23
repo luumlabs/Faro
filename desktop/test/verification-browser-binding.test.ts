@@ -59,7 +59,7 @@ const context: any = {
   Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,
   setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {},
   harden: () => storageFixture.session, LEGACY_PARTITION: 'synthetic', ...liveFrame, MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000,
-  tx: (x: string) => x, collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  tx: (x: string) => x, conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   verificationProviderHost, verificationProviderHosts, takeChallengeResponse: () => undefined, STAYS: '', hostOf: (raw: string) => new URL(raw).hostname, flushSoon() {}, DIALOGS: '',
 }
 runInNewContext(source.match(/^const REF_RE = .*$/m)![0] + '\nglobalThis.REF_RE = REF_RE', context)
@@ -156,24 +156,22 @@ test('read-only viewport and text receipts keep their document across settling w
   }
 })
 
-test('a snapshot identifies its visible document and discards a reading interrupted by a same-URL reload', async () => {
-  for (const during of ['stable', 'outline', 'dialogs']) {
+test('a snapshot identifies its visible document: one interrupted by a same-URL reload reads the new one, once', async () => {
+  for (const reloads of [0, 1, 2]) {
     const { browser, session } = await fresh()
-    const doc = browser.where(session.win.webContents)
     const bump = () => { session.documentVersion = (session.documentVersion ?? 0) + 1 }
-    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), OUTLINE_BUDGET: 100, DIALOGS_SAID: 'dialogs' })
+    Object.assign(context, { looksEmpty: () => false, fitOutline: () => ({shown:[]}), inBrief: (lines: unknown[]) => lines, pressables: () => [], OUTLINE_BUDGET: 100 })
     browser.settle = async () => {}
     browser.untouchable = () => false
-    browser.frames = () => [{executeJavaScript:async () => { if (during === 'dialogs') bump(); return [] }}]
     let count = 0
     browser.readOutline = async () => {
-      count++
-      if (during === 'outline') bump()
-      return {main:{...doc,text:'Synthetic manual',doc:1,scroll:{height:100,view:100,y:0}},lines:[]}
+      if (count++ < reloads) bump()
+      return {main:{...browser.where(session.win.webContents),text:'Synthetic manual',doc:1,left:{up:0,down:0},scroll:{height:100,view:100,y:0}},lines:[]}
     }
     const read = browser.dispatch('snapshot',{sessionKey:'fixture',full:true})
-    if (during === 'stable') assert.equal((await read).documentId, doc.documentId)
+    // A page that keeps loading itself again is said, not followed.
+    if (reloads < 2) assert.equal((await read).documentId, browser.where(session.win.webContents).documentId)
     else await assert.rejects(read,/documentChanged/)
-    assert.equal(count,1)
+    assert.equal(count, Math.min(reloads + 1, 2))
   }
 })

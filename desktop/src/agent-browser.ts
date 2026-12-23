@@ -1,5 +1,5 @@
 import { directLinkOnly } from '../../shared/publisher-access'
-import { app, BrowserWindow, clipboard, ClipboardItem, session, webFrameMain, type ClipboardBookmark, type NativeImage, type Session as ElectronSession, type WebContents, type WebFrameMain } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, session, webFrameMain, type ClipboardBookmark, type DownloadItem, type NativeImage, type Session as ElectronSession, type WebContents, type WebFrameMain } from 'electron'
 import { lookup } from 'node:dns/promises'
 import { ProtectedAccessClient } from './protected-access.ts'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +8,7 @@ import { isIP } from 'node:net'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import { dialUrl } from './bridge-socket'
+import { Downloads } from './agent-downloads'
 import { opening } from './agent-popup'
 import { assertExpectedDomain, belongsTo, cookieUrl, LEGACY_PARTITION, originsFor, partitionDir, partitionFor, secretHostAllowed, secretHosts, SITE_RE, siteOf, sitesFrom } from './agent-profile'
 import { startAgentProxy, type AgentProxy, type RefusedWhy } from './agent-proxy'
@@ -18,7 +19,7 @@ import { sweepPassPackages } from './pass-package'
 import { readPlainFile, writeFileReplacing } from './safe-write'
 import { FrameBook, FrameGate, flatBitmap, leavesDocument, pictureFits, CAPTURE_PATIENCE, FLAT_SAMPLE_WIDTH } from './live-frame'
 import { Bucket, clampViewport, EDIT_RECTS, focusProbe, keyEvents, looseKeys, pointerEvents, takesText, toPoint, sanitizeInput } from './remote-input'
-import { clickProbe, clickSeen, clickWatch, FIND_BLOCK, findText, fitOutline, giveTyped, jsClick, keyChar, looksEmpty, outline, outlineDiff, pageScript, parseKeyCombo, pointProbe, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
+import { chooseOption, clickProbe, clickSeen, clickWatch, coverControls, FIND_BLOCK, findText, fitOutline, giveTyped, inBrief, jsClick, keyChar, keysGoTo, looksEmpty, outline, pageAnswers, pageScript, parseKeyCombo, pointProbe, pressables, quietProbe, readingChanges, scrollPage, scrollStill, setValue, tapPoint, textShown, typedCheck, typePrep, viewState, wheelTrack, writeSecret, type OutlineLine, type OutlineResult, type ReadingSeen, multiline } from './agent-page'
 import { t as tx } from './i18n/index.ts'
 import { CertificateAsks, certificateHost, certificateName, type CertificateAsk } from './client-certificate'
 import { paintBrowserCursor } from './browser-cursor'
@@ -31,13 +32,12 @@ import type { LiveCursor } from '../../shared/live-cursor'
 import { challengeMark, verificationProviderHost, verificationProviderHosts, type ChallengeMark } from '../../shared/verification-providers'
 import { collaborationBrowserLease, collaborationConnectionControl, collaborationOriginAllowed, type CollaborationBrowserLease } from '../../shared/collaboration-browser'
 import { vaultHost } from '../../shared/vault-hosts'
+import { HANDED_FOLDER } from '../../shared/handed-file'
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_WORDS } from '../../shared/upload'
 import { sealedCopy } from './upload-copy'
 import { insideAddress, usableAnswers } from '../../shared/inside-address'
 import { connectionProbe, framePoint, holdsValue, pictureMoved, saysText, withoutValues, type KeyRouteView, type Pictured, type ViewState } from './agent-page'
 import { endLeftoverWebSessions, PassExtension, passAvailable, PASS_ID, PASS_VERSION, type PictureFile } from './pass-extension'
-
-export { outlineDiff, parseKeyCombo }
 
 /*
  * The agents browse the public internet only. Every request of their session (pages, redirects, frames,
@@ -130,6 +130,11 @@ function netBusy(wcId: number): boolean {
   }
   return false
 }
+/** For how long nothing has come to a window over the network: no time at all while something it asked for after `since` is on its way. */
+function netQuiet(wcId: number, since: number): number {
+  for (const r of inflight.values()) if (r.wc === wcId && r.at >= since && !ENDLESS.has(r.kind)) return 0
+  return Date.now() - (lastNet.get(wcId) ?? 0)
+}
 function netDone(details: { id: number; webContentsId?: number }) {
   inflight.delete(details.id)
   if (details.webContentsId !== undefined) lastNet.set(details.webContentsId, Date.now())
@@ -207,8 +212,6 @@ const ALLOW_LOCAL = !app.isPackaged && process.env.FARO_ALLOW_LOCAL_BROWSING ===
  *  - idle windows are closed.
  */
 
-export { partitionFor }
-
 /**
  * Windows Chromium made for a new tab or a `noopener` link and Faro destroyed at once (the conversation's own window
  * goes there instead): the load Chromium starts in them right after is cancelled, so the address is asked for once.
@@ -257,7 +260,7 @@ const storage = () => storageBaseline ??= new BrowserStorage({
   },
 })
 
-/** The same rules for every agent's profile: public internet only, no permissions, no downloads, no Electron in the UA. */
+/** The same rules for every agent's profile: public internet only, no permissions, no file kept but a conversation's, no Electron in the UA. */
 const hardened = new Set<string>()
 /**
  * Profiles that are hers alone for now: Proton Pass (the extension) is open in them, or they are being wiped. No
@@ -265,10 +268,21 @@ const hardened = new Set<string>()
  * profile like any other site, to be signed in to by her hands or with a login from the Cofre.
  */
 const privateProfiles = new Set<string>()
-/** Only this task window is constrained; the recipient's ordinary windows and cookies are unchanged. */
-const collaborationPages = new Map<number, () => { lease?: CollaborationBrowserLease; human: boolean; storeWeb: boolean }>()
+/**
+ * What a profile's rules ask of each window of a conversation: whether a collaboration's lease constrains it (only it:
+ * the recipient's ordinary windows and cookies are unchanged), who drives it, and what is done with a file its page
+ * hands over (true: it is kept).
+ */
+const conversationPages = new Map<number, () => { lease?: CollaborationBrowserLease; human: boolean; storeWeb: boolean; file: (item: DownloadItem) => boolean }>()
 /** The sessions of the agents' browser (main.ts: a client certificate is chosen there as Electron does). */
 const agentSessions = new WeakSet<ElectronSession>()
+/** The headers of a PDF, made to say «download it» under the name it had; undefined for anything else. */
+function pdfAsFile(headers: Record<string, string[]> = {}): Record<string, string[]> | undefined {
+  const header = (name: RegExp) => Object.keys(headers).find((k) => name.test(k)) ?? ''
+  if (!/^\s*application\/(x-)?pdf\b/i.test(headers[header(/^content-type$/i)]?.[0] ?? '')) return undefined
+  const how = header(/^content-disposition$/i) || 'content-disposition'
+  return { ...headers, [how]: [(headers[how]?.[0] ?? '').replace(/^[^;]*/, 'attachment')] }
+}
 export const isAgentSession = (s: ElectronSession | undefined): boolean => !!s && agentSessions.has(s)
 function harden(partition: string): ElectronSession {
   const s = session.fromPartition(partition)
@@ -296,7 +310,7 @@ function harden(partition: string): ElectronSession {
     lastNet.set(details.webContentsId, Date.now())
   }
   s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
-    const scope = details.webContentsId === undefined ? undefined : collaborationPages.get(details.webContentsId)?.()
+    const scope = details.webContentsId === undefined ? undefined : conversationPages.get(details.webContentsId)?.()
     if ((process.mas || scope?.storeWeb) && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') &&
         /^https?:/i.test(details.url) && directLinkOnly(details.url)) return cb({ cancel: true })
     // An incognito chat's page asks for an address (a frame, a redirect, a script of another site): noted to be cleared
@@ -341,12 +355,15 @@ function harden(partition: string): ElectronSession {
       if (mark) challengeResponses.set(details.webContentsId, { url: details.url, mark })
       // A window destroyed before its page committed leaves its note behind: bounded, oldest first.
       if (challengeResponses.size > 64) challengeResponses.delete(challengeResponses.keys().next().value!)
+      // A PDF shows in a viewer the agent cannot read: while it drives, it is handed over as a file.
+      const file = conversationPages.get(details.webContentsId)?.().human === false && pdfAsFile(details.responseHeaders)
+      if (file) return cb({ responseHeaders: file })
     }
     cb({})
   })
   s.webRequest.onCompleted({ urls: ['<all_urls>'] }, netDone)
   s.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, netDone)
-  s.on('will-download', (e) => e.preventDefault())
+  s.on('will-download', (e, item, wc) => { if (!conversationPages.get(wc?.id)?.().file(item)) e.preventDefault() })
   s.setUserAgent(s.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?faro-desktop\/\S+/i, ''))
   return s
 }
@@ -355,6 +372,8 @@ const REF_RE = /^(f(\d{1,2}):)?e\d+$/
 const IDLE_MS = 30 * 60_000
 /** While there is room for more windows, an idle one waits this long (her answer to a question can take hours). */
 const ROOMY_IDLE_MS = 2 * 3_600_000
+/** Nobody at a window for this long, far beyond the agent's pause between two steps: its pages rest (AgentBrowser.rest). */
+const REST_MS = 5 * 60_000
 /**
  * JavaScript dialogs in a hidden window would hold the page (a bank's «Fecha inválida» alert) until the bridge times
  * out (docs/auditoria-ui/05 M3). In every frame: an alert is noted, a confirm is accepted (the step already passed the
@@ -363,7 +382,6 @@ const ROOMY_IDLE_MS = 2 * 3_600_000
  */
 const DIALOGS = `(() => { if (window.__faroDialogs) return; const said = (window.__faroDialogs = []); const note = (kind, m) => { if (said.length < 10) said.push([kind, String(m ?? '').slice(0, 300)]) };
   window.alert = function (m) { note('alert', m) }; window.confirm = function (m) { note('confirm', m); return true }; window.prompt = function (m) { note('prompt', m); return null } })()`
-const DIALOGS_SAID = `(() => (window.__faroDialogs || []).splice(0))()`
 /**
  * A page a person opened cannot close its own tab in a browser («Scripts may close only the windows that were opened
  * by them»); Electron lets any page do it, and a sandboxed page's `window.close()` destroys its window without the
@@ -514,8 +532,12 @@ interface Session extends PageState {
   watched: boolean
   frameTimer?: NodeJS.Timeout
   lastUsed: number
+  /** Its pages rest until somebody uses the window again (AgentBrowser.rest); `false`: they did, and are awake. */
+  resting?: boolean
   /** What the agent was last given of this page (the lines shown, by ref, its text, where it was scrolled to), for diffs. */
   outline?: ReadingSeen
+  /** The links and buttons told of the page last read (`doc`), and of the one read before it on the same site. */
+  links?: { doc: string; host: string; told: Set<string>; before: Set<string> }
   /** Kept through the action reading so a delayed same-document route cannot pass as a changed menu. */
   keyRoute?: { documentId: string; url: string; before?: KeyRouteView; unconfirmed: boolean }
   /**
@@ -528,6 +550,12 @@ interface Session extends PageState {
   reopened?: { url: string; byPage: boolean }
   /** The highest ref number this window has used: the next page's refs continue from it, never repeat. */
   refN: number
+  /** How many inputs of the agent's its pages were sent: a step that failed with none more did nothing there. */
+  acted: number
+  /** What its pages said in dialogs, not yet told in a reading. */
+  dialogs: [string, string][]
+  /** The frames that did not answer the last time they were asked something (inFrames). */
+  silent: Set<string>
   documentVersion?: number
   documentSession?: string
   /** Committed main-frame navigations in front, a pop-up coming or going included (control changes do not count, unlike `documentVersion`). */
@@ -651,6 +679,12 @@ export class AgentBrowser {
   private watched = new Set<string>()
   /** …and those driven from a live view. */
   private driven = new Set<string>()
+  /** Conversations with a step that waits for the person's yes (the server's list, whole each time). */
+  private awaiting = new Set<string>()
+  /** The files its pages handed over (agent-downloads.ts), from the first one. */
+  private handed?: Downloads
+  /** The document each window was on, and the inputs it had been sent, when it was last waited for (settle). */
+  private waited = new WeakMap<WebContents, string>()
   /** Handbacks said while the server was away, said again once it is back (resync). */
   private unsent: Record<string, unknown>[] = []
   private ws?: WebSocket
@@ -667,6 +701,15 @@ export class AgentBrowser {
   private closed = new Map<string, { url: string; partition: string; closes?: number; stays?: boolean }>()
   /** Text budget of one reading, in characters (where the server cuts it): the visible part, or all of it when asked whole. */
   private static readonly TEXT_BUDGET = { window: 6000, full: 20_000 }
+  /** The frames of a page that are looked at, its own first: one full of adverts has dozens, nearly all with nothing in them. */
+  private static readonly MAX_FRAMES = 60
+  /** How long a frame inside the page is waited for. */
+  private static readonly FRAME_MS = 3000
+  private static readonly SILENT = Symbol('silent')
+  /** Chromium's own page for a PDF: a frame inside the document at the PDF's address. */
+  private static readonly PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/'
+  /** How long a file is waited for since it began to arrive: a longer one is told as it goes. */
+  private static readonly FILE_MS = 10_000
   /** How much of each frame's own text goes into a reading, and of all the frames together (a share of the text budget). */
   private static readonly FRAME_TEXT = 2000
   private static readonly FRAMES_TEXT_SHARE = 0.5
@@ -710,6 +753,8 @@ export class AgentBrowser {
     await (this.leftovers ??= Promise.resolve()
       .then(() => sweepPassPackages(app.getPath('userData')).catch(() => undefined))
       .then(() => endLeftoverWebSessions(passPictures(), (partition) => (agentPartition(partition) ? harden(partition) : undefined), oldPassPictures()))
+      // Files that nobody was told of when Faro last ended.
+      .then(() => rmSync(join(app.getPath('userData'), HANDED_FOLDER), { recursive: true, force: true }))
       .catch(() => undefined))
     if (this.stopped) return
     // The token goes only to Faro's own server, over a connection that proved it is that server; otherwise later.
@@ -738,14 +783,19 @@ export class AgentBrowser {
       // Connected (again): the first control snapshot carries held windows and pending terminal receipts.
       if (msg.type === 'ready') return this.resync()
       if (msg.type === 'watch') return this.watch(String(msg.sessionKey), !!msg.on, msg.drive === true, msg.again === true)
+      if (msg.type === 'awaiting') return void (this.awaiting = new Set(msg.sessions))
       if (msg.type === 'input') return this.input(String(msg.sessionKey), msg.events, msg)
       if (msg.type === 'viewport') return this.viewport(String(msg.sessionKey), clampViewport(msg.width, msg.height), msg)
       if (!msg.id) return
+      const s = this.sessions.get(String(msg.params?.sessionKey))
+      const acted = s?.acted
       try {
         const result = await this.handle(String(msg.op), msg.params ?? {})
         ws.send(JSON.stringify({ id: msg.id, result }))
       } catch (e: any) {
-        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e) }))
+        // `untouched`: it gave up before anything of it reached the page (its element covered, gone, switched off), so
+        // the server does not take it for a step that may have done its work.
+        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e), ...(s?.acted === acted ? { untouched: true } : {}) }))
       }
     })
     ws.on('close', () => {
@@ -783,14 +833,46 @@ export class AgentBrowser {
   private reap() {
     const now = Date.now()
     for (const [key, s] of this.sessions) {
+      const idle = now - s.lastUsed
       if (s.win.isDestroyed()) this.sessions.delete(key)
-      else if (!s.watched && s.control === 'agent' && now - s.lastUsed > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) {
-        clearInterval(s.frameTimer)
-        this.rememberClosed(key, s)
-        this.destroy(s)
-        this.sessions.delete(key)
+      else if (s.watched || s.control !== 'agent') continue
+      else if (!this.awaiting.has(key) && idle > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) this.retire(key, s)
+      else if (!s.resting && idle > REST_MS) {
+        s.resting = true
+        for (const win of this.windows(s)) void this.rest(win.webContents).catch(() => undefined)
       }
     }
+  }
+
+  /**
+   * A page nobody is at goes on as in a background tab: no frames, a timer a second at most, its network as always.
+   * Chromium takes a window that was never on screen for a visible one, and this is its only order that hides the page;
+   * it freezes it too, so it is let go at once.
+   */
+  private async rest(wc: WebContents) {
+    wc.setBackgroundThrottling(true)
+    const release = acquireBrowserDebugger(wc)
+    try {
+      for (const state of ['frozen', 'active']) await wc.debugger.sendCommand('Page.setWebLifecycleState', { state })
+    } finally {
+      release()
+    }
+  }
+
+  /** Somebody is at a window: it is not idle, and its pages run at full speed. */
+  private used(s: Session) {
+    s.lastUsed = Date.now()
+    if (!s.resting) return
+    s.resting = false
+    for (const win of this.windows(s)) win.webContents.setBackgroundThrottling(false)
+  }
+
+  /** Faro closes a window nobody uses; its page is remembered, to open it again (rememberClosed). */
+  private retire(key: string, s: Session) {
+    clearInterval(s.frameTimer)
+    this.rememberClosed(key, s)
+    this.destroy(s)
+    this.sessions.delete(key)
   }
 
   /** Faro closes a conversation's browser: its own window and, with it, a pop-up in front of it. */
@@ -965,16 +1047,18 @@ export class AgentBrowser {
    * The agent's text, typed into the focused field a key at a time at a typing pace, as she sees it in the live view:
    * a key down, its character and a key up for what a keyboard has a key for; a composed character (an accent, ñ) as
    * the character it types; a line break as Enter only where Enter makes a new line. The page must stay the same one
-   * while it types (checked every few characters).
+   * while it types, and `goOn` lets each one after the first in.
    */
-  private async typeKeys(key: string, s: Session, wc: WebContents, text: string, expectedDocumentId: unknown, multiline: boolean, startedAt: number) {
+  private async typeKeys(key: string, s: Session, wc: WebContents, text: string, expectedDocumentId: unknown, multiline: boolean, startedAt: number, goOn: (typed: number) => Promise<void>) {
     const chars = Array.from(text.replace(/\r\n?/g, '\n'))
     const pace = chars.length > 400 ? AgentBrowser.TYPE_LONG_MS : AgentBrowser.TYPE_MS
     for (let i = 0; i < chars.length; i++) {
       if (this.stopped || wc.isDestroyed()) throw new Error(tx('agentBrowser.documentChanged'))
       // Her stop, or her taking the page: not one character more.
       if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw new Error(tx('agentBrowser.typingStopped', { i, n: chars.length }))
-      if (i % 8 === 0) this.assertDocument(wc, expectedDocumentId)
+      this.assertDocument(wc, expectedDocumentId)
+      if (i) await goOn(i)
+      this.sent(s)
       const ch = chars[i]!
       if (ch === '\n') {
         // A line break is never Enter (a chat would send what is written so far): it goes in as text, where the field
@@ -1015,7 +1099,7 @@ export class AgentBrowser {
     this.closed.delete(key)
     let s = this.sessions.get(key)
     if (s && !s.win.isDestroyed() && s.partition === partition) {
-      s.lastUsed = Date.now()
+      this.used(s)
       return s
     }
     if (s) {
@@ -1025,13 +1109,10 @@ export class AgentBrowser {
       this.sessions.delete(key)
     }
     if (this.sessions.size >= MAX_WINDOWS) {
-      const oldest = [...this.sessions.entries()].filter(([, x]) => !x.watched && x.control === 'agent').sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]
-      if (oldest) {
-        clearInterval(oldest[1].frameTimer)
-        this.rememberClosed(oldest[0], oldest[1])
-        this.destroy(oldest[1])
-        this.sessions.delete(oldest[0])
-      }
+      // One whose step waits for a yes goes last: its page can be opened again, what was filled in on it cannot.
+      const waits = (of: string) => Number(this.awaiting.has(of))
+      const [oldest] = [...this.sessions].filter(([, x]) => !x.watched && x.control === 'agent').sort(([a, x], [b, y]) => waits(a) - waits(b) || x.lastUsed - y.lastUsed)
+      if (oldest) this.retire(...oldest)
     }
     const win = new BrowserWindow({
       show: false,
@@ -1041,7 +1122,7 @@ export class AgentBrowser {
       paintWhenInitiallyHidden: true,
       webPreferences: { session: harden(partition), ...AgentBrowser.PAGE },
     })
-    s = { ...AgentBrowser.blank(win), partition, control: 'agent', watched: false, lastUsed: Date.now(), refN: 0, drive: false, editAt: 0, gate: new FrameGate(), frames: new FrameBook(), drag: { on: false }, input: new Bucket() }
+    s = { ...AgentBrowser.blank(win), partition, control: 'agent', watched: false, lastUsed: Date.now(), refN: 0, acted: 0, dialogs: [], silent: new Set(), drive: false, editAt: 0, gate: new FrameGate(), frames: new FrameBook(), drag: { on: false }, input: new Bucket() }
     const created = s
     created.collaboration = this.collaborationLeases.get(key)
     this.wire(key, created, win)
@@ -1148,18 +1229,24 @@ export class AgentBrowser {
     wc.on('will-navigate', (e, url) => refuse(url) && e.preventDefault())
     // «Leave this page?» never holds a hidden window; alert/confirm/prompt are answered in the page itself (DIALOGS).
     wc.on('will-prevent-unload', (e) => e.preventDefault())
-    const quietDialogs = () => {
+    const quietDialogs = (loaded?: WebFrameMain) => {
       if (win.isDestroyed()) return
       // Never in a human-verification page nor in a provider's frame: nothing of Faro's is put there.
-      for (const f of this.frames(wc).slice(0, 12)) if (!this.untouchable(f)) void f.executeJavaScript(DIALOGS).catch(() => undefined)
+      for (const f of loaded ? [loaded] : this.frames(wc)) if (!this.untouchable(f)) void f.executeJavaScript(DIALOGS).catch(() => undefined)
     }
-    wc.on('dom-ready', quietDialogs)
-    wc.on('did-frame-finish-load', quietDialogs)
+    wc.on('dom-ready', () => quietDialogs())
+    // How long a document has been still is counted from here, not from the first time that a step asks (settle).
+    wc.on('dom-ready', () => { if (s.control === 'agent' && !this.untouchable(wc.mainFrame)) void wc.mainFrame.executeJavaScript(pageScript(quietProbe, null)).catch(() => undefined) })
+    wc.on('did-frame-finish-load', (_e, main, pid, rid) => quietDialogs(main === false ? webFrameMain.fromId(pid, rid) : undefined))
     wc.on('will-redirect', (e, url) => refuse(url) && e.preventDefault())
-    wc.on('will-frame-navigate', (e: any) => refuse(e.url) && e.preventDefault())
-    collaborationPages.set(contentsId, () => ({ lease: s.collaboration, human: s.control === 'person', storeWeb: this.storeWeb }))
+    wc.on('will-frame-navigate', (e: any) => {
+      if (!refuse(e.url)) return
+      e.preventDefault()
+      if (e.isMainFrame) AgentBrowser.keptBlob(wc, e.url)
+    })
+    conversationPages.set(contentsId, () => ({ lease: s.collaboration, human: s.control === 'person', storeWeb: this.storeWeb, file: (item) => this.handsOver(key, s, win, item) }))
     wc.once('destroyed', () => {
-      collaborationPages.delete(contentsId)
+      conversationPages.delete(contentsId)
     })
     // A page whose renderer died is a dead picture for her and nothing to read for the agent: it is loaded again,
     // once per death and not in a loop (a page that dies on loading stays as it is, and the stream says so).
@@ -1172,7 +1259,11 @@ export class AgentBrowser {
     })
     // Each new document is drawn even if an earlier one was pictured (keepDrawn): once it has had time to draw its
     // first frames, and again when it has finished loading.
-    wc.on('did-navigate', () => this.keepDrawn(wc, 1000))
+    wc.on('did-navigate', () => {
+      // A window that rested once starts its next documents hidden: said again, or their timers wait for the picture.
+      if (s.resting === false) wc.setBackgroundThrottling(false)
+      this.keepDrawn(wc, 1000)
+    })
     wc.on('did-stop-loading', () => this.keepDrawn(wc, 100))
     // Watched, the page that loaded is pictured as soon as it has drawn, not at the next beat of frameLoop.
     wc.on('dom-ready', () => { if (front()) this.changedSoon(key, s, 60) })
@@ -1225,6 +1316,7 @@ export class AgentBrowser {
       s.cursor = undefined
       s.outline = undefined
       s.frameIds = undefined
+      s.silent.clear()
       s.popupRefused = undefined
     })
     // An app that changes its own address without loading a document (history.pushState) is still somewhere else.
@@ -1268,6 +1360,7 @@ export class AgentBrowser {
     const deny = { action: 'deny' as const }
     if (this.sessions.get(key) !== s || from.isDestroyed() || !this.windows(s).includes(from)) return deny
     const url = details.url
+    if (AgentBrowser.keptBlob(from.webContents, url)) return deny
     const now = Date.now()
     s.popups = (s.popups ?? []).filter((at) => now - at < 60_000)
     s.newTabs = (s.newTabs ?? []).filter((at) => now - at < 60_000)
@@ -1337,6 +1430,29 @@ export class AgentBrowser {
     s.popupNews = undefined
   }
 
+  /** A window goes to a document the page made itself (an invoice as a PDF): no window shows those, it is a file. */
+  private static keptBlob(wc: WebContents, url: string): boolean {
+    if (!/^blob:/i.test(url)) return false
+    wc.downloadURL(url)
+    return true
+  }
+
+  /** A page of the conversation hands over a file: true, it is being kept for the agent. */
+  private handsOver(key: string, s: Session, win: BrowserWindow, item: DownloadItem): boolean {
+    // A password manager's export has every password in it, an incognito chat leaves nothing behind, and a
+    // collaboration's window is only for its sign-in.
+    const from = [win.webContents.getURL(), ...item.getURLChain()].map((url) => url.replace(/^blob:/, ''))
+    const refused = from.some((url) => vaultHost(url)) ? tx('agentBrowser.downloadVault') : this.traced.has(key) ? tx('agentBrowser.downloadIncognito') : s.collaboration ? tx('agentBrowser.downloadHere') : undefined
+    // A window opened only for the file has no page to show: the one that opened it is in front again.
+    if (s.opener && s.win === win && !s.address)
+      setImmediate(() => {
+        if (s.win !== win) return
+        this.closePopup(key, s)
+        s.popupNews = undefined
+      })
+    return (this.handed ??= new Downloads(join(app.getPath('userData'), HANDED_FOLDER))).take(key, item, refused, this.cofre(key))
+  }
+
   /**
    * Another window is in front of the conversation (a pop-up opened, or closed): everything known of «the page» was
    * of the other one. As after a navigation: pictures already on the wire, her input drawn on them, the agent's
@@ -1354,7 +1470,7 @@ export class AgentBrowser {
     s.unread = how
     s.gate.reset()
     s.captureRetryAt = undefined
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.watched) this.soon(key, s)
   }
 
@@ -1392,7 +1508,7 @@ export class AgentBrowser {
     }
     if (s.control === 'person') throw new Error('Tu persona tiene el control de este navegador. Espera a que te lo devuelva (browser_handoff espera por ti) y vuelve a leer la página.')
     if (s.collaboration && !collaborationOriginAllowed(s.collaboration, s.win.webContents.getURL())) throw new Error(tx('agentBrowser.collaborationChanged'))
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.pointerError || s.cancellingPointer) throw new Error(tx('agentBrowser.documentChanged'))
     return s
   }
@@ -1442,7 +1558,7 @@ export class AgentBrowser {
   takeControl(key: string, reason: ControlReason = 'person'): boolean {
     const s = this.sessions.get(key)
     if (!s || s.win.isDestroyed()) return false
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.control !== 'person') {
       s.documentVersion = (s.documentVersion ?? 0) + 1
       s.control = 'person'
@@ -1561,6 +1677,7 @@ export class AgentBrowser {
       clearInterval(s.frameTimer)
       this.destroy(s)
       this.sessions.delete(key)
+      this.handed?.drop(key)
     }
     const ses = harden(partition)
     // clearStorageData does not erase chrome.storage.local. This also covers a closed extension or a restart.
@@ -1638,29 +1755,40 @@ export class AgentBrowser {
   /**
    * Lets the page react to an action, up to `cap` ms: a navigation finishes loading, the requests it started end
    * (network idle, as Playwright waits for it) and its DOM stops changing for a moment (an app rendering after its
-   * scripts and data arrive). A page that never settles (a ticker, a clock) just takes the whole cap.
+   * scripts and data arrive), `least` ms after the action at the soonest. With nothing done since the last wait there
+   * is no reaction to give time to: a step and the reading after it wait once. Nor does a page that had gone without a
+   * pause for `cap` ms already (prices that change all the time) hold a step: it gets a moment to react.
    */
-  private async settle(wc: WebContents, cap = 4000) {
+  private async settle(wc: WebContents, cap = 4000, least = 250) {
     const start = Date.now()
-    await sleep(120)
+    const acted = [...this.sessions.values()].find((x) => x.win.webContents === wc)?.acted
+    const done = () => `${this.where(wc).documentId} ${acted}`
+    const again = !wc.isDestroyed() && this.waited.get(wc) === done()
+    const passed = () => (again ? Infinity : Date.now() - start)
+    if (!again) await sleep(120)
     while (Date.now() - start < cap && !wc.isDestroyed()) {
+      let left = 50
       // Not the load event: one slow image or ad must not hold the agent. The document parsed, nothing recent in
       // flight, the DOM still.
       if (!wc.isWaitingForResponse() && !netBusy(wc.id)) {
         // A human-verification page is not asked anything (the probe leaves an observer in the page): its network
         // being quiet for a moment is all Faro knows of it.
         if (this.untouchable(wc.mainFrame)) {
-          if (!wc.isLoading() && Date.now() - start >= 600) return
+          if (!wc.isLoading() && passed() >= 600) break
         } else {
           // A document replaced during the probe can disappear without answering.
           const remaining = Math.max(1, cap - (Date.now() - start))
           const probe = wc.mainFrame.executeJavaScript(pageScript(quietProbe, null))
-          const q = (await this.liveDeadline(probe, remaining).catch(() => null)) as { still: number; ready: string } | null
-          if (q && q.ready !== 'loading' && q.still >= 250) return
+          const q = (await this.liveDeadline(probe, remaining).catch(() => null)) as { still: number; restless: number; ready: string } | null
+          if (q && q.ready !== 'loading') {
+            left = q.restless >= cap ? 400 - passed() : Math.max(250 - q.still, least - passed())
+            if (left <= 0) break
+          }
         }
       }
-      await sleep(100)
+      await sleep(left)
     }
+    if (!wc.isDestroyed()) this.waited.set(wc, done())
   }
 
   /** Settles the window currently in front, and again if a pop-up opened or closed in front during that wait. */
@@ -1671,6 +1799,49 @@ export class AgentBrowser {
       seen = s.win.webContents
       await this.settle(seen, cap)
     }
+  }
+
+  /**
+   * What the agent expects a step to bring («Pedido confirmado»), looked at before the step and waited for after it:
+   * until it shows, the page answers with something else, or nothing more is coming. Something else is given a moment,
+   * as the text may come with it. A text that was there before says nothing of the step, so it is not waited for.
+   */
+  private async expecting(s: Session, text: string): Promise<() => Promise<object>> {
+    const wc = s.win.webContents
+    const since = Date.now()
+    const answers = async (before: boolean) => (await Promise.all(this.everywhere<boolean>(s, pageScript(pageAnswers, { before }), 500))).includes(true)
+    const [there] = await Promise.all([this.shows(s, text), answers(true)])
+    return async () => {
+      const start = Date.now()
+      const passed = () => Date.now() - start
+      let came: 'shown' | 'before' | 'answered' | 'no' = there ? 'before' : 'no'
+      let other = 0
+      while (came === 'no' && passed() < 15_000 && s.control === 'agent' && !s.win.isDestroyed() && !s.verificationPage) {
+        const now = s.win.webContents
+        // A password manager is never asked whether it says a text.
+        if (vaultHost(now.getURL())) return this.here(s)
+        if (await this.shows(s, text)) came = 'shown'
+        else if (other) {
+          if (Date.now() - other >= 1000) came = 'answered'
+        } else if (now !== wc || (await answers(false))) other = Date.now()
+        else {
+          const page = await this.liveDeadline(this.exec<{ still: number }>(now.mainFrame, pageScript(quietProbe, null)), 500).catch(() => undefined)
+          if (page && Math.min(passed(), page.still, netQuiet(now.id, since)) >= 3000) break
+        }
+        if (came === 'no') await sleep(150)
+      }
+      if (came === 'shown') await this.settleFront(s, 1500)
+      return { ...this.here(s), expected: { text, came, waited: passed() } }
+    }
+  }
+
+  /** Whether `text` shows now on the page, its frames included. One that is only inside what the Cofre wrote does not: it would say what a secret is made of. */
+  private shows(s: Session, text: string): Promise<boolean> {
+    const kept = this.pages(s).flatMap((page) => page.cofre)
+    const look = kept.length ? pageScript((L) => L.pageText(), null) : pageScript(textShown, { text })
+    const says = (r: unknown) => r === true || (typeof r === 'string' && saysText(withoutValues(r, kept, ' '), text))
+    // The first frame that says it is enough; one that is slow to answer is asked again in the next look.
+    return Promise.any(this.everywhere<boolean | string>(s, look, 500).map((r) => r.then((x) => says(x) || Promise.reject(x)))).catch(() => false)
   }
 
   /**
@@ -1847,12 +2018,11 @@ export class AgentBrowser {
    */
   private async load(wc: WebContents, url: string, cap = 20_000): Promise<{ code: string; url: string } | undefined> {
     let failed: { code: string; url: string } | undefined
-    let ready = false
-    let ended = false
     const onFail = (_e: unknown, errno: number, desc: string, validated: string, isMain: boolean) => {
       if (isMain && errno !== -3) failed = { code: desc || String(errno), url: validated || url }
     }
-    const onReady = () => (ready = true)
+    let onReady!: () => void
+    const parsed = new Promise<void>((done) => (onReady = done))
     // Its page can close the window as it loads: nothing more is coming, and the wait ends there.
     let onGone!: () => void
     const gone = new Promise<void>((done) => (onGone = done))
@@ -1868,16 +2038,12 @@ export class AgentBrowser {
           },
         ),
         // Parsed and settled: enough to read it, even if a slow image still holds the load event.
-        (async () => {
-          while (!ready && !ended) await sleep(100)
-          if (!ended) await this.settle(wc, cap)
-        })(),
+        parsed.then(() => this.settle(wc, cap)),
         gone,
         sleep(cap),
       ])
       await sleep(50)
     } finally {
-      ended = true
       wc.off('did-fail-load', onFail)
       wc.off('dom-ready', onReady)
       wc.off('destroyed', onGone)
@@ -2240,6 +2406,11 @@ export class AgentBrowser {
     return s ? this.pages(s).flatMap((page) => page.cofre) : []
   }
 
+  /** Whether the words of the page could be a secret, or a part of one: a password manager, a page the Cofre wrote into. */
+  private mayTellSecret(s: Session): boolean {
+    return vaultHost(s.win.webContents.getURL()) || this.pages(s).some((page) => page.cofre.length > 0)
+  }
+
   /**
    * What an operation gives the agent, without the secrets the Cofre wrote into the page: wherever the page says one
    * (a field that lost its tag, a copy of it in the text, a title, what covers an element), whatever it calls it.
@@ -2304,6 +2475,23 @@ export class AgentBrowser {
     const frame = id ? this.frames(wc).find((f) => f.processId === id.processId && f.frameToken === id.frameToken) : undefined
     if (!frame) throw new Error(`El marco de ${r} ya no existe; vuelve a leer la página`)
     return { frame, ref: r }
+  }
+
+  /**
+   * Why a step did not go to an element with something else over it (a dialog, a cookie banner, a spinner, a
+   * challenge): it is not gone through. What covers it, and what can be pressed in it to take it away, are told in the
+   * page's own words: not on a password manager, where they may be a secret.
+   */
+  private async covered(s: Session, t: { frame: WebFrameMain; ref: string }, typing: boolean, cover: string, kind = 'overlay'): Promise<Error> {
+    const vault = vaultHost(s.win.webContents.getURL())
+    const what = { ref: t.ref, cover: vault ? tx('agentBrowser.somethingOver') : cover.slice(0, 80) }
+    if (kind === 'verification') return new Error(tx(typing ? 'agentBrowser.typeCoveredVerification' : 'agentBrowser.clickCoveredVerification', what))
+    if (kind === 'loading') return new Error(tx(typing ? 'agentBrowser.typeCoveredLoading' : 'agentBrowser.clickCoveredLoading', what))
+    const asked = { ref: t.ref, typing, prefix: /^f\d+:/.exec(t.ref)?.[0] ?? '', base: s.refN, max: 8 }
+    const inside = vault ? undefined : await this.exec<ReturnType<typeof coverControls>>(t.frame, pageScript(coverControls, asked)).catch(() => undefined)
+    if (!inside?.lines.length) return new Error(tx(typing ? 'agentBrowser.typeCovered' : 'agentBrowser.clickCovered', what))
+    s.refN = Math.max(s.refN, inside.n)
+    return new Error(tx(typing ? 'agentBrowser.typeCoveredBy' : 'agentBrowser.clickCoveredBy', { ...what, controls: inside.lines.join(', ') }))
   }
 
   /**
@@ -2377,38 +2565,107 @@ export class AgentBrowser {
     return (await frame.executeJavaScript(code)) as T
   }
 
-  /** The outline of the page and its frames (`fN:` refs), numbering refs after the ones this window already used. */
-  private async readOutline(s: Session, fullText: boolean): Promise<{ main: OutlineResult; lines: OutlineLine[] }> {
+  /** An input of the agent's goes to a page of this window (Session.acted): from here on, a step that fails may have done its work. */
+  private sent(s: Session, n = 1) {
+    s.acted += n
+  }
+
+  /** A script that presses or writes in a page: an input too, unless its answer says that it did nothing (`did`). */
+  private async write<T>(s: Session, frame: WebFrameMain, code: string, did: (r: T) => boolean): Promise<T> {
+    this.sent(s)
+    const r = await this.exec<T>(frame, code)
+    if (!did(r)) this.sent(s, -1)
+    return r
+  }
+
+  /**
+   * What a script says in each frame inside the page, asked of all at once: `undefined` where it cannot run, SILENT
+   * where it gives no answer in time (one whose document goes away meanwhile never does). The next time, that one is
+   * waited for less: it must not hold every reading.
+   */
+  private inFrames<T>(s: Session, frames: WebFrameMain[], code: (i: number) => string, ms = AgentBrowser.FRAME_MS): Promise<T | typeof AgentBrowser.SILENT | undefined>[] {
+    return frames.map((f, i) => {
+      const id = `${f.processId}:${f.frameToken}`
+      const answer = this.exec<T>(f, code(i)).catch(() => undefined)
+      void answer.then(() => s.silent.delete(id))
+      return this.liveDeadline(answer, s.silent.has(id) ? Math.min(ms, 300) : ms).catch(() => {
+        s.silent.add(id)
+        return AgentBrowser.SILENT
+      })
+    })
+  }
+
+  /** The same in the whole page, its own document first. */
+  private everywhere<T>(s: Session, code: string, ms?: number): Promise<T | typeof AgentBrowser.SILENT | undefined>[] {
+    const wc = s.win.webContents
+    const inner = this.frames(wc).slice(1, AgentBrowser.MAX_FRAMES)
+    return [this.whileThere(wc, this.exec<T>(wc.mainFrame, code)).catch(() => undefined), ...this.inFrames<T>(s, inner, () => code, ms)]
+  }
+
+  /** The answer of a script in the page's own document, or a failure as soon as another one takes its place: then it never answers. */
+  private async whileThere<T>(wc: WebContents, answer: Promise<T>): Promise<T> {
+    const { documentId } = this.where(wc)
+    let timer: ReturnType<typeof setInterval> | undefined
+    const left = new Promise<never>((_, fail) => {
+      timer = setInterval(() => {
+        if (wc.isDestroyed() || this.where(wc).documentId !== documentId) fail(new Error(tx('agentBrowser.documentChanged')))
+      }, 200)
+    })
+    return Promise.race([answer, left]).finally(() => clearInterval(timer))
+  }
+
+  /**
+   * The outline of the page and its frames (`fN:` refs), numbering refs after the ones this window already used. A
+   * `peek` numbers and names nothing.
+   */
+  private async readOutline(s: Session, fullText: boolean, peek = false): Promise<{ main: OutlineResult; lines: OutlineLine[] }> {
     const wc = s.win.webContents
     const frames = this.frames(wc)
-    const main = await this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN }))
+    const records = !this.mayTellSecret(s)
+    const main = await this.whileThere(wc, this.exec<OutlineResult>(wc.mainFrame, pageScript(outline, { prefix: '', fullText, base: s.refN, peek, records })))
     s.refN = Math.max(s.refN, Number(main.n) || 0)
+    s.dialogs.push(...(main.dialogs ?? []))
     const lines: OutlineLine[] = [...(main.lines ?? [])]
-    s.frameIds = new Map(frames.slice(0, 12).map((f, i) => [i, { processId: f.processId, frameToken: f.frameToken }]))
+    if (!peek) s.frameIds = new Map(frames.slice(0, AgentBrowser.MAX_FRAMES).map((f, i) => [i, { processId: f.processId, frameToken: f.frameToken }]))
+    const inner = frames.slice(1, AgentBrowser.MAX_FRAMES)
+    // The same first number for all: each has its own prefix.
+    const base = s.refN
+    const answers = await Promise.all(this.inFrames<OutlineResult>(s, inner, (n) => pageScript(outline, { prefix: `f${n + 1}:`, fullText: false, base, peek, records })))
     const said = new Set<string>()
     const texts: string[] = []
-    for (let i = 1; i < frames.length && i < 12; i++) {
+    for (const [n, r] of answers.entries()) {
+      const i = n + 1
       // A provider's frame is not read: it is named once, from the outside, so the agent knows it is there and not its.
-      const provider = this.providerOf(frames[i])
+      const provider = this.providerOf(inner[n])
       if (provider) {
         if (!said.has(provider)) lines.push({ ref: `f${i}:frame`, depth: 0, line: tx('agentBrowser.verificationFrame', { host: provider }), dist: 0, dir: '' })
         said.add(provider)
         continue
       }
-      try {
-        const r = await this.exec<OutlineResult>(frames[i]!, pageScript(outline, { prefix: `f${i}:`, fullText: false, base: s.refN }))
-        s.refN = Math.max(s.refN, Number(r.n) || 0)
-        const named = `(marco ${hostOf(r.url)})`
-        // What the frame says, as the frame's own reading gives it (the same rules as the page's text: no field
-        // values, nothing she typed by hand), under the frame's name.
-        const words = String(r.text ?? '').trim().slice(0, AgentBrowser.FRAME_TEXT)
-        if (words) texts.push(`${named}\n${words}`)
-        if (!r.lines?.length) continue
-        const near = Math.min(...r.lines.map((l) => l.dist))
-        lines.push({ ref: `f${i}:frame`, depth: 0, line: named, dist: near, dir: r.lines.find((l) => l.dist === near)?.dir ?? '' })
-        for (const l of r.lines) lines.push({ ...l, depth: l.depth + 1 })
-      } catch {}
+      if (!r) continue
+      if (inner[n]!.url.startsWith(AgentBrowser.PDF_VIEWER)) {
+        lines.push({ ref: `f${i}:frame`, depth: 0, line: tx('agentBrowser.framePdf', { url: inner[n]!.parent?.url ?? '' }), dist: 0, dir: '' })
+        continue
+      }
+      if (r === AgentBrowser.SILENT) {
+        lines.push({ ref: `f${i}:frame`, depth: 0, line: tx('agentBrowser.frameSilent', { host: hostOf(inner[n]!.url) }), dist: 0, dir: '' })
+        continue
+      }
+      s.refN = Math.max(s.refN, Number(r.n) || 0)
+      s.dialogs.push(...(r.dialogs ?? []))
+      const named = `(marco ${hostOf(r.url)})`
+      // What the frame says, as the frame's own reading gives it (the same rules as the page's text: no field
+      // values, nothing she typed by hand), under the frame's name.
+      const words = String(r.text ?? '').trim().slice(0, AgentBrowser.FRAME_TEXT)
+      if (words) texts.push(`${named}\n${words}`)
+      if (!r.lines?.length) continue
+      main.left.up += r.left.up
+      main.left.down += r.left.down
+      const near = Math.min(...r.lines.map((l) => l.dist))
+      lines.push({ ref: `f${i}:frame`, depth: 0, line: named, dist: near, dir: r.lines.find((l) => l.dist === near)?.dir ?? '' })
+      for (const l of r.lines) lines.push({ ...l, depth: l.depth + 1 })
     }
+    if (frames.length > AgentBrowser.MAX_FRAMES) lines.push({ ref: 'f:more', depth: 0, line: tx('agentBrowser.framesLeft', { n: frames.length - AgentBrowser.MAX_FRAMES }), dist: 0, dir: '' })
     if (texts.length) {
       // After the page's own text and within the same budget: the page's text gives up the room the frames' takes.
       const budget = fullText ? AgentBrowser.TEXT_BUDGET.full : AgentBrowser.TEXT_BUDGET.window
@@ -2422,6 +2679,24 @@ export class AgentBrowser {
       main.text = `${main.text}\n\n${extra}`
     }
     return { main, lines }
+  }
+
+  /**
+   * Faro's own look at the page right before a step (the server: is a human verification in the way?). The agent is
+   * not given it, so nothing it has yet to be told is spent on it (a dialog, a pop-up), and what changed keeps
+   * counting from what it did read.
+   */
+  private async peek(s: Session) {
+    const { documentId } = this.here(s)
+    const read = s.verificationPage
+      ? undefined
+      : await this.readOutline(s, false, true).catch((e) => {
+          if (!s.verificationPage) throw e
+        })
+    const now = this.here(s)
+    if (s.verificationPage || !read) return now
+    if (now.documentId !== documentId) throw new Error(tx('agentBrowser.documentChanged'))
+    return { ...now, text: read.main.text, elements: read.lines.map((l) => l.line).join('\n') }
   }
 
   /**
@@ -2694,6 +2969,12 @@ export class AgentBrowser {
       s.popupRefused = undefined
       // A window that closes after something was done in it did not close itself as it loaded (closedByPage).
       s.reopenedAt = undefined
+      const { expect, ...step } = p
+      if (expect && !vaultHost(s.win.webContents.getURL())) {
+        const comes = await this.expecting(s, String(expect).slice(0, 200))
+        const done = await this.dispatch(op, step)
+        return done.unconfirmed ? done : { ...done, ...(await comes()) }
+      }
     }
     // Another window came in front since the agent last read (a pop-up opened, or closed): its hands wait until it
     // has read what is there now. While she holds the window the step says that instead (live()).
@@ -2733,7 +3014,16 @@ export class AgentBrowser {
         const wc = s.win.webContents
         if (!ALLOW_LOCAL && !(await proxied.get(partition))) throw new Error('El navegador de los agentes no pudo protegerse; no abro páginas así')
         const started = Date.now()
+        const before = s.documentVersion
         const failed = await this.load(wc, url)
+        // The address was a file: it is kept, and the window stays on the page it had.
+        const key = String(p.sessionKey)
+        if (s.documentVersion === before && this.handed?.since(key, started)) {
+          await this.handed.arrived(key, AgentBrowser.FILE_MS)
+          const downloads = this.handed.news(key)
+          this.handed.told(key)
+          return { ...this.where(wc), downloads }
+        }
         if (failed) throw new Error(this.loadError(failed))
         await this.settle(wc, 6000)
         // A plain-http page the proxy refused shows as its short answer, not as a failure.
@@ -2775,29 +3065,41 @@ export class AgentBrowser {
       case 'text': {
         // What the page shows (main page and its frames), for checks the server makes (the total before paying,
         // a password field before handing the window over). Never sent to the model; filled values are not text.
-        const wc = this.wc(p.sessionKey)
-        const parts: string[] = []
-        let password = false
-        for (const f of this.frames(wc).slice(0, 12)) {
-          try {
-            const r = await this.exec<{ text: string; password: boolean }>(f, `(() => ({ text: (document.body?.innerText || '').slice(0, 40000), password: [...document.querySelectorAll('input')].some((el) => { const t = (el.getAttribute('type') || el.type || '').toLowerCase(); const ac = (el.getAttribute('autocomplete') || '').toLowerCase(); if (t !== 'password' && !((!t || t === 'text') && /(^|\\s)(current-password|new-password)(\\s|$)/.test(ac))) return false; const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) }))()`)
-            parts.push(String(r?.text ?? ''))
-            password ||= !!r?.password
-          } catch {}
-        }
+        const s = this.live(String(p.sessionKey))
+        const wc = s.win.webContents
+        const look = pageScript((L) => {
+          const drawn = (el: Element) => {
+            const r = el.getBoundingClientRect()
+            return r.width > 1 && r.height > 1
+          }
+          return { text: L.pageText().slice(0, 40000), password: L.deepAll('input').some((el) => L.isPasswordField(el) && drawn(el)) }
+        }, null)
+        const { documentId } = this.where(wc)
+        const said = await Promise.all(this.everywhere<{ text: string; password: boolean }>(s, look))
+        if (this.where(wc).documentId !== documentId) throw new Error(tx('agentBrowser.documentChanged'))
+        // A frame that does not answer may be asking for one.
+        let password = said.some((r) => r === AgentBrowser.SILENT || !!r?.password)
         // A page its own response called a challenge is not scripted (untouchable), and any site can send that header:
         // it must not be a way to hide a password field from the check that stops a lookalike sign-in page being handed
         // over. It is read from Chromium's DOM instead, which runs nothing in the page.
         if (this.untouchable(wc.mainFrame)) password = await this.passwordShownAside(wc)
-        return { url: wc.getURL(), text: parts.join('\n').slice(0, 200_000), password }
+        return { url: wc.getURL(), text: said.flatMap((r) => (r && r !== AgentBrowser.SILENT ? r.text : [])).join('\n').slice(0, 200_000), password }
       }
       case 'snapshot': {
         const s = this.live(String(p.sessionKey))
+        if (p.peek) return this.peek(s)
+        if (!p.again) {
+          const from = s.documentVersion
+          const read = () => this.dispatch(op, { ...p, again: true })
+          // The page moved on to another document while it was read (a redirect, a pop-up): that one is read, once.
+          return read().catch((e) => (s.control === 'agent' && s.documentVersion !== from ? read() : Promise.reject(e)))
+        }
         const wc = s.win.webContents
         const keyRoute = s.keyRoute
         s.keyRoute = undefined
         // A reading right after an action or an open: let what the page started finish first.
-        await this.settle(wc, 1500)
+        await this.settle(wc, 1500, 120)
+        await this.handed?.arrived(String(p.sessionKey), AgentBrowser.FILE_MS)
         // A human-verification page is not read: what is known of it from the outside is the whole reading.
         const unread = async () => {
           const out: any = this.outside(s)
@@ -2874,36 +3176,51 @@ export class AgentBrowser {
         }
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         const { main, lines } = read
-        const fit = fitOutline(lines, OUTLINE_BUDGET)
+        const host = hostOf(main.url)
+        if (s.links?.doc !== main.doc) s.links = { doc: main.doc, host, told: new Set(), before: s.links?.host === host ? s.links.told : new Set() }
+        const fit = fitOutline(p.whole || vaultHost(main.url) ? lines : inBrief(lines, s.links.before), OUTLINE_BUDGET)
+        const shown = fit.shown.flatMap((l) => l.parts ?? l)
+        const omitted = { up: fit.up + main.left.up, down: fit.down + main.left.down }
+        const partial = !!(omitted.up || omitted.down)
         const out: any = { url: main.url, documentId, title: main.title, text: main.text, elements: fit.shown.map((l) => '  '.repeat(l.depth) + l.line).join('\n'), ...this.popupSaid(s) }
+        const records = fit.shown.filter((l) => l.of).map((l) => [l.ref, l.of])
+        if (records.length) out.records = Object.fromEntries(records)
+        const brief = fit.shown.reduce((n, l) => n + (l.parts?.length ?? 0), 0)
+        if (brief) out.brief = brief
         if (main.textWindow) out.textWindow = true
-        if (fit.up || fit.down) out.omitted = { up: fit.up, down: fit.down }
+        if (partial) out.omitted = omitted
         if (main.scroll.height > main.scroll.view * 1.2) out.scroll = main.scroll
         if (looksEmpty(lines, main.text)) out.loading = true
         // What the page said in a dialog since the last reading, and a page opened again after it was closed.
-        const dialogs: [string, string][] = []
-        for (const f of this.frames(wc).slice(0, 12)) if (!this.untouchable(f)) dialogs.push(...(((await f.executeJavaScript(DIALOGS_SAID).catch(() => [])) as [string, string][]) ?? []))
-        if (dialogs.length) out.dialogs = dialogs.slice(0, 10).map(([kind, text]) => ({ kind, text }))
+        if (s.dialogs.length) out.dialogs = s.dialogs.slice(0, 10).map(([kind, text]) => ({ kind, text }))
+        const downloads = this.handed?.news(String(p.sessionKey))
+        if (downloads?.length) out.downloads = downloads
         if (s.reopened) {
           out.reopened = s.reopened.url
           if (s.reopened.byPage) out.closedByPage = true
-          s.reopened = undefined
         }
         // After an action, only what changed on the same page (Codex's AX diff); full: true for everything. A reading
         // that did not fit whole is compared too while the page stays scrolled where it was: the lines shown are then
         // the same part of it, and neither they nor an identical text are sent again (agent-page.ts readingChanges).
         const prev = s.outline
-        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial: !!(fit.up || fit.down), scrollY: main.scroll.y, text: main.text }
+        const now = { doc: String(main.doc), shown, all: lines, partial, scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
         const d = p.full ? undefined : readingChanges(prev, now)
         if (d?.unchanged) out.unchanged = true
         // A password manager is always read whole: the lines that changed come without the captions that say which
         // of them is a secret (the server hides by them: server/src/tools/browser.ts).
-        else if (d?.few && !vaultHost(main.url)) out.diff = [...d.added.map((l) => `+ ${l}`), ...d.changed.map((l) => `~ ${l}`), ...d.removed.map((l) => `- ${l}`), ...d.text.added.map((l) => `+ texto: «${l}»`), ...(d.text.removed ? [`- ${d.text.removed} línea(s) de texto ya no están`] : [])].join('\n')
+        else if (d?.few && !vaultHost(main.url)) {
+          out.diff = [...d.added.map((l) => `+ ${l}`), ...d.changed.map((l) => `~ ${l}`), ...d.removed.map((l) => `- ${l}`), ...(d.text?.added.map((l) => `+ texto: «${l}»`) ?? []), ...(d.text?.removed ? [`- ${d.text.removed} línea(s) de texto ya no se ven`] : [])].join('\n')
+          if (!d.text) out.textWhole = true
+        }
         if (p.screenshot) await this.picture(s).then((shot) => (out.screenshot = shot), (e) => (out.screenshotError = String(e?.message ?? e)))
         if (s.verificationPage) return this.outside(s)
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         if (checkedRoute && keyRoute?.documentId === documentId && (main.url !== checkedRoute || wc.getURL() !== checkedRoute)) return awaitingRoute()
-        s.outline = { doc: now.doc, lines: new Map(fit.shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text }
+        s.outline = { doc: now.doc, lines: new Map(shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text, textWindow: now.textWindow }
+        for (const what of pressables(shown)) s.links.told.add(what)
+        s.dialogs = []
+        s.reopened = undefined
+        this.handed?.told(String(p.sessionKey))
         return out
       }
       case 'describe': {
@@ -2924,6 +3241,8 @@ export class AgentBrowser {
               const buttonValue = tag === 'input' && ['submit', 'button'].includes(type) ? el.value : ''
               // A rich text field she typed in by hand (live view) and has not given is named by its own label, never by what she wrote.
               const mine = (el as HTMLElement).isContentEditable && !!el.closest(L.HERS)
+              // What is typed on it goes to this one, so this is the one that may be a secret's.
+              const written = L.fieldOf(el) ?? el
               const label = L.norm(el.getAttribute('aria-label') || (field || mine ? el.getAttribute('placeholder') || el.getAttribute('name') || '' : (el as HTMLElement).innerText || buttonValue || el.getAttribute('title') || '')).slice(0, 90)
               const control = (el as unknown as HTMLLabelElement).control as HTMLInputElement | null
               return {
@@ -2934,13 +3253,13 @@ export class AgentBrowser {
                 label,
                 submit: type === 'submit' || (tag === 'button' && (!type || type === 'submit') && !!form),
                 formAction: form ? form.action : undefined,
-                sensitive: L.isSecret(el) || L.isPasswordField(el),
+                sensitive: L.isSecret(written),
                 passwordField: L.isPasswordField(el),
                 autocomplete: (el.getAttribute('autocomplete') || '').trim().toLowerCase(),
                 // The field a one-time code goes into: among the secret ones, and an ordinary one-line input the page
                 // calls a code's (the server lets a code sent to her into these and no other: tools/browser.ts).
-                code: L.isCode(el) || L.codeNamed(el),
-                file: type === 'file' || !!(control && control.type === 'file') || !!el.querySelector?.('input[type=file]'),
+                code: L.isCode(written) || L.codeNamed(written),
+                file: !!L.fileInput(el),
                 // A click on it chooses something: a box, a radio or an option, itself, behind its label or inside it
                 // (what the server tells from a button between two identical sends: step-guards.ts editsForm).
                 choice: [el, control, el.querySelector?.('input[type=checkbox],input[type=radio]')].some((x) => !!x && ((x.tagName === 'INPUT' && ['checkbox', 'radio', 'range'].includes((x.getAttribute('type') || '').toLowerCase())) || x.tagName === 'OPTION' || x.hasAttribute('aria-checked') || x.hasAttribute('aria-pressed'))),
@@ -3003,16 +3322,11 @@ export class AgentBrowser {
         if (top && !cover && framed) await this.exec(t.frame, pageScript(clickWatch, { id: watch }))
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        // Something else is over it (a dialog, a cookie banner, a spinner, or a challenge): it is not clicked through.
-        // What covers it is named in the page's own words: not on a password manager, where they may be a secret.
-        if (cover) {
-          const shown = vaultHost(wc.getURL()) ? tx('agentBrowser.somethingOver') : cover.slice(0, 80)
-          const key = coverKind === 'verification' ? 'agentBrowser.clickCoveredVerification' : coverKind === 'loading' ? 'agentBrowser.clickCoveredLoading' : 'agentBrowser.clickCovered'
-          throw new Error(tx(key, { ref: t.ref, cover: shown }))
-        }
+        if (cover) throw await this.covered(s, t, false, cover, coverKind)
         let trusted = false
         if (top) {
           // A real click (trusted input), so pages that ignore script clicks still react.
+          this.sent(s)
           await this.press(wc, top, { button, count, modifiers, routed: this.apart(t.frame) })
           trusted = !framed || (await this.pressSeen(t.frame, watch))
         }
@@ -3022,7 +3336,7 @@ export class AgentBrowser {
           const how = count > 1 ? 'dblclick' : button === 'right' ? 'contextmenu' : 'click'
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
           this.assertDocument(wc, p.expectedDocumentId)
-          const ok = await this.exec<boolean>(t.frame, pageScript(jsClick, { ref: t.ref, how }))
+          const ok = await this.write<boolean>(s, t.frame, pageScript(jsClick, { ref: t.ref, how }), Boolean)
           if (!ok) throw this.gone(s, t.ref)
         }
         await this.settleFront(s)
@@ -3067,13 +3381,14 @@ export class AgentBrowser {
         const pressed = await at()
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
+        this.sent(s)
         await this.press(wc, pressed, { button, count, routed: !!pressed.d?.framed && this.frames(wc).some((f) => this.apart(f)) })
         await this.settleFront(s)
         return { ...this.here(s), under: String(pressed.d?.under ?? '') }
       }
       case 'wait': {
         // browser_wait: until a text shows (or goes), polling the page and its frames, at most 30 s; with no text, the
-        // page settling (a batch may hold nothing but a `wait`).
+        // page settling (a batch may hold nothing but a `wait`) and the files on their way (`arrived`: they came).
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         const text = String(p.text ?? '').trim().slice(0, 200)
@@ -3082,23 +3397,14 @@ export class AgentBrowser {
         const start = Date.now()
         if (!text) {
           await this.settle(wc, cap)
-          return { ...this.here(s), met: true, waited: Date.now() - start }
+          const arrived = await this.handed?.arrived(String(p.sessionKey), cap, start)
+          return { ...this.here(s), met: true, waited: Date.now() - start, ...(arrived ? { arrived } : {}) }
         }
         let met = false
         let measured = this.where(wc)
-        // A text that is only inside what the Cofre wrote never «shows»: the wait must not say what a secret is made of.
-        const kept = this.cofre(String(p.sessionKey))
-        const shows = async (f: WebFrameMain) => (kept.length ? saysText(withoutValues(await this.exec<string>(f, `document.body?.innerText || ''`), kept, ' '), text) : this.exec<boolean>(f, pageScript(textShown, { text })))
         while (!wc.isDestroyed()) {
           measured = this.where(wc)
-          let shown = false
-          for (const f of this.frames(wc).slice(0, 12)) {
-            if (await shows(f).catch(() => false)) {
-              shown = true
-              break
-            }
-          }
-          if (shown !== gone) {
+          if ((await this.shows(s, text)) !== gone) {
             met = true
             break
           }
@@ -3115,7 +3421,8 @@ export class AgentBrowser {
         const wc = s.win.webContents
         const text = String(p.text ?? '').trim().slice(0, 200)
         if (!text) throw new Error('Di qué texto buscar.')
-        const frames = this.frames(wc).slice(0, 12)
+        const frames = this.frames(wc).slice(0, AgentBrowser.MAX_FRAMES)
+        const asked: { f: WebFrameMain; num: number }[] = []
         // The frames keep the numbers of the last reading (f2: is the same frame); a frame not read yet gets one now.
         if (!s.frameIds) s.frameIds = new Map(frames.map((f, i) => [i, { processId: f.processId, frameToken: f.frameToken }]))
         let lines: string[] = []
@@ -3123,23 +3430,32 @@ export class AgentBrowser {
         // Where a search could say what a secret is made of (a password manager, a page the Cofre wrote into), the
         // page is not moved to what it found, and a line that only has the text inside the Cofre's value is not a find.
         const kept = this.cofre(String(p.sessionKey))
-        const guarded = kept.length > 0 || vaultHost(wc.getURL())
+        const guarded = this.mayTellSecret(s)
         for (const [i, f] of frames.entries()) {
           let num = f === wc.mainFrame ? 0 : -1
-          if (num === 0) s.frameIds.set(0, { processId: f.processId, frameToken: f.frameToken })
-          else for (const [k, v] of s.frameIds) if (k && v.processId === f.processId && v.frameToken === f.frameToken) num = k
-          if (num < 0) {
-            // Never another frame's number: the next free one.
-            num = s.frameIds.has(i) || !i ? Math.max(0, ...s.frameIds.keys()) + 1 : i
-            if (num > 99) continue
-            s.frameIds.set(num, { processId: f.processId, frameToken: f.frameToken })
-          }
-          const prefix = num === 0 ? '' : `f${num}:`
-          const r = await this.exec<{ lines: string[]; n: number; total: number }>(f, pageScript(findText, { text, prefix, base: s.refN, max: Math.max(0, 15 - lines.length), scroll: !lines.length && !guarded, block: FIND_BLOCK })).catch(() => undefined)
-          if (!r) continue
+          if (num < 0) for (const [k, v] of s.frameIds) if (k && v.processId === f.processId && v.frameToken === f.frameToken) num = k
+          // Never another frame's number: the next free one.
+          if (num < 0) num = s.frameIds.has(i) || !i ? Math.max(0, ...s.frameIds.keys()) + 1 : i
+          if (num > 99) continue
+          s.frameIds.set(num, { processId: f.processId, frameToken: f.frameToken })
+          asked.push({ f, num })
+        }
+        type Found = { lines: string[]; n: number; total: number }
+        const search = (num: number) => pageScript(findText, { text, prefix: num ? `f${num}:` : '', base: s.refN, max: 15 - lines.length, block: FIND_BLOCK, records: !guarded })
+        const add = (r: Found | typeof AgentBrowser.SILENT | undefined, of = '') => {
+          if (!r || r === AgentBrowser.SILENT) return
           s.refN = Math.max(s.refN, Number(r.n) || 0)
           total += r.total
-          for (const l of r.lines) lines.push(num === 0 ? l : `(marco ${hostOf(f.url)}) ${l}`)
+          lines.push(...r.lines.slice(0, 15 - lines.length).map((l) => of + l))
+        }
+        const inner = asked.slice(1)
+        add(await this.whileThere(wc, this.exec<Found>(wc.mainFrame, search(0))))
+        const said = await Promise.all(this.inFrames<Found>(s, inner.map((x) => x.f), (i) => search(inner[i]!.num)))
+        said.forEach((r, i) => add(r, `(marco ${hostOf(inner[i]!.f.url)}) `))
+        const first = guarded ? undefined : /\[((?:f\d+:)?e\d+)\]/.exec(lines[0] ?? '')?.[1]
+        if (first) {
+          const at = this.target(wc, first)
+          await this.exec(at.frame, pageScript((L, r) => void L.findRef(r)?.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior }), at.ref)).catch(() => undefined)
         }
         await sleep(150)
         if (kept.length) {
@@ -3171,7 +3487,7 @@ export class AgentBrowser {
         const wc = s.win.webContents
         const t = this.target(wc, p.ref)
         const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
-        const probeType = () => this.exec<{ x: number; y: number; hit: boolean; cover: string; coverKind?: 'verification' | 'loading' | 'overlay'; disabled?: boolean; marked?: 'disabled' | 'readonly'; label?: string; value?: string } | null>(t.frame, pageScript(clickProbe, { ref: t.ref }))
+        const probeType = () => this.exec<{ x: number; y: number; hit: boolean; cover: string; coverKind?: 'verification' | 'loading' | 'overlay'; disabled?: boolean; marked?: 'disabled' | 'readonly'; label?: string; value?: string } | null>(t.frame, pageScript(clickProbe, { ref: t.ref, typing: true }))
         const safeLabel = (label?: string) => (label && !vaultHost(wc.getURL()) ? ` (${label.slice(0, 60)})` : '')
         let pointer = await probeType()
         for (let i = 0; pointer?.disabled && i < 6; i++) {
@@ -3183,68 +3499,75 @@ export class AgentBrowser {
           await pause(250)
           pointer = await probeType()
         }
-        if (pointer && pointer.hit === false && pointer.cover) {
-          const shown = vaultHost(wc.getURL()) ? tx('agentBrowser.somethingOver') : pointer.cover.slice(0, 80)
-          const key = pointer.coverKind === 'verification' ? 'agentBrowser.typeCoveredVerification' : pointer.coverKind === 'loading' ? 'agentBrowser.typeCoveredLoading' : 'agentBrowser.typeCovered'
-          throw new Error(tx(key, { ref: t.ref, cover: shown }))
-        }
+        if (pointer && pointer.hit === false && pointer.cover) throw await this.covered(s, t, true, pointer.cover, pointer.coverKind)
         if (pointer) await this.pointCursor(s, t.frame, Number(pointer.x), Number(pointer.y), false)
         const text = String(p.text ?? '')
         const append = !!p.append
         const before = pointer?.value
-        const checkSample = text.slice(0, 200)
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const prep = await this.exec<string>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
+        const prep = await this.exec<string | { shape: string }>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
         if (prep === 'missing') throw this.gone(s, t.ref)
+        if (prep === 'nofield') throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
         if (prep === 'secret') throw new Error('Ese campo es secreto: usa el cofre, o pide a tu persona que tome el control con browser_handoff')
         if (prep === 'disabled') throw new Error(tx('agentBrowser.typeDisabled', { ref: t.ref, what: safeLabel(pointer?.label) }))
         // Typed though the page marks the field read-only or disabled (readonly, aria-readonly, aria-disabled): the
         // answer says so, as the page may ignore what was typed or put its own value back.
         const marked = pointer?.marked ? { marked: pointer.marked } : {}
         // Not what was typed: what the field holds instead goes with the answer (never a password manager's page).
-        const unconfirmed = (holds?: string) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(holds !== undefined && !vaultHost(wc.getURL()) ? { holds } : {}) })
-        const readCheck = async () => {
-          const raw = await this.exec<boolean | { ok: boolean; empty?: boolean; unchanged?: boolean; holds?: string } | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text: checkSample, before, append }))
-          if (raw === true) return { ok: true, empty: false, unchanged: false, detailed: false }
-          if (raw && typeof raw === 'object') return { ok: !!raw.ok, empty: !!raw.empty, unchanged: !!raw.unchanged, detailed: true, holds: typeof raw.holds === 'string' ? raw.holds : undefined }
-          return { ok: false, empty: false, unchanged: false, detailed: false }
+        type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; holds?: string; kept?: number; of?: number }
+        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
+        // The page may take the focus from the field while it is typed in: to another one, where the rest goes (a date in
+        // three boxes moves on by itself), or out of any, where no key more goes in, Enter included.
+        let focus = ''
+        const goOn = async (typed: number) => {
+          const at = await this.liveDeadline(this.exec<string | null>(t.frame, pageScript(keysGoTo, { ref: t.ref, main: t.frame === wc.mainFrame })), AgentBrowser.FRAME_MS).catch(() => undefined)
+          if (at === null) throw new Error(tx('agentBrowser.typingAway', { i: typed, n: Array.from(text).length }))
+          focus = at ?? ''
+        }
+        const readCheck = async (): Promise<Check> => {
+          const raw = await this.exec<boolean | Omit<Check, 'detailed'> | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text, before, append }))
+          if (raw && typeof raw === 'object') return { ...raw, detailed: true }
+          return { ok: raw === true, empty: false, unchanged: false, detailed: false }
         }
         const applyControlled = async () => {
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
-          const result = await this.exec<string>(t.frame, pageScript(setValue, { ref: t.ref, text, append }))
+          const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r === 'ok')
           if (result === 'missing') throw this.gone(s, t.ref)
+          if (result === 'shape') throw new Error(tx('agentBrowser.typeShape', { ref: t.ref, shape: (prep as { shape: string }).shape }))
+          return result !== 'nofield'
         }
         let typed = false
         let keysSent = false
-        let holds: string | undefined
+        let kept: Check | undefined
         if (prep === 'focused' && text) {
           this.assertDocument(wc, p.expectedDocumentId)
           // A key at a time, at a typing pace (text that appears at once reads as pasted).
           const lines = await this.exec<boolean>(t.frame, pageScript(multiline, { ref: t.ref })).catch(() => false)
           keysSent = true
-          await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt)
+          await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt, goOn)
           let check = await readCheck()
           typed = check.ok
-          holds = check.holds
+          kept = check
           // Safe single controlled retry ONLY when keystrokes left the field completely empty or untouched
           // (React/Vue controlled inputs or contenteditable that ignore raw events). Never duplicates partial input.
           if (!typed && check.detailed && (check.empty || check.unchanged)) {
-            await applyControlled()
+            // An editor that draws what it is typed has no field to read it back from: only the page shows it.
+            if (!(await applyControlled())) return unconfirmed(kept)
             await pause(50)
             check = await readCheck()
             typed = check.ok
             if (!typed) {
               if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
-              return unconfirmed(check.holds)
+              return unconfirmed(check)
             }
           }
         }
         // Keys went in and the field changed to something unexpected: written again it could go twice.
-        if (!typed && keysSent) return unconfirmed(holds)
+        if (!typed && keysSent) return unconfirmed(kept)
         if (!typed) {
-          await applyControlled()
+          if (!(await applyControlled())) throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
           if (text) {
             await pause(50)
             let check = await readCheck()
@@ -3255,15 +3578,17 @@ export class AgentBrowser {
             }
             if (!check.ok && check.detailed) {
               if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
-              return unconfirmed(check.holds)
+              return unconfirmed(check)
             }
           }
         }
         if (p.submit) {
           // Stopped after the last character: nothing is sent.
           if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
+          await goOn(Array.from(text).length)
           this.assertDocument(wc, p.expectedDocumentId)
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
+          this.sent(s)
           wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
           wc.sendInputEvent({ type: 'char', keyCode: '\r' })
           wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
@@ -3279,36 +3604,20 @@ export class AgentBrowser {
         if (pointer) await this.pointCursor(s, t.frame, Number(pointer.x), Number(pointer.y), false)
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const r = await this.exec<any>(
-          t.frame,
-          pageScript(
-            (L, a: { ref: string; option: string }) => {
-              const el = L.findRef(a.ref) as HTMLSelectElement | null
-              if (!el) return { e: 'missing' }
-              if (el.tagName !== 'SELECT') return { e: 'notselect' }
-              const want = a.option.trim().toLowerCase()
-              const opts = [...el.options]
-              const opt = opts.find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want) || opts.find((o) => o.text.trim().toLowerCase().includes(want))
-              if (!opt) return { e: 'none', options: opts.slice(0, 30).map((o) => o.text.trim()) }
-              el.focus()
-              el.value = opt.value
-              el.dispatchEvent(new Event('input', { bubbles: true }))
-              el.dispatchEvent(new Event('change', { bubbles: true }))
-              return { ok: opt.text.trim() }
-            },
-            { ref: t.ref, option: String(p.option ?? '') },
-          ),
-        )
+        const r = await this.write<{ e?: string; options?: string[]; ok?: string }>(s, t.frame, pageScript(chooseOption, { ref: t.ref, option: String(p.option ?? '') }), (r) => !r?.e)
         if (r?.e === 'missing') throw this.gone(s, t.ref)
         if (r?.e === 'notselect') throw new Error('No es una lista desplegable nativa: ábrela con un clic y elige la opción con otro clic')
-        if (r?.e === 'none') throw new Error(vaultHost(wc.getURL()) ? tx('agentBrowser.noSuchOption') : `No hay esa opción. Opciones: ${(r.options ?? []).join(' | ')}`)
+        if (r?.e) {
+          if (vaultHost(wc.getURL())) throw new Error(tx('agentBrowser.noSuchOption'))
+          throw new Error(tx(r.e === 'several' ? 'agentBrowser.optionSeveral' : r.e === 'off' ? 'agentBrowser.optionOff' : 'agentBrowser.optionNone', { options: (r.options ?? []).join(' | ') }))
+        }
         await this.settle(wc, 2000)
         return { ...this.here(s), selected: r.ok }
       }
       case 'upload': {
         // Files go into the page's file input through DevTools (DOM.setFileInputFiles): no native picker opens.
-        // Where the element has no input of its own (a «Subir» button that makes one when pressed), it is pressed
-        // with the picker held back, and the files go to the input the page opened it for.
+        // Where the element has no input of its own (a «Subir» button that makes one when pressed, or several in the
+        // same form), it is pressed with the picker held back, and the files go to the input the page opened it for.
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         const t = this.target(wc, p.ref)
@@ -3320,14 +3629,12 @@ export class AgentBrowser {
           if (!sealedCopy(f)) throw new Error(`No encuentro el archivo ${f}`)
           if (statSync(f).size > UPLOAD_MAX_BYTES) throw new Error(`${f} pesa más de ${UPLOAD_MAX_WORDS}`)
         }
-        // The input itself (behind a «Subir» button or label, or inside a web component), found in the page.
+        // The input itself (behind a «Subir» button or label, or inside a web component), or the only one around it.
         const pick = pageScript(
           (L, a: { ref: string; many: boolean }) => {
-            const el = L.findRef(a.ref) as any
+            const el = L.findRef(a.ref)
             if (!el) return 'missing'
-            const isFile = (x: any) => x && x.tagName === 'INPUT' && x.type === 'file'
-            const near = (x: any) => x?.querySelector?.('input[type=file]') || x?.shadowRoot?.querySelector?.('input[type=file]')
-            const input = isFile(el) ? el : isFile(el.control) ? el.control : near(el) || near(el.closest('form,section,div'))
+            const input = L.fileInput(el) ?? L.fileInput(el.closest('form,section,div'))
             if (!input) return 'none'
             if (!input.multiple && a.many) return 'single'
             return input
@@ -3348,6 +3655,7 @@ export class AgentBrowser {
             if (!r?.result?.objectId) throw new Error('El campo de archivo desapareció; vuelve a leer la página')
             this.assertDocument(wc, p.expectedDocumentId)
             assertExpectedDomain(wc.getURL(), p.expectedDomain)
+            this.sent(s)
             await dbg.sendCommand('DOM.setFileInputFiles', { objectId: r.result.objectId, files })
           }
         } finally {
@@ -3384,11 +3692,13 @@ export class AgentBrowser {
         // Before the write: a picture being taken right now must not go out with her card in it.
         const card = p.kind === 'card' && !s.cardOnPage
         if (card) s.cardOnPage = true
-        const result = await this.exec<string>(
+        const result = await this.write<string>(
+          s,
           t.frame,
           `(() => { const host = location.hostname.replace(/^www\\./, '').toLowerCase(); const ok = ${rule.exact} ? ${JSON.stringify(rule.allowed)}.includes(host) : ${JSON.stringify(rule.allowed)}.some((d) => host === d || host.endsWith('.' + d));
             if (!ok || (${!ALLOW_LOCAL} && location.protocol !== 'https:')) return 'origin';
             return ${pageScript(writeSecret, { ref: t.ref, value: String(p.value ?? '') })} })()`,
+          (r) => r === 'ok',
         )
         // The write can put another window in front before it returns (a field whose `oninput` opens a pop-up, or
         // closes one): what is known of the secret belongs to the window that got it, found again here, and not to
@@ -3437,6 +3747,7 @@ export class AgentBrowser {
         const from = command ? new Map([wc.mainFrame, focusedFrame].map((frame) => [frame, frame.url])) : undefined
         const document = from ? this.where(wc) : undefined
         s.keyRoute = undefined
+        this.sent(s)
         for (let i = 0; i < times; i++) {
           wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers })
           if (!modifiers.some((m) => m !== 'shift')) {
@@ -3464,6 +3775,9 @@ export class AgentBrowser {
           : settling.then(() => this.scrollStill(s.win.webContents))
         const [navigated] = await Promise.all([observation, settling])
         if (navigated || s.win.webContents !== wc) await this.settleFront(s, 3000)
+        // What a command sets off can begin late (an app that goes to another section half a second after Escape): the
+        // reading that follows gives it its moment as well.
+        if (command) this.waited.delete(wc)
         const current = this.here(s)
         if (document && s.win.webContents === wc && current.documentId === document.documentId) {
           s.keyRoute = {
@@ -3492,6 +3806,7 @@ export class AgentBrowser {
       }
       case 'back': {
         const s = this.live(String(p.sessionKey))
+        this.sent(s)
         if (s.win.webContents.navigationHistory.canGoBack()) s.win.webContents.navigationHistory.goBack()
         // Nowhere to go back to inside a pop-up: back is out of it, to the page that opened it.
         else this.closePopup(String(p.sessionKey), s)
@@ -3610,6 +3925,7 @@ export class AgentBrowser {
       return
     }
     s.watched = on
+    if (on) this.used(s)
     if (on && !s.pointer) s.pointerError = false
     s.drive = on && drive
     if (!s.drive && s.restore) this.restoreViewport(s)
@@ -4341,21 +4657,20 @@ export class AgentBrowser {
     if (s.challenge) throw new Error('challenge_in_progress')
     if (this.passFor(key)) throw new Error(tx('agentBrowser.passBusy'))
     const wc = s.win.webContents
+    const frameUrls = () => this.frames(wc).slice(0, AgentBrowser.MAX_FRAMES).map((f) => f.url).filter(Boolean)
     const read = async () => {
       await this.settle(wc, 1500)
       // Still (or again) a human-verification page: its mark and its frames are the observation; it is not read.
-      if (s.verificationPage) return { ...this.where(wc), text: '', elements: '', frameUrls: this.frames(wc).slice(0, 12).map((f) => f.url).filter(Boolean) }
+      if (s.verificationPage) return { ...this.where(wc), text: '', elements: '', frameUrls: frameUrls() }
       const { main, lines } = await this.readOutline(s, false)
       const fit = fitOutline(lines, OUTLINE_BUDGET)
-      const frameUrls: string[] = []
-      for (const f of this.frames(wc).slice(0, 12)) if (f.url) frameUrls.push(f.url)
       return {
         url: main.url,
         title: main.title,
         text: main.text,
         elements: fit.shown.map((l) => '  '.repeat(l.depth) + l.line).join('\n'),
         documentId: this.where(wc).documentId,
-        frameUrls,
+        frameUrls: frameUrls(),
       }
     }
     const first = await read()

@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { HANDED_FOLDER } from '../../../shared/handed-file.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import { say } from '../i18n/index.ts'
 import { bubblewrapArgs, linuxSandbox, SANDBOX_NET } from './bubblewrap.ts'
@@ -344,15 +345,16 @@ export interface FaroClosed {
 
 /**
  * Closed in automatic mode: only what would corrupt Faro (its database, its secrets, its Tailscale identity, its
- * backups, the models it runs: what a swapped dictation model «hears» is sent as her message, the key that signs its
- * updates) or pop a macOS password dialog (the Keychain). Its runtimes are only closed to writes: Faro's own
- * connectors run them with the Keychain and open writes, so a swapped binary would get both. Everything else in her
- * home, Faro's data folder included, is open to the terminal there.
+ * backups, the models it runs: what a swapped dictation model «hears» is sent as her message, the files a page just
+ * handed over, which the server reads from there, the key that signs its updates) or pop a macOS password dialog (the
+ * Keychain). Its runtimes are only closed to writes: Faro's own connectors run them with the Keychain and open writes,
+ * so a swapped binary would get both. Everything else in her home, Faro's data folder included, is open to the
+ * terminal there.
  */
 export function faroClosed(dataDir: string, home = homedir()): FaroClosed {
   const dirs = faroDataDirs(dataDir, home)
   return {
-    dirs: [...dirs.flatMap((d) => [join(d, 'tailscale'), join(d, 'backups'), join(d, 'models')]), realPath(join(home, 'Library/Keychains')), realPath(join(home, 'Library/Application Support/Faro-release'))],
+    dirs: [...dirs.flatMap((d) => [join(d, 'tailscale'), join(d, 'backups'), join(d, 'models'), join(d, HANDED_FOLDER)]), realPath(join(home, 'Library/Keychains')), realPath(join(home, 'Library/Application Support/Faro-release'))],
     files: dirs.flatMap((d) => [join(d, 'secrets.enc'), join(d, 'secrets.enc.deleted'), join(d, 'secrets.dev.json')]),
     prefixes: dirs.map((d) => join(d, 'faro.db')),
     readOnly: dirs.flatMap((d) => [join(d, 'runtimes'), join(d, 'supervisor')]),

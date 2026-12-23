@@ -60,7 +60,7 @@ const context: any = {
   Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,
   setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {},
   harden: () => storageFixture.session, LEGACY_PARTITION: 'synthetic', ...liveFrame, MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000,
-  tx: (x: string) => x, collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  tx: (x: string) => x, conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   verificationProviderHost, verificationProviderHosts, takeChallengeResponse: () => undefined, STAYS: '', hostOf: (raw: string) => new URL(raw).hostname, flushSoon() {}, DIALOGS: '',
 }
 runInNewContext(js, context)
@@ -212,7 +212,7 @@ for (const failure of ['stop', 'clear']) for (const activeTool of [true, false])
       assert.doesNotMatch(result.content, /te devolvió el control|pulsó «Listo, sigue»/)
     } else assert.equal(await bridge.waitForHandback('fixture', 20, undefined, id), 'gone')
     assert.equal(resumed.length, 0); assert.equal(settings.has('browser.handoffSites'), false)
-    assert.equal(requests.length, 0, 'failed cleanup cannot trigger a post-Done snapshot')
+    assert.equal(requests.filter((r: any) => r.op).length, 0, 'failed cleanup cannot trigger a post-Done snapshot')
     assert.equal(context.privateProfiles.has('synthetic'), true)
     assert.equal(browser.passPages.has('synthetic'), true)
     assert.equal(browser.closed.has('fixture'), false, 'pages are not restored before cleanup succeeds')

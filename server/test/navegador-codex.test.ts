@@ -95,6 +95,7 @@ test('batch: runs the steps in order and returns the page changes', async () => 
   const r = await tool('browser_actions').run({ steps: [{ action: 'type', ref: 'e1', text: 'Ana' }, { action: 'select', ref: 'e7', option: 'Perú' }, { action: 'key', key: 'Tab' }] }, ctx)
   // A fresh page reading before each input also blocks first-party interstitials without a CAPTCHA iframe.
   assert.deepEqual(calls.filter((c) => !['describe'].includes(c.op)).map((c) => c.op), ['snapshot', 'type', 'snapshot', 'select', 'focused', 'snapshot', 'key', 'snapshot'])
+  assert.match(r.content, /^Inputs enviados: 1\. type e1, 2\. select e7 «Perú», 3\. key\./)
   assert.match(r.content, /## Cambios/)
 })
 
@@ -117,8 +118,7 @@ test('keys: moving around needs no word; Enter and shortcuts do what the agent d
 
 test('a button that opens the file picker is not clicked: browser_upload is the way', async () => {
   const { ctx, calls } = fake()
-  const r = await tool('browser_click').run({ ref: 'e6' }, ctx)
-  assert.match(r.content, /browser_upload/)
+  await assert.rejects(async () => tool('browser_click').run({ ref: 'e6' }, ctx), /browser_upload/)
   assert.ok(!calls.some((c) => c.op === 'click'))
 })
 

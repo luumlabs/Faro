@@ -3660,11 +3660,12 @@ export class Runtime {
     let halfDone = false
     const activity = stepProgress ? progressActivity(tool, action) : undefined
     stepProgress?.onStart(action.title, activity)
+    const step: ToolContext['step'] = {}
     const toolBegan = performance.now()
     try {
       let result = await Promise.race([
         // Activity rows written by the tool know their conversation (an incognito one keeps them out of the Bitácora).
-        activityScope.run({ conversationId: ctx.conversationId }, () => tool.run(args, { ...ctx, signal: child.signal, grant, action })),
+        activityScope.run({ conversationId: ctx.conversationId }, () => tool.run(args, { ...ctx, signal: child.signal, grant, action, step })),
         new Promise<never>((_, reject) => {
           if (child.signal.aborted) reject(child.signal.reason)
           child.signal.addEventListener('abort', () => reject(child.signal.reason), { once: true })
@@ -3721,9 +3722,10 @@ export class Runtime {
       }
       if (grant?.approvalId || track.personal) track.failed()
       // The browser transport can lose the reply after sending native input, and a step cut by the timeout above was
-      // never answered at all. Other tools classify their own failures: an internal validation error (for example an
-      // absent task) is not an uncertain external write.
-      const uncertain = outside && (tool.group === 'browser' || timedOut)
+      // never answered at all. One the page never got (its button covered, the page another one by now) changed
+      // nothing. Other tools classify their own failures: an internal validation error (for example an absent task) is
+      // not an uncertain external write.
+      const uncertain = outside && (timedOut || (tool.group === 'browser' && step.reached !== false))
       // A timed-out external call is checked once before an identical retry, including Mac, mail and payments.
       // After that single warning an identical retry is the agent's call.
       const key = uncertain && timedOut ? timeoutRepeatKey(ctx.conversationId, action.tool, args)

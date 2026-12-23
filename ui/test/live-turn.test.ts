@@ -183,7 +183,7 @@ test('take → the stage is hers → give back: a plain request each way, for th
     await takeBrowser(post, key)
     assert.deepEqual(desktop.sent.filter((m: any) => m.op).map((m: any) => m.op), ['take'])
     // Nothing in the request asks for the window to be shown: there is no such thing to ask for.
-    assert.deepEqual(Object.keys(desktop.sent[0].params), ['sessionKey'])
+    assert.deepEqual(Object.keys(desktop.sent.find((m: any) => m.op).params), ['sessionKey'])
     assert.equal(heldWhy(control, key), 'person', 'she holds it: the same picture is now the stage')
     assert.equal(turnLive({ live: true, surface: 'browser', handoff: false, taken: 'browser' }), 'browser')
     const controlId = control[key]!.controlId

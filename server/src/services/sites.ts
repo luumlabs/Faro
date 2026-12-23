@@ -1,4 +1,5 @@
 import { normalizeDomain } from '../gate/policy.ts'
+import { SHARED_HOSTING } from '../../../shared/shared-hosting.ts'
 
 /*
  * The «Sitio» of a login in the Cofre. What she writes there is one or more web addresses (amazon.es) or the name of
@@ -10,14 +11,6 @@ import { normalizeDomain } from '../gate/policy.ts'
  * which are also their Mac apps), so a login saved as «Proton Mail» or proton.me is offered on those hosts and in
  * those apps, and nowhere else.
  */
-
-/**
- * Multi-tenant hosting suffixes under which anyone can own a subdomain (e.g. alice.github.io vs bob.github.io):
- * each tenant subdomain is its own boundary, and the bare suffix never covers any tenant.
- */
-export const SHARED_HOSTING = new Set(
-  'github.io gitlab.io atlassian.net myshopify.com wordpress.com blogspot.com notion.site vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com appspot.com herokuapp.com azurewebsites.net cloudfront.net amazonaws.com zendesk.com wixsite.com webflow.io glitch.me replit.app fly.dev onrender.com railway.app deno.dev surge.sh trycloudflare.com r2.dev substack.com tumblr.com sharepoint.com'.split(' '),
-)
 
 /** Common two-label public suffixes (ccTLDs) so eTLD+1 never collapses foo.co.uk and bar.co.uk into co.uk. */
 const MULTI_PART_TLD = new Set(

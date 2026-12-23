@@ -24,6 +24,7 @@ const { buyLabel, looksLikePurchase, pricesOn, changesOutside, declaredEffect, b
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { bus } = await import('../src/bus.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
+const { Untouched } = await import('../src/services/bridge.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -842,6 +843,75 @@ test('H11: the next question of a test is another send; the same page twice, or 
   assert.equal(sends(), 5)
   delete PAGES[QUIZ]
   e.app.db.close()
+})
+
+/** The desktop gives up before pressing `what` (a banner over it) until `lift` is called. */
+function cover(e: ReturnType<typeof setup>, what: string) {
+  let covered = true
+  const call = e.web.call
+  ;(e.app.bridge as any).call = async (op: string, p: any) => {
+    if (op === 'click' && covered && p.ref === what) throw new Untouched(`No pulsé ${what}: lo tapa «Usamos cookies».`)
+    return call(op, p)
+  }
+  return { lift: () => void (covered = false) }
+}
+
+test('H11: a send that never reached the page is not one that may have been made: told as it is, and simply pressed again', async () => {
+  const e = setup({ autonomy: 'auto' })
+  for (const tool of ['browser_click', 'browser_actions']) e.app.policy.addRule({ agentId: e.agent.id, category: 'browser_submit', tool, conditions: {}, effect: 'allow', note: '' })
+  const FORM = 'https://vecinos.ejemplo.com/contacto'
+  PAGES[FORM] = {
+    title: 'Contacto',
+    text: 'Escribe a la comunidad',
+    els: [
+      { id: 'message', role: 'textbox', tag: 'textarea', label: 'Mensaje' },
+      { id: 'send', role: 'button', tag: 'button', type: 'submit', label: 'Enviar', submit: true },
+    ],
+  }
+  const r = await e.web.read(FORM)
+  const banner = cover(e, r.send!)
+  const enviar = { ref: r.send, efecto: 'enviar', para_que: 'Enviar el mensaje' }
+  // The form filled in and its «Enviar» covered: what was written stays in the page, and nothing was sent.
+  const batch = await e.exec('browser_actions', { steps: [{ action: 'type', ref: r.message, text: 'Hola' }, { action: 'click', ...enviar }] })
+  assert.match(batch.content, /Paso 2 \(click\): No pulsé .*antes se hicieron: 1\. type/)
+  assert.doesNotMatch(batch.content, /No sé si/)
+  const alone = await e.exec('browser_click', enviar)
+  assert.match(alone.content, /lo tapa «Usamos cookies»/)
+  assert.doesNotMatch(alone.content, /No sé si/)
+  assert.equal(e.app.activity.list(20).filter((x) => x.kind === 'action').length, 0)
+  banner.lift()
+  assert.match((await e.exec('browser_click', enviar)).content, /Ahora en/)
+  assert.deepEqual(e.web.clicked, ['Enviar @ vecinos.ejemplo.com'])
+  delete PAGES[FORM]
+  e.app.db.close()
+})
+
+test('a payment that was not pressed keeps its authorization; one whose answer was lost does not', async () => {
+  const e = setup({ autonomy: 'auto' })
+  const r = await e.web.read(DECATHLON)
+  await e.exec('payment_authorize', { merchant: 'Decathlon', amount: 34.9, currency: 'EUR', description: 'Esterilla', saved_method: true })
+  e.yes(e.pending()[0]!.id)
+  const lease = () => e.app.vault.ledger()[0]?.status
+  await until(() => lease() === 'authorized' && !e.app.runtime.running().length)
+  const paid = () => e.app.activity.list(50).filter((x) => x.kind === 'payment' && x.detail?.status === 'submitted').length
+  const pay = () => e.exec('browser_click', { ref: r.pay, efecto: 'pagar', para_que: 'Pagar' })
+  const banner = cover(e, r.pay!)
+  const out = await pay()
+  assert.match(out.content, /lo tapa «Usamos cookies».*la autorización de este pago sigue valiendo/)
+  assert.doesNotMatch(out.content, /No sé si/)
+  assert.deepEqual([lease(), paid(), e.pending().length], ['authorized', 0, 0])
+  banner.lift()
+  // Pressed, and the answer lost: it may have been charged.
+  const call = (e.app.bridge as any).call
+  ;(e.app.bridge as any).call = async (op: string, p: any) => {
+    const result = await call(op, p)
+    if (op === 'click') throw new Error('El navegador interno se desconectó')
+    return result
+  }
+  assert.match((await pay()).content, /No sé si el cambio llegó a hacerse/)
+  assert.deepEqual([e.web.clicked, lease(), paid()], [['Pagar 34,90 € @ www.decathlon.es'], 'submitted', 1])
+  await until(() => !e.app.runtime.running().length)
+  await e.app.stop()
 })
 
 // A second judge: a harmless click between two identical sends let the second one through, because a send that went

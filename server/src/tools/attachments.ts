@@ -45,7 +45,7 @@ const SAVED_FOLDER = 'adjuntos'
 /** Its stored name is already a plain file name (safeFileName); the id keeps two files of the same name apart. */
 const savedName = (file: Pick<StoredFile, 'id' | 'name'>) => `${file.id.slice(4, 10)}-${file.name}`
 
-const NOT_A_FOLDER = `No copié nada: «${SAVED_FOLDER}» en tu carpeta de trabajo no es una carpeta normal (es un enlace u otra cosa). Bórrala o renómbrala desde shell_run y vuelve a intentarlo.`
+const notAFolder = (inner: string) => new ToolError(`No copié nada: «${inner}» en tu carpeta de trabajo no es una carpeta normal (es un enlace u otra cosa). Bórrala o renómbrala desde shell_run y vuelve a intentarlo.`)
 const NOT_A_FILE = 'No copié nada: en ese sitio de tu carpeta de trabajo ya hay algo que no es un archivo normal (un enlace o una carpeta). Bórralo o renómbralo desde shell_run y vuelve a intentarlo.'
 
 /** A real folder (never a link), or undefined when nothing is there. */
@@ -58,43 +58,54 @@ function plainFolder(path: string): boolean | undefined {
   }
 }
 
-/**
- * Writes a copy into the agent's work folder, which the agent's own terminal can write to: the server is not in
- * that box, so it must never write through a link left there. `adjuntos` and the work folder are real folders, the
- * copy is a new file created without following links (an older copy is removed first, only if it is a plain file),
- * and before a byte is written the file just created is checked to be where it was meant to be — a folder swapped
- * for a link in between leaves, at worst, an empty file.
- */
-function saveCopy(agentId: string, file: StoredFile, data: Buffer): string {
+/** A folder inside the agent's work folder: both real ones, never a link. */
+function workSubfolder(agentId: string, inner: string): string {
   const work = agentWorkDir(agentId)
   mkdirSync(work, { recursive: true })
-  const folder = join(work, SAVED_FOLDER)
-  if (plainFolder(work) !== true) throw new ToolError(NOT_A_FOLDER)
+  const folder = join(work, inner)
+  if (plainFolder(work) !== true) throw notAFolder(inner)
   if (plainFolder(folder) === undefined) mkdirSync(folder, { mode: 0o700 })
-  if (plainFolder(folder) !== true || realPath(folder) !== join(realPath(work), SAVED_FOLDER)) throw new ToolError(NOT_A_FOLDER)
-  const path = join(folder, savedName(file))
-  try {
-    const there = lstatSync(path)
-    if (!there.isFile() || there.nlink !== 1) throw new ToolError(NOT_A_FILE)
-    unlinkSync(path)
-  } catch (e: any) {
-    if (e instanceof ToolError) throw e
-    if (e?.code !== 'ENOENT') throw new ToolError(NOT_A_FILE)
-  }
-  let fd: number
-  try {
-    fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-  } catch {
-    throw new ToolError(NOT_A_FILE)
-  }
+  if (plainFolder(folder) !== true || realPath(folder) !== join(realPath(work), inner)) throw notAFolder(inner)
+  return folder
+}
+
+/**
+ * Makes a new file in a workSubfolder, which the agent's own terminal can write to: the server is not in that box, so
+ * it must never write through a link left there. The file is created without following links, and before a byte is
+ * written it is checked to be where it was meant to be: a folder swapped for a link in between leaves, at worst, an
+ * empty file. Fails with EEXIST when the name is taken.
+ */
+export function newWorkFile(agentId: string, inner: string, name: string): { path: string; fd: number } {
+  const path = join(workSubfolder(agentId, inner), name)
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
   try {
     const real = realpathSync.native(path)
-    if (real !== join(realPath(work), SAVED_FOLDER, savedName(file)) || statSync(real).ino !== fstatSync(fd).ino) throw new ToolError(NOT_A_FOLDER)
-    writeSync(fd, data)
-  } finally {
+    if (real !== join(realPath(agentWorkDir(agentId)), inner, name) || statSync(real).ino !== fstatSync(fd).ino) throw notAFolder(inner)
+    return { path, fd }
+  } catch (e) {
     closeSync(fd)
+    throw e
   }
-  return path
+}
+
+/** Copies an attachment into the agent's work folder; an older copy goes first, only if it is a plain file. */
+function saveCopy(agentId: string, file: StoredFile, data: Buffer): string {
+  const old = join(workSubfolder(agentId, SAVED_FOLDER), savedName(file))
+  const there = lstatSync(old, { throwIfNoEntry: false })
+  if (there && (!there.isFile() || there.nlink !== 1)) throw new ToolError(NOT_A_FILE)
+  if (there) unlinkSync(old)
+  let made: { path: string; fd: number }
+  try {
+    made = newWorkFile(agentId, SAVED_FOLDER, savedName(file))
+  } catch (e) {
+    throw e instanceof ToolError ? e : new ToolError(NOT_A_FILE)
+  }
+  try {
+    writeSync(made.fd, data)
+  } finally {
+    closeSync(made.fd)
+  }
+  return made.path
 }
 
 /**

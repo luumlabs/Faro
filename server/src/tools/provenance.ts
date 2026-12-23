@@ -2,9 +2,10 @@ import { forgetCodeHostHistory, openedCodeHost } from '../services/code-host-his
 import { domainToUnicode } from 'node:url'
 import { ToolError, type ToolContext } from './types.ts'
 import { autonomyOf } from '../gate/policy.ts'
-import { SHARED_HOSTING, webHosts, writtenHosts } from '../services/sites.ts'
+import { webHosts, writtenHosts } from '../services/sites.ts'
 import { say } from '../i18n/index.ts'
 import { herWord, isPersonSaid } from '../../../shared/her-words.ts'
+import { SHARED_HOSTING } from '../../../shared/shared-hosting.ts'
 import { refsSaid } from '../services/refs.ts'
 
 /*
