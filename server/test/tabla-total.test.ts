@@ -58,6 +58,20 @@ test('the made row adds amounts and counts, and leaves dates, words and shares b
   assert.equal(t.columns[1]!.format, 'date', 'the dates are still dates')
 })
 
+test('marks, averages, ages and places are not added up beside something that is; alone, they are what was asked for', () => {
+  const euros = { label: 'Precio', format: 'currency', currency: 'EUR' }
+  const hotels = [['Mirador', 9.1, 214, 2019, 96], ['La Rambla', 8.4, 96, 2021, 110]]
+  const t = tableOf({ columns: ['Hotel', 'Nota', 'Opiniones', 'Año', euros], rows: hotels, total: true })
+  assert.deepEqual(t.rows.at(-1), ['Total', null, 310, null, 206])
+  const english = tableOf({ columns: ['Hotel', 'Average rating', 'Nights', '% of total', euros], rows: hotels, total: true })
+  assert.deepEqual(english.rows.at(-1), ['Total', null, 310, null, 206])
+  // A word that only holds one of them says something else: a «Medianería», «Notarías».
+  const inside = tableOf({ columns: ['Zona', 'Notarías'], rows: [['Norte', 3], ['Sur', 4]], total: true })
+  assert.deepEqual(inside.rows.at(-1), ['Total', 7])
+  const marks = tableOf({ columns: ['Alumno', 'Nota'], rows: [['Ana', 7], ['Leo', 9]], total: true })
+  assert.deepEqual(marks.rows.at(-1), ['Total', 16])
+})
+
 test('a table of numbers alone gets its sums with no word; one with nothing to add gets no row', () => {
   const numbers = tableOf({ columns: ['Enero', 'Febrero'], rows: [[10, 20], [5, 2.5]], total: true })
   assert.deepEqual(numbers.rows.at(-1), [15, 22.5])
