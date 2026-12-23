@@ -299,6 +299,41 @@ test('its words are asked for with it, once; an incognito one\'s only when the b
   assert.deepEqual(order, ['/api/conversations/cnv_i', '/api/conversations/cnv_i/messages'])
 })
 
+test('a notice opens one she has read before with its words on screen at once, and all of it is read together, once', async (t) => {
+  let hold: Promise<void> | undefined
+  const asked: string[] = []
+  const c = await openChat(t, [faro(), cena], { answer: (method, path) => {
+    if (method !== 'GET' || !path.startsWith('/api/conversations/')) return undefined
+    asked.push(path.split('?')[0]!)
+    // The base takes its time from here on.
+    return hold?.then(() => (path.includes('/messages') ? cena.said.map((m) => ({ ...m, conversationId: cena.id, reasoning: '', source: 'agent', hidden: false })) : { ...cena, said: undefined, agentId: 'agt_faro', updatedAt: cena.said.at(-1)!.createdAt }))
+  } })
+  await c.choose('Cena del sábado')
+  await c.choose('Faro')
+  // Something of one changed since the app opened: from then on their titles are followed, and her list read ahead again.
+  await c.named('cnv_faro', 'Faro de siempre')
+  await settle(500)
+  let answers = () => {}
+  hold = new Promise((r) => { answers = r })
+  asked.length = 0
+  await c.go(cena.id)
+  assert.deepEqual([c.title(), c.rows().length, c.$$('.chat-problem').length], ['Cena del sábado', cena.said.length, 0])
+  assert.deepEqual(asked.toSorted(), ['/api/conversations/cnv_cena', '/api/conversations/cnv_cena/messages'])
+  answers()
+  await settle(40)
+  assert.equal(c.rows().length, cena.said.length)
+  assert.equal(asked.length, 2)
+})
+
+test('one she has not read yet has its name at once, while its words come', async (t) => {
+  let hold: Promise<void> | undefined
+  const c = await openChat(t, [faro(), cena], { answer: (method, path) => (hold && method === 'GET' && path.startsWith('/api/conversations/cnv_cena') ? hold : undefined) })
+  await settle(500)
+  hold = new Promise(() => {})
+  await c.go(cena.id)
+  assert.deepEqual([c.title(), c.rows()], ['Cena del sábado', []])
+})
+
 // ── A page nothing has been said on ──
 
 test('a new page begins with what they have in hand, each leading to where it was left; an incognito one knows of none', async (t) => {

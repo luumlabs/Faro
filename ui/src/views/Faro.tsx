@@ -28,7 +28,7 @@ import { readingAt, useStandAt } from '../chat/place.ts'
 import { AsideContext, type Aside } from '../chat/say.ts'
 import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
-import { readSheetAhead, sessionStatus, Sessions, type Conversation } from '../chat/Sessions.tsx'
+import { readSheetAhead, sessionStatus, Sessions, sheetShownLast, type Conversation } from '../chat/Sessions.tsx'
 import { Thread } from '../chat/Thread.tsx'
 import { ActivityAnnouncements } from '../chat/ActivityAnnouncements.tsx'
 import { Tray, TrayContext, type TrayActions } from '../chat/Tray.tsx'
@@ -267,20 +267,23 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   }
   const trailNow = useRef(trail)
   trailNow.current = trail
+  /** Which conversation the last opening read, and as of when. */
+  const readAs = useRef('')
   /**
-   * What is known of where she goes is on screen at once (a row of her list, the line of another one at work) with
-   * whatever of it was read before, never a blank page first; it is read again behind, and what was missing goes in as
-   * it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
+   * What is known of where she goes is on screen at once (the row she tapped, or the one her list had when it was last
+   * read) with whatever of it was read before, never a blank page first; it is read again behind, and what was missing
+   * goes in as it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
    */
-  const open = useCallback(async (toAgent: string, conversationId?: string, how: Going = {}) => {
-    const { shown } = how
+  const open = useCallback(async (toAgent: string, named?: string, how: Going = {}) => {
+    const ahead = how.shown ?? sheetShownLast(toAgent)?.list.find((c) => (named ? c.id === named : c.main)) ?? null
+    const conversationId = named ?? ahead?.id
     const mine = ++attempt.current
-    const { clientEpoch } = getState()
+    const { clientEpoch, connectionEpoch, versions } = getState()
+    const asOf = `${versions.conversation ?? 0}:${connectionEpoch}`
     const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
     const saved = readMobileChat(deviceId)
     const restoring = saved && saved.agentId === toAgent && saved.conversationId === conversationId
     const stillOpening = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
-    const ahead = !restoring && shown && shown.id === conversationId && (shown.agentId || toAgent) === toAgent ? shown : null
     const here = !!conversationId && shownId.current === conversationId
     const was = trailNow.current
     const from = how.aside && (!here || how.moment) ? place.current() : undefined
@@ -292,7 +295,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     setAgentId(toAgent)
     setConversation((c) => (conversationId && c?.id === conversationId ? c : ahead))
     // Its words start on their way with it, not after it (an incognito one's only once the base has said it is hers to open).
-    const words = conversationId && !ahead?.incognito && !getState().messages[conversationId] ? loadMessages(conversationId) : undefined
+    const words = conversationId && !ahead?.incognito ? loadMessages(conversationId) : undefined
     words?.catch(() => undefined)
     // So does the moment she goes to. Its end is not shown first, unless it is what she already has in front.
     const going = conversationId && how.moment ? goToMoment(conversationId, how.moment, how) : undefined
@@ -305,6 +308,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         if (here) setTrail(was)
       })
       .finally(() => stillOpening() && setOnWay(false))
+    readAs.current = `${conversationId}:${asOf}`
     try {
       let found: Conversation | undefined
       // A conversation that is gone (deleted on the other device: the server says 404) falls back to the agent's
@@ -332,6 +336,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         asked.current = { id: found.id, how: { trail: back } }
         setTrail(back)
         leaveMoment(found.id)
+        readAs.current = `${found.id}:${asOf}`
       }
       const openedAgent = found.agentId || targetAgent
       setAgentId(openedAgent)
@@ -449,6 +454,8 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const quiet = useStore((s) => s.conn === 'online' && !s.syncing)
   useEffect(() => {
     if (!id || !version || !quiet) return
+    // Its opening is reading it already.
+    if (readAs.current === `${id}:${version}:${epoch}`) return
     let alive = true
     api()
       .get<Conversation>(`/api/conversations/${id}`)
