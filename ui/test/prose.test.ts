@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { marked } from 'marked'
-import { PART_MIN, splitProse } from '../src/components/chat/prose.ts'
+import { PART_MIN, patchNodes, splitProse } from '../src/components/chat/prose.ts'
+import { closeMarkdown } from '../src/components/chat/steps.ts'
+import { openChat } from './support/chat-page.ts'
+import type { FakeElement, FakeText } from './support/dom.ts'
 
 /*
  * An answer drawn in parts (src/components/chat/prose.ts): while Faro writes, only the last part is rendered again.
@@ -89,11 +92,78 @@ test('a longer fence is not closed by a shorter one inside it: a ````markdown bl
   assert.equal(squash(parts.map(html).join('')), squash(html(text)))
 })
 
-test('closeMarkdown keeps a four-backtick block with a three-backtick one inside open until the outer fence', async () => {
-  const { closeMarkdown } = await import('../src/components/chat/steps.ts')
+test('closeMarkdown keeps a four-backtick block with a three-backtick one inside open until the outer fence', () => {
   const whole = '````markdown\n```js\nx\n```\n````\n\nfin'
   assert.equal(closeMarkdown(whole), whole, 'a balanced answer is left alone')
   assert.equal(closeMarkdown('````markdown\n```js\nx\n```'), '````markdown\n```js\nx\n```\n````', 'closed with the outer fence')
   const code = '````md\n```js\n**x and _y\n```\n````\n\nfin'
   assert.equal(closeMarkdown(code), code, 'markers inside the outer block are code, not emphasis')
+})
+
+// ── The part being written ───────────────────────────────────────────────────────────────────────────────────────
+
+/** A page's own reading of the HTML `marked` writes. */
+function page(source: string): FakeElement {
+  const root = document.createElement('div') as unknown as FakeElement
+  let at = root
+  for (const [, close, tag, attrs, words] of source.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/g)) {
+    if (words) at.appendChild(document.createTextNode(words) as unknown as FakeText)
+    else if (close) at = at.parentElement!
+    else {
+      const el = at.appendChild(document.createElement(tag!) as unknown as FakeElement)
+      for (const [, name, value] of attrs!.matchAll(/([a-z]+)="([^"]*)"/g)) el.setAttribute(name!, value!)
+      if (tag !== 'br' && tag !== 'hr') at = el
+    }
+  }
+  return root
+}
+const patch = (now: FakeElement, next: FakeElement) => patchNodes(now as unknown as Node, next as unknown as Node)
+
+test('as an answer grows, what it already says is left alone: the table she slid, the link under her finger, the words she selected', () => {
+  const table = 'Tres sitios para el sábado, con [su mapa](https://example.com/mapa):\n\n| Sitio | Barrio | Mesa |\n|---|---|--:|\n| Casa Lola | Ruzafa | 21:00 |\n'
+  const text = `${table}| El Pósito | *Cabanyal* | 21:30 |\n| La Tasca | | |\n\n1. **Casa Lola** es la que más se parece a la del año pasado\n2. en El Pósito hay que llamar\n\n\`\`\`\n21:00 Casa Lola\n\`\`\`\n\n¿Reservo?`
+  const now = page('')
+  const said = new Map<string, FakeElement>()
+  for (let n = 1; n <= text.length; n++) {
+    patch(now, page(html(closeMarkdown(text.slice(0, n)))))
+    // It always reads as if it had been written at once.
+    assert.ok(now.isEqualNode(page(html(closeMarkdown(text.slice(0, n))))), `at ${n}: ${text.slice(0, n)}`)
+    if (n === table.length) for (const tag of ['a', 'table', 'td']) said.set(tag, now.querySelector(tag)!)
+  }
+  assert.equal(said.size, 3)
+  for (const [tag, el] of said) assert.ok(now.querySelector(tag) === el, tag)
+})
+
+test('the paragraph being written only grows: a selection in it is not let go', () => {
+  const now = page('<p>Casa Lola, en Ruz</p>')
+  const words = now.querySelector('p')!.firstChild as FakeText
+  const written: number[] = []
+  const write = words.replaceData.bind(words)
+  words.replaceData = (at, count, data) => { written.push(at, count); write(at, count, data) }
+  patch(now, page('<p>Casa Lola, en Ruzafa, a las <strong>nueve</strong></p>'))
+  assert.ok(now.querySelector('p')!.firstChild === words)
+  assert.equal(words.data, 'Casa Lola, en Ruzafa, a las ')
+  assert.deepEqual(written, ['Casa Lola, en Ruz'.length, 0], 'nothing before its end is written again')
+})
+
+test('what the page measured of a table is kept; what the answer no longer says of it goes', () => {
+  const now = page('<div class="prose-table-scroll" role="group"><table class="table-pairs"><tr><td align="right">1</td></tr></table></div>')
+  now.querySelector('div')!.setAttribute('tabindex', '0')
+  const cell = now.querySelector('td')
+  patch(now, page('<div class="prose-table-scroll" role="group"><table><tr><td align="left">1</td><td>2</td></tr></table></div>'))
+  assert.equal(now.querySelector('div')!.getAttribute('tabindex'), '0')
+  assert.equal(now.querySelector('table')!.hasAttribute('class'), false)
+  assert.ok(now.querySelector('td') === cell)
+  assert.equal(cell!.getAttribute('align'), 'left')
+})
+
+test('in the chat, the words Faro is writing are the same ones as they grow', async (t) => {
+  const c = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said: [{ id: 'msg_1', seq: 1, role: 'user', content: '¿Dónde cenamos?', createdAt: new Date().toISOString() }] }])
+  await c.hears({ type: 'run.started', conversationId: 'cnv_faro', agentId: 'agt_faro' })
+  const began = 'Mesa para seis, '.repeat(20)
+  await c.writes('cnv_faro', `${began}el sáb`)
+  const words = c.$('.prose-part').firstChild
+  await c.writes('cnv_faro', 'ado a las nueve')
+  assert.equal(c.words(c.$('.prose-part')), `${began}el sábado a las nueve`)
+  assert.ok(c.$('.prose-part').firstChild === words, 'they were written again')
 })

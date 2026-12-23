@@ -173,8 +173,6 @@ view.attachClient(client)
 const fire = (el: FakeElement, type: string) => el.dispatchEvent(new FakeEvent(type, { bubbles: true, cancelable: true }))
 const words = (el: FakeElement | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const button = (where: FakeElement, label: string) => where.querySelectorAll('button').find((b) => words(b) === label)
-/** What a row says, Faro's prose included: Prose.tsx writes it as HTML, which this page keeps as it was given. */
-const reads = (el: FakeElement | undefined) => [words(el), ...(el?.querySelectorAll('.prose-part') ?? []).map((p) => String((p as unknown as { innerHTML?: string }).innerHTML ?? ''))].join(' ')
 
 async function mount(t: TestContext, element: ReactElement) {
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
@@ -282,7 +280,7 @@ test('her tap is said at once, as her words under Faro\'s question, and the Mac\
   const at = rows.indexOf(asked)
   assert.equal(rows[at + 1]!.className, 'row hers', 'her answer is her bubble, right under it')
   assert.equal(words(rows[at + 1]!.querySelector('.said.hers')), 'Para cuatro')
-  const before = rows.findIndex((r) => reads(r).includes('Solo me falta un dato'))
+  const before = rows.findIndex((r) => words(r).includes('Solo me falta un dato'))
   assert.ok(before >= 0 && at > before, 'after what Faro said')
   // Faro takes it: the turn begins and the Mac's mark comes, then its answer.
   await c.macSays(mark(3, 'ask_mesa', 'Para cuatro'), said('msg_4', 4, 'assistant', 'Hecho: mesa para cuatro a las 21:00.'))
@@ -291,7 +289,7 @@ test('her tap is said at once, as her words under Faro\'s question, and the Mac\
   const after = c.rows()
   const bubble = after[after.indexOf(asked) + 1]!
   assert.equal(words(bubble.querySelector('.said.hers')), 'Para cuatro')
-  assert.match(reads(after[after.indexOf(asked) + 2]), /Hecho: mesa para cuatro a las 21:00\./)
+  assert.match(words(after[after.indexOf(asked) + 2]), /Hecho: mesa para cuatro a las 21:00\./)
   assert.equal(c.host.querySelector('.mark'), null, 'no grey «Después de tu respuesta»: what she said is there')
 })
 
@@ -317,9 +315,9 @@ test('answered while Faro is at work, it waits after the turn at work, as her wo
   assert.ok(c.host.querySelector('.row.his.asked') === asked, 'the same element, moved up')
   const after = c.rows()
   assert.equal(after[after.indexOf(asked) + 1]!.className, 'row hers')
-  const waited = after.findIndex((r) => reads(r).includes('El sábado hará sol.'))
+  const waited = after.findIndex((r) => words(r).includes('El sábado hará sol.'))
   assert.ok(waited >= 0 && waited < after.indexOf(asked), 'after the turn it waited for')
-  assert.match(reads(after[after.indexOf(asked) + 2]), /Hecho: mesa para seis\./)
+  assert.match(words(after[after.indexOf(asked) + 2]), /Hecho: mesa para seis\./)
 })
 
 const LONG = 'Somos cinco, pero uno llega tarde: pide una mesa grande al fondo, lejos de la puerta si se puede'

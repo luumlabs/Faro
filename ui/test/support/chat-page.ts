@@ -110,7 +110,6 @@ function asInABrowser(el: FakeElement) {
     offsetHeight: { configurable: true, get: () => (el.matches('.thread-in') ? laid(el.closest('.thread')!).all : 0) },
     clientHeight: { configurable: true, get: () => (el.matches('.thread') ? VIEW : 0) },
     scrollHeight: { configurable: true, get: () => (el.matches('.thread') ? Math.max(VIEW, laid(el).all + (parseFloat(el.querySelector('.thread-tail')?.style.height ?? '0') || 0)) : 0) },
-    innerHTML: { configurable: true, get: () => el.textContent, set: (html: string) => { el.textContent = html.replace(/&#(\d+);/g, (_, c: string) => String.fromCharCode(Number(c))) } },
   })
   return el
 }
@@ -374,6 +373,11 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       window.dispatchEvent(e)
       await settle(40)
       return e.defaultPrevented
+    },
+    /** Faro goes on writing in one of them. */
+    writes: async (id: string, more: string) => {
+      hear({ type: 'message.delta', conversationId: id, messageId: 'reply', agentId: AGENT.id, kind: 'text', delta: more })
+      await settle(40)
     },
     /** Something is said in one of them now: in the base, and heard here. */
     arrives: async (id: string, m: Said) => {

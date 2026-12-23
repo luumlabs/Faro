@@ -40,10 +40,12 @@ test('one door: only components/markdown.ts sanitizes, and every innerHTML sink 
   // it draws the app's own markup rather than outside words, say so next to its name).
   assert.deepEqual(sinks.sort(), ['chat/Prose.tsx'])
   for (const f of sinks) assert.match(readFileSync(join(src, f), 'utf8'), /(markdownHtml|inlineMarkdownHtml)\(/, f)
-  // And that sink takes its HTML from nowhere else: every `__html` in it is the sanitizer's own output.
+  // And that sink takes its HTML from nowhere else: whatever is written in it is the sanitizer's own output, the words
+  // an answer began with and those it grows into.
   const prose = readFileSync(join(src, 'chat/Prose.tsx'), 'utf8')
-  assert.deepEqual([...prose.matchAll(/__html:\s*([^}\s]+)/g)].map((m) => m[1]), ['html'])
+  assert.deepEqual([...prose.matchAll(/(?:__html:|\.innerHTML\s*=)\s*([^}\s]+)/g)].map((m) => m[1]).sort(), ['first', 'html'])
   assert.match(prose, /const html = useMemo\(\(\) => markdownHtml\(text\), \[text\]\)/)
+  assert.match(prose, /const \[first\] = useState\(html\)/)
 })
 
 test('the tag allow-list is Markdown\'s own: nothing that takes input, loads, frames, scripts or styles', () => {
