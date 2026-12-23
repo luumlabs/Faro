@@ -21,7 +21,7 @@ import { withDictation, type ChatMessage, type VoicePhase } from '../components/
 import type { LineNow } from '../components/chat/work.ts'
 import { dictate, KeptTake, type Take } from '../components/take.ts'
 import { privateDictation } from '../components/private-input.ts'
-import { asksInTurn, guardOf, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, quickTranscribe, type Guard, type QuickTurn, type Say, whyOf, type Why } from '../components/quick.ts'
+import { askedInTurn, guardOf, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, quickTranscribe, type Guard, type QuickTurn, type Say, whyOf, type Why } from '../components/quick.ts'
 import { followServerLanguage, t, type Key } from '../i18n/index.ts'
 import { Safe } from '../ui/Safe.tsx'
 import '../styles/quick.css'
@@ -152,8 +152,8 @@ export function Quick() {
     quickOwnsRun(s.messages[turn.conversationId] ?? [], turn.requestId))
   const keepVisible = sending || working
   useLayoutEffect(() => { bridge()?.quickWorking?.(keepVisible) }, [keepVisible])
-  const approvals = useStore((s) => (cid ? s.approvals.filter((a) => a.conversationId === cid).map((a) => a.tool) : []))
-  const asks = useStore((s) => (cid ? asksInTurn(s.asks.filter(pendingNow), cid, sentAt) : 0))
+  const approvals = useStore((s) => (cid ? askedInTurn(s.approvals, cid, sentAt).map((a) => a.tool) : []))
+  const asks = useStore((s) => (cid ? askedInTurn(s.asks.filter(pendingNow), cid, sentAt).length : 0))
   const handoff = useStore((s) => (cid ? !!pendingHandoff(s, cid) : false))
   const waitsOnHer = approvals.length > 0 || asks > 0 || handoff
   const key = turn ? `${turn.conversationId}:${turn.after}` : ''
