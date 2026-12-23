@@ -26,9 +26,16 @@ export function themePref(): ThemePref {
   }
 }
 
-/** Puts on <html> the theme in force. */
+/**
+ * Puts on <html> the theme in force. The page turns over whole, in one go: a surface and the word on it, each fading at
+ * its own pace, would meet halfway in the same grey, and for a moment what is chosen could not be read.
+ */
 function show(pref: ThemePref) {
-  document.documentElement.dataset.theme = pref === 'system' ? (night?.matches ? 'dark' : 'light') : pref
+  const root = document.documentElement
+  root.dataset.turning = '' // While it is there nothing fades (base.css).
+  root.dataset.theme = pref === 'system' ? (night?.matches ? 'dark' : 'light') : pref
+  void root.offsetWidth // The new colours are taken now.
+  delete root.dataset.turning
 }
 
 /** The saved choice, on the page and on the Mac's windows. */

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 /*
  * Light or dark (api/theme.ts): <html> always says which theme is in force, the one that was chosen or the
@@ -8,7 +9,12 @@ import assert from 'node:assert/strict'
 
 const saved = new Map<string, string>()
 const device = { dark: true, changed: () => {}, turns(dark: boolean) { device.dark = dark; device.changed() } }
-const root = { dataset: {} as Record<string, string> }
+/** What <html> said each time the theme was put on it, and when the page was asked to take its colours. */
+const turns: string[] = []
+const root = {
+  dataset: new Proxy({} as Record<string, string>, { set: (on, k, v) => (k === 'theme' && turns.push('turning' in on ? 'still' : 'fading'), Reflect.set(on, k, v)) }),
+  get offsetWidth() { return turns.push('turning' in root.dataset ? 'taken' : 'late') },
+}
 const windows: string[] = []
 Object.assign(globalThis, {
   document: { documentElement: root },
@@ -32,4 +38,13 @@ test('the page opens in the theme in force and follows the device until one is c
   setThemePref('system')
   assert.equal(root.dataset.theme, 'light')
   assert.deepEqual(windows, ['system', 'dark', 'system'], 'and the Mac hears what was chosen, never what the device does')
+})
+
+test('day and night change places at once: no colour fades on its own while the page turns', () => {
+  turns.length = 0
+  setThemePref('dark')
+  assert.deepEqual(turns, ['still', 'taken'], 'the new colours are taken while nothing fades')
+  assert.equal('turning' in root.dataset, false, 'and from then on everything answers as before')
+  assert.match(readFileSync(new URL('../src/styles/base.css', import.meta.url), 'utf8'), /:root\[data-turning\] \*[^{]*\{\s*transition: none !important;/)
+  setThemePref('system')
 })

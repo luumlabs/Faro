@@ -29,6 +29,12 @@ body {
   user-select: none;
   cursor: default;
 }
+/* Day and night change places at once (api/theme.ts). */
+:root[data-turning] *,
+:root[data-turning] *::before,
+:root[data-turning] *::after {
+  transition: none !important;
+}
 /* El grano del papel mate: una textura mínima bajo todo, limpia y serena. */
 body::before {
   content: '';
