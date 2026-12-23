@@ -28,6 +28,13 @@ export interface SecretsHandler {
 const SECRET_NAME = /^[\x21-\x7e]{1,256}$/
 const SECRET_MAX = 4 * 1024 * 1024
 
+/** A server that listens is asked for a sign of life every minute, has this long for it, and may miss two in a row. */
+const PULSE_MS = 60_000
+const PULSE_WAIT_MS = 20_000
+const SILENCES = 3
+/** Three deaths within this time are worth telling. */
+const FALLING_MS = 60 * 60_000
+
 const token = () => randomBytes(32).toString('base64url')
 
 /** The Mac's preferred languages (BCP 47 tags) and its region locale, as Electron reads them from macOS. */
@@ -83,9 +90,13 @@ export class ServerProcess {
   private failed = false
   private retryTimer?: NodeJS.Timeout
   private startupTimer?: NodeJS.Timeout
+  private pulseTimer?: NodeJS.Timeout
   private stoppingPromise?: Promise<void>
   private fatalHandler?: (error: Error) => void
   private migratedHandler?: () => void
+  private fallingHandler?: () => void
+  /** When it came back from each death of the last hour. */
+  private falls: number[] = []
   private spawns = 0
   /** The current child said it is listening, and has not exited since. */
   private up = false
@@ -141,6 +152,9 @@ export class ServerProcess {
   /** The data has just been brought to this version's format, which the version before cannot read. */
   onMigrated(fn: () => void) { this.migratedHandler = fn }
 
+  /** The server has died and come back three times within an hour. Each time it works again, but something is wrong. */
+  onFalling(fn: () => void) { this.fallingHandler = fn }
+
   /** A restart loop after the first ready is visible through the same failure dialog as a failed launch. */
   onFailure(fn: (error: Error) => void) { this.fatalHandler = fn }
 
@@ -160,6 +174,21 @@ export class ServerProcess {
   private startupDeadline(ms = 45_000) {
     clearTimeout(this.startupTimer)
     this.startupTimer = setTimeout(() => this.fail(new Error(t('server.noRespondioATiempo'))), ms)
+  }
+
+  /**
+   * A server can hold its port and never answer again (a step that does not end keeps its only thread), and then there
+   * is no exit to restart it from. After three silences in a row it is stopped, and starts again like one that died.
+   */
+  private takePulse(child: ChildProcess, silences = 0) {
+    this.pulseTimer = setTimeout(async () => {
+      const alive = await provenSocket(this.port, this.tokens.admin, { timeoutMs: PULSE_WAIT_MS }).then((socket) => (socket.destroy(), true), () => false)
+      if (this.child !== child || this.stopping || this.failed) return
+      if (alive || silences + 1 < SILENCES) return this.takePulse(child, alive ? 0 : silences + 1)
+      this.log?.write(`\n[desktop] server silent ${SILENCES} times in a row, stopping it\n`)
+      this.up = false
+      await stopServerChild(child).catch((e) => this.fail(e instanceof Error ? e : new Error(String(e))))
+    }, PULSE_MS)
   }
 
   private spawnSafely() {
@@ -288,6 +317,7 @@ export class ServerProcess {
       if (exited) return
       exited = true
       clearTimeout(this.startupTimer)
+      clearTimeout(this.pulseTimer)
       this.clearPid(child)
       if (this.child === child) { this.up = false; this.child = undefined }
       log.write(`\n[desktop] server ${why}\n`)
@@ -331,7 +361,11 @@ export class ServerProcess {
         this.onReady?.()
         this.onReady = undefined
         this.onFail = undefined
-        if (restart) for (const fn of this.restartListeners) fn()
+        this.takePulse(child)
+        if (!restart) return
+        for (const fn of this.restartListeners) fn()
+        this.falls = [...this.falls.filter((at) => this.readyAt - at < FALLING_MS), this.readyAt]
+        if (this.falls.length === 3) this.fallingHandler?.()
       }
     })
     try { writeFileReplacing(this.pidFile(), pidFileText(child.pid, paths.serverEntry())) }
@@ -374,6 +408,7 @@ export class ServerProcess {
     this.up = false
     clearTimeout(this.retryTimer)
     clearTimeout(this.startupTimer)
+    clearTimeout(this.pulseTimer)
     const child = this.child
     this.stoppingPromise = (async () => {
       if (child) { await stopServerChild(child); this.clearPid(child) }

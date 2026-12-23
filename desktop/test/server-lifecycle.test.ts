@@ -28,7 +28,10 @@ class Child extends EventEmitter {
   end(code = 1) { this.exitCode = code; this.emit('exit', code) }
 }
 
-function fixture(t: TestContext, proof: Record<string, unknown> = {}) {
+/** What a server that answers gives whoever asks it for a sign of life. */
+const answers = { provenSocket: async () => ({ destroy() {} }) }
+
+function fixture(t: TestContext, proof: Record<string, unknown> = answers) {
   const root = mkdtempSync(join(tmpdir(), 'faro-lifecycle-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   let now = 1, seq = 0
@@ -285,4 +288,47 @@ test('whoever waits for the server has it when it listens, after a start and aft
   f.children[1]!.emit('message', { type: 'ready' }); await turn()
   assert.equal(keys.length, 3)
   assert.equal(keys[0], keys[1]); assert.notEqual(keys[2], keys[1])
+})
+
+test('a server that holds its port and answers nothing is stopped after three silences, and starts again', async (t) => {
+  let alive = true
+  const f = fixture(t, { provenSocket: async () => { if (!alive) throw new Error('silent'); return { destroy() {} } } })
+  await f.ready()
+  alive = false
+  await f.advance(120_000)
+  alive = true
+  await f.advance(60_000)
+  alive = false
+  await f.advance(120_000)
+  assert.equal(f.server.isUp, true, 'two silences, and an answer between them, are a busy server')
+  await f.advance(60_000)
+  assert.equal(f.server.isUp, false, 'nothing more is sent to it')
+  f.children[0]!.end()
+  await f.advance(500)
+  assert.equal(f.children.length, 2)
+  alive = true
+  f.children[1]!.emit('message', { type: 'ready' })
+  assert.equal(f.server.isUp, true)
+  await f.advance(600_000)
+  assert.equal(f.children.length, 2)
+})
+
+test('a server that dies and comes back three times in an hour is told once', async (t) => {
+  const f = fixture(t)
+  let told = 0
+  f.server.onFalling(() => told++)
+  await f.ready()
+  const fall = async (after: number) => {
+    await f.advance(after)
+    f.children.at(-1)!.end()
+    await f.advance(500)
+    f.children.at(-1)!.emit('message', { type: 'ready' })
+  }
+  for (const after of [90 * 60_000, 40 * 60_000, 40 * 60_000]) await fall(after)
+  assert.equal(told, 0, 'one every forty minutes')
+  await fall(5 * 60_000)
+  assert.equal(told, 1)
+  await fall(5 * 60_000)
+  assert.equal(told, 1)
+  assert.equal(f.failures.length, 0)
 })

@@ -1495,6 +1495,7 @@ if (primary) {
       stopMedia()
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })
+    server.onFalling(() => notices.show(tx('main.meCaigo'), tx('main.meCaigoQueHacer'), { id: 'server-falling' }))
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })
     server.onMigrated(() => updater?.dataMoved())
     // The window at once: its page waits for the server with Faro's own drawing (ui/src/ui/Waiting.tsx).

@@ -60,6 +60,8 @@ export default {
   actualizarFaroALaUpdateoffer: 'Update Faro to {updateOffer}…',
   abrirFaro: 'Open Faro',
   abrirAlIniciarSesion: 'Open at Login',
+  meCaigo: 'I went down three times in an hour',
+  meCaigoQueHacer: 'I came back each time, but something is wrong. If it goes on, restart your Mac or look for a new version of Faro.',
   sigoAqui: 'I’m still here',
   sigoAquiDonde: 'You’ll find me in the menu bar.',
   sigoAquiConTecla: 'You’ll find me in the menu bar, and {key} calls me from any app.',
