@@ -459,9 +459,11 @@ export class ProtonInstaller {
     const data = await this.download('bridge', b.url, b.maxBytes)
     this.set('bridge', { phase: 'verify', message: 'Comprobando la huella del instalador…' })
     if (!verifyDigest(data, 'sha256', b.sha256)) throw new UserError(say('protonSetup.elInstaladorDeNameNoCoincide', { name: b.name }))
-    this.privateStaging(true)
     const dmg = join(this.staging, 'Bridge-Installer.dmg')
     const mount = join(this.staging, 'mnt')
+    // A Faro that closed halfway left the installer mounted, and a folder with something mounted cannot be emptied.
+    if (existsSync(mount)) await this.exec('/usr/bin/hdiutil', ['detach', mount, '-force', '-quiet'], { timeout: 60_000 })
+    this.privateStaging(true)
     writeFileSync(dmg, data)
     mkdirSync(mount)
     try {
@@ -1043,14 +1045,17 @@ export class ProtonSetup {
     if (!chosen.length) throw new UserError(say('protonSetup.eligeAlMenosUnaBoveda'))
     const owner = this.owner()
     const c = this.cli('pass')!
-    const name = `faro-${hostname().toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'mac'}`
+    const own = `faro-${hostname().toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'mac'}`
     const previous = await this.secret<PassSecret>('proton:pass')
-    if (previous?.agent) await owner.run(['agent', 'delete', previous.agent], 'Faro reemplaza su acceso anterior').catch(() => undefined)
+    // The access Faro has goes once the new one is kept, or a failure here would leave it with none. An access is deleted
+    // by its name, so the two never share it.
+    const name = previous?.agent === own ? `${own}-2` : own
     const out = await owner.run(['agent', 'create', name, '--expiration', '1y', ...chosen.flatMap((v) => ['--vault', v])], 'Faro crea su acceso de solo lectura')
     const token = parseAgentToken(out)
     const digest = passCliSha256(c.path) ?? undefined
     const secret: PassSecret = { token, agent: name, bin: c.path, digest, expiresAt: new Date(Date.now() + PASS_TOKEN_DAYS * 86_400_000).toISOString(), vaultSession: this.session('pass-vault'), vaults: chosen }
     await this.app.secrets.set('proton:pass', JSON.stringify(secret))
+    if (previous?.agent) await owner.run(['agent', 'delete', previous.agent], 'Faro reemplaza su acceso anterior').catch(() => undefined)
     this.save({ passVaults: chosen })
     await owner.run(['logout'], 'Faro cierra la sesión de configuración').catch(() => undefined)
     rmSync(this.session('pass-owner'), { recursive: true, force: true })
