@@ -111,6 +111,8 @@ export function num(n: number, max = 2): string {
 const FIGURE_UNIT = /(\d) (?=(?:[€$£¥%°]|US\$|(?:EUR|USD|GBP|k?Wh?|[kcm]?m|[km]?g|m?l|h|min|s|ms|[KMGT]B|[kMG]?Hz)(?![\p{L}\d])))/gu
 /** Words as they are laid on the page: a figure never parts from its unit at the end of a line («119 €», «40 h»). */
 export const bound = (text: string): string => text.replace(FIGURE_UNIT, '$1\u00a0')
+/** Facts on one line («2 permisos · 1 aviso»), as they are laid on the page: where it breaks, no line begins with the dot. */
+export const inARow = (facts: string): string => facts.replaceAll(' · ', '\u00a0· ')
 
 /** «12 %» · «12%» (x is a fraction: 0.12). */
 export function pct(x: number): string {

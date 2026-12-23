@@ -15,7 +15,7 @@ import { CoastFilm } from '../art/CoastFilm.tsx'
 import { InkStamp } from '../art/InkStamp.tsx'
 import { ViewActiveContext } from '../art/sky-motion.ts'
 import { keyedApproval } from '../components/approval-model.ts'
-import { clock, dayMonth, weekday } from '../fmt.ts'
+import { clock, dayMonth, inARow, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { Hands } from '../ui/Hands.tsx'
@@ -441,7 +441,7 @@ export function Bitacora() {
                     {time && <span className="bt-overview-time">{time}</span>}
                   </span>
                   <strong className="bt-overview-value">{value || '—'}</strong>
-                  {detail && <small className="bt-overview-detail">{detail}</small>}
+                  {detail && <small className="bt-overview-detail">{inARow(detail)}</small>}
                 </button>
               )
             })}

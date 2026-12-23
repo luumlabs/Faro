@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AnswerArt } from '../art/AnswerArt.tsx'
+import { inARow } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { useAct, useChoice } from './doing.ts'
@@ -64,7 +65,7 @@ export function Line({ label, detail, children }: { label: ReactNode; detail?: R
       <div className="aj-line">
         <div className="aj-line-what">
           <span>{label}</span>
-          {detail ? <small>{detail}</small> : null}
+          {detail ? <small>{typeof detail === 'string' ? inARow(detail) : detail}</small> : null}
         </div>
         {children ? <div className="aj-line-do">{children}</div> : null}
       </div>
@@ -78,7 +79,7 @@ export function Go({ label, detail, onClick }: { label: ReactNode; detail?: stri
     <button type="button" className="aj-line aj-go" onClick={onClick}>
       <span className="aj-line-what">
         <span>{label}</span>
-        {detail ? <small>{detail}</small> : null}
+        {detail ? <small>{inARow(detail)}</small> : null}
       </span>
       <Icon name="chevron" size={16} className="aj-chevron" />
     </button>

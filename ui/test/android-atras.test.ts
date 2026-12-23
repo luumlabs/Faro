@@ -184,7 +184,7 @@ function logbook(done: object[] = []) {
     '../api/today.ts': { ...isolated('api/today.ts', {}), useToday: () => ({ today: { agenda: [], running: [], done }, failing: [], online: true }), useComing: () => ({}) },
     '../components/approval-model.ts': { keyedApproval: () => null },
     '../components/coming.ts': { dayLines: () => ({ shown: [], more: 0 }) },
-    '../fmt.ts': { clock: () => '', dayMonth: () => '', weekday: () => '' },
+    '../fmt.ts': { clock: () => '', dayMonth: () => '', inARow: (facts: string) => facts, weekday: () => '' },
   }, { matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0 })
 }
 

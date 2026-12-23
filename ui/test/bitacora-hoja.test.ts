@@ -6,6 +6,7 @@ import { transformSync } from 'esbuild'
 import * as rules from '../src/api/notices/rules.ts'
 import { onItsBar, readNotice, TOLD_COLLAPSE, TOLD_WHOLE, toldLine, toldOrder, toldShown } from '../src/api/notices/rules.ts'
 import { cutOff, type Link } from '../src/api/link.ts'
+import { inARow } from '../src/fmt.ts'
 
 /*
  * The Bitácora as the day's page (views/Bitacora.tsx, ui/Notices.tsx, styles/bitacora.css):
@@ -122,7 +123,7 @@ function bitacora(today: unknown, store: Record<string, unknown>, nowMs = Date.p
     '../art/CoastFilm.tsx': { CoastFilm: Object.assign(stub('CoastFilm'), { stub: 'CoastFilm' }) },
     '../art/Wash.tsx': { Wash: stub('Wash') },
     '../components/approval-model.ts': { keyedApproval: () => null },
-    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
+    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', inARow, weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string, v?: Record<string, unknown>) => (v ? `${k}(${Object.values(v).join('|')})` : k) },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
@@ -156,7 +157,7 @@ function bitacoraWith(today: unknown, lines: unknown[], nowMs = Date.parse('2026
     '../art/CoastFilm.tsx': { CoastFilm: Object.assign(stub('CoastFilm'), { stub: 'CoastFilm' }) },
     '../art/Wash.tsx': { Wash: stub('Wash') },
     '../components/approval-model.ts': { keyedApproval: () => null },
-    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', weekday: () => 'lunes' },
+    '../fmt.ts': { clock: () => '12:00', dayMonth: () => '23 nov', inARow, weekday: () => 'lunes' },
     '../i18n/index.ts': { t: (k: string) => k },
     '../ui/Icon.tsx': { Icon: stub('Icon') },
     '../components/hands.ts': { dueWords: () => undefined, TURN_WORDS: { person: 'ui.teTocaATi' } },
@@ -197,7 +198,7 @@ test('the phone cover keeps four places fixed and shows real activity, the next 
   // Nothing at work: what is in hand, the most pressing, and how many more there are.
   const hand = (id: string, resting = false) => ({ id, title: `Asunto ${id}`, state: '', turn: 'person', dueAt: null, status: 'open', newsAt: '', resting })
   const live = (over: object, s: Record<string, unknown> = {}) => textOf(byClass(byClass(bitacora({ ...aDay, ...over }, store(s), undefined, { phone: true }).tree, 'bt-index')[0], 'bt-overview-live')[0])
-  assert.match(live({ matters: [hand('a'), hand('b'), hand('c', true)] }), /Asunto a.*ui\.teTocaATi · ui\.yNMas\(1\)/)
+  assert.match(live({ matters: [hand('a'), hand('b'), hand('c', true)] }), /Asunto a.*ui\.teTocaATi\u00a0· ui\.yNMas\(1\)/, 'where that line breaks, the dot stays at its end')
   assert.match(live({ matters: [hand('c', true)] }), /ui\.nadaEntreManosBreve/)
   assert.match(live({ matters: [hand('a')] }, { settings: { paused: true } }), /ajustes\.enPausa/)
 })
