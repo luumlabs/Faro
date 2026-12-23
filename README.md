@@ -16,7 +16,7 @@
 
 <p align="center"><img src=".github/media/preview/faro-voice-panel.gif" width="238" height="48" alt="Faro speaking in the compact Mac panel. The speaker button silences replies."></p>
 
-**Talk and listen.** Install **Parakeet** in *Settings → How I work → Voice* for live dictation in chat and the panel. On the development branch, opening the panel starts voice if a mic is available. **⌘D** toggles the mic. Faro reads its answer aloud, then listens again. Press **Esc twice** to stop. [Setup and permissions](docs/features.md#faro-on-screen)
+**Talk and listen.** Install **Parakeet** in *Settings → How I work → Voice* for live dictation in chat and the panel. **⌘D** toggles the mic. Faro reads its answer aloud, then listens again. Press **Esc twice** to stop. On the development branch the panel hears you from the key and has no modes: ask where something is and a light goes to it, ask for it and Faro does it. [Setup and permissions](docs/features.md#faro-on-screen)
 
 ## While you’re away
 

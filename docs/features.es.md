@@ -49,62 +49,47 @@
 
 ## Faro en pantalla
 
-En la edición de Mac de descarga directa, abre **Archivo → Faro en pantalla** o pulsa **⌃ Espacio**.
-Si ya usas ese atajo, el menú Archivo muestra el que se pudo registrar y permite cambiarlo.
-También puedes abrir el panel desde **Ajustes → Esta Mac**. Arrastra la cabecera para ver lo que hay debajo.
+En la edición de Mac de descarga directa, pulsa **Control + Espacio** sobre cualquier app o elige **Archivo → Faro en
+pantalla**. Si otra app usa ese atajo, el menú Archivo muestra el que se pudo registrar y permite cambiarlo. Arriba en
+la pantalla aparece un faro pequeño que te oye desde la tecla: habla enseguida, aunque el reconocimiento todavía se
+esté despertando. La primera vez, macOS pide permiso para el micrófono.
 
-**Entrada por voz en la compilación actual del código fuente.** La primera vez que abras el panel, macOS
-puede pedir acceso al micrófono. Si está disponible, verás el faro pequeño y debajo irán apareciendo
-tus palabras. Pasa el puntero por el faro para ver los controles de voz. Pulsa el faro o empieza a escribir
-para abrir el chat. Si falta el micrófono, se abre el campo de texto. El vídeo se activa por separado.
+No hay modos. Di lo que quieres con tus palabras.
 
-Prueba con «Busca el botón Exportar y subráyalo». Faro puede localizar varias etiquetas de una vez o
-esperar hasta cinco segundos a que aparezca un control. Si hay una única coincidencia exacta, puede
-señalarla sin pulsar. Cuando una acción devuelve una nueva vista verificada, Faro puede usar sus controles
-numerados en el siguiente turno. Si cambia la ventana o la página, vuelve a leerla.
+- **Pregunta.** «¿Qué es esto?» Faro ya ha leído la ventana que tienes delante y te contesta en voz alta desde la
+  primera frase.
+- **Que te enseñe.** «¿Dónde cambio el tipo de gráfico?» Una luz cálida va hasta el control y se queda en él aunque
+  desplaces la página o muevas la ventana. Púlsalo y Faro sigue con el paso siguiente.
+- **Que lo haga.** «Cámbialo por barras.» Faro pulsa y escribe en esa ventana sin quitarte el puntero ni el teclado, y
+  su luz te muestra dónde antes de cada pulsación.
 
-1. Abre una app y elige **Guíame**. Prueba con «¿Dónde cambio el tipo de gráfico?». Faro puede leer los
-   controles de la ventana, rodear uno, subrayar una etiqueta o dejar una nota. En este modo no puede pulsar ni escribir.
-2. Cambia a **Hazlo** y pide «Cámbialo por barras». Conserva el hilo y vuelve a mirar antes de actuar.
-   Puedes corregirlo mientras trabaja, por ejemplo «Deja la leyenda a la derecha». El selector de ritmo
-   espacia las acciones. La velocidad de respuesta depende del modelo.
-3. Pulsa **En vivo**, elige la pantalla y revisa el modelo. La captura empieza cuando confirmas.
-   Verás el nombre de la pantalla compartida aunque arrastres el panel a otro monitor. Para cambiarla,
-   deja de compartir y pulsa **En vivo** otra vez. Faro puede ver las ventanas de esa pantalla, incluidas
-   las de otras apps que abras. Con un modelo visual recoge hasta dos imágenes por segundo. Con uno de texto,
-   la Mac lee las palabras una vez por segundo. Tu modelo puede recibir la última lectura en cada paso.
-   Si la imagen sigue idéntica, la Mac reutiliza la lectura. Caduca tras tres segundos sin una muestra nueva.
-   Si Faro no puede comprobar las páginas visibles de un navegador, puede excluirlo del vídeo.
-   El acceso a la ventana activa funciona incluso si está en otro monitor. Si cambias de modelo o conexión,
-   vuelve a abrir el panel para conectar el modelo elegido.
-4. Pulsa **⌘D** con el panel activo para encender o apagar el micrófono. Faro puede mostrar lo que entiende
-   mientras hablas, interrumpir un paso y esperar la frase completa antes de ejecutar la corrección.
-   Usa por defecto Parakeet una vez instalado, o el reconocimiento de Apple o el dictado por frases cuando haga falta.
-   Deja el micrófono encendido para oír la respuesta. El botón del altavoz silencia la lectura.
-   Si el micrófono admite cancelación de eco, puedes interrumpir una respuesta local hablando. Faro hace
-   una pausa breve para comprobar que tu voz continúa. También puedes pulsar **⌘D** para interrumpirlo.
-   Si lo pulsas mientras escucha, se silencia el micro. En directo se apaga tras ocho minutos sin reconocer voz.
-5. Si usas un modelo visual de Google con clave de API, puedes elegir **Usar Gemini Live**. Mientras el micro
-   esté encendido, Google recibirá el audio y una secuencia de imágenes. Puede tener coste. En **Guíame** oirás
-   pistas de voz. El modelo habitual del panel recibe las instrucciones transcritas y controla las herramientas.
-6. **Detener** o **Esc dos veces** en un segundo interrumpe el trabajo y la captura. No deshace acciones
-   completadas. Si usas solo voz, puedes seguir hablando con el panel recogido. Si compartes pantalla, recogerlo detiene el vídeo y el audio. **×** cierra el panel y detiene la captura.
+Mientras trabaja, la pantalla sigue siendo tuya.
 
-El panel usa tu modelo conectado. La voz funciona por separado, así que el modelo no necesita admitir audio.
-Si falta la conexión o el modelo declara que no admite herramientas, Faro te ofrece modelos compatibles
-de tus servicios conectados cuando los haya. Tu elección solo afecta a este panel. El chat principal conserva su modelo.
+- **Cambia de idea en voz alta.** Faro calla, se detiene donde está y toma tus palabras como una corrección. Una tos o
+  un «ajá» no cambian nada.
+- **Toca la ventana en la que trabaja** y espera a que termines. En cualquier otro sitio, sigue con lo tuyo.
+- **Páralo** con **Esc dos veces** en un segundo, desde cualquier app, con el control de parar o diciendo «para». Un
+  solo Esc es de la app que tienes delante. Parar no deshace lo que ya se hizo.
+- **Cierra el panel** y Faro sigue. La conversación está en tus chats, también en el teléfono, y te cuenta cómo terminó.
 
-Accesibilidad permite leer y manejar los controles. Grabación de pantalla permite capturar imágenes. Antes
-de compartir, oculta datos privados y avisos. Para mantener el contenido en la Mac, elige un modelo local.
+**Escribir en vez de hablar.** Pulsa el atajo dos veces seguidas, o haz clic en el panel y escribe. Faro te contesta
+por escrito. Con el teclado en el panel, **⌘D** enciende y apaga el micrófono. Arrastra el faro para poner el panel en
+otro sitio.
 
-**Un hilo para la pantalla.** Abre el panel y pulsa **Historial del panel** para volver a lo que hablaste
-por voz o por escrito. Al volver a abrirlo, incluso después de reiniciar la Mac, puedes preguntar «¿Y la
-otra columna?» sin repetir el contexto reciente. El modelo habitual comparte el perfil, el cuaderno y los
-recuerdos fijados de Faro. El chat principal queda aparte. Al cambiar de conexión o de modelo, el texto
-sigue visible en la Mac y el nuevo modelo comienza sin el contexto anterior.
+**Una conversación como las demás.** Lo que dices ahí cuenta con la memoria de Faro y con todas sus herramientas. El
+chat guarda qué ventanas miró, no lo que mostraban. Cuando Faro te pida permiso, contesta sí o no en voz alta. Los
+pagos se aprueban en la ventana de Faro.
 
-El historial local conserva hasta 200 mensajes de texto. **Borrar historial** elimina ese hilo y cierra
-el panel. Las operaciones que ya se completaron en otras aplicaciones conservan sus efectos.
+**Qué ve.** Con Accesibilidad, Faro lee y usa los controles de la ventana que tienes delante. Con Grabación de pantalla
+ve además la pantalla en la que está el panel: dos imágenes por segundo si tu modelo las admite, con la ventana de
+delante lo bastante nítida para leer letra pequeña, o las palabras que la Mac lee en ella si tu modelo es de texto.
+Faro pregunta antes de que el proveedor de tu modelo la vea por primera vez, y el ojo del panel cierra esa vista. Las
+páginas con contraseñas, los gestores de contraseñas y las ventanas privadas quedan fuera, y Faro sabe que hay algo
+oculto. El panel usa tu modelo de siempre. Elige uno local para que todo se quede en tu Mac.
+
+**Con qué oye.** Con Parakeet una vez instalado, con el reconocimiento de Apple en tu Mac hasta entonces, o con tu
+motor de dictado si no hay ninguno de los dos. Si tu micrófono cancela el eco, puedes hablar por encima de Faro. Si no,
+descansa mientras Faro habla. Se apaga tras ocho minutos sin oírte.
 
 ## Cómo trabajo
 

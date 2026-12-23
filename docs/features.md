@@ -46,61 +46,48 @@
 
 ## Faro on Screen
 
-In the direct Mac download, choose **File → Faro on Screen** or press **Control + Space**.
-If another app uses that shortcut, the File menu shows the one Faro could register and lets you change it.
-You can also open the panel from **Settings → This Mac**. Drag the header to move it out of the way.
+In the direct Mac download, press **Control + Space** over any app, or choose **File → Faro on Screen**. If another
+app uses that shortcut, the File menu shows the one Faro could register and lets you change it. A small lighthouse
+appears at the top of your screen and hears you from the key: speak at once, even if the recognizer is still waking
+up. The first time, macOS asks for the microphone.
 
-**Voice on opening in the current source build.** The first time you open a panel, macOS may ask for
-microphone access. With a working mic, the small lighthouse listens and shows your words underneath
-as they arrive. Point at the lighthouse to see the voice controls. Click it or start typing to open
-the chat. Without an available microphone, the text field opens instead. Video always starts separately.
+There are no modes. Say what you want in your own words.
 
-Try “Find the Export button and underline it.” Faro can look up several labels in one pass or wait
-up to five seconds for a control to appear. It can mark an exact, unique label without clicking.
-When an action returns a verified new view, Faro can use those numbered controls on the next turn.
-If the page or window changes, Faro needs to read it again.
+- **Ask.** “What is this?” Faro has already read the window in front of you, and answers out loud from its first
+  sentence.
+- **Be shown.** “Where do I change the chart type?” A warm light goes to the control and stays on it if you scroll or
+  move the window. Press it and Faro goes on with the next step by itself.
+- **Have it done.** “Make it a bar chart.” Faro presses and types in that window without taking your pointer or your
+  keyboard, and its light shows you where before each press.
 
-1. Open an app and choose **Guide me**. Try “Where do I change the chart type?” Faro can read the controls
-   in the window, point, circle a control, underline a label or leave a note. This mode cannot click or type.
-2. Choose **Take action** and ask “Make it a bar chart.” Faro keeps the conversation and checks the window
-   again before acting. You can add “Keep the legend on the right” while it works. The speed selector adjusts
-   the pause between actions. Response time depends on your model.
-3. Choose **Live**, pick a display and check the model. Capture starts when you confirm. The name of the
-   shared display stays visible even if you drag the panel elsewhere. To switch displays, stop sharing and
-   choose **Live** again. Sharing covers app windows on that display, including other apps you open.
-   Your Mac captures up to two images a second for visual models or reads text once a second for text models.
-   The model can receive the latest reading at each step. Identical frames reuse the current reading on
-   your Mac. It expires after three seconds without a fresh sample. Browsers whose visible pages cannot
-   be verified may be excluded from video. Active window access works across displays. If the model or
-   connection changes, reopen the panel to connect to the selected model.
-4. Press **Command + D** with the panel focused to toggle the microphone. Faro can show partial words,
-   interrupt a step when you begin a correction and wait for a complete phrase before acting on it. It uses
-   Parakeet by default once installed, or Apple recognition or dictation by phrase when needed.
-   Leave the microphone on to hear your Mac read the reply. Use the speaker button to silence replies.
-   With echo cancellation, speaking over a local reply can interrupt it. Faro briefly pauses playback
-   to check that the voice continues. You can always use **Command + D** to interrupt and resume listening.
-   Press it while listening to mute the mic. Streaming stops after eight minutes without recognized speech.
-5. With a visual Google model and an API key, you can choose **Use Gemini Live**. While your mic is on, Google
-   receives live audio and a stream of images. Charges may apply. In **Guide me**, you can hear spoken hints.
-   Your usual panel model handles the transcribed instructions and controls the tools.
-6. Select **Stop** or press **Esc twice** within a second to interrupt the task and end capture. This cannot undo
-   a completed action. Keep talking in the compact panel in voice-only mode. Collapsing during screen sharing stops both video and audio. **×** closes the panel and stops capture.
+While Faro works, the screen is still yours.
 
-The panel uses your connected model. Voice works separately, so the model does not need built-in audio.
-If the connection is missing or the model reports that it cannot use tools, Faro offers compatible models
-from your connected services when available. Your choice applies only to this panel. Your main chat keeps its model.
+- **Change your mind out loud.** Faro goes quiet, holds where it is and takes your words as a correction. A cough or an
+  “mm-hm” changes nothing.
+- **Touch the window it is working in** and it waits for you to finish. Anywhere else, go on with your things.
+- **Stop it** with **Esc twice** within a second, from any app, with the stop control or by saying “stop”. One Esc by
+  itself belongs to the app in front. Stopping cannot undo a completed action.
+- **Close the panel** and Faro goes on. The conversation is in your chats, on your phone too, and Faro tells you how it
+  ended.
 
-Accessibility lets Faro read and operate controls. Screen Recording lets it capture images. Hide sensitive
-content and notifications before sharing. Choose a local model to keep the content on your Mac.
+**Write instead of speaking.** Press the shortcut twice in a row, or click the panel and type. Faro answers in writing.
+With the keyboard on the panel, **Command + D** turns the microphone on and off. Drag the lighthouse to put the panel
+somewhere else.
 
-**One thread for your screen.** Expand the panel and open **On Screen history** to see what you said or typed.
-Reopen it, even after restarting your Mac, and ask “What about the other column?” to pick up a recent exchange.
-Your regular model shares Faro’s profile, notebook and pinned memories. Your main chat stays separate.
-When you change connections or models, you can still read the local history. The new model starts without
-the previous context.
+**A conversation like any other.** What you say there goes with Faro’s memory and all its tools. The chat keeps which
+windows Faro looked at, not what they showed. When Faro asks for your leave, answer yes or no out loud. Payments are
+approved in Faro’s own window.
 
-Local history holds up to 200 text messages. **Clear history** removes that thread and closes the panel.
-Completed changes in other apps stay in place.
+**What it sees.** With Accessibility, Faro reads the controls of the window in front and uses them. With Screen
+Recording it also sees the display the panel is on: two pictures a second for a model that takes images, with the
+window in front sharp enough for small text, or the words your Mac reads from it for a text model. Faro asks before
+your model’s provider sees it for the first time, and the eye on the panel closes that view. Pages with passwords,
+password managers and private windows stay out of it, and Faro knows that something is hidden. The panel uses your
+usual model. Choose a local one to keep everything on your Mac.
+
+**How it hears.** With Parakeet once you install it, with Apple’s on-device recognition until then, or with your
+dictation engine when neither is there. If your microphone cancels echo you can talk over Faro. If not, it rests while
+Faro speaks. It turns off after eight minutes without speech.
 
 ## How I work
 
