@@ -230,6 +230,9 @@ export class ProviderError extends Error {
   }
 }
 
+/** How providers say, with a code or in words, that the money or the plan's quota is gone. */
+const SPENT = /usage_limit|insufficient[_ ](usd|balance|credits?|quota|funds)|quota_exceeded|billing_hard_limit|spend(ing)?[_ ]limit|credit_balance|credit balance is too low|exceeded your current quota/i
+
 /**
  * A provider's «no more for now» (agents/relief.ts goes on with another model): 'out' when there is no balance, no
  * quota or the plan's limit was reached; 'busy' when it still says «too many requests» after the adapter's own
@@ -241,8 +244,9 @@ export function runsOut(e: unknown): 'out' | 'busy' | undefined {
   if (!err || err.name === 'BudgetError') return undefined
   // Some providers report a failure inside the stream with a word where the status goes (openai-compat.ts).
   const code = `${typeof err.status === 'string' ? err.status : ''} ${String(err.code ?? '')}`
-  if (Number(err.status) === 402 || /usage_limit|insufficient_(quota|balance)|quota_exceeded/i.test(code)) return 'out'
-  if (/insufficient (usd|balance|credits?|quota|funds)|credit balance is too low|exceeded your current quota/i.test(String(err.message ?? ''))) return 'out'
+  // Google calls it a quota too when it is one of so many requests a minute.
+  const passes = /PerMinute/.test(code) && !/PerDay/.test(code)
+  if (Number(err.status) === 402 || (!passes && SPENT.test(`${code} ${String(err.message ?? '')}`))) return 'out'
   return Number(err.status) === 429 ? 'busy' : undefined
 }
 

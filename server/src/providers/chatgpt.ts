@@ -1,7 +1,7 @@
-import { connectFailed, errorMessage, fetchUntilHeaders, getJson, readErrorBody, readSSE } from './http.ts'
+import { connectFailed, errorMessage, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
 import { friendly } from './chatgpt-oauth.ts'
 import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
-import { measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
+import { measuredCacheRead, ProviderError, refusedReply, runsOut, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { pastArgsText } from '../tools/args.ts'
 import { sleep } from '../util.ts'
 import { resolveEffort, supportedEfforts } from '../../../shared/model-policy.ts'
@@ -41,15 +41,12 @@ const PLAN_ERRORS: Record<string, { text: string; retry?: boolean }> = {
   chatpass_v2_invalid_authorization_context: { text: 'Faro no tiene permiso para usar tu plan de ChatGPT. Vuelve a iniciar sesión y acepta el uso del plan.' },
 }
 
-/** A 429 that says the money or quota is gone, not that the requests came too fast: waiting does not change it. */
-const NO_CREDIT = /insufficient_quota|billing_hard_limit|credit_balance|exceeded your current quota/i
-
 /**
  * Turns an HTTP error body or a failed stream event into a ProviderError the person can read. With an API key
  * (`withKey`) there is no plan or session to talk about: the error carries no text of its own, and the agent loop
  * words it with the provider's name («OpenAI no aceptó la clave», «no tiene saldo»).
  */
-export function chatgptError(status: number | undefined, body: any, withKey = false): ProviderError & { friendly?: string; code?: string } {
+export function chatgptError(status: number | undefined, body: any, withKey = false): ProviderError & { friendly?: string } {
   const err = body?.error ?? body?.response?.error ?? body
   const code: string | undefined = typeof err?.code === 'string' ? err.code : undefined
   const known = code && !withKey ? PLAN_ERRORS[code] : undefined
@@ -68,10 +65,9 @@ export function chatgptError(status: number | undefined, body: any, withKey = fa
       retry = true
     } else text = `ChatGPT no pudo responder: ${errorMessage(body, `error ${status ?? ''}`).slice(0, 200)}`
   }
-  if (status === 429 && NO_CREDIT.test(`${code ?? ''} ${typeof err?.type === 'string' ? err.type : ''} ${errorMessage(body, '')}`)) retry = false
-  const e = new ProviderError(technical, status, retry) as ProviderError & { friendly?: string; code?: string }
+  const e: ProviderError & { friendly?: string } = new ProviderError(technical, status, retry, code)
+  if (runsOut(e) === 'out') e.retryable = false
   if (!withKey) friendly(e, text)
-  e.code = code
   return e
 }
 
@@ -172,6 +168,7 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
   let reached = false
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     let res: Response | undefined
+    let refusal: unknown
     req.beforeSend?.()
     try {
       res = await fetchUntilHeaders(url, init)
@@ -190,12 +187,8 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
     }
     if (res?.ok) return res
     if (res) {
-      const text = await readErrorBody(res, req.signal)
-      let parsed: unknown = text
-      try {
-        parsed = JSON.parse(text)
-      } catch {}
-      last = Object.assign(chatgptError(res.status, parsed, cfg.extra.faroApiKey === true), { possiblyBilled: reached })
+      refusal = await readErrorBody(res, req.signal)
+      last = Object.assign(chatgptError(res.status, refusal, cfg.extra.faroApiKey === true), { possiblyBilled: reached })
       const providerId = cfg.extra.faroApiKey === true ? 'openai' : 'chatgpt'
       try {
         noteProviderUsageError(providerId, { status: res.status, code: last.code, message: last.message, headers: res.headers })
@@ -209,11 +202,8 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
       }
       if (!last.retryable) throw last
     }
-    if (attempt === RETRIES) break
-    const ra = res?.headers.get('retry-after')
-    const raSec = ra ? Number(ra) : NaN
-    const raMs = Number.isFinite(raSec) && raSec > 0 ? Math.min(30_000, raSec * 1000) : ra ? Math.min(30_000, Math.max(0, Date.parse(ra) - Date.now())) : NaN
-    const waitMs = Number.isFinite(raMs) && raMs > 0 ? raMs : Math.min(15_000, 1000 * 2 ** attempt) + Math.random() * 300
+    const waitMs = attempt === RETRIES ? undefined : retryWait(attempt, res, refusal)
+    if (waitMs === undefined) break
     req.onRetry?.({ type: 'retry', attempt: attempt + 1, waitMs, reason: (last as any)?.friendly ?? last?.message ?? 'error' })
     await sleep(waitMs, req.signal)
   }

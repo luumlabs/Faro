@@ -1,4 +1,4 @@
-import { ProviderError, type StreamEvent } from './types.ts'
+import { ProviderError, runsOut, type StreamEvent } from './types.ts'
 import { sleep } from '../util.ts'
 
 export interface SSEMessage {
@@ -102,22 +102,35 @@ export function errorMessage(body: unknown, fallback: string): string {
   return fallback
 }
 
-const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529])
+/** The word a provider gives its refusal, from the most precise place it writes one: which limit it was goes in the details. */
+function errorCode(body: any): string | undefined {
+  const e = body?.error ?? body
+  // Google lists the quotas that were reached.
+  const quotas = Array.isArray(e?.details) ? e.details.flatMap((d: any) => d?.violations ?? []).map((v: any) => v?.quotaId).join(' ') : ''
+  return [quotas, e?.details?.error_code, e?.code, e?.type, e?.status].find((word) => typeof word === 'string' && word)
+}
 
-function retryDelay(res: Response | undefined, attempt: number): number {
-  const base = Math.min(30_000, 1000 * 2 ** attempt) + Math.random() * 500
-  if (!res) return base
+const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529])
+/** A longer wait than this is not spent here: the turn has better to do with it (another model, or its own patience). */
+const LONGEST_WAIT_MS = 60_000
+
+/** The wait a provider asks for, in ms: in a header, or in the error itself. NaN when it says none. */
+function askedWait(res: Response, body: any): number {
   const after = res.headers.get('retry-after')
-  if (after) {
-    const seconds = Number(after)
-    if (Number.isFinite(seconds)) return Math.min(60_000, seconds * 1000)
-    const date = Date.parse(after)
-    if (Number.isFinite(date)) return Math.min(60_000, Math.max(0, date - Date.now()))
-  }
+  if (after) return Number.isFinite(Number(after)) ? Number(after) * 1000 : Date.parse(after) - Date.now()
   // Venice reports reset as unix milliseconds.
   const reset = Number(res.headers.get('x-ratelimit-reset-requests'))
-  if (Number.isFinite(reset) && reset > Date.now()) return Math.min(60_000, reset - Date.now())
-  return base
+  if (reset > Date.now()) return reset - Date.now()
+  // Google writes it among the details, as «32s».
+  const details = body?.error?.details
+  return Array.isArray(details) ? parseFloat(details.find((d) => d?.retryDelay)?.retryDelay) * 1000 : NaN
+}
+
+/** How long to wait before the same request again: what the provider asks for, or a little longer each time. Undefined when that is too long. */
+export function retryWait(attempt: number, res?: Response, body?: unknown): number | undefined {
+  const asked = res ? askedWait(res, body) : NaN
+  if (asked > LONGEST_WAIT_MS) return undefined
+  return asked > 0 ? asked : Math.min(30_000, 1000 * 2 ** attempt) + Math.random() * 500
 }
 
 /** What a fetch that never got a connection reports (undici puts it in `cause`): the request cannot have left. */
@@ -157,8 +170,14 @@ function withTimeout(parent: AbortSignal | undefined, ms: number): AbortSignal {
   return parent ? AbortSignal.any([parent, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
 }
 
-export function readErrorBody(res: Response, parent?: AbortSignal) {
-  return readTextBounded(res, 256 * 1024, withTimeout(parent, BODY_TIMEOUT_MS)).catch(() => '')
+/** The body of a refusal: its JSON, or its text when it is not. */
+export async function readErrorBody(res: Response, parent?: AbortSignal): Promise<unknown> {
+  const text = await readTextBounded(res, 256 * 1024, withTimeout(parent, BODY_TIMEOUT_MS)).catch(() => '')
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
 }
 
 export async function readTextBounded(res: Response, maxBytes: number, signal?: AbortSignal): Promise<string> {
@@ -236,24 +255,16 @@ export async function postWithRetry(
       } catch {}
     }
     if (res?.ok) return res
-    if (res && !RETRYABLE.has(res.status)) {
-      const text = await readErrorBody(res, init.signal)
-      let parsed: unknown = text
-      try {
-        parsed = JSON.parse(text)
-      } catch {}
-      throw Object.assign(new ProviderError(errorMessage(parsed, `HTTP ${res.status}`), res.status, false), { possiblyBilled: reached })
-    }
+    let body: unknown
     if (res) {
-      const text = await readErrorBody(res, init.signal)
-      let parsed: unknown = text
-      try {
-        parsed = JSON.parse(text)
-      } catch {}
-      lastError = new ProviderError(errorMessage(parsed, `HTTP ${res.status}`), res.status, true)
+      body = await readErrorBody(res, init.signal)
+      const refused = new ProviderError(errorMessage(body, `HTTP ${res.status}`), res.status, RETRYABLE.has(res.status), errorCode(body))
+      if (runsOut(refused) === 'out') refused.retryable = false
+      lastError = refused
+      if (!refused.retryable) break
     }
-    if (attempt === attempts - 1) break
-    const waitMs = retryDelay(res, attempt)
+    const waitMs = attempt === attempts - 1 ? undefined : retryWait(attempt, res, body)
+    if (waitMs === undefined) break
     onRetry?.({ type: 'retry', attempt: attempt + 1, attempts, waitMs, status: res?.status, reason: lastError instanceof Error ? lastError.message : String(lastError) })
     await sleep(waitMs, init.signal)
   }

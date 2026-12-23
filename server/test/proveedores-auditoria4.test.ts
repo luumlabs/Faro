@@ -10,12 +10,12 @@ import { linkLabels, jsonObjectIn } from '../src/util.ts'
 import { anthropic } from '../src/providers/anthropic.ts'
 import { chatgpt, chatgptError } from '../src/providers/chatgpt.ts'
 import { postWithRetry, connectFailed } from '../src/providers/http.ts'
-import { ProviderError, type ChatRequest, type StreamEvent } from '../src/providers/types.ts'
+import { ProviderError, runsOut, type ChatRequest, type StreamEvent } from '../src/providers/types.ts'
 import { MODEL_IMAGE_MAX_BYTES } from '../src/services/model-images.ts'
 import { fitPicture, PICTURE_MAX_BYTES } from '../src/services/picture-fit.ts'
 import { Media } from '../src/services/media.ts'
 import { setLanguage } from '../src/i18n/index.ts'
-import { friendlyProviderError, OVERSIZED_RESULT_CHARS } from '../src/agents/runtime.ts'
+import { friendlyProviderError, mayPass, OVERSIZED_RESULT_CHARS } from '../src/agents/runtime.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
@@ -162,6 +162,41 @@ test('C129: API-key Responses errors name OpenAI in both UI languages; quota is 
   await assert.rejects(collect(chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1', extra: { faroApiKey: true } })), (e: any) => e.code === 'insufficient_quota' && !e.retryable && !e.friendly)
   assert.equal(calls, 1)
   assert.equal(chatgptError(429, { error: { code: 'rate_limit_exceeded' } }, true).retryable, true)
+})
+
+test('nothing left to spend, or a wait longer than a minute, is asked once; a short wait is kept, also when Google writes it in its error', async t => {
+  let calls = 0
+  let refusal: { error: unknown; headers?: Record<string, string> }
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response(JSON.stringify({ error: refusal.error }), { status: 429, headers: refusal.headers }) })
+  const waits: number[] = []
+  const ask = (error: unknown, headers?: Record<string, string>): Promise<any> => {
+    calls = waits.length = 0
+    refusal = { error, headers }
+    return postWithRetry(cfg.baseUrl, { headers: {}, body: '{}' }, (e) => waits.push(e.waitMs)).catch((e) => e)
+  }
+  const google = (quotaId: string, retryDelay: string) => ({
+    code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details.',
+    details: [{ violations: [{ quotaId }] }, { retryDelay }],
+  })
+  setLanguage('es'); t.after(() => setLanguage('auto'))
+  for (const error of [
+    { type: 'insufficient_quota', code: 'insufficient_quota', message: 'You exceeded your current quota, please check your plan and billing details.' },
+    { type: 'rate_limit_error', message: 'You have reached your specified API usage limits.', details: { error_code: 'enforced_spend_limit_reached' } },
+    google('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '20s'),
+  ]) {
+    const e = await ask(error)
+    assert.deepEqual([calls, runsOut(e), mayPass(e)], [1, 'out', false], error.message)
+    assert.match(friendlyProviderError(e, 'OpenAI', 'm'), /OpenAI no tiene saldo/)
+  }
+  const later = await ask({ type: 'rate_limit_error', message: 'Slow down' }, { 'retry-after': '300' })
+  assert.deepEqual([calls, runsOut(later), mayPass(later)], [1, 'busy', true])
+  const minute = await ask(google('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '0.02s'))
+  assert.deepEqual([calls, waits, runsOut(minute), mayPass(minute)], [4, [20, 20, 20], 'busy', true])
+  // ChatGPT's requests have a loop of their own.
+  calls = 0
+  refusal = { error: { code: 'rate_limit_exceeded', message: 'Slow down' }, headers: { 'retry-after': '300' } }
+  await assert.rejects(collect(chatgpt.chat(req(), { ...cfg, baseUrl: 'https://api.openai.com/v1', extra: { faroApiKey: true } })), mayPass)
+  assert.equal(calls, 1)
 })
 
 test('C091: a 4.4 MB photo is resized before base64; the unchanged boundary itself fits 5 MiB', async () => {

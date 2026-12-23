@@ -699,7 +699,7 @@ export function friendlyProviderError(e: any, label: string, model: string): str
   if (e instanceof UserError && e.code === 'provider_key_missing') return e.message
   const status = Number(e?.status ?? 0)
   const m = String(e?.message ?? e ?? '')
-  if (status === 402 || /insufficient|credit|balance|saldo|payment required/i.test(m)) return say('runtime.providerNoBalance', { label, model, message: m.slice(0, 200) })
+  if (runsOut(e) === 'out' || /insufficient|credit|balance|saldo|payment required/i.test(m)) return say('runtime.providerNoBalance', { label, model, message: m.slice(0, 200) })
   if (status === 401 || status === 403) return say('runtime.providerBadKey', { label, model, message: m.slice(0, 200) })
   if (status === 429 || /rate.?limit|too many requests/i.test(m)) return say('runtime.providerBusy', { label, model, message: m.slice(0, 200) })
   if (status === 404 || /model.*(not found|does not exist|no endpoints)/i.test(m)) return say('runtime.providerModelGone', { label, model, message: m.slice(0, 200) })

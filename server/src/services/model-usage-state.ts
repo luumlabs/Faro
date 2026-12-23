@@ -7,8 +7,6 @@ import type { ModelUsageBalance } from '../../../shared/model-usage.ts'
  * without ESM circular-initialization cycles.
  */
 
-const NO_CREDIT_RE = /insufficient_quota|billing_hard_limit|credit_balance|exceeded your current quota|insufficient (usd|balance|credits?|quota|funds)|usage_limit/i
-
 export interface CachedBalance {
   at: number
   balance: ModelUsageBalance
@@ -137,21 +135,13 @@ export function noteProviderUsageError(
     noteProviderResponse(providerId, err.headers, { status: err.status })
   }
 
-  const code = typeof err.code === 'string' ? err.code : ''
-  const msg = typeof err.message === 'string' ? err.message : ''
-  const isSubLimit = code === 'subscription_sharing_usage_limit_exceeded'
-  const isNoCredit =
-    err.status === 402 ||
-    (err.status === 429 && NO_CREDIT_RE.test(`${code} ${msg}`)) ||
-    runsOut(err) === 'out'
-
-  if (!isSubLimit && !isNoCredit) return
+  if (runsOut(err) !== 'out') return
 
   const cur: PassiveState = passiveUsage.get(providerId) ?? {}
   const resetAt = err.resetAt ?? (err.headers instanceof Headers ? parseResetAt(err.headers.get('retry-after')) : undefined)
   cur.exhausted = {
     at: Date.now(),
-    reason: isSubLimit ? 'subscription_limit' : 'no_credit',
+    reason: err.code === 'subscription_sharing_usage_limit_exceeded' ? 'subscription_limit' : 'no_credit',
     ...(resetAt ? { resetAt } : {}),
   }
   passiveUsage.set(providerId, cur)
