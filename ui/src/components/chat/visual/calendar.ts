@@ -1,6 +1,7 @@
 import { df } from './format.ts'
 import { fit, textWidth } from './geometry.ts'
 import type { CalendarChart, CalendarEvent, Tone } from './types.ts'
+import { isoOf, sheetDays, utcDay } from '../../../../../shared/calendar-sheet.ts'
 import { clockText } from '../../../fmt.ts'
 import { t as tx } from '../../../i18n/index.ts'
 
@@ -19,7 +20,8 @@ import { t as tx } from '../../../i18n/index.ts'
  * The month is a sheet with a hairline between its weeks: the number of each day, a small dot of ink for each of its
  * things (up to three, then how many more) set right after the number, and, where a day has room, its first thing
  * written small. Whatever is written is written whole: where a title does not fit in the lines it has, it is not cut,
- * the day only counts it. Each week is as tall as its fullest day needs.
+ * the day only counts it. Each week is as tall as its fullest day needs. What falls outside the month, or the week, is
+ * written under its sheet, day by day, with its date.
  *
  * The sheet's own caption («Noviembre de 2026») is only there when the piece's title does not already say it.
  */
@@ -84,7 +86,16 @@ export interface MonthCalendarLayout {
    * A phone's month with few things (`FEW_IN_MONTH` or fewer): they are written under the sheet as well, day by day, as
    * the agenda's lines (the day's name, the hour, the title), so what is due and when is read without a tap per day.
    */
-  list?: { H: number; heads: DayHead[]; rows: CalendarRow[] }
+  list?: Under
+  /** Otherwise, only what is not on the sheet. */
+  aside?: Under
+}
+
+/** Days written under a sheet, as the agenda's lines. */
+export interface Under {
+  H: number
+  heads: DayHead[]
+  rows: CalendarRow[]
 }
 
 /** Up to how many things a phone's month writes under its sheet. */
@@ -156,6 +167,8 @@ export interface WeekCalendarLayout {
   empty?: { words: string; base: number }
   days: DayHead[]
   blocks: CalendarRow[]
+  /** In seven columns, what is not of that week; in a list it follows it. */
+  aside?: Under
 }
 
 export interface AgendaCalendarLayout {
@@ -201,37 +214,6 @@ const CELL_LINES = 3
 export const CELL_TYPE = { size: SIZE.said, lead: 13.5, gutter: 10 } as const
 /** Empty at the right of every day of the month: the dots of one day are never near the number of the next. */
 export const MONTH_GUTTER = 14
-
-/** Parses `YYYY-MM-DD` as a strict UTC calendar date (round-trip checked so e.g. 2026-02-29 returns undefined). */
-function utcDay(iso: string | undefined): Date | undefined {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined
-  const [y, m, d] = iso.split('-').map(Number) as [number, number, number]
-  if (m < 1 || m > 12 || d < 1 || d > 31) return undefined
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  if (Number.isNaN(dt.getTime())) return undefined
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return undefined
-  return dt
-}
-
-/** Parses `YYYY-MM` or valid `YYYY-MM-DD` into `[year, month]` with strict month 1..12 validation. */
-function yearMonth(iso: string | undefined): [number, number] | undefined {
-  if (!iso) return undefined
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-    const dt = utcDay(iso)
-    return dt ? [dt.getUTCFullYear(), dt.getUTCMonth() + 1] : undefined
-  }
-  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(iso)
-  if (!m) return undefined
-  return [Number(m[1]), Number(m[2])]
-}
-
-/** Formats a UTC Date back to `YYYY-MM-DD`. */
-function isoOf(d: Date): string {
-  const y = d.getUTCFullYear()
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(d.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
 
 /** Today where she is (not in UTC), as `YYYY-MM-DD`. */
 export function localIso(d: Date = new Date()): string {
@@ -550,15 +532,31 @@ function lineOfHours(days: Day[], W: number, top: number): { heads: DayHead[]; r
   return { heads, rows, bottom: y }
 }
 
-function layoutAgenda(events: CalendarEventItem[], W: number, locale: string, today: string): AgendaCalendarLayout {
+/** The days that have something, headed by their whole date; `withYear`, by its year too. */
+function datedDays(events: CalendarEventItem[], locale: string, today: string, withYear: (iso: string) => boolean): Day[] {
   const weekday = df(locale, { weekday: 'long', timeZone: 'UTC' })
-  const years = new Set(events.map((e) => e.date.slice(0, 4)))
-  const date = (withYear: boolean) => df(locale, { day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' })
-  const days: Day[] = []
-  for (const [iso, evs] of byDay(events)) {
+  return [...byDay(events)].map(([iso, evs]) => {
     const dt = utcDay(iso)
-    days.push({ date: iso, name: dt ? capitalize(weekday.format(dt)) : iso, when: dt ? date(years.size > 1).format(dt) : '', today: iso === today, events: evs })
-  }
+    const when = dt ? df(locale, { day: 'numeric', month: 'long', ...(withYear(iso) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(dt) : ''
+    return { date: iso, name: dt ? capitalize(weekday.format(dt)) : iso, when, today: iso === today, events: evs }
+  })
+}
+
+/** What falls outside a sheet's days, by its date, and by its year when it is not the sheet's. */
+function daysOutside(events: CalendarEventItem[], { from, to }: { from: Date; to: Date }, locale: string, today: string): Day[] {
+  const [first, last] = [isoOf(from), isoOf(to)]
+  return datedDays(events.filter((e) => e.date < first || e.date > last), locale, today, (iso) => ![first, last].some((end) => end.slice(0, 4) === iso.slice(0, 4)))
+}
+
+function under(days: Day[], W: number): Under | undefined {
+  if (!days.length) return undefined
+  const { heads, rows, bottom } = lineOfHours(days, W, 2)
+  return { H: Math.ceil(bottom + 6), heads, rows }
+}
+
+function layoutAgenda(events: CalendarEventItem[], W: number, locale: string, today: string): AgendaCalendarLayout {
+  const years = new Set(events.map((e) => e.date.slice(0, 4)))
+  const days = datedDays(events, locale, today, () => years.size > 1)
   if (!days.length) return { kind: 'agenda', W, H: 32, empty: { words: tx('visual.agendaVacia'), base: 22 }, groups: [], rows: [] }
   const { heads, rows, bottom } = lineOfHours(days, W, 4)
   return { kind: 'agenda', W, H: Math.max(60, Math.ceil(bottom + 6)), groups: heads, rows }
@@ -567,11 +565,8 @@ function layoutAgenda(events: CalendarEventItem[], W: number, locale: string, to
 // ── The week ─────────────────────────────────────────────────────────────────────────────────────────────
 
 function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, locale: string, today: string): WeekCalendarLayout {
-  const firstEventDay = events.map((e) => utcDay(e.date)).find((d): d is Date => !!d)
-  const anchor = utcDay(c.start) ?? firstEventDay ?? new Date(Date.UTC(2026, 10, 2))
-  const offset = (anchor.getUTCDay() + 6) % 7
-  const monday = new Date(anchor.getTime() - offset * 86_400_000)
-  const dates = Array.from({ length: 7 }, (_, i) => new Date(monday.getTime() + i * 86_400_000))
+  const sheet = sheetDays('week', c.start, events.map((e) => e.date), today)
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(sheet.from.getTime() + i * 86_400_000))
   const isos = dates.map(isoOf)
   const rangeFmt = df(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
   const range = (dt: Date) => rangeFmt.format(dt).replace(/\.$/, '')
@@ -583,18 +578,21 @@ function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, lo
   const span = years[0] === years[1] ? `${years[0]}` : `${years[0]} – ${years[1]}`
   const title = titled.where ? (titled.year ? undefined : span) : years[0] === years[1] ? `${range(from)} – ${range(to)} ${years[0]}` : `${range(from)} ${years[0]} – ${range(to)} ${years[1]}`
   const mine = byDay(events)
+  const outside = daysOutside(events, sheet, locale, today)
   const plain = weekNames(locale, 'long')
   const names = plain.map(capitalize)
   // The day's number, and the month too on the first of one: «Martes 1 dic».
   const when = (dt: Date) => (dt.getUTCDate() === 1 ? range(dt) : String(dt.getUTCDate()))
 
   if (!isos.some((iso) => mine.has(iso))) {
-    return { kind: 'week', W, H: title ? 56 : 32, title, titleBase: 16, stacked: W < WEEK_COLUMNS_FROM, empty: { words: tx('visual.semanaVacia'), base: title ? 44 : 22 }, days: [], blocks: [] }
+    const H = title ? 56 : 32
+    const { heads, rows, bottom } = lineOfHours(outside, W, H + 6)
+    return { kind: 'week', W, H: outside.length ? Math.ceil(bottom + 6) : H, title, titleBase: 16, stacked: true, empty: { words: tx('visual.semanaVacia'), base: title ? 44 : 22 }, days: heads, blocks: rows }
   }
 
   if (W < WEEK_COLUMNS_FROM) {
     const days: Day[] = dates.map((dt, d) => ({ date: isos[d]!, name: names[d]!, plain: plain[d]!, when: when(dt), today: isos[d] === today, events: mine.get(isos[d]!) ?? [] }))
-    const { heads, rows, bottom } = lineOfHours(runsOfNothing(days), W, title ? 28 : 4)
+    const { heads, rows, bottom } = lineOfHours([...runsOfNothing(days), ...outside], W, title ? 28 : 4)
     return { kind: 'week', W, H: Math.ceil(bottom + 6), title, titleBase: 16, stacked: true, days: heads, blocks: rows }
   }
 
@@ -661,7 +659,7 @@ function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, lo
     tallest = Math.max(tallest, y)
     heads.push(head)
   })
-  return { kind: 'week', W, H: Math.ceil(tallest + 6), title, titleBase: 16, stacked: false, type: { title: type.title, sub: type.sub, hour: type.hour }, days: heads, blocks }
+  return { kind: 'week', W, H: Math.ceil(tallest + 6), title, titleBase: 16, stacked: false, type: { title: type.title, sub: type.sub, hour: type.hour }, days: heads, blocks, aside: under(outside, W) }
 }
 
 // ── The month ────────────────────────────────────────────────────────────────────────────────────────────
@@ -684,10 +682,10 @@ function fitDrops(n: number, room: number, maxGap: number): { shown: number; br:
 }
 
 function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, locale: string, today: string): MonthCalendarLayout {
-  const firstEventMonth = events.map((e) => yearMonth(e.date)).find((ym): ym is [number, number] => !!ym)
-  const [year, month] = yearMonth(c.start) ?? firstEventMonth ?? [2026, 11]
-  const first = new Date(Date.UTC(year, month - 1, 1))
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const sheet = sheetDays('month', c.start, events.map((e) => e.date), today)
+  const first = sheet.from
+  const [year, month] = [first.getUTCFullYear(), first.getUTCMonth() + 1]
+  const daysInMonth = sheet.to.getUTCDate()
   // Monday = 0 .. Sunday = 6
   const lead = (first.getUTCDay() + 6) % 7
   const totalSlots = lead + daysInMonth
@@ -776,13 +774,11 @@ function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, l
   }
 
   // A phone's month of few things writes them under it too: the dots alone say a day has something, not what nor when.
-  let list: MonthCalendarLayout['list']
-  const busy = cells.filter((c) => c.inMonth && c.events.length && c.name)
-  if (compact && busy.length && events.length <= FEW_IN_MONTH) {
-    const lines = lineOfHours(busy.map((c) => ({ date: c.date!, name: c.name!, when: c.when ?? '', today: c.today, events: c.events })), W, 2)
-    list = { H: Math.ceil(lines.bottom + 6), heads: lines.heads, rows: lines.rows }
-  }
-  return { kind: 'month', W, H: Math.ceil(ys[rows]! + 6), title, titleBase: 18, weekdays, weekdayBase: title ? 42 : 14, rows, grid: { x0: 0, y0: headerH, cw, ys }, cells, compact, ...(list ? { list } : {}) }
+  const outside = daysOutside(events, sheet, locale, today)
+  const busy = cells.filter((c) => c.inMonth && c.events.length && c.name).map((c): Day => ({ date: c.date!, name: c.name!, when: c.when ?? '', today: c.today, events: c.events }))
+  const written = compact && busy.length > 0 && events.length <= FEW_IN_MONTH
+  const lines = written ? { list: under([...busy, ...outside].sort((a, b) => a.date.localeCompare(b.date)), W) } : { aside: under(outside, W) }
+  return { kind: 'month', W, H: Math.ceil(ys[rows]! + 6), title, titleBase: 18, weekdays, weekdayBase: title ? 42 : 14, rows, grid: { x0: 0, y0: headerH, cw, ys }, cells, compact, ...lines }
 }
 
 /**
@@ -791,8 +787,8 @@ function layoutMonth(c: CalendarChart, events: CalendarEventItem[], W: number, l
  */
 export function dayLines(cell: MonthCell, W: number): { H: number; head: DayHead; rows: CalendarRow[] } | undefined {
   if (!cell.inMonth || !cell.date || !cell.name) return undefined
-  const { heads, rows, bottom } = lineOfHours([{ date: cell.date, name: cell.name, when: cell.when ?? '', today: cell.today, events: cell.events, says: true }], W, 2)
-  return { H: Math.ceil(bottom + 6), head: heads[0]!, rows }
+  const { H, heads, rows } = under([{ date: cell.date, name: cell.name, when: cell.when ?? '', today: cell.today, events: cell.events, says: true }], W)!
+  return { H, head: heads[0]!, rows }
 }
 
 /** How a calendar is laid out for a width. `today` (`YYYY-MM-DD`): the day the light marks; by default, today. */

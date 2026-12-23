@@ -157,6 +157,38 @@ test('a lone day with nothing keeps only its faint name, days with nothing in a 
   assert.ok(week({ ...WEEK, events: [{ date: '2026-12-24', title: 'Nochebuena' }] }, 350).empty)
 })
 
+test('what falls outside the month or the week is written under its sheet, with its date', async () => {
+  const events = [
+    { date: '2026-12-28', time: '10:00', title: 'Dentista' },
+    { date: '2027-01-04', time: '07:45', title: 'Vuelo a Tenerife' },
+    { date: '2027-01-06', title: 'Comida con Marta y Leo' },
+  ]
+  const december: CalendarChart = { type: 'calendar', view: 'month', start: '2026-12', events }
+  const heads = (days: { name: string; when: string }[]) => days.map((h) => `${h.name} ${h.when}`)
+  // A wide month: only what it has no day for, and with its year when it is another.
+  const wide = month(december, 592)
+  assert.equal(wide.list, undefined)
+  assert.deepEqual(heads(wide.aside!.heads), ['Lunes 4 de enero de 2027', 'Miércoles 6 de enero de 2027'])
+  const { CalendarLight, CalendarPlot } = await plot()
+  const seen = (L: unknown, picked: unknown[] = []) => words(html(createElement(CalendarLight, { L, seen: { ...EMPTY, picked } } as never)))
+  assert.deepEqual(seen(wide).filter((w) => /^(Dentista|Vuelo|Comida)/.test(w)), ['Vuelo a Tenerife', 'Comida con Marta y Leo'])
+  // The day she opens is written over them.
+  assert.deepEqual(seen(wide, [{ k: 'cell', r: day(wide, 28).r, c: day(wide, 28).c }]).filter((w) => /^(Dentista|Vuelo|Comida)/.test(w)), ['Dentista', 'Vuelo a Tenerife', 'Comida con Marta y Leo'])
+  // A phone's month of few things writes them all, in order; so does one whose things are all elsewhere.
+  assert.deepEqual(heads(month(december, 350).list!.heads), ['Lunes 28 de diciembre', 'Lunes 4 de enero de 2027', 'Miércoles 6 de enero de 2027'])
+  assert.deepEqual(heads(month({ ...december, start: '2026-11' }, 350).aside!.heads), ['Lunes 28 de diciembre', 'Lunes 4 de enero de 2027', 'Miércoles 6 de enero de 2027'])
+  // A week in columns, a week as a list, and one with nothing of its own.
+  const from28: CalendarChart = { ...december, view: 'week', start: '2026-12-28' }
+  assert.deepEqual(heads(week(from28, 720).aside!.heads), ['Lunes 4 de enero', 'Miércoles 6 de enero'])
+  const list = week(from28, 350)
+  assert.deepEqual([list.aside, heads(list.days).slice(-2), list.blocks.length], [undefined, ['Lunes 4 de enero', 'Miércoles 6 de enero'], 3])
+  for (const W of [350, 720]) {
+    const none = week({ ...december, view: 'week', start: '2026-12-14' }, W)
+    const said = words(html(createElement(CalendarPlot, { L: none, label: 'x' } as never)))
+    assert.deepEqual(said.filter((w) => /^(Nada|Dentista|Vuelo|Comida)/.test(w)), ['Nada apuntado esta semana', 'Dentista', 'Vuelo a Tenerife', 'Comida con Marta y Leo'])
+  }
+})
+
 test('the day she opens under the month says so when it has nothing: she asked about it', () => {
   const opened = dayLines(day(month(MONTH, 350), 24), 350)!
   assert.deepEqual([opened.head.empty, opened.head.quiet], [true, 'nada apuntado'])
@@ -734,10 +766,10 @@ const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000)
 const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!
 const WORDS = ['Comida', 'con', 'Marta', 'Leo', 'Ana', 'Vuelo', 'a', 'Tenerife', 'Dentista', 'Reunión', 'de', 'seguimiento', 'Cena', 'Pago', 'alquiler', 'Supercalifragilístico', 'viaje', 'Faro', 'documentación', 'internacionalización']
 
-test('200 random calendars at every width: titles whole, everything inside the sheet, no row over another', () => {
+test('200 random calendars at every width: titles whole, everything inside the sheet, no row over another, nothing left out', () => {
   for (let k = 0; k < 200; k++) {
     const events = Array.from({ length: 1 + Math.floor(rnd() * 14) }, () => ({
-      date: `2026-11-${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}`,
+      date: `2026-${rnd() < 0.8 ? '11' : pick(['09', '10', '12'])}-${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}`,
       ...(rnd() < 0.5 ? { time: `${String(Math.floor(rnd() * 24)).padStart(2, '0')}:30`, ...(rnd() < 0.4 ? { end: '23:59' } : {}) } : {}),
       title: Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => pick(WORDS)).join(' '),
       ...(rnd() < 0.3 ? { place: Array.from({ length: 1 + Math.floor(rnd() * 5) }, () => pick(WORDS)).join(' ') } : {}),
@@ -746,6 +778,9 @@ test('200 random calendars at every width: titles whole, everything inside the s
       for (const view of ['month', 'week', 'agenda'] as const) {
         const L = layoutCalendar({ type: 'calendar', view, start: view === 'week' ? '2026-11-16' : '2026-11', events }, W, 'es', TODAY)
         const what = `calendar ${k} ${view} at ${W}`
+        const under = L.kind === 'agenda' ? [] : (L.aside?.rows ?? [])
+        const inSheet = L.kind === 'month' ? L.cells.flatMap((c) => c.events) : (L.kind === 'week' ? L.blocks : L.rows).map((r) => r.event)
+        assert.equal(L.kind === 'month' && L.list ? L.list.rows.length : inSheet.length + under.length, events.length, `${what}: something is nowhere`)
         if (L.kind === 'month') {
           for (const c of L.cells) {
             assert.equal(c.dots.length + c.more, c.events.length, what)

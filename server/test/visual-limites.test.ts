@@ -94,6 +94,20 @@ test('a calendar of more events than fit shows the earliest ones', () => {
   assert.ok(fixed(r).some((i) => /230 eventos/.test(i.message)))
 })
 
+test('a month or a week keeps a few things out of its days, and is an agenda when they are many', () => {
+  const calendar = (view: string, start: string, days: string[]) => board({ type: 'calendar', view, start, events: days.map((date, i) => ({ date, title: `Cita ${i}` })) })
+  const viewOf = (r: ReturnType<typeof board>) => (r.value!.charts[0] as any).view
+  const january = Array.from({ length: LIMITS.calendarAside + 1 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`)
+  for (const [view, start] of [['month', '2026-12'], ['week', '2026-12-21']] as const) {
+    // The page writes them under the sheet: there is nothing to tell the model.
+    const few = calendar(view, start, ['2026-12-23', ...january.slice(1)])
+    assert.deepEqual([viewOf(few), few.issues], [view, []])
+    const many = calendar(view, start, ['2026-12-23', ...january])
+    assert.equal(viewOf(many), 'agenda')
+    assert.ok(fixed(many).some((i) => /^13 de los 14 eventos caen fuera/.test(i.message)), issueText(many.issues, 'fixed'))
+  }
+})
+
 test('a gallery, a list of links and a list of files over their limits show the first ones', () => {
   const gallery = board({ type: 'gallery', images: Array.from({ length: LIMITS.gallery + 3 }, (_, i) => ({ image: `img_${'a'.repeat(6)}${i}` })) })
   assert.ok(gallery.value, issueText(gallery.issues, 'error'))

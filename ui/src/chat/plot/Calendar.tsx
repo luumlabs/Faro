@@ -290,9 +290,10 @@ export function CalendarLight({ L, seen }: { L: CalendarLayout; seen: Exploring 
   const lit = seen.lit
   const picked = seen.picked.at(-1)
   // A phone's month of few things has them written under it, always (calendar.ts `list`): a day she picks is underlined
-  // there by its number's brush, and opens nothing more.
+  // there by its number's brush, and opens nothing more. The others, only what falls outside the sheet.
   const list = L.kind === 'month' ? L.list : undefined
-  const written = list && <Lines key="list" heads={list.heads} rows={list.rows} W={L.W} H={list.H} className="pc-under pc-list" />
+  const under = list ?? (L.kind === 'agenda' ? undefined : L.aside)
+  const written = under && <Lines key="list" heads={under.heads} rows={under.rows} W={L.W} H={under.H} className="pc-under pc-list" />
   if (!lit && !picked) return written ?? null
   // A day of the month she has picked opens under it, as a line of hours: the ficha would only cover the month.
   const open = L.kind === 'month' && picked?.k === 'cell' && !list ? L.cells.find((c) => c.r === picked.r && c.c === picked.c) : undefined

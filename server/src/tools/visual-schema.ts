@@ -13,6 +13,7 @@
 import { language } from '../i18n/index.ts'
 import { bareQuote } from '../services/article.ts'
 import { NOT_WORDS } from '../services/page-words.ts'
+import { isoOf, sheetDays, utcDay } from '../../../shared/calendar-sheet.ts'
 import { hhmm, readHour } from '../../../shared/hours.ts'
 import { withTotal } from '../../../shared/table-total.ts'
 import { chartTypeAlias, namesThings } from '../../../shared/visual-types.ts'
@@ -67,6 +68,8 @@ export const LIMITS = {
   trend: 60,
   events: 60,
   calendarEvents: 200,
+  /** How many of them may be written under a month or a week, out of its days. */
+  calendarAside: 12,
   steps: 30,
   options: 4,
   criteria: 24,
@@ -1630,11 +1633,7 @@ function inferWrittenColumn(c: Checker, out: TableChart, j: number, path: string
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const ISO_LOOSE = /^\d{4}(-\d{2}(-\d{2})?)?$/
 
-function validDate(s: string): boolean {
-  if (!ISO_DATE.test(s)) return false
-  const d = new Date(`${s}T00:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
-}
+const validDate = (s: string): boolean => !!utcDay(s)
 
 function readTimeline(c: Checker, o: Obj, path: string): TimelineChart {
   const out: TimelineChart = { type: 'timeline', events: [] }
@@ -1839,9 +1838,13 @@ function readCalendar(c: Checker, o: Obj, path: string): CalendarChart {
     c.fixed(key(path, 'events'), `Hay ${out.events.length} eventos; enseño los ${LIMITS.calendarEvents} primeros por fecha.`)
     out.events.length = LIMITS.calendarEvents
   }
-  if (out.view === 'week' && out.events.length) {
-    const first = Date.parse(`${out.start && validDate(out.start) ? out.start : out.events[0]!.date}T00:00:00Z`)
-    if (out.events.some((e) => Math.abs(Date.parse(`${e.date}T00:00:00Z`) - first) > 13 * 86_400_000)) c.warn(key(path, 'view'), 'Los eventos abarcan más de una semana: la vista semanal muestra solo la primera; usa "view": "agenda" o "month".')
+  if (out.view !== 'agenda' && out.events.length) {
+    const [first, last] = Object.values(sheetDays(out.view, out.start, out.events.map((e) => e.date))).map(isoOf)
+    const outside = out.events.filter((e) => e.date < first! || e.date > last!).length
+    if (outside > LIMITS.calendarAside) {
+      c.fixed(key(path, 'view'), `${outside} de los ${out.events.length} eventos caen fuera de ${out.view === 'week' ? 'esa semana' : 'ese mes'}: los enseño todos como agenda.`)
+      out.view = 'agenda'
+    }
   }
   return out
 }
