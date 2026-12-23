@@ -90,10 +90,12 @@ export function lookingAt(ctx: PageContext | undefined, n: Pick<Notice, 'agentId
  * The test notice is always a real notification (that is what Ajustes' «Probar aviso» is for).
  */
 export type Decision = 'system' | 'page' | 'none'
-export function decide(n: Pick<Notice, 'alert' | 'read' | 'seen' | 'kind' | 'agentId' | 'conversationId'>, w: { focused: boolean; visible: boolean; pageReady: boolean; context?: PageContext }, now = Date.now()): Decision {
+export function decide(n: Pick<Notice, 'alert' | 'read' | 'seen' | 'kind' | 'agentId' | 'conversationId'>, w: { focused: boolean; visible: boolean; pageReady: boolean; context?: PageContext; panel?: string }, now = Date.now()): Decision {
   if (!n.alert || n.read) return 'none'
   if (n.kind === 'test') return 'system'
   if (n.seen) return 'none'
+  // She has that chat on the panel over her screen, which shows what it needs of her.
+  if (w.panel && n.conversationId === w.panel) return 'none'
   if (w.focused && w.pageReady) return 'page'
   if (w.visible && w.pageReady && lookingAt(w.context, n, now)) return 'none'
   return 'system'

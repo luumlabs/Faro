@@ -671,6 +671,7 @@ const notices = new MacNotices({
   token: () => server.adminToken,
   window: () => win,
   pageReady: () => shellReady,
+  panel: () => companion?.chat,
   reveal: () => revealWindow(),
   command: (name, arg) => sendCommand(name, arg),
   proof: () => (process.platform === 'darwin' && systemPreferences.canPromptTouchID() ? 'Touch ID' : tx('main.tuContrasenaDelMac')),

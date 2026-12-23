@@ -64,6 +64,8 @@ export interface MacNoticesDeps {
   window(): BrowserWindow | undefined
   /** The page listens (it shows its own banners). */
   pageReady(): boolean
+  /** The chat she has on the panel over her screen, while it is there. */
+  panel?(): string | undefined
   /** Brings the window forward. */
   reveal(): void
   /** A command for the page (`notification`: open where a tap goes). */
@@ -289,7 +291,7 @@ export class MacNotices {
   private windowState() {
     const w = this.d.window()
     const alive = !!w && !w.isDestroyed()
-    return { focused: alive && w!.isFocused(), visible: alive && w!.isVisible() && !w!.isMinimized(), pageReady: alive && this.d.pageReady(), context: this.context }
+    return { focused: alive && w!.isFocused(), visible: alive && w!.isVisible() && !w!.isMinimized(), pageReady: alive && this.d.pageReady(), context: this.context, panel: this.d.panel?.() }
   }
 
   private onNotice(n: Notice) {
@@ -304,7 +306,7 @@ export class MacNotices {
   }
 
   private onApproval(a: any) {
-    if (typeof a?.id !== 'string' || a.status !== 'pending' || a.conversationId?.startsWith('cmp_')) return
+    if (typeof a?.id !== 'string' || a.status !== 'pending') return
     const notice = { alert: true, read: false, seen: false, kind: 'approval', agentId: a.agentId ?? null, conversationId: a.conversationId ?? null }
     const verdict = decide(notice, this.windowState())
     if (verdict !== 'system') return
