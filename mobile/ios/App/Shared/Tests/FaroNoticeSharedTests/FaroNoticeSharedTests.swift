@@ -168,17 +168,20 @@ final class FaroNoticeSharedTests: XCTestCase {
         XCTAssertFalse(shown("ntf_lost"), "a push that never arrived is posted")
     }
 
-    /// A pushed notice with Faro in front is hidden only when the web view has it; with its socket down it is shown.
-    func testAPushWithFaroInFrontIsHiddenOnlyWhenTheWebViewHasTheNotice() async {
+    /// A pushed notice with Faro in front is hidden only when the web view says it: with its socket down, or with
+    /// Control Center or the Face ID sheet over Faro, it is shown.
+    func testAPushWithFaroInFrontIsHiddenOnlyWhenTheWebViewSaysTheNotice() async {
         let handled = FaroHandled()
         XCTAssertFalse(handled.contains("ntf_1"))
-        let missing = await handled.wait(for: "ntf_1", timeout: 0.15)
+        let missing = await handled.says("ntf_1", timeout: 0.15) { true }
         XCTAssertFalse(missing, "the socket is down: the web view never gets it, so the push is shown")
         handled.add(["ntf_1"])
-        let has = await handled.wait(for: "ntf_1", timeout: 0.15)
+        let has = await handled.says("ntf_1", timeout: 0.15) { true }
         XCTAssertTrue(has)
+        let covered = await handled.says("ntf_1", timeout: 0.15) { false }
+        XCTAssertFalse(covered, "Control Center is over Faro: the web view has it and draws nothing")
         // The web view's own event a moment behind the push still wins.
-        let late = Task { await handled.wait(for: "ntf_2", timeout: 2) }
+        let late = Task { await handled.says("ntf_2", timeout: 2) { true } }
         try? await Task.sleep(nanoseconds: 120_000_000)
         handled.add(["ntf_2"])
         let arrived = await late.value
@@ -191,7 +194,7 @@ final class FaroNoticeSharedTests: XCTestCase {
     func testCancelledPushWaitEndsWithoutSpinningUntilItsDeadline() async {
         let handled = FaroHandled()
         let began = ProcessInfo.processInfo.systemUptime
-        let wait = Task { await handled.wait(for: "missing", timeout: 2) }
+        let wait = Task { await handled.says("missing", timeout: 2) { true } }
         wait.cancel()
         let result = await wait.value
         XCTAssertFalse(result)

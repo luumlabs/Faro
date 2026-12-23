@@ -126,6 +126,21 @@ test('mobile reconciles edited, moved, legacy and removed reminders, including e
   assert.deepEqual([...pending.keys()], [9])
 })
 
+test('what the page hands to iOS is shown even while iOS counts Faro as in front; a reminder kept for later is not', async () => {
+  const at = new Date(Date.now() + 3_600_000).toISOString()
+  const scheduled: any[] = []
+  const ln = { schedule: async ({ notifications }: any) => { scheduled.push(...notifications) }, getPending: async () => ({ notifications: [] }) }
+  const client = { get: async () => ({ upcoming: [{ key: 'one', kind: 'reminder', at, title: 'Recoger el paquete', body: 'A las siete', target: null }] }) }
+  const { phone } = fixture('ios', { api: () => client, local: async () => ({ ln }) })
+  // Control Center is over Faro: the page draws nothing, and this is the only thing that says it.
+  assert.equal(await phone.post('ntf_1', { title: 'Faro', body: 'Ya está' }, { noticeId: 'ntf_1' }), true)
+  assert.equal(scheduled[0].foreground, true)
+  // It fires with Faro open too, where the live notice says it.
+  await phone.syncSchedule()
+  assert.equal(scheduled[1].title, 'Recoger el paquete')
+  assert.equal('foreground' in scheduled[1], false)
+})
+
 test('unpairing while Apple registers push does not revive the old background connection', async () => {
   const f = fixture()
   let finish!: (r: { token: string }) => void

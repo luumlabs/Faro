@@ -499,9 +499,8 @@ final class FaroNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
         if notification.request.trigger is UNPushNotificationTrigger {
             guard let id = FaroNotice.noticeId(of: notification.request) else { return completionHandler([]) }
             Task {
-                // The web view's own event may be a moment behind the push.
-                let live = await FaroHandled.shared.wait(for: id, timeout: 1.5)
-                completionHandler(live ? [] : [.banner, .list, .sound])
+                let said = await FaroHandled.shared.says(id, timeout: 1.5) { UIApplication.shared.applicationState == .active }
+                completionHandler(said ? [] : [.banner, .list, .sound])
             }
             return
         }

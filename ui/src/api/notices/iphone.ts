@@ -144,7 +144,9 @@ export async function post(id: string, words: { title: string; body: string }, t
       if (clientEpoch !== getState().clientEpoch) return false
       await postAndroidNotice(ln, notice, ask, lockSafe)
     } else {
-      await ln.schedule({ notifications: [{ ...notice, ...(ask ? { actionTypeId: typeId(ask.id) } : {}) }] })
+      // `foreground`: under Control Center or the Face ID sheet this page draws no line of its own, and iOS still counts
+      // Faro as in front, where it shows nothing of what is scheduled (capacitor.config.ts).
+      await ln.schedule({ notifications: [{ ...notice, foreground: true, ...(ask ? { actionTypeId: typeId(ask.id) } : {}) }] })
     }
     return true
   } catch { return false }
