@@ -46,10 +46,12 @@ const placeOf = (url: string): Place | undefined => {
   const address = URL.parse(url), post = address && extractRedditPostId(url)
   return post ? { post, comment: redditCommentKey(address)?.split('/')[1] } : undefined
 }
+/** A link shared from Reddit's app, without what it says of who shared it. */
+const SHARED = /^https:\/\/(?:www\.)?reddit\.com\/r\/\w+\/s\/\w+/i
 /** The same thread at any of its addresses, or nothing when the address is not of one. */
 export function threadKey(url: string): string | undefined {
   const place = placeOf(url)
-  return place && ['reddit', place.post, place.comment].filter(Boolean).join('/')
+  return place ? ['reddit', place.post, place.comment].filter(Boolean).join('/') : SHARED.exec(url)?.[0]
 }
 
 const day = (seconds: unknown) => typeof seconds === 'number' && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined
@@ -128,13 +130,29 @@ async function fromArchive({ post, comment }: Place, signal: AbortSignal): Promi
   return comments.length ? threadOf('arctic-shift', own?.data?.[0], comments) : undefined
 }
 
+/** The thread that a shared link leads to, which only Reddit knows. Its redirect says it: the page is not needed. */
+async function sharedThread(link: string, signal: AbortSignal, fetch: typeof safeFetch) {
+  let thread: string | undefined
+  try {
+    checkSearchPause(REDDIT)
+    await fetch(link, { signal, headers: { 'user-agent': FARO_AGENT } }, 1000, target => {
+      if (placeOf(target)) thread = target.split(/[?#]/)[0]
+      return !thread
+    })
+  } catch { /* It stopped at the thread, or Reddit does not say. */ }
+  return thread
+}
+
 /** Reads a thread, or one comment of it with its answers when the address is the comment's. */
-export async function readThread(asked: string, { signal: left, timeoutMs = 12_000, alone = false, fetch = safeFetch }: ThreadOptions = {}): Promise<PageReading> {
-  const reading = (rest: Partial<PageReading>): PageReading => ({ url: asked, title: URL.parse(asked)?.hostname ?? asked, text: '', at: Date.now(), ...rest })
-  const place = placeOf(asked)
-  if (!place) return reading({ gap: 'format', note: 'No es un hilo de Reddit.' })
+export async function readThread(link: string, { signal: left, timeoutMs = 12_000, alone = false, fetch = safeFetch }: ThreadOptions = {}): Promise<PageReading> {
   const timeout = AbortSignal.timeout(timeoutMs)
   const signal = left ? AbortSignal.any([left, timeout]) : timeout
+  const shared = SHARED.exec(link)?.[0]
+  const asked = shared && await sharedThread(shared, signal, fetch) || link
+  left?.throwIfAborted()
+  const reading = (rest: Partial<PageReading>): PageReading => ({ url: asked, title: URL.parse(asked)?.hostname ?? asked, text: '', at: Date.now(), ...rest })
+  const place = placeOf(asked)
+  if (!place) return reading({ gap: 'failed', note: shared ? 'Reddit no dice ahora de qué hilo es ese enlace.' : 'No es un hilo de Reddit.' })
   let refused = false
   const own = fromReddit(place, signal, fetch).catch(error => { refused = error instanceof SearchHttpError; return undefined })
   let got: Awaited<typeof own>

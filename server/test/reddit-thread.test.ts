@@ -111,9 +111,24 @@ test('the address of a comment reads that comment with its answers', async t => 
   assert.deepEqual(page.thread!.comments.map(one => one.author), ['azul', 'roja'])
 })
 
+test('a link shared from the app of Reddit is the thread it leads to, and nobody else is asked which one it is', async t => {
+  const link = REDDIT + '/r/telescopes/s/AbCdEf1234'
+  let reddit = (call: Asked): Reply => call.url === link ? { status: 301, to: url + '?share_id=xyz&utm_name=iossmf' } : threadReply(post, comments)
+  const s = scene(t, { reddit: call => reddit(call), archive: copy })
+  const page = await s.read(link + '?utm_source=share')
+  assert.deepEqual([page.url, page.thread!.comments.length], [url, 3])
+  assert.deepEqual(s.asked(), ['reddit/r/telescopes/s/AbCdEf1234', 'reddit/comments/abc123/.json'])
+  reddit = () => refusal
+  const silent = await s.read(link)
+  assert.deepEqual([silent.url, silent.gap], [link, 'failed'])
+  assert.match(silent.note!, /de qué hilo/)
+  assert.deepEqual(s.asked(), ['reddit/r/telescopes/s/AbCdEf1234'])
+})
+
 test('a thread is the same one at any of its addresses, and one of its comments is not', () => {
   for (const same of ['https://old.reddit.com/r/telescopes/comments/abc123/otro_titulo/?sort=new', 'https://redd.it/abc123', 'https://www.reddit.com/comments/abc123']) assert.equal(threadKey(same), threadKey(url), same)
   assert.equal(threadKey(url + 'c1/'), 'reddit/abc123/c1')
+  assert.equal(threadKey('https://www.reddit.com/r/telescopes/s/AbCdEf1234?utm_source=share'), 'https://www.reddit.com/r/telescopes/s/AbCdEf1234')
   for (const other of ['https://www.reddit.com/r/telescopes/', 'https://reddit.example/r/a/comments/abc123/', 'no es una dirección']) assert.equal(threadKey(other), undefined, other)
 })
 

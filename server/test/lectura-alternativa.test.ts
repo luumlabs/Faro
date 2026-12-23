@@ -157,10 +157,10 @@ test('a page is asked of its own site, and another reader stands in only when th
 })
 
 test('a pasted thread is read with what people said of what is being looked for, and each comment is kept with its votes', async t => {
-  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/'
+  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/', shared = 'https://www.reddit.com/r/telescopes/s/AbCdEf1234'
   const long = 'Llevo dos inviernos con él y lo saco casi todas las noches. '.repeat(30)
   let refuses = false
-  const web = publicWeb(t, ({ host }) => host !== 'www.reddit.com' ? undefined : refuses ? { status: 403, body: '<html>Blocked</html>' } : threadReply('abc123', [
+  const web = publicWeb(t, ({ host, url }) => host !== 'www.reddit.com' ? undefined : url === shared ? { to: thread + '?share_id=invented' } : refuses ? { status: 403, body: '<html>Blocked</html>' } : threadReply('abc123', [
     { id: 'c1', by: 'azul', text: 'La batería dura nueve noches.', votes: 180 }, { id: 'c2', by: 'roja', text: long, votes: 3 },
     ...Array.from({ length: 30 }, (_, i) => ({ id: 'd' + i, text: `Comentario ${i}: ` + long, votes: 2 }))]))
   const r = reader(t)
@@ -171,6 +171,10 @@ test('a pasted thread is read with what people said of what is being looked for,
   assert.deepEqual(read.searchUrls, [thread, ...read.redditComments!.map(one => one.url)])
   assert.deepEqual(read.researchSources, [{ url: thread, title: 'Vega en el balcón' }])
   assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, { Sitio: 'Reddit / Arctic Shift' })
+  // As the app of Reddit shares it, it is that same thread.
+  const { pageRedirect, ...same } = await r.open({ url: shared, find: 'batería' })
+  assert.deepEqual(same, read)
+  assert.deepEqual(pageRedirect, { from: shared, to: thread })
   // With DuckDuckGo only, nobody but Reddit learns which thread it is.
   r.app.db.setSetting('web.privateSearchOnly', true)
   r.ctx.researchReads!.clear()
