@@ -54,7 +54,7 @@ test('a turn that acted (bought, sent, filled) read pages to do it, not to answe
   assert.equal(sourcesOf([many, ...many.toolCalls!.map((_, i) => result(many, i, page(`S${i}`, `https://site${i}.example/`)))]).length, 8)
 })
 
-test('qualified authentication codes and keys never survive in query strings or hash routes (C100 review)', async () => {
+test('qualified authentication codes and keys never survive in query strings or hash routes', async () => {
   const { cleanUrl } = await import('../src/components/chat/steps.ts')
   for (const name of ['authorization_code', 'login_code', 'security_code', 'recovery_code', 'encryption_key', 'decryption_key', 'authentication_code', 'mfa_code', 'totp_code', '2fa_code', 'authorizationCode', 'encryptionKey', 'authorizationcode', 'securitycode', 'recoverycode', 'encryptionkey']) {
     assert.equal(cleanUrl(`https://fixture.invalid/?${name}=synthetic-private&q=lamp`), 'https://fixture.invalid/?q=lamp', name)

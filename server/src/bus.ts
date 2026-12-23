@@ -67,6 +67,10 @@ export interface FaroEvent {
     | 'calendar.changed'
     /** A Mac step found a macOS permission missing (tools/computer.ts): the Mac's window offers «Dar acceso». */
     | 'mac.access'
+    /** How the Mac app's own update stands changed: read it again (GET /api/mac/update). */
+    | 'mac.update'
+    /** «Actualizar» on another device: the Mac app does it (desktop/src/updater.ts). */
+    | 'mac.update.asked'
     /** An agent's skills changed (skills/): the profile refreshes its list. Not an activity, never a notice. */
     | 'skills.updated'
     /** Dictation on this Mac is being installed, was installed or removed (services/local-stt.ts): `status` says how it stands. */

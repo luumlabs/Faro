@@ -16,7 +16,7 @@ import { Plugins } from '../src/services/plugins.ts'
 import { LocalStt } from '../src/services/local-stt.ts'
 import { say } from '../src/i18n/index.ts'
 
-// Audit 2, A076: the server launches macctl itself, so the check that Faro.app is still the folders it was opened from
+// The server launches macctl itself, so the check that Faro.app is still the folders it was opened from
 // (desktop/src/integrity.ts, recordPlace) also runs here, right before each launch.
 
 /** A «Faro.app» whose Resources/bin holds a stand-in macctl: it leaves a mark in $MARK each time it is started. */
@@ -126,8 +126,8 @@ test('without the desktop\'s record (development) nothing is checked, and a reco
   }
 })
 
-// Audit 3, X3: the server's other launches from inside Faro.app (the voice helper, the PDF reader, the bundled Node)
-// ask the same record right before they start.
+// The server's other launches from inside Faro.app (the voice helper, the PDF reader, the bundled Node) ask the same
+// record right before they start.
 
 /** Stand-ins for faro-voice and faro-pdftext inside the fake Resources/bin, each leaving a mark when it is started. */
 function helpersIn(app: ReturnType<typeof fakeApp>) {

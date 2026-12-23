@@ -1,5 +1,5 @@
 /**
- * Compact persistent progress for a multi-step conversation or long task (C3).
+ * Compact persistent progress for a multi-step conversation or long task.
  *
  * Shared between backend (`server/src/agents/runtime.ts`, `conversations.ts`, `memory/reflect.ts`)
  * and frontend (`ui/src/chat/WorkLine.tsx`, `Thread.tsx`) so resumed turns, compacted history,
@@ -235,7 +235,7 @@ export function formatTaskProgressIndex(p: TaskProgress | undefined): string {
 
 /**
  * The index of a task that is done, as `formatTaskProgressIndex` wrote it into a stored `<contexto>`: it says nothing
- * about the turn that follows. Builds before the audit stored one in every message of a compacted chat.
+ * about the turn that follows. Older builds stored one in every message of a compacted chat.
  */
 const CLOSED_INDEX = /^Progreso de la tarea \(estado: done[^\n]*\n(?:- (?:Objetivo|Hecho|Último paso verificado|Paso actual|Pendiente): [^\n]*\n?)*/gm
 

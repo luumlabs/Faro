@@ -6,8 +6,8 @@ import { load } from './support/render.ts'
 import { withWindowAsks } from './support/window.ts'
 
 /*
- * A board shows the titles its agent wrote for each section as they are written (diseno-visuales.md §1: the page
- * never second-guesses the agent's words, nor hides them behind a list of phrases). Invented content only.
+ * A board shows the titles its agent wrote for each section as they are written (the page never second-guesses the
+ * agent's words, nor hides them behind a list of phrases). Invented content only.
  */
 
 const STANDS = {

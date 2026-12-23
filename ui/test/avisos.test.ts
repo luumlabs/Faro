@@ -18,7 +18,6 @@ import {
   numericId,
   offers,
   onScreen,
-  placeOf,
   plain,
   readNotice,
   readTap,
@@ -76,10 +75,9 @@ test('what did not ring, was read, or this device already said is not said (agai
 })
 
 test('a new device paired is said wherever she is: no place shows it by itself', () => {
-  const paired = notice({ agentId: null, conversationId: null, kind: 'connector', title: 'Nuevo dispositivo: iPhone', body: 'Si no fuiste tú, revócalo en Ajustes.' })
+  const paired = notice({ agentId: null, conversationId: null, kind: 'connector', thread: 'device:dev_1', title: 'Nuevo dispositivo: iPhone', body: 'Si no fuiste tú, revócalo en Ajustes.' })
   for (const screen of [at('bitacora'), at('faro', chat1), elsewhere, at('bitacora', null, true)]) assert.equal(saysNotice(paired, moment({ screen })), 'line')
-  assert.deepEqual(targetOf(paired), { kind: 'settings' })
-  assert.equal(placeOf(targetOf(paired)), 'ajustes')
+  assert.deepEqual(targetOf(paired), { kind: 'settings', level: 'iphone' })
 })
 
 test('nothing is added when what it points to is already on screen; it only counts as seen', () => {
@@ -197,7 +195,7 @@ test('the lock screen gets the preview, or the body without links, addresses or 
 })
 
 test('every text of a notice that reaches a lock screen is made safe: its title and the server\'s preview too', () => {
-  // The judge's proof (P2): the server's own cleaning keeps sites; the title is an agent's words.
+  // The server's own cleaning keeps sites; the title is an agent's words.
   const words = lockWords({ title: 'Banco: entra en santander-seguro.example', body: 'x', preview: 'Llama al +34 600 11 22 33 o escribe a soporte@evil.example' }, lockSafe)
   assert.equal(words.title, 'Banco: entra en …')
   assert.doesNotMatch(words.body, /evil|soporte|600|@/)
@@ -260,6 +258,9 @@ test("a permission outside its card says what, how much and where; never the req
   assert.match(words.body, /^Pagar 12,50\s€ en Renfe · con Touch ID$/)
   // Where this device cannot confirm it (the Linux window: a paired phone does), no proof is named.
   assert.match(approvalWords(pay, 'Faro', '').body, /^Pagar 12,50\s€ en Renfe$/)
+  // A yes given ahead has no figure: it says what is said yes to.
+  assert.equal(approvalWords({ category: 'payments', tier: 3, tool: 'purchase_authorize', action: {} }, 'Faro', 'Touch ID').body, 'Comprar algo por ti · con Touch ID')
+  assert.equal(approvalWords({ category: 'payments', tier: 3, tool: 'payment_trust', action: { domain: 'tienda.example' } }, 'Faro', '').body, 'Pagar en tienda.example sin volver a preguntarte')
   assert.equal(approvalWords({ category: 'shell', tier: 2, action: {} }, 'Lía', 'Face ID').body, 'Ejecutar un comando en tu Mac')
   assert.equal(approvalWords({ category: 'mac', tier: 1, action: { app: 'Notas' } }, 'Faro', '').body, 'Usar Notas en tu Mac')
   assert.equal(approvalWords({ category: 'mac', tier: 1, action: {} }, 'Faro', '', 'app').body, 'Usar tu Mac')
@@ -279,9 +280,9 @@ test("a permission outside its card says what, how much and where; never the req
 test('the page gives these words the host of the base it talks to (api/notifications.ts, the store\'s host)', () => {
   const notifications = readFileSync(new URL('../src/api/notifications.ts', import.meta.url), 'utf8')
   // A permission on the lock screen, as a line, and among what came while she was away.
-  assert.match(notifications, /onLockScreen\(id, approvalWords\(a, agentName\(a\.agentId\), proof\(\), getState\(\)\.host\)/)
-  assert.match(notifications, /showLine\(approvalLine\(a, agentName\(a\.agentId\), proof\(\), getState\(\)\.host\)\)/)
-  assert.match(notifications, /nameOf: agentName, host: getState\(\)\.host, proof: proof\(\)/)
+  assert.match(notifications, /onLockScreen\(id, approvalWords\(a, agentName\(a\.agentId\), noticeProof\(\), getState\(\)\.host\)/)
+  assert.match(notifications, /showLine\(approvalLine\(a, agentName\(a\.agentId\), noticeProof\(\), getState\(\)\.host\)\)/)
+  assert.match(notifications, /nameOf: agentName, host: getState\(\)\.host, proof: noticeProof\(\)/)
   // An answer from a notification's button that waits for the base.
   assert.match(notifications, /body: t\(getState\(\)\.host === 'server' \? 'avisos\.laEnvioEnCuantoLlegueATuBase' : 'avisos\.laEnvioAlLlegar'\)/)
 })
@@ -303,13 +304,12 @@ test("a notice's words in the window are plain: one line, no marks that format o
 // ── Where a tap leads ────────────────────────────────────────────────────────────────────────────────────────
 
 test('every target is one of the two places, or Ajustes', () => {
-  assert.equal(placeOf(targetOf(notice())), 'faro')
   assert.deepEqual(targetOf(notice()), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1' })
   assert.deepEqual(targetOf(notice({ conversationId: null })), { kind: 'conversation', agentId: 'faro' })
   assert.deepEqual(targetOf(notice({ thread: 'browser:cnv_1' })), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', live: true })
-  for (const kind of ['brief', 'digest']) assert.equal(placeOf(targetOf(notice({ kind }))), 'bitacora')
-  for (const kind of ['connector', 'test']) assert.equal(placeOf(targetOf(notice({ kind }))), 'ajustes')
-  assert.equal(placeOf(targetOf(notice({ agentId: null, conversationId: null }))), 'bitacora')
+  for (const kind of ['brief', 'digest']) assert.equal(targetOf(notice({ kind })).kind, 'today')
+  assert.equal(targetOf(notice({ kind: 'connector' })).kind, 'settings')
+  assert.equal(targetOf(notice({ agentId: null, conversationId: null })).kind, 'today')
 })
 
 test('a target from outside (a notification, the Mac, the schedule) is read, never trusted', () => {
@@ -360,7 +360,7 @@ test('the Bitácora lists what she has not seen, keeps what this page told her t
 })
 
 test('a notice aimed at the Bitácora that arrives with the Bitácora in front is told there, not only marked seen', () => {
-  // The judge's proof (P1): no agent → it points to the Bitácora; the Bitácora is in front → nothing is said…
+  // No agent → it points to the Bitácora; the Bitácora is in front → nothing is said…
   const n = readNotice({ id: 'ntf_x', agentId: null, title: 'Tu Mac se quedó sin espacio', body: 'b', urgency: 'high', read: false, seen: false, alert: true, kind: 'notice' })!
   const front = moment({ screen: at('bitacora') })
   assert.equal(saysNotice(n, front), 'seen')
@@ -451,8 +451,6 @@ test('wiring: every server event reaches the notices, seen goes to the server, a
   const notices = read('../src/api/notifications.ts')
   assert.match(notices, /\.post\('\/api\/notifications\/seen', \{ ids, read: !!did, away: did === 'away' \}\)/)
   assert.match(notices, /lockWords\(n, lockSafe\)/)
-  // A sensitive approval's notice names what this device confirms with, and nothing where a paired phone does.
-  assert.match(notices, /const proof = \(\) => \(platform === 'mobile' \? phoneProof\(\) : platform === 'desktop' \? MAC_PROOF : ''\)/)
   assert.match(read('../src/api/notices/iphone.ts'), /iosAskActions\(ask, lockSafe\)/)
   assert.match(read('../src/App.tsx'), /useNotices\(place, settings\)/)
   // The Mac's `notification` command (a clicked system notification) goes through the same tap as a line.

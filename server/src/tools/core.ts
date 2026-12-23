@@ -52,7 +52,7 @@ function parseSchedule(a: { when?: string; every_minutes?: number; daily_at?: st
   throw new ToolError('Indica when, every_minutes o daily_at')
 }
 
-/** What every routine an agent schedules is told (docs/proactividad-v2.md §5); services/routine-receipt.ts keeps the text. */
+/** What every routine an agent schedules is told; services/routine-receipt.ts keeps the text. */
 export { MATERIAL_CHANGE }
 
 const DAY_NAMES = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos']
@@ -442,7 +442,7 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
       return { content: 'Notificación enviada.' }
     }
     // An id of the fact, never of the words: the same fact told twice (two retries, two passes) keeps one notice.
-    // The server never invents it from the text: without `hecho` the behaviour is unchanged (docs §4).
+    // The server never invents it from the text: without `hecho` the behaviour is unchanged.
     const hecho = a.hecho === undefined ? undefined : String(a.hecho).trim()
     if (a.hecho !== undefined && (!hecho || hecho.length > 120 || !/^[a-z0-9:_-]+$/i.test(hecho))) {
       throw new ToolError('hecho: hasta 120 caracteres de letras, números, «:», «_» o «-», un id estable del hecho (no una frase).')

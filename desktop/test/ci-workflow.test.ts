@@ -10,7 +10,7 @@ import { parseYaml } from './yaml-lite.ts'
 /*
  * CI does not run while the repository is private, so a workflow that does not parse, or a job whose steps are wrong,
  * would only show on the first push after it is public. This reads .github/workflows/ci.yml with a small YAML reader
- * (yaml-lite.ts) and checks its shape, and that the agents' browser (B071) runs in the macOS job the way
+ * (yaml-lite.ts) and checks its shape, and that the agents' browser runs in the macOS job the way
  * scripts/check-all.sh runs it.
  */
 
@@ -208,7 +208,7 @@ test('manual Debian distribution builds the verified source runtime on each nati
   assert.throws(check)
 })
 
-test('the agents\' browser runs in CI in the macOS job, after the unit tests and started the way they are (B071)', (t) => {
+test('the agents\' browser runs in CI in the macOS job, after the unit tests and started the way they are', (t) => {
   if (!existsSync(workflow)) return t.skip('no CI workflow here')
   const ci = parseYaml(readFileSync(workflow, 'utf8')) as any
   const steps: { run?: string; if?: string }[] = ci.jobs.test.steps

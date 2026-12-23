@@ -1,9 +1,7 @@
 import { app, powerMonitor, powerSaveBlocker } from 'electron'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import WebSocket from 'ws'
 import { KeepAwakeController } from './keep-awake.mts'
-import { writeFileReplacing } from './safe-write.ts'
+import { once } from './once.ts'
 
 /** Production adapter: the controller owns only Faro's assertion and its authenticated server connection. */
 export class KeepAwake extends KeepAwakeController {
@@ -17,10 +15,7 @@ export class KeepAwake extends KeepAwakeController {
 /** Opens Faro at login the first time the packaged app runs; afterwards only the person's setting counts. */
 export function startAtLoginByDefault(dataDir: string) {
   if (process.mas || !app.isPackaged || process.platform !== 'darwin') return
-  const marker = join(dataDir, 'login-item-default')
-  if (existsSync(marker)) return
-  try {
+  once(dataDir, 'login-item-default', () => {
     if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true })
-    writeFileReplacing(marker, new Date().toISOString())
-  } catch {}
+  })
 }

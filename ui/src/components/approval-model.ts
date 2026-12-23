@@ -3,7 +3,7 @@
  * be tested as they are (ui/test/approval-card.test.ts) and carried to another interface. ApprovalCard.tsx only
  * draws what this file returns.
  *
- * The rules (audit of 10 Nov 2026, A4 · A5 · M4):
+ * The rules:
  *  - No row is ever dropped because its words also appear in the title: a model writes the title's subject, so «CC»
  *    could hide behind it. Only what the money header already shows (the figure, the store, the site) is not repeated.
  *  - Who a message goes to, its subject and its words, and what a command is, where it runs and whether it has
@@ -62,7 +62,7 @@ export const RUN = new Set(['Comando', 'Carpeta', 'Red', 'Internet', 'Proceso', 
  * this card, so every one of them is on it, none behind «Details». `Tope por compra` is always sent for such a
  * request and marks it.
  */
-export const TRUST_TERMS = new Set(['Compra', 'Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Caduca', 'Vale para', 'Sustituye', 'Tu orden'])
+export const TRUST_TERMS = new Set(['Compra', 'Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Caduca', 'Sustituye', 'Tu orden'])
 const TRUST_MARK = 'Tope por compra'
 
 /**
@@ -128,7 +128,7 @@ export function clampText(text: string, lines = CLAMP_LINES, chars = CLAMP_CHARS
 // ── «Esta conversación incluye texto de…» ────────────────────────────────────────────────────────────────────
 
 /** Catalog keys (`approvalCard.*`) that name where outside text came from; `deFuera` is the general one. */
-export type OutsideKey = 'unaWeb' | 'unCorreo' | 'tusMensajes' | 'tusNotas' | 'unaConexion' | 'tuCalendario' | 'unaAppDeTuMac' | 'unProgramaDeTuMac' | 'unaConversacionAnterior' | 'otroAgente' | 'unArchivoAdjunto' | 'deFuera'
+export type OutsideKey = 'unaWeb' | 'unCorreo' | 'tusMensajes' | 'tusNotas' | 'unaConexion' | 'tuCalendario' | 'unaAppDeTuMac' | 'unProgramaDeTuMac' | 'unaConversacionAnterior' | 'unArchivoAdjunto' | 'deFuera'
 
 /** By family, so a tool added to a family is named without touching this list; anything else is «de fuera». */
 const OUTSIDE: [RegExp, OutsideKey][] = [
@@ -141,7 +141,6 @@ const OUTSIDE: [RegExp, OutsideKey][] = [
   [/^mac_/, 'unaAppDeTuMac'],
   [/^(shell_run|shortcuts_run)$/, 'unProgramaDeTuMac'],
   [/^(memory_(search|open|about)|conversation_recall)$/, 'unaConversacionAnterior'],
-  [/^(agent_|board_)/, 'otroAgente'],
   [/^attachment_/, 'unArchivoAdjunto'],
 ]
 

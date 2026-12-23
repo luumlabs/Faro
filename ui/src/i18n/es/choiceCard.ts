@@ -10,7 +10,7 @@ export default {
   // Borrar fichas: cuándo se guardó cada una, que se borra, y qué conserva Proton Pass.
   vaultSavedAt: 'Guardada',
   vaultRemoved: 'Se borra',
-  vaultRemoveForGood: { one: 'Se borra de Faro para siempre: ningún agente podrá volver a usarla.', other: 'Se borran de Faro para siempre: ningún agente podrá volver a usarlas.' },
+  vaultRemoveForGood: { one: 'Se borra de Faro para siempre: no podré volver a usarla.', other: 'Se borran de Faro para siempre: no podré volver a usarlas.' },
   vaultFromPass: 'Viene de Proton Pass: solo se borra de Faro; en Proton Pass sigue.',
   vaultPickThis: 'Borrar esta',
   vaultReview: 'Revisar cambios',

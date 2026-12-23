@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The weekly curator (docs/hermes/04-diseno.md §8, §13.3): when it runs, phase 1 by the calendar (stale, archived,
- * back to active; pinned, routines and what she taught left alone; a cap per pass), and phase 2, the consolidation
- * copy, with its rules: absorbed_into that really holds the content, read before write, never what she taught, never
- * what she pinned, and sensitive lines only moved, never new.
+ * The weekly curator: when it runs, phase 1 by the calendar (stale, archived, back to active; pinned, routines and
+ * what she taught left alone; a cap per pass), and phase 2, the consolidation copy, with its rules: absorbed_into
+ * that really holds the content, read before write, never what she taught, never what she pinned, and sensitive lines
+ * only moved, never new.
  */
 
 process.env.FARO_SECRETS = 'file'

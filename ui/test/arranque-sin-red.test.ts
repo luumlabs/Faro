@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 
 /*
- * The iPhone opens Faro with no network (audit of 1 Dec 2026, «red» 1.4): the private network's start gives up after
- * a minute and the screen says it could not reach the Mac, while the node keeps trying. When the node comes to run,
- * Faro boots by itself; before, it waited for her to leave the app and come back. A node that already ran when the
- * boot failed (for another reason) is not booted again and again, and nothing boots once she left for another Mac.
+ * The iPhone opens Faro with no network: the private network's start gives up after a minute and the screen says what
+ * is missing, while the node keeps trying. When the node comes to run, Faro boots by itself. A node that already ran
+ * when the boot failed (for another reason) is not booted again and again, and nothing boots once she left for
+ * another Mac.
  *
  * The hook runs for real; React, the iPhone's plugins, the store and the client are fakes this file drives.
  */
@@ -59,7 +59,7 @@ export const FaroTailscale = { addListener: (name, cb) => f.addListener(name, cb
 export const resolveConnection = () => f.resolveConnection()
 export const savedPairing = () => ({ host: 'faro-mac', port: 1 })
 export const forgetRefusedPairing = async () => true
-export const keychainClosed = () => false
+export const keychainClosed = (e) => !!e.keychain
 export const resetTailnetPort = () => {}`,
   store: `const f = globalThis.__bootFake
 export const hasClient = () => false
@@ -84,6 +84,7 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r))
 }
 const phase = () => fake.states.find((s) => s.initial === 'boot')?.value
+const failure = () => fake.states.find((s) => s.initial === '')?.value
 const status = () => fake.listeners.filter((l) => l.name === 'status' && !l.removed)
 const mac = { baseUrl: 'http://127.0.0.1:1', token: 'tok' }
 /** The private network's start gave up waiting (TIMEOUT after 60 s): the node goes on trying. */
@@ -110,6 +111,22 @@ test('opened with no network: when the private network comes to run, Faro boots 
   await settle()
   assert.equal(phase(), 'ready')
   assert.deepEqual(fake.attached, [mac])
+})
+
+test('what is missing on the phone is said; with nothing missing here, it is the base that does not answer', async (t) => {
+  t.after(() => void Object.defineProperty(navigator, 'onLine', { value: true, configurable: true }))
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+  await openWithoutNetwork('starting')
+  assert.equal(failure(), 'Este iPhone no tiene conexión.')
+  Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+  // The network is back, and Faro boots by itself: this time the phone is locked and its Keychain does not open.
+  status()[0]!.cb({ state: 'running' })
+  await settle()
+  fake.asked[1]!.reject(Object.assign(new Error('El llavero está cerrado.'), { keychain: true }))
+  await settle()
+  assert.equal(failure(), 'El llavero está cerrado.')
+  await openWithoutNetwork('running')
+  assert.equal(failure(), '')
 })
 
 test('a node that already ran when the boot failed is not booted again by its own news', async () => {

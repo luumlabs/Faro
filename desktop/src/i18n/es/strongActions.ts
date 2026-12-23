@@ -3,7 +3,6 @@ export default {
   borrarTodo: 'borrar todo lo que Faro guarda de ti: memoria, conversaciones, tareas y reglas',
   decisionInvalida: 'Decisión inválida',
   yaNoEstaPendiente: 'Esa aprobación ya no está pendiente',
-  paraTodosTusAgentes: ', para todos tus agentes',
   hasta: 'hasta {v}',
   siempre: 'siempre',
   aprobarYPermitir: 'aprobar «{title}» y permitir {span}: {always}',
@@ -16,5 +15,5 @@ export default {
   permitir: 'permitir',
   estaRegla: 'esta regla',
   estasReglas: 'estas {n} reglas',
-  quitarReglas: 'quitar {v}, así tus agentes podrán hacer más sin preguntarte: {what}',
+  quitarReglas: 'quitar {v}, y que Faro pueda hacer más sin preguntarte: {what}',
 }

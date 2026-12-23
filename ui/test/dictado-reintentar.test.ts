@@ -5,9 +5,9 @@ import { dictate, forgetParkedTakes, joinTakes, KeptTake, MAX_TAKE_SECONDS, park
 import { VoiceWav } from '../src/api/voice-pcm.ts'
 
 /*
- * A dictation whose upload failed keeps its audio so she can try again (audit B118), in the chat's composer and in the
- * ⌥Space panel: the audio waits in memory only, and is let go when she retries, discards it, starts another take or is
- * no longer in the chat it was said in. The keeping and the attempt are in components/take.ts (KeptTake, dictate), the
+ * A dictation whose upload failed keeps its audio so she can try again, in the chat's composer and in the ⌥Space
+ * panel: the audio waits in memory only, and is let go when she retries, discards it, starts another take or is no
+ * longer in the chat it was said in. The keeping and the attempt are in components/take.ts (KeptTake, dictate), the
  * same for both screens; what the screens do with them is checked at the end.
  */
 

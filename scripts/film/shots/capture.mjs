@@ -18,7 +18,7 @@ app.dock?.hide()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const PRELOAD = join(job.profile, '..', 'puente.cjs')
 mkdirSync(join(job.profile, '..'), { recursive: true })
-writeFileSync(PRELOAD, `window.faroDesktop = { serverUrl: ${JSON.stringify(job.server)}, token: ${JSON.stringify(job.token)}, languages: [${JSON.stringify(job.lang)}], locale: ${JSON.stringify(EN ? 'en-GB' : 'es-ES')}, getLoginItem: async () => true, setLoginItem: async (v) => v }\n`)
+writeFileSync(PRELOAD, `window.faroDesktop = { connection: async () => (${JSON.stringify({ baseUrl: job.server, token: job.token })}), languages: [${JSON.stringify(job.lang)}], locale: ${JSON.stringify(EN ? 'en-GB' : 'es-ES')}, getLoginItem: async () => true, setLoginItem: async (v) => v }\n`)
 const meta = (() => { try { return JSON.parse(readFileSync(join(job.out, 'meta.json'), 'utf8')) } catch { return {} } })()
 const want = (step) => !job.only || job.only.includes(step)
 

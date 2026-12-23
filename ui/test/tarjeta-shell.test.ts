@@ -39,8 +39,8 @@ test('a replace says on the card which job it ends, once, and a standing trust k
 
 test('every row of these cards is named in English', () => {
   for (const [key, label] of [['Sesión', 'Session'], ['Proceso', 'Process'], ['Alcance', 'Scope'], ['Sustituye', 'Replaces'], ['Comando', 'Command'], ['Carpeta', 'Folder']] as const) {
-    assert.ok(fieldKey(key, 'shell_stop'), `«${key}» has a catalog key`)
-    assert.equal(fieldLabel(key, 'shell_stop'), label)
+    assert.ok(fieldKey(key), `«${key}» has a catalog key`)
+    assert.equal(fieldLabel(key), label)
   }
 })
 

@@ -4,24 +4,25 @@ import { tailnetErrorKey } from '../api/tailnet-error.ts'
 import { t } from '../i18n/index.ts'
 
 /*
- * Unir este iPhone con la Mac, paso a paso (el contrato, §11 «Phone side»):
- *   1. entrar en la red privada y esperar a que esté encendida (si hace falta, ella inicia sesión en Tailscale);
- *   2. crear la llave nueva de este iPhone, en espera: la que ya hubiera sigue valiendo hasta que la Mac acepte;
- *   3. canjear el código en la Mac (`POST /api/pair/complete`, sin Authorization);
- *   4. guardar el enlace y el token, y dar por buena la llave nueva.
- * Si algo falla a medias, la llave en espera se descarta y el enlace anterior queda como estaba.
+ * Joining this phone to the computer Faro lives on, step by step:
+ *   1. enter the private network and wait until it is on (signing in to Tailscale if that is missing);
+ *   2. make this phone's new key, on hold: the one it may already have stays good until that computer accepts;
+ *   3. trade the code for a token there (`POST /api/pair/complete`, with no Authorization);
+ *   4. keep the link and the token, and take the new key for good.
+ * What fails or is left half-way throws away the key on hold, and the link there was stays as it was.
  *
- * Aquí no hay frases: cada etapa y cada fallo salen con un nombre, y la pantalla (views/Pair.tsx) los cuenta.
+ * There are no sentences here: every stage and every failure has a name, and the screen (views/Pair.tsx) tells them.
  */
 
 export type Stage = TailnetStage | 'key' | 'mac'
 
 /**
- * Por qué no se pudo: lo dejó ella (cancelled), la red privada tardó demasiado (timeout) o no arrancó (network), el
- * código es del simulador (simulator), no se pudo crear la llave (key), no se llega a la Mac (unreachable), la Mac
- * dijo que no —con su frase— (refused), o no se pudo guardar en este iPhone (save).
+ * Why it could not be: it was left (cancelled); the private network took too long (timeout) or did not start (network);
+ * the code is the simulator's (simulator); the key could not be made (key); that computer is not reached (unreachable);
+ * it does not take this code, spent or late (code), or says no for something else (refused), both with its sentence; or
+ * this phone could not keep the link (save).
  */
-export type PairFailure = 'cancelled' | 'timeout' | 'network' | 'simulator' | 'key' | 'unreachable' | 'refused' | 'save'
+export type PairFailure = 'cancelled' | 'timeout' | 'network' | 'simulator' | 'key' | 'unreachable' | 'code' | 'refused' | 'save'
 
 export class PairError extends Error {
   kind: PairFailure
@@ -38,17 +39,28 @@ export interface PairHooks {
   /** El nombre de este iPhone, como lo verá en la Mac. */
   deviceName: string
   stage(stage: Stage, info?: { authURL?: string }): void
-  cancelled(): boolean
+  /** Aborted when somebody leaves: what is under way stops there. */
+  signal: AbortSignal
   /** Un código directo nombra un servidor: ella confirma cuál antes de mandarle nada. */
   confirmDirect(host: string): Promise<boolean>
 }
 
 const LOGIN_WAIT_MS = 10 * 60_000
+/** That computer answers in an instant when it is there; past this it is not. */
+const ANSWER_MS = 30_000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** The attempt that has a key on hold. The next one makes its own once that one is put away: there is a single place. */
+let holding: Promise<unknown> = Promise.resolve()
+
 export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<void> {
-  await waitForPairingChanges()
-  if (hooks.cancelled()) throw new PairError('cancelled')
+  const { signal } = hooks
+  const left = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new PairError('cancelled')), { once: true }))
+  left.catch(() => undefined)
+  /** What cannot be stopped is waited for only while somebody is there. */
+  const here = <T>(work: Promise<T>) => Promise.race([work, left])
+
+  await here(waitForPairingChanges())
   let endpoint: () => Promise<Endpoint>
   if (code.mode === 'tailscale') {
     hooks.stage('network')
@@ -61,18 +73,17 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
     try {
       let status: { state: string; authURL?: string }
       try {
-        status = await FaroTailscale.start()
-      } catch {
-        throw new PairError('network')
+        status = await here(FaroTailscale.start())
+      } catch (e) {
+        throw e instanceof PairError ? e : new PairError('network')
       }
       const deadline = Date.now() + LOGIN_WAIT_MS
       while (status.state !== 'running') {
-        if (hooks.cancelled()) throw new PairError('cancelled')
         if (Date.now() > deadline) throw new PairError('timeout')
         if (status.state === 'error') throw new PairError('network')
         tell(status)
-        await sleep(1500)
-        status = await FaroTailscale.status().catch(() => status)
+        await here(sleep(1500))
+        status = await here(FaroTailscale.status().catch(() => status))
       }
     } finally {
       void sub?.remove()
@@ -83,12 +94,19 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
     // teléfono (cualquier app podría contestar ahí).
     const { simulator } = await FaroSecure.deviceName().catch(() => ({ simulator: false }))
     if (!simulator) throw new PairError('simulator')
-    if (!(await hooks.confirmDirect(code.host))) throw new PairError('cancelled')
+    if (!(await here(hooks.confirmDirect(code.host)))) throw new PairError('cancelled')
     endpoint = async () => ({ baseUrl: code.origin })
   }
-  if (hooks.cancelled()) throw new PairError('cancelled')
 
   hooks.stage('key')
+  await here(holding)
+  const redeeming = redeem(code, hooks, () => here(endpoint()))
+  holding = redeeming.catch(() => undefined)
+  await redeeming
+}
+
+/** Steps 2 to 4, with the new key on hold until its token is kept. */
+async function redeem(code: PairingCode, { signal, stage, deviceName }: PairHooks, endpoint: () => Promise<Endpoint>): Promise<void> {
   // El token que este iPhone tenía (un enlace que se reemplaza): la Mac lo retira cuando el nuevo ya está en uso.
   const previous = await storedDeviceToken()
   const previousTokenHash = previous ? await tokenHash(previous) : undefined
@@ -99,22 +117,30 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
     throw new PairError('key')
   }
   try {
-    hooks.stage('mac')
-    let res: Response
+    if (signal.aborted) throw new PairError('cancelled')
+    stage('mac')
+    let status: number
+    let body: { token?: unknown; error?: unknown; code?: unknown; calendarStoreId?: unknown }
     try {
       const store = mobileOS() === 'ios' && (await FaroWriting.status()).store
-      res = await fetch(endpointUrl(await endpoint(), store ? '/api/pair/store' : '/api/pair/complete'), {
+      const res = await fetch(endpointUrl(await endpoint(), store ? '/api/pair/store' : '/api/pair/complete'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(pairRequest(code, { name: hooks.deviceName, platform: mobileOS(), publicKey: key.publicKey, secureEnclave: key.secureEnclave, previousTokenHash })),
+        body: JSON.stringify(pairRequest(code, { name: deviceName, platform: mobileOS(), publicKey: key.publicKey, secureEnclave: key.secureEnclave, previousTokenHash })),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]),
+      })
+      status = res.status
+      body = await res.json().catch((e) => {
+        // What is not JSON says nothing; an answer cut half-way is no answer.
+        if (e instanceof SyntaxError) return {}
+        throw e
       })
     } catch {
-      throw new PairError('unreachable')
+      throw new PairError(signal.aborted ? 'cancelled' : 'unreachable')
     }
-    const body: { token?: unknown; error?: unknown; code?: unknown; calendarStoreId?: unknown } = await res.json().catch(() => ({}))
-    if (res.status === 404) throw new PairError('refused', t('bienvenida.actualizarBase'))
+    if (status === 404) throw new PairError('code', t('bienvenida.actualizarBase'))
     const refusal = tailnetErrorKey(body.code)
-    if (!res.ok || typeof body.token !== 'string') throw new PairError('refused', refusal ? t(refusal) : typeof body.error === 'string' ? body.error : undefined)
+    if (typeof body.token !== 'string') throw new PairError(status === 401 ? 'code' : 'refused', refusal ? t(refusal) : typeof body.error === 'string' ? body.error : undefined)
     try {
       await savePairing(pairingFor(code, { publicKey: key.publicKey, calendarStoreId: body.calendarStoreId }), body.token)
     } catch {

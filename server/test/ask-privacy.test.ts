@@ -318,7 +318,7 @@ test('her own words always answer a sign-in alert that mentions passwords; only 
   }
   // A reply shaped like a password is held, and she is told to write it another way if it is not one.
   assert.throws(() => answerAsk(f.app, card(), { text: 'la nueva será Mariposa2024' }), (e: any) => e.status === 422 && /otra forma|another way/.test(e.message))
-  // D7: on a card about a password a reply with a word that may be the value goes to the private field, whatever it is
+  // On a card about a password a reply with a word that may be the value goes to the private field, whatever it is
   // about (a name, a city, a device, a phrase): «Enviar tal cual» sends it with one tap.
   for (const text of ['fue el 16-11-2026 desde casa', 'Ignóralo', 'iPad', 'Laura', 'Madrid', 'Vodafone', 'Fue Pablo', 'Sevilla', 'Primavera!', 'girasoles',
     'caballo correcto bateria grapa', 'Fue en 2026', 'desde mi iPhone15', 'sí desde Windows11', 'Mejor la cambio yo desde el iPhone15', 'sí, en la TV LG OLED55C3']) {
@@ -347,7 +347,7 @@ test('on a card about a password, a reply that gives a value is refused whatever
     'sí, y guárdala en el Cofre', 'use the usual one', 'change it later', 'no es necesario']) {
     assert.equal(answerAsk(f.app, card(), { text }).status, 'answered', text)
   }
-  // D7: a word that may be the value sends the reply to the private field (one tap of «Enviar tal cual»).
+  // A word that may be the value sends the reply to the private field (one tap of «Enviar tal cual»).
   for (const text of ['Fue Pablo', 'es urgente', 'perro azul', 'Laura']) rejected(() => answerAsk(f.app, card(), { text }))
 })
 

@@ -75,11 +75,6 @@ export function setLanguage(choice: unknown): Resolved {
 /** The language and locale in use now. */
 export const language = (): Resolved => current
 
-const WORDS: Record<Lang, readonly string[]> = {
-  es: ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'],
-  en: ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
-}
-
 /** A message she reads, in her language (Spanish when a key has no translation). */
 export function say(key: Key, params?: Params): string {
   return sayIn(current.lang, key, params)
@@ -88,7 +83,7 @@ export function say(key: Key, params?: Params): string {
 /** The same message in a given language (the erase phrase is accepted in every language). */
 export function sayIn(lang: Lang, key: Key, params?: Params): string {
   const locale = lang === current.lang ? current.locale : formatLocale(lang)
-  return render(locale, lookup(CATALOGS[lang], CATALOGS.es, key), params, (n) => (Number.isInteger(n) && n >= 0 ? WORDS[lang][n] : undefined))
+  return render(locale, lookup(CATALOGS[lang], CATALOGS.es, key), params)
 }
 
 /** The message in every language we have («Más tarde», «Later»): to recognize her answer in any of them. */

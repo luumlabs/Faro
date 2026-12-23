@@ -5,10 +5,10 @@ import { carriesMasked, TYPING_RUN_MS } from '../src/tools/masked-secrets.ts'
 import type { Tool } from '../src/tools/types.ts'
 
 /*
- * What a security judge found on her password manager's pages (they stay open to the agent; the leaks are closed):
- * a revealed secret reached the model in a picture, in ordinary shapes the text filter let through, through a search
- * or a wait that said what it was made of, and could be typed afterwards a piece at a time. One test per leak, on the
- * server's real browser tools and a desktop that answers what a page would.
+ * Her password manager's pages stay open to the agent, and a secret revealed there never reaches the model: not in a
+ * picture, nor in an ordinary shape of text, nor through a search or a wait that says what it is made of, nor typed
+ * afterwards a piece at a time. One test for each way, on the server's real browser tools and a desktop that answers
+ * what a page would.
  */
 
 const PASS = 'https://pass.proton.me/u/0/share/x/item/y'
@@ -118,7 +118,7 @@ test('2 by structure: whatever follows a word that names a secret is hidden, on 
   assert.equal(hidden('Contraseña\n••••••••••••\nSitio web\ngithub.com\nNota\nla del trabajo'), `Contraseña\n••••••••••••\nSitio web\ngithub.com\nNota\n${HIDDEN}`)
 })
 
-// A second judge: letters only, and not right under the caption.
+// Letters only, and not right under the caption.
 test('2 under a secret\'s caption every line is hidden down to the next caption, not only the first; more words name a secret', () => {
   const w = world({ url: PASS })
   const hidden = (text: string) => hideVaultSecrets(PASS, text, w.ctx.conversationId)
@@ -350,7 +350,7 @@ test('3 what a reading hid is not typed in pieces either: in two calls, a key at
   await other.run('browser_type', { ref: 'e1', text: 'SoloLetrasLargas' })
 })
 
-// A second judge: the end of the value first, Home, then its start.
+// The end of the value first, Home, then its start.
 test('3 the pieces of a hidden value typed out of order, with the cursor moved between them, are still that value; the refusal says nothing of what it found', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] })
   const w = world({ url: PASS })

@@ -16,9 +16,10 @@ import { herIdleNow } from './activity-signal.ts'
 import { atPanel } from './companion-there.ts'
 import { log, parseJson, sha256, token, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
+import { targetOf, type Tap } from '../../../shared/notice-target.ts'
 
 /*
- * Notices outside the app, one source of truth for every device (docs: the lead's «avisos fuera de la app»).
+ * Notices outside the app, one source of truth for every device.
  *
  * attention.ts decides WHAT rings and WHEN (levels, quiet hours, the digest at waking): only notifications with
  * `alert` reach a lock screen, and nothing here re-decides that. This file decides WHERE, and that each device gets
@@ -26,7 +27,7 @@ import { language, say } from '../i18n/index.ts'
  *
  *   - She is at the Mac (unlocked, in use in the last two minutes, Faro allowed to notify there): the Mac shows it,
  *     the iPhone does not (it waits in the app). Otherwise every device may: the Mac's Notification Center keeps it
- *     and the iPhone gets it on the lock screen. The test notice goes everywhere.
+ *     and the iPhone gets it on the lock screen.
  *   - She was not at the screen she seemed to be at (review()): what rang there and nobody saw goes to her phone then.
  *   - An iPhone in front gets it live (its banner); behind, the first path to claim it shows it: the app's few
  *     seconds of background, the background refresh (BGAppRefreshTask, best effort, iOS decides when), or a push.
@@ -83,9 +84,6 @@ const AAD = Buffer.from('faro.push.v1')
 export type Via = 'live' | 'fetch' | 'apns' | 'push' | 'mac' | 'elsewhere'
 export type Level = 'passive' | 'active' | 'timeSensitive'
 
-/** Where a tap goes (ui/src/api/notifications.ts Target). */
-export type Target = { kind: 'today'; approvalId?: string } | { kind: 'settings'; section: string } | { kind: 'conversation'; agentId: string; conversationId: string | null; live?: boolean }
-
 /**
  * The words of a question's own buttons, in Faro's language (ui.language), as the web view registers them: the native
  * code that posts the question while the app is closed (background refresh, push) has no other way to know it.
@@ -101,7 +99,7 @@ export interface LockItem {
   body: string
   level: Level
   thread: string
-  tap: { noticeId?: string; approvalId?: string; askId?: string; target: Target }
+  tap: Tap
   ask?: { id: string; replyPolicy?: 'text_or_choice' | 'choice_only'; options: { id: string; label: string }[]; words?: AskWords }
   at: string
 }
@@ -387,16 +385,6 @@ interface ApnsSettings {
 const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const ID = /^[\w:-]{1,100}$/
 
-/** The target of a notice: the same rules as the apps' (ui/src/api/notifications.ts targetOf). */
-export function targetOf(n: Pick<Notification, 'kind' | 'agentId' | 'conversationId' | 'thread'>): Target {
-  if (n.kind === 'brief' || n.kind === 'digest') return { kind: 'today' }
-  if (n.kind === 'connector') return { kind: 'settings', section: 'connections' }
-  if (n.kind === 'test') return { kind: 'settings', section: 'general' }
-  if (n.agentId && n.conversationId && n.thread?.startsWith('browser:')) return { kind: 'conversation', agentId: n.agentId, conversationId: n.conversationId, live: true }
-  if (n.agentId) return { kind: 'conversation', agentId: n.agentId, conversationId: n.conversationId }
-  return { kind: 'today' }
-}
-
 function money(cents?: number, currency?: string): string {
   if (typeof cents !== 'number' || !Number.isFinite(cents)) return ''
   try {
@@ -416,7 +404,9 @@ export function approvalLockText(a: Pick<Approval, 'category' | 'tier' | 'action
   const amount = money(a.action?.amountCents, a.action?.currency)
   const site = where ? say('push.atSite', { where }) : ''
   const what: Record<string, string> = {
-    payments: say('push.pay', { amount: amount ? ` ${amount}` : '', where: site }),
+    // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
+    payments: a.tool === 'purchase_authorize' ? say('push.buyAhead', { where: site }) : a.tool === 'payment_trust' ? say('push.payAhead', { where: site })
+      : say('push.pay', { amount: amount ? ` ${amount}` : '', where: site }),
     credentials: say('push.password', { where: site }),
     browser_submit: say('push.submit', { where: site }),
     browser: say('push.browser', { where: site }),
@@ -768,7 +758,7 @@ export class PushService {
     // The real notice of a reminder whose stand-in this phone keeps scheduled: the stand-in leaves (a silent push),
     // and a stand-in that already rang is not rung over again.
     this.replacedStandIns(p.id, standIns.map((s) => s.id))
-    if (n?.kind !== 'test' && this.atMac()) return void this.mark(p.id, item.id, 'elsewhere')
+    if (this.atMac()) return void this.mark(p.id, item.id, 'elsewhere')
     // Provisional only for a phone whose app confirms (CONFIRMING): one that never will keeps Apple's 200 as shown.
     const via = this.app.db.setting<Record<string, string>>(CONFIRMING, {})[p.id] ? 'apns' : 'push'
     if (p.push?.apns_token && this.pushOn() && this.mark(p.id, item.id, via)) this.spawn(this.sendAlert(p.id, standIns.some((s) => s.rang) ? { ...item, level: 'passive' } : item, standIns.map((s) => s.id)))
@@ -858,7 +848,7 @@ export class PushService {
       // Approvals wait for her at night without waking her: on the lock screen, silently.
       level: approvalLevel(this.app, a, new Date(this.clock())),
       thread: 'faro',
-      tap: { approvalId: a.id, target: { kind: 'today', approvalId: a.id } },
+      tap: { approvalId: a.id, target: { kind: 'today' } },
       at: a.createdAt,
     }
   }

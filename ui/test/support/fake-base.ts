@@ -7,6 +7,7 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { FakeEvent, installDom } from './dom.ts'
+import { withFields } from './fields.ts'
 import { withWindowAsks } from './window.ts'
 
 const UI = fileURLToPath(new URL('../..', import.meta.url))
@@ -34,6 +35,8 @@ export class Base {
   failNext = new Map<string, number>()
   /** The socket stays open but nothing crosses it (a tunnel that died in the iPhone's sleep): no pong, no events. */
   mute = false
+  /** The only token it takes (any, without it): a server that stopped and is back has another. */
+  token?: string
   /** What the apps told the Mac's log of her messages that did not go («unsent»). */
   unsent: any[] = []
   sockets = new Set<FakeWS>()
@@ -167,6 +170,10 @@ export class Base {
       }
       return { status: 200, json: res }
     }
+    m = /^\/api\/agents\/([^/]+)\/current$/.exec(p)
+    if (m && method === 'GET') return { status: 200, json: { id: 'cnv_main', agentId: m[1], title: 'Faro', incognito: false } }
+    if (p === '/api/today') return { status: 200, json: { agenda: [], done: [], running: [] } }
+    if (p === '/api/today/coming') return { status: 200, json: { days: [] } }
     if (p.startsWith('/api/asks')) return { status: 200, json: [] }
     if (p === '/api/notifications/summary') return { status: 200, json: { unseen: [], approvals: [], badge: 0 } }
     if (p === '/api/push/delivered') return { status: 200, json: { settled: [], waiting: [] } }
@@ -217,6 +224,7 @@ export class FakeWS {
     if (this.readyState !== 1 || this.base.mute) return
     const m = JSON.parse(data)
     if (m.type === 'auth') {
+      if (this.base.token && m.token !== this.base.token) return this.serverClose(4401)
       this.authed = true
       this.deliver(this.base.ready())
     } else if (m.type === 'ping') this.deliver({ type: 'pong' })
@@ -242,7 +250,7 @@ export class FakeWS {
   }
 }
 
-async function fakeFetch(input: string, init: { method?: string; body?: string; signal?: AbortSignal } = {}): Promise<Response> {
+async function fakeFetch(input: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}): Promise<Response> {
   const base = net.base
   const url = new URL(input)
   const method = init.method ?? 'GET'
@@ -253,6 +261,7 @@ async function fakeFetch(input: string, init: { method?: string; body?: string; 
     void (async () => {
       await new Promise((r) => setTimeout(r, base.httpDelay + (method === 'GET' ? (base.slow.get(url.pathname) ?? 0) : 0)))
       if (!base.httpUp) throw new TypeError('Load failed')
+      if (base.token && init.headers?.authorization !== `Bearer ${base.token}`) return new Response(JSON.stringify({ error: 'unknown', code: 'unknown' }), { status: 401 })
       const r = await base.http(method, url, init.body ? JSON.parse(init.body) : undefined)
       if (method === 'GET') base.onRead?.(url.pathname)
       const lag = method === 'GET' ? (base.lagAfter.get(url.pathname) ?? 0) : 0
@@ -269,13 +278,17 @@ export interface App {
   showingConversation: (agentId: string, conversationId: string) => () => void
   keepUnsent: (id: string, incognito: boolean, text: string, owner?: string, requestId?: string) => void
   readDraft: (id: string) => string
+  /** The window's whole interface, and the ⌥Space panel's (`drawn`). */
+  App?: any
+  Quick?: any
 }
 
 /**
  * The page: the real modules over this file's socket and fetch (`mobile`: as the iPhone runs them; `linux`: as the
- * Linux client does, which waits for its base too).
+ * Linux client does, which waits for its base too; `desktop`: as the Mac's window does, with what its app gives it).
+ * `drawn`: with the whole interface, for the tests that draw it.
  */
-export async function loadApp(opts: { mobile: boolean; linux?: boolean }): Promise<App> {
+export async function loadApp(opts: { mobile: boolean; linux?: boolean; desktop?: object; drawn?: boolean }): Promise<App> {
   const stored = new Map<string, string>()
   const storage = {
     getItem: (k: string) => stored.get(k) ?? null,
@@ -289,6 +302,7 @@ export async function loadApp(opts: { mobile: boolean; linux?: boolean }): Promi
   }
   const dom = installDom()
   withWindowAsks(dom)
+  if (opts.drawn) withFields(dom)
   const d = dom.document as any
   d.visibilityState = 'visible'
   d.hidden = false
@@ -309,6 +323,7 @@ export async function loadApp(opts: { mobile: boolean; linux?: boolean }): Promi
     clearInterval,
   })
   if (opts.linux) Object.assign(dom.window, { faroLinux: { baseUrl: 'http://base.test', token: 'tok' } })
+  if (opts.desktop) Object.assign(dom.window, { faroDesktop: opts.desktop })
   ;(globalThis as any).__native = opts.mobile
   ;(globalThis as any).__capPlugins = {
     FaroSecure: { getItem: async () => ({ value: null }), setItem: async () => {}, removeItem: async () => {}, commitKey: async () => ({ committed: true }), deviceName: async () => ({ name: 'iPhone' }) },
@@ -323,12 +338,14 @@ export async function loadApp(opts: { mobile: boolean; linux?: boolean }): Promi
         export { FaroClient } from './api/client.ts'
         export { showingConversation } from './api/notifications.ts'
         export { keepUnsent, readDraft } from './api/drafts.ts'
+        ${opts.drawn ? "export { App } from './App.tsx'; export { Quick } from './views/Quick.tsx'" : ''}
       `,
       resolveDir: `${UI}/src`,
       loader: 'ts',
     },
     bundle: true,
     write: false,
+    loader: { '.png': 'dataurl' },
     platform: 'node',
     format: 'cjs',
     jsx: 'automatic',

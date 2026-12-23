@@ -10,10 +10,10 @@ import { ChallengeSessions } from '../src/services/challenge-session.ts'
 import { wireHandoffs } from '../src/services/handoff.ts'
 
 /*
- * Exact resumption (audit 2026-11-08 §B.3(5),(6)): the agent's turn ends while she solves the challenge (no run held
- * for minutes), the lease keeps living without a timeout while she interacts, and when she hands the control back the
- * resumed turn reads the verdict — `clear` to go on, `unknown`/`blocked` to keep the suspended step suspended. The
- * transport is the real BrowserBridge with a desktop double, so the probe and the lease really cross the wire.
+ * Exact resumption: the agent's turn ends while she solves the challenge (no run held for minutes), the lease keeps
+ * living without a timeout while she interacts, and when she hands the control back the resumed turn reads the
+ * verdict — `clear` to go on, `unknown`/`blocked` to keep the suspended step suspended. The transport is the real
+ * BrowserBridge with a desktop double, so the probe and the lease really cross the wire.
  */
 
 const KEY = 'cnv_resume_fixture'

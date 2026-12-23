@@ -46,7 +46,7 @@ function all(node: unknown, out: El[] = []): El[] {
 const textOf = (node: unknown): string => (typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(textOf).join(' ') : node && typeof node === 'object' && 'props' in node ? textOf((node as El).props.children) : '')
 
 /*
- * The sources under an answer, that she can touch (docs/visual/diseno-articulos.md §1.8; critica.md §6.3, §11.4 A4):
+ * The sources under an answer, that she can touch:
  * each one names the step that read or found it (what the Mac opens it by: api/reader.ts), the row shows each site
  * with its drawn mark and never a number in a circle (the number is in its name), and what the Mac says of a source
  * for its slip is read with care.

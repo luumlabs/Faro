@@ -3,10 +3,10 @@ import { localModelHost } from '../host-paths.ts'
 import type { ProviderService } from '../providers/service.ts'
 
 /*
- * Side providers (docs/jueces/20): dictation, reading aloud and web search use whichever service the person connected
- * (Venice, OpenAI, Groq…), which is not always the one an agent thinks with. Her memory is searched by meaning only
- * with the provider her main agent thinks with (memory/embeddings.ts): she asked, on 23 Nov 2026, why Faro used Venice
- * for it when she had chosen her ChatGPT plan. Her choice of provider is respected:
+ * Side providers: dictation, reading aloud and web search use whichever service the person connected (Venice, OpenAI,
+ * Groq…), which is not always the one an agent thinks with. Her memory is searched by meaning only with the provider
+ * her main agent thinks with (memory/embeddings.ts), never another one she connected for something else. Her choice of
+ * provider is respected:
  *
  * - An agent she put on a model on her Mac ('local', or any provider pointed at this Mac) keeps its text on the Mac.
  * - An incognito chat keeps its text on the Mac.

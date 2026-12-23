@@ -241,7 +241,7 @@ test('diagram: topological layout handles cycles, groups, 4 shapes, narrow auto-
   assert.match(light, /pd-focus/)
 })
 
-// ── 8. Adversarial edge cases (judge-c12 Ronda 1 regression suite) ─────────────────────────────────────────────────
+// ── 8. What a hostile or careless model could write ────────────────────────────────────────────────────────────────
 
 function boxesOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean {
   return a.x < b.x + b.w - 0.5 && a.x + a.w > b.x + 0.5 && a.y < b.y + b.h - 0.5 && a.y + a.h > b.y + 0.5

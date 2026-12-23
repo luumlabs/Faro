@@ -8,7 +8,7 @@ import { NEWER_DATA_EXIT } from '../../shared/newer-data.ts'
 
 /*
  * The server's files (src/server-files.ts): its log never grows without bound and survives being emptied by «Borrar
- * todo»; a stale pid is signalled only if it is still a Faro server (docs/jueces/20).
+ * todo»; a stale pid is signalled only if it is still a Faro server.
  */
 
 const dir = mkdtempSync(join(tmpdir(), 'faro-logs-'))
@@ -55,7 +55,7 @@ test('stale pid: signalled only when that pid still runs the Faro server', () =>
   assert.equal(isFaroServer({ pid: 7, entry: '/usr/bin/vim' }, entry, ps({ 7: '/usr/bin/vim notas.txt' })), false, 'a forged pid file cannot name any process')
 })
 
-test('a server that exited because her data belongs to a newer Faro is a failure of its own, not a crash to retry (B057)', () => {
+test('a server that exited because her data belongs to a newer Faro is a failure of its own, not a crash to retry', () => {
   const e = newerDataFailure(NEWER_DATA_EXIT, 'your data is from a newer Faro')
   assert.ok(e instanceof Error)
   assert.equal(e.message, 'your data is from a newer Faro')

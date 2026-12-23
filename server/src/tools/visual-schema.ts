@@ -243,7 +243,7 @@ function longText(v: unknown, max = 2000): string | undefined {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
 }
 
-// ── Numbers as people and models write them (docs/profundidad/05 · V2) ──
+// ── Numbers as people and models write them ──
 //
 // «1.234,5 €», «$1,200.75», «−950 €», «(1.084,20)», «84,35-», «8.432 pasos», «1.2k», «2,5 millones», «12 %». The
 // hard part is a lone separator followed by three digits: «8.432» is eight thousand in Spain and eight point four
@@ -584,8 +584,8 @@ function sharesAsFractions(values: number[]): boolean {
 
 /**
  * Percent takes values already in percent: shares written as fractions (0.62 + 0.38 = 1) would draw as «0,62 %».
- * When they add up to 1 there is no doubt what was meant: they are multiplied by 100 and the model is told
- * (docs/profundidad/05 · V4). Returns the factor applied (1 or 100).
+ * When they add up to 1 there is no doubt what was meant: they are multiplied by 100 and the model is told. Returns
+ * the factor applied (1 or 100).
  */
 function percentAsFraction(c: Checker, values: number[], f: ValueFormat, path: string): number {
   if (f.format !== 'percent' || !sharesAsFractions(values)) return 1
@@ -2149,7 +2149,7 @@ function readDiagram(c: Checker, o: Obj, path: string): DiagramChart {
   return out
 }
 
-// ── A ficha, the weather and a journey: three kinds of information drawn instead of told (23 Nov 2026) ──
+// ── A ficha, the weather and a journey: three kinds of information drawn instead of told ──
 
 /** Whether an error was said since `before` (an issue's index). */
 const erred = (c: Checker, before: number) => c.issues.slice(before).some((i) => i.severity === 'error')

@@ -4,8 +4,8 @@ import net from 'node:net'
 import { once } from 'node:events'
 import { Mail, bridgeFailure, deliveredTo, htmlToText, isoDate, type BridgeConfig } from '../mcp/proton/src/mail.ts'
 
-// Audit 3, B011 / B078 / B113: how the bundled Proton Mail connector reads dates, tells a refused password and reports
-// who a message reached. Nothing here talks to Proton: a fake client, a fake transport and a fake IMAP server on loopback.
+// How the bundled Proton Mail connector reads dates, tells a refused password and reports who a message reached.
+// Nothing here talks to Proton: a fake client, a fake transport and a fake IMAP server on loopback.
 
 const config = (over: Partial<BridgeConfig> = {}): BridgeConfig => ({ host: '127.0.0.1', imapPort: 1, smtpPort: 1, user: 'ana@proton.me', pass: 'bridge-pass', from: 'ana@proton.me', ...over })
 
@@ -23,7 +23,7 @@ function withTransport(sendMail: (message: any) => Promise<object>) {
   return mail
 }
 
-test('B011 · one message with a date nobody can parse does not stop the listing of the others', async () => {
+test('one message with a date nobody can parse does not stop the listing of the others', async () => {
   const garbage = 'Tue, 45 Foo 2026 10:00:00 +0000'
   const messages = [
     { uid: 3, envelope: { date: garbage, from: [{ address: 'spam@x.test' }], subject: 'win' }, internalDate: new Date('2026-05-02T08:00:00Z'), flags: new Set<string>(), size: 10 },
@@ -40,7 +40,7 @@ test('B011 · one message with a date nobody can parse does not stop the listing
   assert.deepEqual(rows.map((r) => r.date), ['2026-05-02T08:00:00.000Z', null, '2026-05-01T10:00:00.000Z'])
 })
 
-test('B011 · isoDate reads dates, ISO text and nothing else', () => {
+test('isoDate reads dates, ISO text and nothing else', () => {
   assert.equal(isoDate(new Date('2026-01-02T03:04:05Z')), '2026-01-02T03:04:05.000Z')
   assert.equal(isoDate('2026-01-02T03:04:05Z'), '2026-01-02T03:04:05.000Z')
   for (const bad of ['Tue, 45 Foo 2026 10:00:00 +0000', '25:00:00', new Date('x'), undefined, null, '']) assert.equal(isoDate(bad), null, String(bad))
@@ -72,7 +72,7 @@ async function refusingImap() {
   return { port: (server.address() as net.AddressInfo).port, close: () => { for (const s of sockets) s.destroy(); server.close() } }
 }
 
-test('B078 · a password Bridge refuses is told as that, with the real library', async () => {
+test('a password Bridge refuses is told as that, with the real library', async () => {
   const bridge = await refusingImap()
   try {
     const mail = new Mail(config({ imapPort: bridge.port }))
@@ -82,7 +82,7 @@ test('B078 · a password Bridge refuses is told as that, with the real library',
   }
 })
 
-test('B078 · the refusal is told the same for IMAP (authenticationFailed) and SMTP (EAUTH); other failures keep their words', async () => {
+test('the refusal is told the same for IMAP (authenticationFailed) and SMTP (EAUTH); other failures keep their words', async () => {
   const refused = /Bridge rechazó la contraseña/
   assert.match(bridgeFailure(Object.assign(new Error('Command failed'), { authenticationFailed: true })).message, refused)
   assert.match(bridgeFailure(Object.assign(new Error('Invalid login: 535 5.7.8 Authentication failed'), { code: 'EAUTH' })).message, refused)
@@ -95,7 +95,7 @@ test('B078 · the refusal is told the same for IMAP (authenticationFailed) and S
   await assert.rejects(withTransport(async () => { throw other }).send({ to: 'x@y.test', body: 'hola' }), /Greeting never received/)
 })
 
-test('B113 · a message one recipient did not take says who it did not reach', async () => {
+test('a message one recipient did not take says who it did not reach', async () => {
   const partial = withTransport(async () => ({ messageId: '<m1@x>', accepted: ['good@x.test'], rejected: ['bad@x.test'] }))
   const sent: any = await partial.send({ to: 'good@x.test, bad@x.test', body: 'hola' })
   assert.deepEqual([sent.sent, sent.to, sent.rejected], [true, 'good@x.test', ['bad@x.test']])
@@ -111,7 +111,7 @@ test('B113 · a message one recipient did not take says who it did not reach', a
   assert.deepEqual(deliveredTo({ accepted: [{ address: 'b@x.test' }], rejected: undefined }), { accepted: ['b@x.test'], rejected: [] })
 })
 
-// Audit 4, C029: the HTML fallback of a mail read is one walk over the text, not patterns that start over at every opening.
+// The HTML fallback of a mail read is one walk over the text, not patterns that start over at every opening.
 
 const mime = (html: string) => Buffer.from(['From: Ana <ana@x.test>', 'To: yo@proton.me', 'Subject: hola', 'Message-ID: <1@x.test>', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', html].join('\r\n'))
 
@@ -124,7 +124,7 @@ test('reading HTML-only mail preserves link destinations and decodes text with t
   assert.doesNotMatch(body, /ignored!/)
 })
 
-test('C029 · a mail whose HTML is a megabyte of openings that never close is read at once, and the connector answers meanwhile', async () => {
+test('a mail whose HTML is a megabyte of openings that never close is read at once, and the connector answers meanwhile', async () => {
   const mail = withClient({ fetchOne: async () => ({ source: mime('<head>'.repeat(300_000)) }) })
   const start = performance.now()
   const read = await mail.read('INBOX', 7)
@@ -135,7 +135,7 @@ test('C029 · a mail whose HTML is a megabyte of openings that never close is re
   assert.ok(ms < 2000, `${Math.round(ms)} ms`)
 })
 
-test('C029 · htmlToText: openings and « < » runs that never close finish at once, and an ordinary mail reads as before', () => {
+test('htmlToText: openings and « < » runs that never close finish at once, and an ordinary mail reads as before', () => {
   const MB = 1_000_000
   const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB)
   for (const [name, html] of Object.entries({ head: fill('<head>'), script: fill('<script>'), style: fill('<style '), lt: fill('<'), 'lt with a far >': `${fill('< ')}>`, tags: fill('<b'), 'nested then one close': `${fill('<head><script>')}</head>` })) {

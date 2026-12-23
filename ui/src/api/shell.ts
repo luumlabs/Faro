@@ -4,6 +4,7 @@ import type { Level } from '../views/Ajustes.tsx'
 import { device, followServerLanguage } from '../i18n/index.ts'
 import { startBack } from './back.ts'
 import { startKeyboard } from './keyboard.ts'
+import { isHere } from './loopback.ts'
 import { openTap } from './notifications.ts'
 import { hapticIfQuiet, mobileLayout, openExternal, platform, warmHaptics } from './platform.ts'
 import { startPresence } from './presence.ts'
@@ -41,19 +42,14 @@ export function startShell() {
       const target = e.target as Element | null
       const el = target?.closest?.('button:not(:disabled), [role="switch"], input[type="checkbox"], summary')
       if (!el) return
-      if (el.matches('.work-line, .sheet-item, [role="switch"], input[type="checkbox"], summary')) hapticIfQuiet('selection')
-      else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .corner, .who, .sheet-ren, .sheet-del')) hapticIfQuiet('soft')
+      if (el.matches('.work-line, .sheet-item, .aj-entry, .aj-go, .aj-word, .aj-model, [role="switch"], input[type="checkbox"], summary')) hapticIfQuiet('selection')
+      else if (el.matches('.bt-more, .answer-act, .idea, .to-end, .btn, .aj-do, .corner, .who, .sheet-ren, .sheet-del')) hapticIfQuiet('soft')
     })
     // The status bar follows the paper: dark text by day, light at night.
     void import('@capacitor/status-bar')
       .then(({ StatusBar, Style }) => {
-        const dark = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => {
-          const theme = root.dataset.theme
-          StatusBar.setStyle({ style: (theme ? theme === 'dark' : dark.matches) ? Style.Dark : Style.Light }).catch(() => undefined)
-        }
+        const apply = () => void StatusBar.setStyle({ style: root.dataset.theme === 'dark' ? Style.Dark : Style.Light }).catch(() => undefined)
         apply()
-        dark.addEventListener('change', apply)
         new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] })
       })
       .catch(() => undefined)
@@ -72,7 +68,7 @@ export function startShell() {
       } catch {
         return
       }
-      if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname)) return
+      if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || isHere(url.href)) return
       e.preventDefault()
       openExternal(url.href)
     })
@@ -81,32 +77,15 @@ export function startShell() {
   for (const type of ['dragover', 'drop'] as const) window.addEventListener(type, (e) => e.preventDefault())
 }
 
-/** Where a destination of the Mac's menu (or a tapped notice) lands: one of the two places, or Ajustes. */
-function placeOf(target: string): Place | 'settings' {
-  if (target === 'faro' || target.startsWith('agent:')) return 'faro'
-  if (target === 'settings' || target.startsWith('settings:')) return 'settings'
-  return 'bitacora'
-}
-
-/** Which page of Ajustes a `settings:…` menu command opens (`settings:actualizaciones` → «Esta Mac»). */
-export function settingsLevelOf(target: string): Level | undefined {
-  if (target === 'settings:actualizaciones' || target === 'settings:mac') return 'mac'
-  if (target === 'settings:modelo') return 'modelo'
-  if (target === 'settings:conexiones') return 'conexiones'
-  if (target === 'settings:iphone') return 'iphone'
-  if (target === 'settings:cofre') return 'cofre'
-  return undefined
-}
-
 /**
  * While the app is on screen: presence, the server's language, the Mac's menu commands and what the Mac's menus
- * show (her agents, how many permissions wait). What the window shows, for the Mac's notices, and the number on the
- * icon are told by api/notifications.ts.
+ * need to know of the page. What the window shows, for the Mac's notices, and the number on the icon are told by
+ * api/notifications.ts.
  */
 export function useShell(place: Place, go: (p: Place) => void, openSettings: (level?: Level) => void) {
   const lang = useStore((s) => s.settings?.lang)
   const locale = useStore((s) => s.settings?.locale)
-  const agents = useStore((s) => s.agents)
+  const loaded = useStore((s) => s.agents.length > 0)
   const attention = useStore((s) => s.approvals.length)
 
   useEffect(() => startPresence(), [])
@@ -120,14 +99,12 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
     return desktop.onCommand((c) => {
       const arg = c.arg as any
       switch (c.command) {
-        case 'go': {
-          const raw = String(arg ?? '')
-          const to = placeOf(raw)
-          if (to === 'settings') openSettings(settingsLevelOf(raw))
-          else go(to)
-          if (typeof arg === 'string' && arg.startsWith('agent:')) requestConversation(arg.slice(6), '')
+        case 'go':
+          // One of the two places, Ajustes, or its page of this Mac (the updates and the permissions).
+          if (arg === 'settings') openSettings()
+          else if (arg === 'settings:mac') openSettings('mac')
+          else go(arg === 'faro' ? 'faro' : 'bitacora')
           break
-        }
         case 'open':
           if (arg?.agentId) requestConversation(arg.agentId, arg.conversationId ?? '', undefined, arg.moment)
           go('faro')
@@ -161,6 +138,6 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
   }, [])
 
   useEffect(() => {
-    window.faroDesktop?.setShellState?.({ agents: agents.map((a) => ({ id: a.id, name: a.name })), inChat: place === 'faro', attention })
-  }, [agents, place, attention])
+    window.faroDesktop?.setShellState?.({ loaded, inChat: place === 'faro', attention })
+  }, [loaded, place, attention])
 }

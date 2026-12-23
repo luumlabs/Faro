@@ -187,9 +187,9 @@ export const namesPicture = (e: any): boolean => NAMES_PICTURE.test(String(e?.me
 const decodedSize = (i: ImagePart) => Math.floor((i.data.length * 3) / 4) - (i.data.endsWith('==') ? 2 : i.data.endsWith('=') ? 1 : 0)
 
 /**
- * The pictures a provider refused a request for (A030): for their size or their format, or for the size of a request
- * that carries pictures. Those it names by their size («6316000 bytes > 5242880 bytes», as sent or once read), else by
- * the size they went over («exceeds 5 MB»); else those in a format not every provider reads; else all the request's
+ * The pictures a provider refused a request for: for their size or their format, or for the size of a request that
+ * carries pictures. Those it names by their size («6316000 bytes > 5242880 bytes», as sent or once read), else by the
+ * size they went over («exceeds 5 MB»); else those in a format not every provider reads; else all the request's
  * pictures, since it did not say which. Undefined when the refusal is not about pictures (a context over its tokens,
  * a key, a model).
  */
@@ -235,7 +235,7 @@ const MONEY_RUN_WINDOW_MS = 10 * 60_000
 const CARRY_MS = 10 * 60_000
 /**
  * A background pass (the vigía, a check) has a dozen steps and an input-token ceiling regardless of its
- * reasoning level (docs/profundidad/02-proactividad.md M3: real passes took 24 steps and ~800 k tokens each).
+ * reasoning level (without them, real passes took 24 steps and ~800 k tokens each).
  */
 const PASS_MAX_STEPS = 12
 const PASS_MAX_INPUT_TOKENS = 200_000
@@ -489,7 +489,7 @@ export interface QueueItem {
   steeringClosed?: boolean
   /** When this item entered the queue (ms), used for burst coalescing. */
   queuedAt?: number
-  /** Coalesced human items grouped into one coherent pass (C3). */
+  /** Coalesced human items grouped into one coherent pass. */
   coalesced?: QueueItem[]
 }
 
@@ -783,9 +783,9 @@ export class Runtime {
   private fell = new Map<string, number>()
   /** The reasoning level each conversation's last turn used: its skill review asks with the same one (cache parity). */
   private reasoningUsed = new Map<string, ReasoningLevel>()
-  /** Approvals that outlived a page change, by conversation: the same step, redone, runs without asking again (H2). */
+  /** Approvals that outlived a page change, by conversation: the same step, redone, runs without asking again. */
   private carried = new Map<string, Carried[]>()
-  /** Sends, deletes and payments done on a page or in an app, by what they pressed: the same again is stopped once (H11). */
+  /** Sends, deletes and payments done on a page or in an app, by what they pressed: the same again is stopped once. */
   private sent = new Map<string, { at: number; title: string; warned?: boolean; uncertain?: boolean; onceOnly?: boolean; shows?: string; since?: boolean }>()
   /** What «Detener» withdrew from a running turn: the line she reads says so (closeCut). */
   private withdrawn = new Map<string, string[]>()
@@ -886,7 +886,7 @@ export class Runtime {
 
   /**
    * Re-applies active redactions and owed forgets onto in-flight `TaskProgress` and DB so later steps
-   * can never resurrect scrubbed secrets or forgotten facts (F2).
+   * can never resurrect scrubbed secrets or forgotten facts.
    */
   syncScrubbedProgress(conversationId: string, dbProgress?: TaskProgress) {
     const ref = this.activeProgressRef.get(conversationId)
@@ -1109,8 +1109,8 @@ export class Runtime {
   }
 
   /**
-   * Her messages that arrived while this turn worked (A1 / C9): read at this step, in the order she wrote them,
-   * instead of waiting for the end. Never ahead of a step she approved: then they wait their own turn, after it.
+   * Her messages that arrived while this turn worked: read at this step, in the order she wrote them, instead of
+   * waiting for the end. Never ahead of a step she approved: then they wait their own turn, after it.
    */
   private takeIn(conversationId: string, depth: number, turnOf: number): { human?: string; corrected?: string; files: boolean } | undefined {
     const active = this.active.get(conversationId)
@@ -1150,7 +1150,7 @@ export class Runtime {
         })
       }
     }
-    // A new message of hers reopens what she refused or what failed earlier (H3), as at the start of a turn.
+    // A new message of hers reopens what she refused or what failed earlier, as at the start of a turn.
     const legacy = hers.filter(q => q.input.delivery !== 'queue')
     if (legacy.length) this.forgive(conversationId)
     return { human: legacy.filter(q => ['mac', 'iphone'].includes(q.input.source)).at(-1)?.input.messageId,
@@ -1241,9 +1241,9 @@ export class Runtime {
     // When restoring a queued item its old target id stays bound to the old execution.
     if (item.input.delivery === 'queue' && !item.input.messageId && !item.input.steerTarget && target)
       item.input = { ...item.input, steerTarget: target.rowId }
-    // Her message is stored on screen at once (A1, A2): when another item is already running/active, or Faro is paused,
-    // it is marked `queued` so she can see «En espera» or withdraw it; when idle it sits directly in place while
-    // coalescing any burst.
+    // Her message is stored on screen at once: when another item is already running/active, or Faro is paused, it is
+    // marked `queued` so she can see «En espera» or withdraw it; when idle it sits directly in place while coalescing
+    // any burst.
     if (item.kind === 'person' && !item.input.messageId && !item.input.coalesced?.length && !item.input.hidden) {
       const save = () => {
         const meta = {
@@ -1379,7 +1379,7 @@ export class Runtime {
       kind: 'resume',
       input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) },
       // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
-      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it (§9.7).
+      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it.
       opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
     }
     this.enqueue(conversationId, item)
@@ -1440,7 +1440,7 @@ export class Runtime {
     const hers = by === 'her'
     const paused = this.isPaused()
     if (!paused) {
-      // What it withdraws is said in the line she reads («Detenido. También retiré: …»), never only to the agent (H14).
+      // What it withdraws is said in the line she reads («Detenido. También retiré: …»), never only to the agent.
       const withdrawn = hers ? [...this.open].filter((s) => s.conversationId === conversationId).map((s) => s.title) : []
       // A step she approved that still waits behind an earlier ask on the same site or app (release()) is withdrawn
       // too: once that ask expires just below, nothing would hold it and it would run after «Detener».
@@ -1533,7 +1533,7 @@ export class Runtime {
     for (const step of this.store.openSteps()) if (step.agentId === agentId && step.stepState !== 'running') this.setStep(step.approvalId, 'dropped')
   }
 
-  /** Her new message: what she refused, or what failed, in this conversation may be tried again (H3). */
+  /** Her new message: what she refused, or what failed, in this conversation may be tried again. */
   private forgive(conversationId: string) {
     for (const key of [...this.failing.keys()]) if (key.startsWith(`${conversationId}|`)) this.failing.delete(key)
   }
@@ -1561,7 +1561,7 @@ export class Runtime {
 
   /**
    * Yields a microtask (and up to `turn.burstMs` if the head of the queue is a fresh chat burst) so rapid-fire
-   * user messages arrive together before starting a model pass (C3). Woken immediately on shutdown, pause, or new arrival.
+   * user messages arrive together before starting a model pass. Woken immediately on shutdown, pause, or new arrival.
    */
   private async waitBurst(active: Active, conversationId: string): Promise<void> {
     await Promise.resolve()
@@ -1649,7 +1649,7 @@ export class Runtime {
         this.activeProgress.set(conversationId, began.shown)
       }
       const startedProgress = this.activeProgress.get(conversationId)
-      // When it began, so every clock on her screen counts from here (A5); kept for an app that comes back later.
+      // When it began, so every clock on her screen counts from here; kept for an app that comes back later.
       active.startedAt = new Date().toISOString()
       bus.publish({ type: 'run.started', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, ...(startedProgress ? { taskProgress: startedProgress } : {}) })
       while (active.queue.length) {
@@ -1699,7 +1699,7 @@ export class Runtime {
             }
             this.store.update(item.rowId, { input: item.input, opts: item.opts })
           }
-          // A new message of hers reopens what she refused or what failed earlier: she may be asking for it again (H3).
+          // A new message of hers reopens what she refused or what failed earlier: she may be asking for it again.
           if (item.kind === 'person') this.forgive(conversationId)
           const text = await this.turn(conversationId, item.input, { ...item.opts, signal: controller.signal }, batch)
           // Stopped just as its turn ended: it is written as what the lines below make of it. Faro quitting or paused
@@ -1739,7 +1739,8 @@ export class Runtime {
         } finally {
           // These messages still get their ordinary turn, but can no longer steer the one that just ended.
           if (!goesOn) for (const q of active.queue) if (item.rowId && q.input.steerTarget === item.rowId && q.input.messageId) this.tooLate(q.input.messageId)
-          // Clear item/current BEFORE returning to waitBurst() or ending drain so queued stop/drops never hit stale state (F1).
+          // Clear item/current BEFORE returning to waitBurst() or ending drain so queued stop/drops never hit stale
+          // state.
           active.current = undefined
           active.currentItem = undefined
           if (!goesOn) this.store.remove(item.rowId)
@@ -1933,7 +1934,7 @@ export class Runtime {
     let untried: { placed: { provider: string; model: string }; first: { e: any; label: string; provider: string; model: string } } | undefined
     /** Her own chat, with her in it: where a line about a stand-in is said. */
     const hers = conversation.kind === 'chat' && opts.depth === 0 && !opts.background && !opts.pass && !privately
-    // Her words are on screen before anything slow (the model's details, her memory, A2): stored first, and completed
+    // Her words are on screen before anything slow (the model's details, her memory): stored first, and completed
     // with their <contexto> and what was recalled before the model reads them.
     const inputs = batch?.length ? batch.map((b) => b.input) : input.coalesced?.length ? input.coalesced : [input]
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
@@ -2073,7 +2074,7 @@ export class Runtime {
       const block = recollectionBlock(toldBefore.filter((t) => !stored.includes(t.mark) && !toldHere(t.mark)))
       if (block) app.conversations.updateMessage(opened.id, { context: `${stored.slice(0, end)}${block}\n${stored.slice(end)}` })
     }
-    // Re-read after forgetAsked / keep / taint updates so existingProgress never carries stale pre-forget data (F2).
+    // Re-read after forgetAsked / keep / taint updates so existingProgress never carries stale pre-forget data.
     conversation = app.conversations.get(conversationId)
     const currentItem = this.active.get(conversationId)?.currentItem
     const tracksProgress = tracksUserProgress(conversation, currentItem?.kind, opts)
@@ -2168,7 +2169,7 @@ export class Runtime {
       routineRef: opts.routineRef,
       pass: !!opts.pass,
       cap: opts.cap,
-      // Work written in an incognito chat keeps nothing either (docs/hermes/04-diseno.md §9.7).
+      // Work written in an incognito chat keeps nothing either.
       incognito: conversation.incognito || !!opts.incognito,
       researchReads: new ResearchReads(),
     }
@@ -2220,7 +2221,7 @@ export class Runtime {
     let maxSteps = opts.pass ? PASS_MAX_STEPS : Math.max(4, Math.min(MAX_STEPS, app.db.setting<number>('turn.maxSteps', MAX_STEPS)))
     let passInput = 0
     // At the ceiling a task goes on by itself in this conversation, in a turn of its own, up to MAX_ROUNDS turns' worth
-    // of steps (H5). A round that ended early to give way (a pause, below) took fewer: they are counted as they were.
+    // of steps. A round that ended early to give way (a pause, below) took fewer: they are counted as they were.
     const round = opts.round ?? 0
     const stepsBefore = opts.steps ?? round * maxSteps
     const goesOn = !opts.pass && stepsBefore + maxSteps < Math.max(1, Math.min(MAX_ROUNDS, app.db.setting<number>('turn.maxRounds', MAX_ROUNDS))) * maxSteps
@@ -2244,7 +2245,7 @@ export class Runtime {
     let windowFull = false
     let continuations = 0
     let respelled = 0
-    // A step asked to end the turn (ToolResult.endTurn, C3): the next reply goes without tools and closes it.
+    // A step asked to end the turn (ToolResult.endTurn): the next reply goes without tools and closes it.
     let ending = opts.endTurn === true
     let rejectedVisualSteps = 0
     let searchPaused = !!opts.searchPaused
@@ -2429,9 +2430,9 @@ export class Runtime {
           if (clock?.says) app.conversations.add(conversationId, { role: 'user', content: clock.says, source: 'continue', hidden: true, meta: { turnOf } })
           if (clock?.over) dayOver = true
         }
-        // What she wrote while it worked is read now, not after the whole task (A1). Not by a turn that is not hers (a
+        // What she wrote while it worked is read now, not after the whole task. Not by a turn that is not hers (a
         // routine's or another background one, or one with a narrowed scope): her words there would be answered with its
-        // background context and its limits, so they wait and are read in a turn of their own right after it (A060).
+        // background context and its limits, so they wait and are read in a turn of their own right after it.
         if ((canTakeIn || routineId) && !ending) {
           const taken = this.takeIn(conversationId, opts.depth, turnOf)
           const human = canTakeIn && !routineId ? taken?.human : undefined
@@ -2632,12 +2633,12 @@ export class Runtime {
         let folds = 0
         // What this request weighs as counted here, to compare with what its model says it read.
         let counted = 0
-        // This request was already tried once without the pictures its provider refused (A030).
+        // This request was already tried once without the pictures its provider refused.
         let picturesOut = false
         let staleFrames = 0
         let label = app.providers.list().find((p) => p.id === agent.provider)?.label ?? agent.provider
         // A reply that breaks mid-stream (a dropped connection, a hung or cut stream) is asked for again: nothing of it
-        // ran, since tool calls only run once a reply is complete (H4). Failures before the stream are retried by the
+        // ran, since tool calls only run once a reply is complete. Failures before the stream are retried by the
         // adapter itself (providers/http.ts).
         for (let attempt = 1; ; attempt++) {
           const generation = new AbortController()
@@ -2757,7 +2758,7 @@ export class Runtime {
             }
             // A picture its provider refused (its size or its format): the same request once more with a note where it
             // was, so one picture never leaves the chat unable to answer. What is stored keeps it, and the next request
-            // carries it again (A030). A refusal of the request's size that names no picture is tried with its big tool
+            // carries it again. A refusal of the request's size that names no picture is tried with its big tool
             // results cut first (below): its pictures go only if that one is refused too.
             const cuttable = !this.oversized.has(conversationId) && cutOnTrial === undefined && (contextTooLong(e) || refusedAsTooBig(e)) && withSmallToolResults(history) !== history
             const pictures = picturesOut || (cuttable && !namesPicture(e)) ? undefined : refusedPictures(e, history)
@@ -3007,7 +3008,7 @@ export class Runtime {
         let visualShown = false
         let suppressedSearches = 0
         panel?.answered()
-        // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
+        // Live steering: a message of hers that is waiting is read at the next step; a call with a side effect
         // does not start before that (execute checks it once it knows what the call does), a read finishes.
         const run = async (call: ToolCall): Promise<ToolResult> => {
           const callCtx: ToolContext = call.name === 'web_search'
@@ -3176,7 +3177,8 @@ export class Runtime {
           progress.updatedAt = new Date().toISOString()
           syncProgress()
         } else if (tracksProgress && existingProgress?.status === 'running') {
-          // A clean pure-text follow-up after an open running progress closes it instead of leaving it stuck `'running'` (F4).
+          // A clean pure-text follow-up after an open running progress closes it instead of leaving it stuck
+          // `'running'`.
           this.emitProgress(conversationId, agent.id, ctx.runId, {
             ...existingProgress,
             done: [...existingProgress.done],
@@ -3278,7 +3280,7 @@ export class Runtime {
       this.activeProgressRef.delete(conversationId)
       signal.removeEventListener('abort', releaseProtection)
       releaseProtection()
-      // A key the turn saw on the page: the screenshots it took leave the history now that it no longer reads them (A206).
+      // A key the turn saw on the page: the screenshots it took leave the history now that it no longer reads them.
       safely(() => app.conversations.sweepKeyCaptures(conversationId))
       if (fromIncognito) {
         try {
@@ -3334,8 +3336,8 @@ export class Runtime {
     // The list is the one the turn started with: a group she switched off in Ajustes since is off from this step on.
     const off = switchedOffNote(app, ctx.agent, tool)
     if (off) return { content: off, outcome: 'blocked', effect: 'none' }
-    // Its own skills (docs/hermes/04-diseno.md §5.1): reading them is never narrowed by a task; changing them follows
-    // whoever asked («nunca más que quien lo pidió»), with a calm answer and no activity row.
+    // Its own skills: reading them is never narrowed by a task; changing them follows whoever asked («nunca más que
+    // quien lo pidió»), with a calm answer and no activity row.
     const quiet = isSkillTool(tool)
     if (quiet && ctx.cap && !ctx.cap.includes('memory') && tool.name === 'skill_manage') {
       return { content: 'En este encargo no puedes cambiar habilidades: quien te lo pidió no tiene memoria. Sigue con la tarea.' }
@@ -3401,7 +3403,7 @@ export class Runtime {
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused
       return shown === refused ? { content: refused } : { content: shown, tainted: true }
     }
-    // She wrote while the turn worked (C9): a step that changes something (tier 1 or more, as its own description says)
+    // She wrote while the turn worked: a step that changes something (tier 1 or more, as its own description says)
     // does not start before the model has read her message. Reading and looking go on.
     const holdForCorrection = () => action.tier >= 1 && !!herMessageWaits?.()
     const deferred = () => ({ content: say('runtime.stepWaitsForMessage'), outcome: 'blocked' as const, effect: 'none' as const, next: 'none' as const })
@@ -3466,7 +3468,7 @@ export class Runtime {
         reason: verdict.reason,
       }
       // An approval she already gave for this very step, which could not run as asked (the page had changed), covers
-      // it once: one yes is one Face ID, however the agent got back to the page (H2).
+      // it once: one yes is one Face ID, however the agent got back to the page.
       const carried = await this.matchingCarried(ctx, action, args)
       if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
       if (holdForCorrection()) return deferred()
@@ -3527,7 +3529,7 @@ export class Runtime {
     stepProgress?: StepProgress,
   ): Promise<ToolResult> {
     const app = this.app
-    // The page as it is before the step: where this send is made from, and what it shows then (H11).
+    // The page as it is before the step: where this send is made from, and what it shows then.
     const from = await pageState(ctx, action)
     // And, while a send of this conversation may still be taken for the next one, whether this step changes a control
     // of the page's form: asked now, before the step moves the page.
@@ -3549,7 +3551,7 @@ export class Runtime {
       return { content: say('runtime.stepWaitsForMessage'), outcome: 'blocked', effect: 'none', next: 'none' }
     }
     // Whether this step changes anything outside Faro: reading, looking, searching, filling without sending and
-    // signing in do not (H12), so a task or a turn cut there is resumed, never «puede que llegara a hacerse».
+    // signing in do not, so a task or a turn cut there is resumed, never «puede que llegara a hacerse».
     const outside = changesOutside(action)
     // The tool runs on its own signal: a timeout really stops it.
     const child = new AbortController()
@@ -3601,9 +3603,9 @@ export class Runtime {
         if (grant?.approvalId || track.personal) track.failed()
       } else this.failing.delete(track.retryKey)
       // A send, delete or payment that went through: the same one again within minutes, with nothing done in
-      // between, is checked first (H11). Writing or changing something meanwhile (a new form, another reply) is
-      // a new situation: what was sent before no longer counts as a repeat.
-      // A blocked/unknown result after dispatch does not prove an external write never happened.
+      // between, is checked first. Writing or changing something meanwhile (a new form, another reply) is a new
+      // situation: what was sent before no longer counts as a repeat. A blocked/unknown result after dispatch does
+      // not prove an external write never happened.
       const uncertain = result.outcome === 'unverified' || (result.outcome === 'blocked' && tool.group === 'browser')
       // Done: the same step at the same address is a repeat. Unknown: from any page, until it is checked.
       const sentKey = ok || uncertain ? repeatKey(ctx.conversationId, action, uncertain ? '' : from.address) : undefined
@@ -3673,7 +3675,7 @@ export class Runtime {
    * Follow-ups of what the person decided. Approved steps on the same site or app keep the order they were asked in
    * (filling a form before submitting it): a later one she approved first waits for the earlier ones there to be
    * decided, and the card says what it waits for. Anything else runs as soon as she approves it: a payment is never
-   * held behind an unrelated email still waiting for her (H7).
+   * held behind an unrelated email still waiting for her.
    */
   private release(conversationId: string) {
     const list = this.asked.get(conversationId) ?? []
@@ -3856,7 +3858,7 @@ export class Runtime {
           continue
         }
         // Money she approved that could not run soon after (it waited behind something else) is not run late: she is
-        // told, and asked again if it still makes sense (H7).
+        // told, and asked again if it still makes sense.
         if (isMoney(step.action) && step.decided?.at && Date.now() - step.decided.at > MONEY_RUN_WINDOW_MS) {
           said.push(`[Tu persona aprobó «${step.title}», pero no pudo hacerse hasta pasados ${Math.round(MONEY_RUN_WINDOW_MS / 60_000)} minutos, así que no lo hice: con dinero, un sí de hace rato no vale. Si sigue haciendo falta, pídeselo de nuevo.]`)
           safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.dineroTarde', { title: step.title, mins: Math.round(MONEY_RUN_WINDOW_MS / 60_000) }), source: 'interrupted' }))
@@ -3910,7 +3912,7 @@ export class Runtime {
    * she approved (the same element, site or app): the agent kept working meanwhile and the page may have moved on.
    * A browser step that does not point at the page's elements (paying: payment_authorize) goes back to the page it
    * was asked on first; one that does, and finds the page changed, keeps her yes for a while, so the agent redoes it
-   * on that page without asking her twice (H2).
+   * on that page without asking her twice.
    */
   private async runApprovedStep(conversationId: string, step: ApprovedStep, signal: AbortSignal, runId: string): Promise<{ text: string; tainted: boolean; carried?: boolean; dropped?: boolean; endTurn?: boolean; question?: ToolQuestion; result?: ToolResult }> {
     const app = this.app
@@ -4216,12 +4218,12 @@ export class Runtime {
   private async askStep(request: AskInput, p: { tool: Tool; args: any; ctx: ToolContext; action: Action; retryKey: string; track: Track }, holdForCorrection?: () => boolean): Promise<ApprovedStep | undefined> {
     const app = this.app
     const conversationId = p.ctx.conversationId
-    // Ordinary screen steps can go back to their previous page (H2). Verification stays in its live document.
+    // Ordinary screen steps can go back to their previous page. Verification stays in its live document.
     const url = !p.action.verificationDocument && describesScreen(p.tool) && !onMac(p.tool) ? await this.where(p.ctx) : undefined
     // «Detener» while the page was being looked at: stop() found no card to withdraw yet, so none is put up now.
     if (p.ctx.signal.aborted) throw p.ctx.signal.reason ?? new Error('Detenido')
     if (holdForCorrection?.() || !app.approvals.mayAsk(p.action)) return undefined
-    // Money too stays on her screen for hours: the step is described again, and the total checked, when it runs (H10).
+    // Money too stays on her screen for hours: the step is described again, and the total checked, when it runs.
     const { approval, decided } = app.approvals.ask({ ...request, timeoutMs: ASK_TIMEOUT_MS })
     const step: ApprovedStep = { approvalId: approval.id, conversationId, key: p.retryKey, title: p.action.title, tool: p.tool, args: p.args, ctx: p.ctx, action: p.action, track: p.track, scope: stepScope(p.action, p.tool), expiresAt: Date.parse(approval.expiresAt), url }
     this.open.add(step)
@@ -4773,11 +4775,11 @@ export class Runtime {
     const whole = !r.acting
     const goesOn = r.kind !== 'scheduled' && (resumed || (whole && falls < FALLS_IN_A_ROW && Date.now() - lastAt < STALE_PERSON_MS))
     const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts))
-    // Nothing of its own outside Faro can be half done (H12): it had only read, looked or filled without sending, or
-    // what it did change was done, each step with its result. So it simply goes on where it was, instead of waiting for
-    // her «sigue»: a job that takes the day is not left standing by a restart. A routine that had changed nothing in its
-    // first round runs again when due instead.
-    // What it or a round before the step ceiling had already done, it is told: never that nothing changed outside Faro.
+    // Nothing of its own outside Faro can be half done: it had only read, looked or filled without sending, or what
+    // it did change was done, each step with its result. So it simply goes on where it was, instead of waiting for
+    // her «sigue»: a job that takes the day is not left standing by a restart. A routine that had changed nothing in
+    // its first round runs again when due instead. What it or a round before the step ceiling had already done, it is
+    // told: never that nothing changed outside Faro.
     const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
     const input: Input = { text: `(Faro ${resumed ? 'estuvo en pausa' : 'se reinició'} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true }
     // What this round did goes on with it as done before: its row starts again with nothing done (queue-store.ts).
@@ -4964,7 +4966,7 @@ export class Runtime {
       safely(() => this.settleApproval(conversationId, s.title, true))
       return this.resume(conversationId, `[Tu persona no aprobó «${s.title}». No lo hagas ni lo vuelvas a pedir salvo que ella te lo pida de nuevo; sigue sin eso, o pregúntale qué prefiere si de verdad hace falta.]`, 'approval', false, !!s.step.incognito, s.step.humanMessageId, undefined, { background: s.step.background, cap: s.step.cap ?? undefined, depth: s.step.depth })
     }
-    // Still waiting for her (it outlived the restart, Approvals): the card stays and her yes still runs it (H6).
+    // Still waiting for her (it outlived the restart, Approvals): the card stays and her yes still runs it.
     if (s.status === 'pending' && s.stepState === 'asked') {
       const step = this.rebuildStep(s, conversationId)
       if (!step) {

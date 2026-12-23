@@ -30,7 +30,7 @@ function fixture(t: any) {
 }
 function gate() { let open!: () => void; const promise = new Promise<void>(r => { open = r }); return { open, promise } }
 
-test('C021: a forget request absorbed by a running turn erases the memory and informs the model', async t => {
+test('a forget request absorbed by a running turn erases the memory and informs the model', async t => {
   const { app, chat } = fixture(t); const held = gate(); t.after(held.open)
   app.memory.remember({ content: 'Toma levotiroxina cada mañana por el hipotiroidismo', sensitive: true })
   respond = async () => { if (requests.length === 1) { await held.promise; return { content: '', toolCalls: [{ id: 'first', name: 'memory_search', arguments: '{"query":"nada"}' }] } } return { content: 'Forgotten' } }
@@ -42,14 +42,14 @@ test('C021: a forget request absorbed by a running turn erases the memory and in
   assert.match(JSON.stringify(requests.at(-1)?.messages), /Faro ya lo hizo en código/)
 })
 
-test('C023: a private continuation in a kept conversation never permits remote recall', async t => {
+test('a private continuation in a kept conversation never permits remote recall', async t => {
   const { app, chat } = fixture(t); const remote: any[] = []
   app.memory.recall = (async (_q: any, _a: any, opts: any) => { remote.push(opts.remote); return [] }) as any
   await app.runtime.turn(chat.id, { text: 'Private receipt', source: 'provider-key', hidden: true }, { depth: 0, incognito: true })
   assert.deepEqual(remote, [false])
 })
 
-for (const status of ['denied', 'expired', 'approved']) test(`C022: ${status} continuation retains its scope and privacy`, async t => {
+for (const status of ['denied', 'expired', 'approved']) test(`${status} continuation retains its scope and privacy`, async t => {
   const { rt, ctx } = fixture(t); const items: any[] = []
   rt.enqueue = (_id: any, item: any) => { items.push(item); return { runId: 'fake', queued: true } }
   const step = { conversationId: ctx.conversationId, approvalId: 'fake', title: 'Synthetic', ctx: { ...ctx, depth: 2, background: true, incognito: true, cap: ['memory'] }, decided: { status }, track: { failed() {} } }
@@ -58,7 +58,7 @@ for (const status of ['denied', 'expired', 'approved']) test(`C022: ${status} co
   assert.equal(items[0].opts.background, true); assert.deepEqual(items[0].opts.cap, ['memory'])
 })
 
-test('C022: stored approval scope retains incognito when rebuilt after restart', async t => {
+test('stored approval scope retains incognito when rebuilt after restart', async t => {
   const { rt, app, ctx } = fixture(t)
   const tool = (await import('../src/tools/core.ts')).coreTools.find(t => t.name === 'memory_remember')!
   const args = { content: 'Synthetic fact' }; const action = await tool.describe(args as any, ctx as any)
@@ -72,7 +72,7 @@ test('C022: stored approval scope retains incognito when rebuilt after restart',
   assert.ok(store.openSteps().every(s => s.step.incognito))
 })
 
-for (const cut of ['closing', 'lock', 'her']) test(`C036: unstarted merged approvals survive ${cut} only when it is not her Stop`, async t => {
+for (const cut of ['closing', 'lock', 'her']) test(`unstarted merged approvals survive ${cut} only when it is not her Stop`, async t => {
   const { rt, ctx, app } = fixture(t); const ac = new AbortController(); const states = new Map<string, string>(); const queued: string[] = []
   const expiresAt = Date.now() + 60_000
   const origGet = app.approvals.get.bind(app.approvals)
@@ -88,13 +88,13 @@ for (const cut of ['closing', 'lock', 'her']) test(`C036: unstarted merged appro
   rt.closing = false
 })
 
-test('C037: late routine orders include their scheduled time and lateness', () => {
+test('late routine orders include their scheduled time and lateness', () => {
   const at = new Date(Date.now() - 12 * 3_600_000).toISOString()
   const text = taskOrder({ title: 'Dentist', instructions: 'Remind me', nextRunAt: at }, false)
   assert.ok(text.includes(at)); assert.match(text, /720 minutos tarde/)
 })
 
-for (const cut of ['stop', 'pause', 'quit']) test(`C041: ${cut} ends the turn while shared compaction remains pending`, async t => {
+for (const cut of ['stop', 'pause', 'quit']) test(`${cut} ends the turn while shared compaction remains pending`, async t => {
   const { app, chat } = fixture(t); const held = gate(); t.after(held.open); let compacting = false
   app.db.setSetting('context.budgetTokens', 1)
   app.reflection.compact = (async () => { compacting = true; await held.promise }) as any
@@ -106,7 +106,7 @@ for (const cut of ['stop', 'pause', 'quit']) test(`C041: ${cut} ends the turn wh
   held.open()
 })
 
-for (const cut of [false, true]) test(`C085: routine failure after an effect reports uncertainty without changing watch handling, cut=${cut}`, async t => {
+for (const cut of [false, true]) test(`routine failure after an effect reports uncertainty without changing watch handling, cut=${cut}`, async t => {
   const { app, agent, rt } = fixture(t)
   const task = app.tasks.create({ agentId: agent.id, title: 'Synthetic send', instructions: 'Fake', schedule: { type: 'once', at: new Date().toISOString() } })
   rt.enqueue = (_id: string, item: any) => { item.fail(new Error(cut ? 'Detenido por tu persona' : 'Synthetic provider failed'), cut, true, item.opts); return {} }
@@ -119,7 +119,7 @@ for (const cut of [false, true]) test(`C085: routine failure after an effect rep
   assert.ok(app.db.get("SELECT 1 FROM activity WHERE kind = 'uncertain'"))
 })
 
-for (const group of ['mac', 'mail', 'payments', 'mcp', 'browser']) test(`B005: timed-out ${group} call is stopped once and then identical retry passes`, async t => {
+for (const group of ['mac', 'mail', 'payments', 'mcp', 'browser']) test(`timed-out ${group} call is stopped once and then identical retry passes`, async t => {
   const { app, rt, ctx } = fixture(t); app.db.setSetting('tools.timeoutMs', 5); let calls = 0
   const tool: any = { name: `synthetic_${group}`, group, run: async (_args: any, c: any) => { calls++; return new Promise((_resolve, reject) => c.signal.addEventListener('abort', () => reject(c.signal.reason), { once: true })) } }
   const action: any = { tool: tool.name, category: group === 'payments' ? 'payments' : group === 'mcp' ? 'mcp' : 'messages', tier: 2, title: 'Synthetic send' }
@@ -145,7 +145,7 @@ test('a fresh base distinguishes missing setup from a provider rejecting a suppl
   }
 })
 
-test('C145: provider failures and empty refusals follow the selected language at call time', () => {
+test('provider failures and empty refusals follow the selected language at call time', () => {
   setLanguage('en')
   try {
     for (const error of [{ status: 402 }, { status: 401 }, { status: 429 }, { status: 404 }, { code: 'stream_busy' }, { code: 'stream_idle' }, new Error('terminated'), new Error('fetch failed'), { status: 500 }, new Error('synthetic')]) {

@@ -1,14 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Words } from '../ajustes/parts.tsx'
 import { FaroWriting, platform, mobileOS } from '../api/platform.ts'
+import { ControlArt } from '../art/ControlArt.tsx'
 import { t } from '../i18n/index.ts'
+import { Icon } from '../ui/Icon.tsx'
 import { chatRequest, checklist, findPassages, listItems, localAgenda, localThread, type LocalThread, type LocalTurn } from './writing-pad.ts'
+import '../styles/ajustes.css'
 import '../styles/writing.css'
 
 type Page = 'notes' | 'chat' | 'agenda'
 function title(thread: LocalThread) {
   const line = thread.turns[0]?.question || listItems(thread.draft)[0]?.text
   return line ? Array.from(line).slice(0, 38).join('') : t('bienvenida.padSinTitulo') + ' ' + thread.id
+}
+
+/** Things to do, each with the ring of the Bitácora before it. */
+function Items({ items }: { items: { key: string; text: string; checked: boolean; toggle: () => void }[] }) {
+  return <div className="writing-items">{items.map(item => <label key={item.key}>
+    <input type="checkbox" checked={item.checked} onChange={item.toggle} />
+    <ControlArt name={item.checked ? 'picked' : 'ring'} />
+    <span>{item.text}</span>
+  </label>)}</div>
 }
 
 /** Kept entirely in memory, with no base requests, sync, or account lookup. */
@@ -97,52 +110,49 @@ function Pad({ close }: { close: () => void }) {
     }
   }
   const show = (next: Page) => { setError(undefined); setPage(next) }
-  return createPortal(<dialog ref={dialog} className="writing-pad" aria-labelledby="pad-title"
+  return createPortal(<dialog ref={dialog} className="over-page writing-pad" aria-labelledby="pad-title"
     onCancel={event => { event.preventDefault(); if (confirm) setConfirm(false); else exit() }}>
     <header><h1 id="pad-title">{t('bienvenida.cuaderno')}</h1>
-      <button className="btn" type="button" onClick={exit}>{t('bienvenida.cerrarPad')}</button>
+      {!confirm && <button className="link" type="button" onClick={exit}>{t('bienvenida.cerrarPad')}</button>}
     </header>
-    {confirm ? <div role="alert">
+    {confirm ? <section role="alert">
       <p>{t('bienvenida.descartarPad')}</p>
       <div className="writing-row"><button className="btn primary" onClick={() => setConfirm(false)}>{t('bienvenida.volverPad')}</button>
         <button className="btn" onClick={close}>{t('bienvenida.borrarPad')}</button></div>
-    </div> : <>
+    </section> : <section>
       <p>{t('bienvenida.padPrivado')}</p>
       <div className="pad-sessions">
-        <select aria-label={t('bienvenida.padSesiones')} value={selected} disabled={busy}
-          onChange={e => change(Number(e.target.value))}>
-          {threads.map(s => <option key={s.id} value={s.id}>{s.id} · {title(s)}</option>)}
-        </select>
+        <span className="pad-choose">
+          <select aria-label={t('bienvenida.padSesiones')} value={selected} disabled={busy}
+            onChange={e => change(Number(e.target.value))}>
+            {threads.map(s => <option key={s.id} value={s.id}>{title(s)}</option>)}
+          </select>
+          <Icon name="down" size={14} />
+        </span>
         <button className="btn" disabled={busy} onClick={() => {
           const s = localThread(threads.length + 1)
           setThreads([...threads, s])
           change(s.id)
-        }}>+ {t('bienvenida.padNueva')}</button>
+        }}>{t('bienvenida.padNueva')}</button>
       </div>
       <div className="pad-tabs">
-        {(['notes', 'chat', 'agenda'] as const).map(tab =>
-          <button key={tab} type="button" disabled={busy} aria-pressed={page === tab} onClick={() => show(tab)}>
-            {t(tab === 'notes' ? 'bienvenida.padNotas' : tab === 'chat' ? 'bienvenida.padChat' : 'bienvenida.padAgenda')}
-          </button>)}
+        <Words label={t('bienvenida.cuaderno')} value={page} onChange={show} options={[
+          { value: 'notes', label: t('bienvenida.padNotas') },
+          { value: 'chat', label: t('bienvenida.padChat') },
+          { value: 'agenda', label: t('bienvenida.padAgenda') },
+        ]} />
       </div>
       {page === 'agenda' ? <>
         {!agenda.length ? <p>{t('bienvenida.padVacia')}</p> : <>
-          <p>{t('bienvenida.padPendientes')} · {agenda.filter(x => x.checked).length}/{agenda.length}</p>
-          <div className="writing-items">{agenda.map(item => <label key={item.id + '-' + item.index}>
-            <input type="checkbox" checked={item.checked} onChange={() => {
-              const source = threads.find(s => s.id === item.id)!
-              patch({ draft: checklist(source.draft, item.index) }, source.id)
-            }} />
-            <span>{item.text}</span><small>#{item.id}</small>
-          </label>)}</div>
+          <p>{t('bienvenida.padHechas', { done: agenda.filter(x => x.checked).length, total: agenda.length })}</p>
+          <Items items={agenda.map(item => ({ ...item, key: item.id + '-' + item.index, toggle: () => {
+            const source = threads.find(s => s.id === item.id)!
+            patch({ draft: checklist(source.draft, item.index) }, source.id)
+          } }))} />
         </>}
       </> : page === 'notes' ? <>
-        {list ? <div className="writing-items">
-          {listItems(draft).map((item, index) => <label key={index}>
-            <input type="checkbox" checked={item.checked} onChange={() => patch({ draft: checklist(draft, index) })} />
-            <span>{item.text}</span>
-          </label>)}
-        </div> : <textarea aria-label={t('bienvenida.padNotas')} placeholder={t('bienvenida.textoPad')} autoComplete="off"
+        {list ? <Items items={listItems(draft).map((item, index) => ({ ...item, key: String(index),
+          toggle: () => patch({ draft: checklist(draft, index) }) }))} /> : <textarea aria-label={t('bienvenida.padNotas')} placeholder={t('bienvenida.textoPad')} autoComplete="off"
           value={draft} onChange={e => patch({ draft: e.target.value })} rows={6} disabled={busy} maxLength={16000} />}
         <div className="writing-row">
           <button className="btn" type="button" disabled={busy || !listItems(draft).length}
@@ -190,13 +200,18 @@ function Pad({ close }: { close: () => void }) {
           <div role="status">{busy ? t('bienvenida.escribiendoPad') : error ? t('bienvenida.errorPad') : ''}</div>
         </form>
       </>}
-    </>}
+    </section>}
   </dialog>, document.body)
 }
 
+/** Only in the App Store's editions, which have to be of use before there is a base: each one says that it is one. */
 export function Writing() {
+  const [store, setStore] = useState(!!window.faroDesktop?.writing)
   const [open, setOpen] = useState(false)
-  if (!(platform === 'mobile' && mobileOS() === 'ios') && !window.faroDesktop?.writing) return null
+  useEffect(() => {
+    if (platform === 'mobile' && mobileOS() === 'ios') void FaroWriting.status().then((s) => setStore(s.store), () => undefined)
+  }, [])
+  if (!store) return null
   return <>
     <button className="link writing-entry" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {t('bienvenida.abrirPad')}

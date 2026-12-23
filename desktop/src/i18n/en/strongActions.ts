@@ -2,7 +2,6 @@ export default {
   borrarTodo: 'erase everything Faro keeps about you: memory, conversations, tasks and rules',
   decisionInvalida: 'Invalid decision',
   yaNoEstaPendiente: 'That approval is no longer pending',
-  paraTodosTusAgentes: ', for all your agents',
   hasta: 'until {v}',
   siempre: 'always',
   aprobarYPermitir: 'approve “{title}” and allow {span}: {always}',
@@ -15,5 +14,5 @@ export default {
   permitir: 'allow',
   estaRegla: 'this rule',
   estasReglas: 'these {n} rules',
-  quitarReglas: 'remove {v}, so your agents can do more without asking you: {what}',
+  quitarReglas: 'remove {v}, so Faro can do more without asking you: {what}',
 }

@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Third audit, front «tablas-y-hoy»: the reads Hoy and the deletion of an incognito chat make go through indexes
- * (B112, B122), finished one-off tasks stay out of Hoy and a task is found by id (B066), and a watch or an interval is
- * not an appointment in her day (B088).
+ * The reads Hoy and the deletion of an incognito chat make go through indexes, finished one-off tasks stay out of Hoy
+ * and a task is found by id, and a watch or an interval is not an appointment in her day.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -31,7 +30,7 @@ function setup(t: any) {
 
 const plan = (app: any, sql: string, ...args: unknown[]) => app.db.all(`EXPLAIN QUERY PLAN ${sql}`, ...args).map((r: any) => String(r.detail)).join(' | ')
 
-test('B112/B122 · the newest notices, one chat\'s notices and its activity are read through an index, not by scanning the table', (t) => {
+test('the newest notices, one chat\'s notices and its activity are read through an index, not by scanning the table', (t) => {
   const { app } = setup(t)
   assert.match(plan(app, 'SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?', 60), /USING (COVERING )?INDEX notifications_created/)
   assert.doesNotMatch(plan(app, 'SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?', 60), /TEMP B-TREE/)
@@ -41,14 +40,14 @@ test('B112/B122 · the newest notices, one chat\'s notices and its activity are 
   assert.match(plan(app, 'SELECT * FROM tasks WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?', 'x'), /INDEX tasks_due/)
 })
 
-test('B112 · ending an incognito chat still removes exactly its own activity through the index', (t) => {
+test('ending an incognito chat still removes exactly its own activity through the index', (t) => {
   const { app, agent } = setup(t)
   app.db.run("INSERT INTO activity (id, agent_id, kind, title, detail, created_at) VALUES ('a1', ?, 'action', 'x', ?, 'now'), ('a2', ?, 'action', 'y', ?, 'now'), ('a3', ?, 'action', 'z', 'not json', 'now')", agent.id, JSON.stringify({ conversationId: 'one' }), agent.id, JSON.stringify({ conversationId: 'two' }), agent.id)
   app.db.run("DELETE FROM activity WHERE json_valid(detail) AND json_extract(detail, '$.conversationId') = ?", 'one')
   assert.deepEqual(app.db.all('SELECT id FROM activity ORDER BY id').map((r: any) => r.id), ['a2', 'a3'])
 })
 
-test('B066 · a finished one-off is not in Hoy; find() reads one task by id and returns none for a missing one', async (t) => {
+test('a finished one-off is not in Hoy; find() reads one task by id and returns none for a missing one', async (t) => {
   const { app, agent } = setup(t)
   const soon = new Date(Date.now() + 3_600_000).toISOString()
   const done = app.tasks.create({ agentId: agent.id, title: 'Llamar al banco', instructions: 'x', schedule: { type: 'once', at: soon } })
@@ -62,7 +61,7 @@ test('B066 · a finished one-off is not in Hoy; find() reads one task by id and 
   assert.ok(!JSON.stringify(today).includes('Llamar al banco'))
 })
 
-test('B088 · a watch and an interval are not appointments in Hoy; a reminder is, whatever its words', async (t) => {
+test('a watch and an interval are not appointments in Hoy; a reminder is, whatever its words', async (t) => {
   const { app, agent } = setup(t)
   const soon = new Date(Date.now() + 60_000)
   app.tasks.create({ agentId: agent.id, title: 'Correo de Juan', instructions: 'x', schedule: { type: 'watch', minutes: 10, command: 'echo hi' } as any, watch: { lines: [], failures: 0 } as any })

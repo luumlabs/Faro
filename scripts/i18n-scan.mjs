@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/i18n-scan.mjs: texts she would read that are not going through t()/tr()/say() (docs/auditoria-ui/06-idiomas.md §8).
+// scripts/i18n-scan.mjs: texts she would read that are not going through t()/tr()/say().
 //   node scripts/i18n-scan.mjs                     → a summary; exits with 1 if a file has more than scripts/i18n-baseline.json
 //   node scripts/i18n-scan.mjs --list <file>       → each fixed text of that file, with its line
 //   node scripts/i18n-scan.mjs --all               → every fixed text, file by file

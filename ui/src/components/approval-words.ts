@@ -80,24 +80,16 @@ const FIELD: Record<string, Key> = {
   'Tope por compra': 'approvalCard.campoTopePorCompra',
   Total: 'approvalCard.campoTotal',
   'Tu orden': 'approvalCard.campoTuOrden',
-  'Vale para': 'approvalCard.campoValePara',
   Valor: 'approvalCard.campoValor',
   Ventas: 'approvalCard.campoVentas',
 }
 
-/** Rows whose name depends on the request: «Para» is who a message goes to, and what a new agent is for. */
-const FIELD_OF: Record<string, Record<string, Key>> = {
-  agent_create: { Para: 'approvalCard.campoParaQueEs' },
-}
-
-/** The catalog key of a row's name (for the request's tool), or undefined when the row has none. */
-export function fieldKey(key: string, tool?: string): Key | undefined {
-  return (tool ? FIELD_OF[tool]?.[key] : undefined) ?? FIELD[key]
-}
+/** The catalog key of a row's name, or undefined when the row has none. */
+export const fieldKey = (key: string): Key | undefined => FIELD[key]
 
 /** A row's name in her language; an unknown key is shown as plain words, never dropped. */
-export function fieldLabel(key: string, tool?: string): string {
-  const known = fieldKey(key, tool)
+export function fieldLabel(key: string): string {
+  const known = fieldKey(key)
   if (known) return t(known)
   const words = key
     .replace(/([a-z])([A-Z])/g, '$1 $2')

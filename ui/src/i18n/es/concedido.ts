@@ -1,4 +1,4 @@
-// Lo que ella concedió y puede quitar (Ajustes › Cómo lo quieres) y cómo está la Mac (Ajustes › Estado).
+// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › Status).
 export default {
   siguienteRevision: 'Próxima revisión prevista {cuando}',
   ultimaRevision: 'Última revisión {cuando}',
@@ -32,6 +32,22 @@ export default {
   yDespues: 'Y después, {cada}.',
   enCuantoPueda: 'en cuanto pueda',
 
+  // Lo que se cambió hablando
+  soloSiMeLoPides: 'Solo trabajo cuando me lo pides.',
+  tePropongo: 'Antes de hacer algo por mi cuenta te lo propongo.',
+  noReviso: 'No reviso tu correo ni tu agenda por mi cuenta.',
+  revisoCada: 'Reviso tu correo y tu agenda {cada}.',
+  sinAvisos: 'No te aviso por mi cuenta: lo dejo en la Bitácora.',
+  avisosAlDia: { one: 'Te aviso por mi cuenta una vez al día como mucho.', other: 'Te aviso por mi cuenta {n} veces al día como mucho.' },
+  descanso: 'De {desde} a {hasta} no te aviso por mi cuenta.',
+  gastoAlDia: 'Lo que hago por mi cuenta cuesta {cuanto} al día como mucho.',
+  gastoSinTope: 'Lo que hago por mi cuenta no tiene tope de gasto.',
+  vozDe: 'Te hablo con la voz de {motor}.',
+  vozElegida: 'Te hablo con «{voz}», una voz de {motor}.',
+  laMac: 'la Mac',
+  tuServidor: 'tu servidor',
+  otroModeloAlRecordar: 'Para recordar uso otro modelo.',
+
   // De qué clase es una preferencia, cuando importa
   prefEnsenar: 'Te lo enseño antes de hacerlo.',
   prefSinPreguntar: 'No te pregunto.',
@@ -45,7 +61,6 @@ export default {
   hoyCostoDe: '{escribi}. Costó {cuanto} de {tope} al día.',
 
   noPudeLeer: 'No pude leer todo lo que me has concedido.',
-  reintentar: 'Reintentar',
 
   // La Mac (Ajustes › Estado)
   faltaApps: 'No puedo leer tus apps ni pulsar en ellas.',
@@ -60,18 +75,23 @@ export default {
   bloqueadaNo: 'Al bloquear la pantalla dejo tus apps. El navegador y tus conexiones siguen.',
   bloqueadaSi: 'Con la pantalla bloqueada sigo en tus apps, con las pantallas cubiertas. Si tocas la Mac, paro y la vuelvo a bloquear.',
   bloqueadaSinProteccion: 'Con la pantalla bloqueada sigo con el navegador y tus conexiones. Para usar tus apps falta la protección.',
-  proteccionInstalar: 'Falta instalar la protección para la pantalla bloqueada. macOS te pedirá la contraseña de administrador.',
+  proteccion: 'Protección para la pantalla bloqueada',
+  proteccionInstalar: 'Falta instalarla. macOS te pedirá la contraseña de administrador.',
   instalar: 'Instalar',
-  proteccionPermisos: 'A la protección le falta permiso en macOS.',
-  proteccionProbar: 'Falta probar la protección: bloquearé la Mac y cubriré las pantallas. No toques el teclado ni el ratón hasta que vuelva la pantalla de bloqueo.',
+  proteccionPermisos: 'Le falta permiso en macOS.',
+  proteccionProbar: 'Falta probarla: bloquearé la Mac y cubriré las pantallas. No toques el teclado ni el ratón hasta que vuelva la pantalla de bloqueo.',
   probar: 'Probar',
   proteccionConfirmar: 'Si todas las pantallas quedaron cubiertas, confírmalo. macOS te pedirá la contraseña de administrador.',
   confirmar: 'Confirmar',
-  proteccionLista: 'La protección para la pantalla bloqueada está instalada.',
+  proteccionLista: 'Está instalada y funciona.',
   proteccionCaduco: 'La prueba esperó tres minutos y se cerró sola. Pruébala otra vez cuando puedas mirarla.',
-  proteccionSinSaber: 'La protección está instalada, pero ahora no sé si funciona.',
-  proteccionNoResponde: 'La protección para la pantalla bloqueada no responde, y mientras siga así no puedo usar tus apps, ni con la Mac desbloqueada. Quítala y vuelve a instalarla.',
-  pantallaEncendida: 'Dejar la pantalla siempre encendida',
+  proteccionSinSaber: 'Está instalada, pero ahora no sé si funciona.',
+  proteccionNoResponde: 'No responde, y mientras siga así no puedo usar tus apps, ni con la Mac desbloqueada. Quítala y vuelve a instalarla.',
+  despierta: 'Dejar tu Mac despierta',
+  siempre: 'Siempre',
+  siempreConPantalla: 'Siempre, con la pantalla encendida',
+  trabajandoQue: 'Cuando termino, se duerme como de costumbre.',
+  siempreQue: 'Hago tus encargos aunque no estés. La pantalla se apaga y se bloquea sola.',
   pantallaEncendidaQue: 'Una pantalla que no se apaga no se bloquea sola: quien pase puede leerla.',
 
   // La Mac, vista desde el iPhone

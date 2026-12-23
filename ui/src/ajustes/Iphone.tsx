@@ -1,14 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { useReturn } from '../api/front.ts'
 import { forgetPairing, mobileOS, openExternal, platform, savedPairing } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { checkLockScreenNow, lockScreenHealth } from '../api/notices/iphone.ts'
 import { t } from '../i18n/index.ts'
 import { encodePairingCode, macPairingPayload, pairingHost, pairingMode } from '../pairing/code.ts'
 import { qrPath } from '../pairing/qr.ts'
-import { useAct, useLoad } from './acts.ts'
-import { SureWords, useSure } from './extra.tsx'
+import { useLoad } from './acts.ts'
+import { useAct } from './doing.ts'
 import { baseLoginUrl, deviceNoticeNote, deviceSeen, expiryWords, noticeHealthLine, offerApplePushKey, pushKeyLine, tailnetHasSession, tailnetWords, type Device, type NoticeHealth, type PushDevice, type PushKey, type Tailnet } from './logic.ts'
-import { Fail, Faint, Go, Line, Remove, Word } from './parts.tsx'
+import { Fail, Faint, Go, Line, Remove, Retry, SureWords, useSure, Word } from './parts.tsx'
+import { Field, PrivateForm, UNKEPT } from './PrivateForm.tsx'
 
 /*
  * Tu iPhone o iPad, desde la Mac: qué aparatos están unidos, cómo está la red privada por la que llegan (y cómo
@@ -51,9 +53,6 @@ export function Devices({ onPair }: { onPair: () => void }) {
   const host = useStore((s) => s.host)
   const words = tailnetWords(net, host)
   const signIn = networkLogin(net)
-  const { busy, failed: removeFailed, run } = useAct()
-  const login = useAct()
-  const logout = useAct()
   /** Cerrar la sesión de la red privada deja al iPhone sin camino hasta la Mac: se pregunta, diciéndolo. */
   const closing = useSure()
   const bridge = window.faroDesktop
@@ -64,18 +63,17 @@ export function Devices({ onPair }: { onPair: () => void }) {
     <>
       {devices.map((d) => (
         <Line key={d.id} label={d.name} detail={[deviceSeen(d), deviceNoticeNote(pushed.data?.devices?.find((p) => p.id === d.id))].filter(Boolean).join(' · ')}>
-          <Remove busy={busy} onRemove={() => void run(() => api().del(`/api/devices/${d.id}`)).then(reload)} />
+          <Remove onRemove={() => api().del(`/api/devices/${d.id}`).finally(reload)} />
         </Line>
       ))}
-      <Fail>{failed || removeFailed}</Fail>
+      {!data && failed ? <Retry onRetry={reload}>{failed}</Retry> : null}
       <Line label={<span className="aj-quiet">{words.line}</span>} detail={closing.asking ? t('ajustes.redCerrarQue') : undefined}>
         {words.login && signIn ? (
-          <Word onClick={() => void login.run(signIn)}>{t('ajustes.iniciarSesion')}</Word>
+          <Word onClick={signIn}>{t('ajustes.iniciarSesion')}</Word>
         ) : tailnetHasSession(net) && bridge?.tailnetLogout ? (
-          <SureWords sure={closing} label={t('ajustes.redCerrar')} yes={t('ajustes.siCerrar')} busy={logout.busy} onYes={() => void logout.run(() => bridge.tailnetLogout!())} />
+          <SureWords sure={closing} label={t('ajustes.redCerrar')} yes={t('ajustes.siCerrar')} onYes={() => bridge.tailnetLogout!()} />
         ) : null}
       </Line>
-      <Fail>{login.failed || logout.failed}</Fail>
       <Go label={t('ajustes.conectarIphone')} onClick={onPair} />
       {pushed.data && offerApplePushKey(devices, pushed.data.apns) && <PushKeyLine apns={pushed.data.apns} reload={pushed.reload} />}
     </>
@@ -84,58 +82,35 @@ export function Devices({ onPair }: { onPair: () => void }) {
 
 /**
  * Avisos con el iPhone cerrado: la llave de avisos de su cuenta de desarrollador de Apple (un archivo .p8, con su
- * Team ID y su Key ID). Solo en la Mac, y solo cuando ya hay un iPhone unido. La llave es un secreto: sus campos no
- * pasan por el estado de React, van una sola vez a su ruta y se vacían al terminar el envío, salga bien o no.
+ * Team ID y su Key ID). Solo en la Mac, y solo cuando ya hay un iPhone unido. La llave es un secreto: va en el
+ * formulario privado (PrivateForm.tsx).
  */
-function PushKeyLine({ apns, reload }: { apns?: PushKey; reload: () => void }) {
+function PushKeyLine({ apns, reload }: { apns?: PushKey; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
-  const save = useAct()
-  const remove = useAct()
   const line = pushKeyLine(apns)
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const f = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, typeof v === 'string' ? v : '']))
-    void save.run(() => api().put('/api/push/apns', { teamId: (f.teamId ?? '').trim(), keyId: (f.keyId ?? '').trim(), p8: f.p8 ?? '' })).then((ok) => {
-      for (const el of Array.from(form.elements)) if (el instanceof HTMLTextAreaElement) el.value = ''
-      if (!ok) return
-      setOpen(false)
-      reload()
-    })
-  }
   return (
     <>
       <Line label={t('ajustes.pushTitulo')} detail={line.words}>
         {!open && <Word onClick={() => setOpen(true)}>{t(line.act === 'add' ? 'ajustes.pushPoner' : 'ajustes.pushCambiar')}</Word>}
-        {line.removable && !open && <Remove busy={remove.busy} onRemove={() => void remove.run(() => api().del('/api/push/apns')).then(reload)} />}
+        {line.removable && !open && <Remove onRemove={() => api().del('/api/push/apns').finally(reload)} />}
       </Line>
-      <Fail>{remove.failed}</Fail>
       {open && (
-        <form className="aj-form" autoComplete="off" noValidate onSubmit={submit}>
-          <fieldset disabled={save.busy}>
-            <label className="aj-field">
-              <span>{t('ajustes.pushEquipo')}</span>
-              <input name="teamId" type="text" maxLength={10} defaultValue={apns?.teamId ?? ''} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-            <label className="aj-field">
-              <span>{t('ajustes.pushClave')}</span>
-              <input name="keyId" type="text" maxLength={10} defaultValue={apns?.keyId ?? ''} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-            <label className="aj-field wide">
-              <span>{t('ajustes.pushArchivo')}</span>
-              <textarea name="p8" rows={4} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" />
-            </label>
-          </fieldset>
-          <div className="aj-form-do">
-            <button type="submit" className="btn primary" disabled={save.busy}>
-              {save.busy ? t('ajustes.guardando') : t('ajustes.pushGuardar')}
-            </button>
-            <button type="button" className="btn quiet" onClick={() => setOpen(false)}>
-              {t('ajustes.cancelar')}
-            </button>
-          </div>
-          <Fail>{save.failed}</Fail>
-        </form>
+        <PrivateForm
+          action={t('ajustes.pushGuardar')}
+          send={(f) => api().put('/api/push/apns', { teamId: (f.teamId ?? '').trim(), keyId: (f.keyId ?? '').trim(), p8: f.p8 ?? '' })}
+          onDone={() => {
+            setOpen(false)
+            void reload()
+          }}
+          onCancel={() => setOpen(false)}
+        >
+          <Field name="teamId" label={t('ajustes.pushEquipo')} value={apns?.teamId ?? ''} maxLength={10} autoCapitalize="characters" half />
+          <Field name="keyId" label={t('ajustes.pushClave')} value={apns?.keyId ?? ''} maxLength={10} autoCapitalize="characters" half />
+          <label className="aj-field wide">
+            <span>{t('ajustes.pushArchivo')}</span>
+            <textarea name="p8" rows={4} data-secret="" {...UNKEPT} />
+          </label>
+        </PrivateForm>
       )}
     </>
   )
@@ -193,7 +168,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
   const make = () =>
     run(async () => {
       const r = await api().post<{ secret: string; receipt: string; expiresAt: string }>('/api/pair/start', { mode })
-      const payload = macPairingPayload(net, window.faroDesktop?.serverUrl ?? api().conn.baseUrl, r.secret)
+      const payload = macPairingPayload(net, api().conn.baseUrl, r.secret)
       if (!payload) throw new Error(t(server ? 'ajustes.noSeLaDireccionDeEsteEquipo' : 'ajustes.sinDireccion'))
       const text = encodePairingCode(payload)
       // El dibujante de QR solo se carga cuando hace falta un código.
@@ -290,7 +265,6 @@ const FORGET_MS = 5000
 /** En el iPhone: con qué Mac está unido, y cómo dejar de estarlo. */
 export function ThisConnection() {
   const pairing = savedPairing()
-  const { busy, failed, run } = useAct()
   // The Mac did not hear it: this device is unpaired here anyway, and she reads once that the Mac still lists it.
   const [unheard, setUnheard] = useState(false)
   const mac = pairing?.mode === 'tailscale' ? pairing.host.split('.')[0] : pairing?.url
@@ -305,27 +279,23 @@ export function ThisConnection() {
           <Word onClick={() => location.reload()}>{t('bienvenida.seguir')}</Word>
         </Line>
       ) : (
-        <Line label={<span className="aj-quiet">{t('ajustes.desconectarQue')}</span>}>
+        <Line label={t('ajustes.desconectar')} detail={t('ajustes.desconectarQue')}>
           <Remove
-            label={t('ajustes.desconectar')}
+            label={t('ajustes.desconectarlo')}
             yes={t('ajustes.siDesconectar')}
-            busy={busy}
-            onRemove={() =>
-              void run(async () => {
-                // Asked of the Mac briefly, never waited on: one that is gone, off or renamed in the tailnet never
-                // answers, and this device stayed paired to it for good (the pairing screen only comes with none
-                // saved). Once its Keychain copy is gone the token is of no use to anyone.
-                const forgot = Promise.resolve().then(() => api().post('/api/devices/me/forget')).then(() => true, () => false)
-                const heard = await Promise.race([forgot, new Promise<boolean>((r) => setTimeout(() => r(false), FORGET_MS))])
-                await forgetPairing()
-                if (heard) location.reload()
-                else setUnheard(true)
-              })
-            }
+            onRemove={async () => {
+              // Asked of the Mac briefly, never waited on: one that is gone, off or renamed in the tailnet never
+              // answers, and this device stayed paired to it for good (the pairing screen only comes with none
+              // saved). Once its Keychain copy is gone the token is of no use to anyone.
+              const forgot = Promise.resolve().then(() => api().post('/api/devices/me/forget')).then(() => true, () => false)
+              const heard = await Promise.race([forgot, new Promise<boolean>((r) => setTimeout(() => r(false), FORGET_MS))])
+              await forgetPairing()
+              if (heard) location.reload()
+              else setUnheard(true)
+            }}
           />
         </Line>
       )}
-      <Fail>{failed}</Fail>
     </>
   )
 }
@@ -333,36 +303,25 @@ export function ThisConnection() {
 /** En el iPhone: si los avisos pueden llegar con Faro cerrado, y probarlo sin esperar a iOS. */
 function ClosedAppLine() {
   const [health, setHealth] = useState<NoticeHealth | null>(null)
-  const check = useAct()
   const look = () => lockScreenHealth().then(setHealth, () => undefined)
   const host = useStore((s) => s.host)
-  useEffect(() => {
-    void look()
-    // De vuelta de los Ajustes del iPhone: lo que cambió allí se ve al momento.
-    window.addEventListener('focus', look)
-    return () => window.removeEventListener('focus', look)
-  }, [])
+  useEffect(() => void look(), [])
+  // Back from the phone's own Settings: what was changed there is seen at once.
+  useReturn(look)
   if (!health) return null
   return (
-    <>
-      <Line label={<span className="aj-quiet">{noticeHealthLine(health, host)}</span>}>
-        {health.configured && (
-          <Word
-            disabled={check.busy}
-            onClick={() =>
-              void check
-                .run(async () => {
-                  const ok = await checkLockScreenNow()
-                  if (!ok) throw new Error(t(host === 'server' ? 'ajustes.noPudeLlegarATuBase' : 'ajustes.avisosSinMac'))
-                })
-                .then(look)
-            }
-          >
-            {t('ajustes.avisosComprobarAhora')}
-          </Word>
-        )}
-      </Line>
-      <Fail>{check.failed}</Fail>
-    </>
+    <Line label={<span className="aj-quiet">{noticeHealthLine(health, host)}</span>}>
+      {health.configured && (
+        <Word
+          onClick={async () => {
+            const ok = await checkLockScreenNow()
+            await look()
+            if (!ok) throw new Error(t(host === 'server' ? 'ajustes.noPudeLlegarATuBase' : 'ajustes.avisosSinMac'))
+          }}
+        >
+          {t('ajustes.avisosComprobarAhora')}
+        </Word>
+      )}
+    </Line>
   )
 }

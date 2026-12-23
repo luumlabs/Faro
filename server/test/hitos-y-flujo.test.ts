@@ -2,8 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 /*
- * docs/visual/diseno-visuales.md §2.1–2.2 and §5.1 (V4 of critica.md §11.4), what the server reads of milestones and
- * flows:
+ * What the server reads of milestones and flows:
  *   - `marks` on bars, lines and combos: a milestone written wrong never stops a chart, it is left out with a warning;
  *   - the `flow` chart (a sankey): pairs written twice are summed, a flow of nothing is left out, and a flow to
  *     itself, a circle, too many names, flows or columns cannot be drawn and say how to fix it.

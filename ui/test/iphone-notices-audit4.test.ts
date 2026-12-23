@@ -33,7 +33,7 @@ function fixture(os: 'ios' | 'android' = 'ios', overrides: Record<string, unknow
 }
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-test('C102: background configuration completes while APNs is silent, then timeout releases single-flight for a retry', async () => {
+test('background configuration completes while APNs is silent, then timeout releases single-flight for a retry', async () => {
   const f = fixture()
   let timeout!: (e: Error) => void
   f.setPush(() => new Promise((_r, reject) => { timeout = reject }))
@@ -51,7 +51,7 @@ test('C102: background configuration completes while APNs is silent, then timeou
   assert.equal(f.registrations[1].body.apnsToken, 'new-token')
 })
 
-test('C102: a prompt new APNs token updates the initial cached registration without losing background credentials', async () => {
+test('a prompt new APNs token updates the initial cached registration without losing background credentials', async () => {
   const f = fixture()
   f.setPush(async () => ({ token: 'fresh' }))
   await f.phone.setupLockScreen()
@@ -59,7 +59,7 @@ test('C102: a prompt new APNs token updates the initial cached registration with
   assert.equal(f.configurations.length, 2)
 })
 
-test('C101: open question actions use the native merge path even when this page knows no questions', async () => {
+test('open question actions use the native merge path even when this page knows no questions', async () => {
   const f = fixture()
   await f.phone.registerAskTypes()
   assert.equal(f.categories.length, 1)

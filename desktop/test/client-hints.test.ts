@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import { completeClientHints, observedClientHints } from '../src/client-hints.ts'
 
 /*
- * Coherent identity (docs/navegador-verificacion.md §5). Measured on Electron 45.2.1 / Chromium 156: scripts and
- * subresource requests carry the true client hints, document and frame navigations carry none. The hints Chromium
- * itself sent are repeated where it left them out; nothing is invented and no other browser is named.
+ * Coherent identity. Measured on Electron 45.2.1 / Chromium 156: scripts and subresource requests carry the true
+ * client hints, document and frame navigations carry none. The hints Chromium itself sent are repeated where it left
+ * them out; nothing is invented and no other browser is named.
  */
 
 const own = { 'User-Agent': 'Mozilla/5.0 … Chrome/156.0.8078.75 Safari/537.36', 'sec-ch-ua': '"Not:A-Brand";v="8", "Chromium";v="156"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"' }

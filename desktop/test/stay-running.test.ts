@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HELPER_TAG } from '../src/update-spawn.ts'
-import { QuitIntent, REFUSED_FILE, STAY_RUNNING_FILE, clearStayRunning, inodeOf, isRefused, isStayRunning, markRefused, markStayRunning, readStayRunning, refusedPath, startupChoice, stayRunningPath } from '../src/stay-running.ts'
+import { QuitIntent, REFUSED_FILE, STAY_RUNNING_FILE, clearStayRunning, inodeOf, isStayRunning, markRefused, markStayRunning, refusedPath, startupChoice, stayRunningPath } from '../src/stay-running.ts'
 
 /*
  * The «stay-running» marker (src/stay-running.ts): the app writes it on every normal start and removes it on a
@@ -18,6 +18,9 @@ import { QuitIntent, REFUSED_FILE, STAY_RUNNING_FILE, clearStayRunning, inodeOf,
 
 const root = mkdtempSync(join(tmpdir(), 'faro-stay-'))
 after(() => rmSync(root, { recursive: true, force: true }))
+const marker = (dir: string) => JSON.parse(readFileSync(stayRunningPath(dir), 'utf8'))
+/** What the supervisor asks: whether the copy that would open refused to. */
+const isRefused = (dir: string) => existsSync(refusedPath(dir))
 
 test('a normal start writes the marker, and it is readable', () => {
   const data = join(root, 'data')
@@ -27,16 +30,15 @@ test('a normal start writes the marker, and it is readable', () => {
   assert.equal(written?.pid, 4242)
   assert.equal(stayRunningPath(data), join(data, STAY_RUNNING_FILE))
   assert.equal(isStayRunning(data), true)
-  const read = readStayRunning(data)
-  assert.deepEqual(read, written)
-  assert.ok(!Number.isNaN(Date.parse(read!.since)))
+  assert.deepEqual(marker(data), written)
+  assert.ok(!Number.isNaN(Date.parse(marker(data).since)))
 })
 
 test('starting again overwrites the same marker (the pid of the last launch wins)', () => {
   const data = join(root, 'data-restart')
   markStayRunning(data, 1)
   markStayRunning(data, 2)
-  assert.equal(readStayRunning(data)?.pid, 2)
+  assert.equal(marker(data).pid, 2)
   assert.equal(existsSync(join(data, STAY_RUNNING_FILE)), true)
 })
 
@@ -49,12 +51,11 @@ test('a deliberate quit removes it, once', () => {
   assert.equal(clearStayRunning(data), false, 'removing twice is harmless')
 })
 
-test('a marker that is not one is still «there» but reads as unknown, and can be removed', () => {
+test('a marker that is not one is still «there», and can be removed', () => {
   const data = join(root, 'data-garbage')
   markStayRunning(data)
   writeFileSync(stayRunningPath(data), 'not json\n', { mode: 0o644 })
   assert.equal(isStayRunning(data), true, 'its presence is what the supervisor checks')
-  assert.equal(readStayRunning(data), undefined)
   assert.equal(clearStayRunning(data), true)
 })
 
@@ -67,7 +68,7 @@ test('a data folder that cannot be written is not fatal: Faro still starts', () 
   assert.equal(isStayRunning(join(blocked, 'data')), false)
 })
 
-test('a quit from the Dock (a plain before-quit) is hers: the marker goes, as with «Salir de Faro» (audit 2026-11-10)', () => {
+test('a quit from the Dock (a plain before-quit) is hers: the marker goes, as with «Salir de Faro»', () => {
   const data = join(root, 'dock')
   markStayRunning(data)
   const intent = new QuitIntent(() => data)
@@ -114,7 +115,7 @@ test('macOS says it is ending the session only after the quit began: the marker 
   assert.equal(isStayRunning(data), false)
 })
 
-test('«Faro no pudo arrancar»: the button is known by its place, in any language (audit 2026-11-10)', () => {
+test('«Faro no pudo arrancar»: the button is known by its place, in any language', () => {
   // [Reintentar | Try again, Salir | Quit]
   assert.equal(startupChoice(0, false), 'retry')
   assert.equal(startupChoice(1, false), 'quit')
@@ -423,7 +424,7 @@ test('the supervisor waits while an update helper works, its pid file in runtime
   }
 })
 
-test('a stale helper.pid whose number another process now holds does not keep the supervisor from reopening Faro (audit 3 B107)', async (t) => {
+test('a stale helper.pid whose number another process now holds does not keep the supervisor from reopening Faro', async (t) => {
   // A helper killed with SIGKILL, or a power cut, leaves its pid file; after a reboot that pid belongs to something else.
   const stranger = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
   t.after(() => stranger.kill())

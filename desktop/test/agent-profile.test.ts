@@ -77,7 +77,7 @@ test('signing out of a site reaches its cookies and the storage of its own origi
   assert.ok(!origins.some((o) => o.includes('other.com')))
 })
 
-test('a vault login goes only to the exact site she approved, page and frame; a card also to its payment provider (audit 2026-11-10, M1)', () => {
+test('a vault login goes only to the exact site she approved, page and frame; a card also to its payment provider', () => {
   const login = secretHosts('login', 'Example.com')
   assert.deepEqual(login, { exact: true, allowed: ['example.com'] })
   assert.ok(secretHostAllowed('example.com', login))

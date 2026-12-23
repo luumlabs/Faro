@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { cpuNow } from './support/wait.ts'
 
 /*
- * The weekly skill tidy-up must never lose a step she taught (audit «runtime» 1, 8 and 9):
+ * The weekly skill tidy-up must never lose a step she taught:
  *  - compaction drops a bullet only when it repeats a sibling of the same list under the same parent: the same
  *    sub-step under two parents, or in two lists introduced by a label, is two different steps;
  *  - the weekly pass does not rewrite or archive anything unless she turned it on, and what it compacts stays
@@ -61,7 +61,7 @@ function setup(t: any) {
 const skill = (name: string, body: string) => `---\nname: ${name}\ndescription: Cuando pida usar ${name}.\n---\n# ${name}\n## Cuándo usarla\nCuando pida ${name}.\n${body}\n`
 const count = (s: string, t: string) => s.split('\n').filter((l) => l.includes(t)).length
 
-// The cases of the audit: the same sub-step under two parents, and the same step in two lists told apart by a label.
+// The same sub-step under two parents, and the same step in two lists told apart by a label.
 const nested = skill('correo-demo', ['## Pasos', '- Si es el correo personal:', '  - Abrir la bandeja de entrada', '  - Entrar con la cuenta del Cofre', '- Si es el correo del trabajo:', '  - Abrir la bandeja de entrada', '  - Entrar con la cuenta del Cofre', '  - Pedir el código al correo'].join('\n'))
 const labelled = skill('ofertas-demo', ['## Pasos', 'Para ofertas con formulario propio:', '- Abrir la oferta en el navegador', '- Rellenar el formulario con su perfil', '- Pedirle permiso antes de enviar', '', 'Para ofertas con correo de contacto:', '- Abrir la oferta en el navegador', '- Rellenar el formulario con su perfil', '- Pedirle permiso antes de enviar'].join('\n'))
 

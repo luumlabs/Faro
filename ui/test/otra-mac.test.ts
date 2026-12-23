@@ -5,7 +5,7 @@ import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
 
 /*
- * The iPhone is never left without a way out of a Mac it cannot reach (audit of 13 Nov 2026):
+ * The iPhone is never left without a way out of a Mac it cannot reach:
  *   - its private network needs her (the key expired, the device was removed or awaits approval, Faro was installed
  *     again and its pairing came back from the Keychain): the screen says what to do, offers Tailscale's sign-in, and
  *     another Mac — retrying alone only ever landed on «No llego a tu Mac» again;
@@ -18,7 +18,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 test('the private network needing her has its own screen: the sign-in, the approval, and another Mac', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /const \{ phase, retry, tailnet, leave \} = useBoot\(\)/)
+  assert.match(app, /const \{ phase, failure, retry, tailnet, leave \} = useBoot\(\)/)
   assert.match(app, /if \(phase === 'tailnet'\) return <TailnetNeeds status=\{tailnet\} onRetry=\{retry\} onLeave=\{leave\} \/>/)
   const screen = app.slice(app.indexOf('function TailnetNeeds('), app.indexOf('const STALL_MS'))
   // Tailscale gave a sign-in: the button opens it (the status listener boots again once the node runs).
@@ -27,7 +27,7 @@ test('the private network needing her has its own screen: the sign-in, the appro
   assert.match(screen, /status\?\.state === 'needsMachineAuth'[\s\S]{0,120}<Waiting line=\{t\('bienvenida\.etapaAprobar'\)\} onRetry=\{onRetry\}>[\s\S]{0,60}t\('ui\.apruebaEnTailscale'\)/)
   // Every one of them, and the failure, offers another Mac.
   assert.equal(screen.match(/<OtherMac onLeave=\{onLeave\} \/>/g)?.length, 3)
-  assert.match(app, /if \(phase === 'failed'\)\n\s+return \(\n\s+<Waiting line=\{t\('ui\.sinConexion'\)\} onRetry=\{retry\}>\n\s+<OtherMac onLeave=\{leave\} \/>/)
+  assert.match(app, /if \(phase === 'failed'\)\n\s+return \(\n\s+<Waiting line=\{failure \|\| t\('ui\.sinConexion'\)\} onRetry=\{retry\}>\n\s+<OtherMac onLeave=\{leave\} \/>/)
   // Only the iPhone pairs: on the Mac the way out is not drawn. It lives in ui/Away.tsx, where the line that says the
   // base is out of reach (the composer's, the Bitácora's) takes it from too.
   assert.match(app, /import \{ OtherMac \} from '\.\/ui\/Away\.tsx'/)
@@ -40,7 +40,7 @@ test('lighting up for too long on the iPhone offers a retry and another Mac', ()
   assert.match(app, /const waitsForBase = platform === 'mobile' \|\| platform === 'linux'/)
   assert.match(app, /const lighting = waitsForBase && \(phase === 'boot' \|\| \(phase === 'ready' && \(!ready \|\| conn !== 'online' \|\| syncing\)\)\)/)
   assert.match(app, /const timer = setTimeout\(\(\) => setStalled\(true\), STALL_MS\)/)
-  assert.match(app, /<Waiting line=\{t\('ui\.conectando'\)\} onRetry=\{stalled \? retry : undefined\}>\n\s+\{stalled && <OtherMac onLeave=\{leave\} \/>\}/)
+  assert.match(app, /<Lighting [^\n]*lit=\{conn === 'online'\} [^\n]*'ui\.conectando'\)\} onRetry=\{stalled \? retry : undefined\}>\n\s+\{stalled && <OtherMac onLeave=\{leave\} \/>\}/)
 })
 
 test('going to another Mac stops everything that would boot the saved pairing behind the pairing screen', () => {

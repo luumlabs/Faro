@@ -37,7 +37,7 @@ async function setup(t: TestContext) {
   return { app, auth, call, port }
 }
 
-test('C035: oversized authenticated and open uploads deliver 413 JSON, not a broken connection', async (t) => {
+test('oversized authenticated and open uploads deliver 413 JSON, not a broken connection', async (t) => {
   const { call } = await setup(t)
   for (const [path, bytes, open] of [['/api/voice/transcribe', 31 * 1024 * 1024, false], ['/api/pair/complete', 70 * 1024, true]] as const) {
     const response = await call('POST', path, { data: 'x'.repeat(bytes) }, open)
@@ -48,7 +48,7 @@ test('C035: oversized authenticated and open uploads deliver 413 JSON, not a bro
   assert.equal((await call('GET', '/api/health')).status, 200)
 })
 
-test('C035: an oversized chunked upload is answered even when the sender never ends its body', async (t) => {
+test('an oversized chunked upload is answered even when the sender never ends its body', async (t) => {
   const { port } = await setup(t)
   const answer = await new Promise<string>((resolve, reject) => {
     const socket = connect(port, '127.0.0.1')
@@ -76,7 +76,7 @@ test('C035: an oversized chunked upload is answered even when the sender never e
   assert.ok(answer.includes(JSON.stringify({ error: say('http.cuerpoDemasiadoGrande') })))
 })
 
-test('C035: receiving 413 does not cut an upload still being drained; the socket can serve the next request', async (t) => {
+test('receiving 413 does not cut an upload still being drained; the socket can serve the next request', async (t) => {
   const { port } = await setup(t)
   const answer = await new Promise<string>((resolve, reject) => {
     const socket = connect(port, '127.0.0.1')
@@ -106,7 +106,7 @@ test('C035: receiving 413 does not cut an upload still being drained; the socket
   assert.match(answer, /HTTP\/1.1 200/)
 })
 
-test('C081/C123: malformed agent and attachment fields return 400 before saving anything', async (t) => {
+test('malformed agent and attachment fields return 400 before saving anything', async (t) => {
   const { app, call } = await setup(t)
   const agent = app.agents.create({ template: 'main', provider: 'deepseek', model: 'deepseek-flash' })
   const before = app.agents.get(agent.id)
@@ -127,7 +127,7 @@ test('C081/C123: malformed agent and attachment fields return 400 before saving 
   assert.equal((await valid.json() as any).name, 'Ana María')
 })
 
-test('C081: card fields are validated before a secret or item is stored; valid cards still work', async (t) => {
+test('card fields are validated before a secret or item is stored; valid cards still work', async (t) => {
   const { app, call } = await setup(t)
   const card = { number: '4111111111111111', expMonth: '2', expYear: '30', cvc: '123', name: 'FAKE CARD' }
   const setSecret = app.secrets.set.bind(app.secrets)
@@ -153,26 +153,24 @@ test('unexpected TypeError and RangeError remain 500 without exposing internal d
   }
 })
 
-test('C122: a refused key leaves every other setting and history unchanged', async (t) => {
+test('a refused key leaves every other setting and history unchanged', async (t) => {
   const { app, auth, call } = await setup(t)
   auth.authenticate = () => ({ who: { kind: 'device', deviceId: 'dev_fake', name: 'FAKE iPhone', publicKey: null } })
   app.db.setSetting('mac.whileLocked', 'stop')
   const before = await (await call('GET', '/api/settings')).json()
   for (const body of [
-    { notificationsLevel: 'pocos', macWhileLocked: 'background' },
-    { notificationsLevel: 'pocos', keepAwake: 'always', keepDisplayAwake: true },
+    { attentionMaxPerDay: 4, macWhileLocked: 'background' },
+    { attentionMaxPerDay: 4, keepAwake: 'always', keepDisplayAwake: true },
   ]) {
     assert.equal((await call('PATCH', '/api/settings', body)).status, 403)
     assert.deepEqual(await (await call('GET', '/api/settings')).json(), before)
     assert.deepEqual(settingsHistory(app), [])
   }
-  assert.equal((await call('PATCH', '/api/settings', { attentionMaxPerDay: 9, notificationsLevel: 'pocos' })).status, 200)
-  assert.deepEqual(settingsHistory(app).reverse().map(({ name, old, value }) => [name, old, value]), [
-    ['attentionMaxPerDay', 12, 9], ['notificationsLevel', 'normal', 'pocos'], ['attentionMaxPerDay', 9, 4],
-  ])
+  assert.equal((await call('PATCH', '/api/settings', { attentionMaxPerDay: 4 })).status, 200)
+  assert.deepEqual(settingsHistory(app).map(({ name, old, value }) => [name, old, value]), [['attentionMaxPerDay', 12, 4]])
 })
 
-test('C122: choosing the engine and its voice/model together keeps registry order', async (t) => {
+test('choosing the engine and its voice/model together keeps registry order', async (t) => {
   const { app, call } = await setup(t)
   // Only simulate connected choices: all normalization, persistence and history use the real services.
   app.media.ttsChoices = () => ['mac', 'openai']

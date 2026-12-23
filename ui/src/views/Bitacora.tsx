@@ -15,7 +15,7 @@ import { CoastFilm } from '../art/CoastFilm.tsx'
 import { InkStamp } from '../art/InkStamp.tsx'
 import { ViewActiveContext } from '../art/sky-motion.ts'
 import { keyedApproval } from '../components/approval-model.ts'
-import { clock, dayMonth, weekday } from '../fmt.ts'
+import { clock, dayMonth, inARow, weekday } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { Hands } from '../ui/Hands.tsx'
@@ -138,12 +138,15 @@ export function when(item: AgendaItem, now: Date): { time: string; soon?: string
   }
 }
 
+/** The next thing with an hour. */
+const nextTimed = (items: readonly AgendaItem[], now: Date) => items.find((item) => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+
 /** Keep upcoming and overdue items in view. Earlier appointments remain in the full agenda. */
 export function agendaPreview(agenda: readonly AgendaItem[], now: Date) {
   const upcoming = agenda.filter(item => !when(item, now).past)
   const preview = dayLines(upcoming)
   // An agenda full of untimed reminders must still leave room for its next timed commitment.
-  const next = upcoming.find(item => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+  const next = nextTimed(upcoming, now)
   return next && !preview.shown.includes(next) ? { ...preview, shown: [...preview.shown.slice(0, -1), next] } : preview
 }
 
@@ -310,7 +313,7 @@ export function Bitacora() {
 
   const agenda = (today?.agenda ?? []).filter((a) => !a.at || sameDay(new Date(a.at), now) || a.overdue)
   const preview = agendaPreview(agenda, now)
-  const nextEvent = preview.shown.find(item => item.at && !item.allDay && !item.overdue && Date.parse(item.at) >= now.getTime())
+  const nextEvent = nextTimed(preview.shown, now)
   const shown = agendaExpanded ? agenda : preview.shown
   const dayPages = bookPage(shown, dayPage, 4)
   const evening = now.getHours() >= EVENING_HOUR
@@ -370,6 +373,9 @@ export function Bitacora() {
   const back = () => {
     const trigger = panel
     setSelected(null)
+    // Opened again, a section begins at its beginning.
+    setDayPage(0)
+    setHistoryPage(0)
     requestAnimationFrame(() => {
       const button = document.getElementById(`bt-open-${trigger}`)
       button?.closest('.view')?.scrollTo(0, 0)
@@ -414,7 +420,8 @@ export function Bitacora() {
           // On the phone, out of reach is said to a screen reader once, by App.tsx: this line is only shown.
           <div className="bt-status" role={failed && !cut ? 'alert' : link === 'away' ? undefined : 'status'}>
             <p>{cut
-              ? today && readAt > 0 ? t(server ? 'ui.sinConexionConTuBaseEstoEsDe' : 'ui.sinConexionDesde', { time: clock(new Date(readAt)) }) : t('ui.sinConexion')
+              // The phone's cover says nothing it cannot confirm: there is nothing on it to give an hour to.
+              ? today && readAt > 0 && !(phone && !panel) ? t(server ? 'ui.sinConexionConTuBaseEstoEsDe' : 'ui.sinConexionDesde', { time: clock(new Date(readAt)) }) : t('ui.sinConexion')
               : failed ? t('ui.sinLeerDia') : t('ui.mirandoDia')}</p>
             {failed && !cut && <button type="button" className="bt-text-action" onClick={retry}>{t('ui.reintentar')}</button>}
             {link === 'away' && <AwayActions className="bt-away" word="bt-text-action" />}
@@ -435,7 +442,7 @@ export function Bitacora() {
                     {time && <span className="bt-overview-time">{time}</span>}
                   </span>
                   <strong className="bt-overview-value">{value || '—'}</strong>
-                  {detail && <small className="bt-overview-detail">{detail}</small>}
+                  {detail && <small className="bt-overview-detail">{inARow(detail)}</small>}
                 </button>
               )
             })}

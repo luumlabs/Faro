@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Tools and memory review (docs/jueces/11-herramientas-memoria-servidor.md): regressions for the server fixes
- * made in that review.
+ * Regressions of the tools and the memory.
  */
 
 process.env.FARO_SECRETS = 'file'

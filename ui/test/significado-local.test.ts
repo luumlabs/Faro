@@ -78,9 +78,9 @@ test('as it is written: one line under «Memoria» in Modelo de IA, hidden whole
   // Cancelling while it comes down and trying again are the setting, off and on; removing is its own route.
   assert.match(page, /line\.state === 'downloading'[\s\S]*?onClick=\{\(\) => choose\(false\)\}[\s\S]*?ajustes\.cancelar/)
   assert.match(page, /line\.state === 'failed'[\s\S]*?onClick=\{\(\) => choose\(true\)\}[\s\S]*?ajustes\.reintentar/)
-  assert.match(page, /line\.installed \? <Remove busy=\{busy\} onRemove=\{\(\) => void run\(async \(\) => set\(await api\(\)\.del<LocalMeaning>\('\/api\/embeddings\/local'\)\)\)\} \/>/)
+  assert.match(page, /line\.installed \? <Remove onRemove=\{async \(\) => set\(await api\(\)\.del<LocalMeaning>\('\/api\/embeddings\/local'\)\)\} \/>/)
   // Why it failed, under the line, in the server's words.
-  assert.match(page, /<Fail>\{failed \|\| \(line\.state === 'failed' \? status\?\.error : undefined\)\}<\/Fail>/)
+  assert.match(page, /<Fail>\{line\.state === 'failed' \? status\?\.error : undefined\}<\/Fail>/)
 })
 
 test('the notice that her Mac can search by meaning leads to Modelo de IA, where this line is', () => {

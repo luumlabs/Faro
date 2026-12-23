@@ -39,7 +39,7 @@ const { pairWithMac, PairError } = await import('../src/pairing/flow.ts')
 const fetchBefore = globalThis.fetch
 after(() => { globalThis.fetch = fetchBefore; hooks.deregister(); delete (globalThis as any).__tailnetLanguage })
 
-test('C063: pairing and API refusals use the phone language for every sidecar code', async () => {
+test('pairing and API refusals use the phone language for every sidecar code', async () => {
   const codes = ['tailnet_other_user', 'tailnet_tagged', 'tailnet_not_connected', 'tailnet_this_mac', 'tailnet_unknown_peer', 'tailnet_unreachable']
   for (const language of ['en', 'es'] as const) {
     state.lang = language
@@ -51,14 +51,14 @@ test('C063: pairing and API refusals use the phone language for every sidecar co
       assert.equal(error.code, code)
       globalThis.fetch = async () => Response.json({ error: 'older server fallback', code }, { status: 403 })
       await assert.rejects(pairWithMac({ mode: 'tailscale', host: 'faro-mac.tail1234.ts.net', port: 80, secret: 'FAKE', name: 'Faro' }, {
-        deviceName: 'FAKE iPhone', stage() {}, cancelled: () => false, confirmDirect: async () => false,
+        deviceName: 'FAKE iPhone', stage() {}, signal: new AbortController().signal, confirmDirect: async () => false,
       }), (e: unknown) => e instanceof PairError && e.kind === 'refused' && e.said === expected)
     }
   }
   assert.equal(state.discarded, 12)
 })
 
-test('C063: old servers and unrelated authentication codes retain their own message', () => {
+test('old servers and unrelated authentication codes retain their own message', () => {
   for (const code of [undefined, 'expired', 'revoked', 'unknown', 'future_code', '__proto__']) {
     assert.equal(tailnetErrorKey(code), undefined)
     assert.equal(new ApiError('server message', 401, code).message, 'server message')
@@ -78,17 +78,17 @@ test('a confirmed refusal reaches the pairing screen exactly once when reads ove
 test('a new code waits for the revoked tunnel cleanup before using the network', async () => {
   let finish!: () => void
   state.cleanup = new Promise<void>(resolve => { finish = resolve })
-  let cancelled = false
+  const left = new AbortController()
   const stages: string[] = []
   const next = pairWithMac({ mode: 'tailscale', host: 'fixture.invalid', port: 80, secret: 'FAKE', name: 'Faro' }, {
-    deviceName: 'FAKE', stage: stage => stages.push(stage), cancelled: () => cancelled, confirmDirect: async () => false,
+    deviceName: 'FAKE', stage: stage => stages.push(stage), signal: left.signal, confirmDirect: async () => false,
   })
   const rejected = assert.rejects(next, (e: unknown) => e instanceof PairError && e.kind === 'cancelled')
   try {
     await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(stages, [])
   } finally {
-    cancelled = true
+    left.abort()
     finish()
     await rejected
   }

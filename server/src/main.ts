@@ -93,6 +93,8 @@ const preferredPort = Number.isInteger(savedPort) && savedPort >= 1024 && savedP
 const port = rememberPort ? preferredPort : Number(process.env.FARO_PORT ?? 47820)
 let retryWithFreePort = preferredPort !== 0
 const auth = new Auth(app.db, tokens)
+// The version before can no longer open the data: the desktop stops offering to go back to it.
+if (app.db.migrated) process.send?.({ type: 'data:migrated' })
 let network: unknown = null
 function setNetwork(status: unknown) {
   network = status

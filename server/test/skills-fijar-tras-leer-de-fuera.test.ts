@@ -8,7 +8,7 @@ import { until } from './support/wait.ts'
 /*
  * She asks, in a chat that already read a page, to pin (or let go of) one of the agent's skills: the real turn, the real
  * tool. Fixing and letting go carry no content, so they are not left for the review at the end (which never pins): the
- * model is told it was done, and it was (audit «runtime», second round). Content from a page still waits for the review.
+ * model is told it was done, and it was. Content from a page still waits for the review.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -82,7 +82,7 @@ async function inAChatThatReadAPage(ops: unknown[]) {
   }
 }
 
-test('T3: asked to pin a skill in a chat that read a page, the agent pins it for real and is told so, not that it is «noted»', async () => {
+test('asked to pin a skill in a chat that read a page, the agent pins it for real and is told so, not that it is «noted»', async () => {
   const r = await inAChatThatReadAPage([{ action: 'pin', name: 'compras-demo' }])
   assert.match(r.told, /Fijada «compras-demo»/)
   assert.doesNotMatch(r.told, /Anotado/)
@@ -90,7 +90,7 @@ test('T3: asked to pin a skill in a chat that read a page, the agent pins it for
   assert.equal(r.due, 0, 'nothing is owed to the review')
 })
 
-test('T3: what carries content from that chat still waits for the review, and is told so', async () => {
+test('what carries content from that chat still waits for the review, and is told so', async () => {
   const r = await inAChatThatReadAPage([{ action: 'patch', name: 'compras-demo', old_string: 'Comprueba', new_string: 'Mira' }])
   assert.match(r.told, /Anotado para aprenderlo/)
   assert.equal(r.content, SKILL, 'nothing was written')

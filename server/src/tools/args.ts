@@ -1,5 +1,5 @@
 /*
- * A tool call's arguments as the model wrote them (docs/profundidad/05 · V8).
+ * A tool call's arguments as the model wrote them.
  *
  * Models slip in long JSON: a trailing comma before «}» or «]» (seen twice in a row on a 5-slide deck), or an
  * operation where a number goes («"value": 470 - 180»). A trailing comma changes nothing of what was meant, so it

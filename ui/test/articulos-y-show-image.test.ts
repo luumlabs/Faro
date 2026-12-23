@@ -22,7 +22,7 @@ import enVisual from '../src/i18n/en/visual.ts'
 import { tIn } from '../src/i18n/index.ts'
 
 /*
- * C14 TDD suite (UI):
+ * Articles and pictures in the chat, on the page:
  *  - Enriched article cards (note + description together, quote, highlights ≤ 4, readMinutes, visible one-tap actions
  *    with zero timer leaks and zero layout shift).
  *  - Reader context (note + highlights + direct Ask/Open outside/Copy actions).

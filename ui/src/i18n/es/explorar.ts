@@ -4,7 +4,6 @@ export default {
   grafica: 'Gráfica que se puede recorrer',
   comoRecorrer: 'Flechas para recorrer, Intro para elegir, Mayúsculas y flechas para un tramo, Esc para soltar.',
   comoAcercar: 'Más y menos para acercar y alejar, 0 para verla entera.',
-  elegido: 'Elegido: {label}',
   nadaElegido: 'Nada elegido',
   tramo: 'De {from} a {to}',
   // Los dibujos de control: la palabra es su nombre, nunca se ve suelta.

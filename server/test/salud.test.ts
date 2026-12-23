@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The health board (docs/roadmap.md, «Tablero de salud»): each part of Faro says how it is, with a fix; only what
- * fails is shown. A blip is not an alarm: a part is `error` after three failures in a row and clear on its next
- * success.
+ * The health board: each part of Faro says how it is, with a fix; only what fails is shown. A blip is not an alarm: a
+ * part is `error` after three failures in a row and clear on its next success.
  */
 
 process.env.FARO_SECRETS = 'file'

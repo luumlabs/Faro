@@ -180,7 +180,7 @@ export function verificationNote(ctx: ToolContext, s: Reading): { note: string; 
   const rejection = readings.get(ctx.app)?.get(scope(ctx))?.rejection
   // The first generic rejection is hers to retry once (a reloaded page); she already holds it, or it is offered.
   if (rejection && retryOpen(ctx, s.url)) return { note: `${verificationRetryNote(rejection)}\n\n`, endTurn: false, outcome: 'blocked', next: 'user_action' }
-  // After that it is terminal for this request: nothing more can be done here, only reported (docs/proactividad-v3.md §2).
+  // After that it is terminal for this request: nothing more can be done here, only reported.
   if (rejection) return { note: `${verificationRejectionNote(rejection)}\n\n`, endTurn: true, outcome: 'blocked', next: 'report' }
   const prior = attempt(ctx)
   const returned = prior && sameAttemptSite(prior, s.url) && prior.outcome !== 'clear' && !askedAgain(ctx, prior) && !ctx.app.bridge.control?.(ctx.conversationId)

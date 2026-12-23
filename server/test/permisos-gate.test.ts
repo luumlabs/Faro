@@ -36,9 +36,9 @@ const send: Action = { tool: 'browser_click', category: 'browser_submit', tier: 
 const keychain: Action = { tool: 'shell_run', category: 'shell', tier: 3, title: 'security find-generic-password', details: {} }
 const pay = (amountCents?: number, domain = 'amazon.com'): Action => ({ tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar', details: {}, domain, merchant: domain, amountCents, currency: amountCents === undefined ? undefined : 'USD' })
 
-// ── A1 · «Nunca» always wins ──
+// ── «Nunca» always wins ──
 
-test('A1: a matching «Nunca» wins over any allow or ask, whatever the specificity', () => {
+test('a matching «Nunca» wins over any allow or ask, whatever the specificity', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   for (const mode of ['ask', 'auto']) {
@@ -64,9 +64,9 @@ test('A1: a matching «Nunca» wins over any allow or ask, whatever the specific
   cleanup()
 })
 
-// ── A2 · Faro's own secrets ──
+// ── Faro's own secrets ──
 
-test('A2: no allow rule covers what touches the Keychain or Faro data, in either mode; «Nunca» still blocks it', () => {
+test('no allow rule covers what touches the Keychain or Faro data, in either mode; «Nunca» still blocks it', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   allow(p)
@@ -85,9 +85,9 @@ test('A2: no allow rule covers what touches the Keychain or Faro data, in either
   cleanup()
 })
 
-// ── A3 · Money ──
+// ── Money ──
 
-test('A3: money (tier 2+) is covered only by an allow rule with a site and a limit; authorized steps are not asked again', () => {
+test('money (tier 2+) is covered only by an allow rule with a site and a limit; authorized steps are not asked again', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   const stripe: Action = { tool: 'mcp__stripe__create_refund', category: 'mcp', tier: 3, title: '', details: {}, money: true }
@@ -120,9 +120,9 @@ test('A3: money (tier 2+) is covered only by an allow rule with a site and a lim
   cleanup()
 })
 
-// ── A5 · MCP effects ──
+// ── MCP effects ──
 
-test('A5: verified Proton reads and organization keep their tier, and money is never a read', async () => {
+test('verified Proton reads and organization keep their tier, and money is never a read', async () => {
   assert.equal(mcpTier({ readOnly: true }, false), 0)
   assert.equal(mcpTier({ readOnly: true }, true), 3)
   assert.equal(mcpTier({ readOnly: false, destructive: false, openWorld: false }, false), 1)
@@ -163,9 +163,9 @@ test('A5: verified Proton reads and organization keep their tier, and money is n
   cleanup()
 })
 
-// ── A4 · «Siempre» / «Hoy» say what they really do, or are not offered ──
+// ── «Siempre» / «Hoy» say what they really do, or are not offered ──
 
-test('A4: «Siempre» and «Hoy» are refused for money without amount and site and for the terminal; the scope is honest', async () => {
+test('«Siempre» and «Hoy» are refused for money without amount and site and for the terminal; the scope is honest', async () => {
   const { db, cleanup } = fresh()
   db.setSetting('autonomy', 'ask') // «Pregúntame antes» until the test moves to «Automático» below.
   db.insert('agents', { id: 'agt_1', name: 'Faro', glyph: 'x', color: '#000', provider: 'p', model: 'm', notes: '', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -194,7 +194,7 @@ test('A4: «Siempre» and «Hoy» are refused for money without amount and site 
   // A payment with an amount on a site: offered, bounded, and it works.
   const store = ask(pay(3000))
   assert.equal(store.always?.offered, true)
-  assert.match(store.always!.scope!, /Solo Faro podrá pagar.*amazon\.com.*30,00 USD/)
+  assert.match(store.always!.scope!, /^Podré pagar.*amazon\.com.*30,00 USD/)
   // Ask mode: an «enviar» click on a site; the card says it covers the whole site and that untrusted content still asks.
   const click = ask(send)
   assert.equal(click.always?.offered, true)
@@ -213,7 +213,7 @@ test('A4: «Siempre» and «Hoy» are refused for money without amount and site 
   cleanup()
 })
 
-test('A4b: on a Faro Server base «Siempre» for the workspace desktop names it; the Mac app keeps «usar apps de la Mac»', async () => {
+test('on a Faro Server base «Siempre» for the workspace desktop names it; the Mac app keeps «usar apps de la Mac»', async () => {
   const { setLanguage } = await import('../src/i18n/index.ts')
   const verbs = { app: { es: 'usar apps de la Mac', en: 'using apps on the Mac' }, server: { es: 'usar el escritorio de trabajo', en: 'using the workspace desktop' } } as const
   try {
@@ -241,9 +241,9 @@ test('A4b: on a Faro Server base «Siempre» for the workspace desktop names it;
   }
 })
 
-// ── A7 · Duplicates ──
+// ── Duplicates ──
 
-test('A7: the same rule twice is one rule', () => {
+test('the same rule twice is one rule', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   const first = allow(p, { agentId: 'a', category: 'credentials', tool: 'browser_fill_login', conditions: { domain: 'accounts.google.com' }, note: 'Creada al aprobar: A' })
@@ -253,9 +253,9 @@ test('A7: the same rule twice is one rule', () => {
   cleanup()
 })
 
-// ── A9 · What the agent reads ──
+// ── What the agent reads ──
 
-test('A9: the agent’s prompt leaves expired rules out and the server protects terminal secrets independently of the prompt', () => {
+test('the agent’s prompt leaves expired rules out and the server protects terminal secrets independently of the prompt', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   db.setSetting('autonomy', 'auto')
@@ -268,13 +268,13 @@ test('A9: the agent’s prompt leaves expired rules out and the server protects 
   cleanup()
 })
 
-// ── A8 · Removing «Preguntar» / «Nunca» needs Touch ID; moving a row is one atomic step ──
+// ── Removing «Preguntar» / «Nunca» needs Touch ID; moving a row is one atomic step ───────
 
 function listen(server: Server): Promise<number> {
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
 }
 
-test('A8 + B6: deleting ask/deny rules needs Touch ID; moving a pill creates before deleting; deleting a conversation withdraws its asks', async () => {
+test('deleting ask/deny rules needs Touch ID; moving a pill creates before deleting; deleting a conversation withdraws its asks', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-rules-http-'))
   const app = new App({ dataDir: dir })
   const admin = 'a'.repeat(32)
@@ -322,7 +322,7 @@ test('A8 + B6: deleting ask/deny rules needs Touch ID; moving a pill creates bef
   }
 })
 
-test('A8: what a phone signs to remove rules or to move a row covers the ids and the rule replaced', () => {
+test('what a phone signs to remove rules or to move a row covers the ids and the rule replaced', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
   const msg = ruleDeleteMessage('n1', ['rul_b', 'rul_a'])
@@ -397,7 +397,7 @@ const fakeTool = (name: string, runs: string[], extra: { group?: string; categor
 const visible = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id).map((m) => m.content)
 const hidden = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id, { includeHidden: true }).filter((m) => m.hidden).map((m) => m.content)
 
-test('B1: an approved browser click runs only if the page still shows the same element on the same site', async () => {
+test('an approved browser click runs only if the page still shows the same element on the same site', async () => {
   const { browserTools } = await import('../src/tools/browser.ts')
   const click = browserTools.find((t) => t.name === 'browser_click')!
   const e = conversationEnv()
@@ -407,7 +407,7 @@ test('B1: an approved browser click runs only if the page still shows the same e
   e.yes(e.pending()[0]!.id)
   await sleep(30)
   assert.deepEqual(e.clicked, [])
-  // Not run, and not lost either: her yes covers the same step, redone on that page, for a while (H2).
+  // Not run, and not lost either: her yes covers the same step, redone on that page, for a while.
   assert.match(e.turns[0]!.text, /aún no lo hice: la página cambió desde que lo pediste\. Su sí sigue valiendo 10 minutos para ese mismo paso/)
   assert.match(e.blocked[0]!, /la página cambió/)
   // Another site: refused too. The same element on the same site: it runs.
@@ -426,7 +426,7 @@ test('B1: an approved browser click runs only if the page still shows the same e
   e.cleanup()
 })
 
-test('B1: a mac_* step is described again before it runs, and refused if the app changed', async () => {
+test('a mac_* step is described again before it runs, and refused if the app changed', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const screen = { label: 'Enviar' }
@@ -440,7 +440,7 @@ test('B1: a mac_* step is described again before it runs, and refused if the app
   e.cleanup()
 })
 
-test('B2: the same call while its ask is pending is «ya está pedido»: one card, and it runs once', async () => {
+test('the same call while its ask is pending is «ya está pedido»: one card, and it runs once', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const t = fakeTool('mail_send', runs)
@@ -467,7 +467,7 @@ test('B2: the same call while its ask is pending is «ya está pedido»: one car
   e.cleanup()
 })
 
-test('B3: approved steps run in the order asked, and a message sent after approving waits for them', async () => {
+test('approved steps run in the order asked, and a message sent after approving waits for them', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const fill = fakeTool('step_fill', runs)
@@ -499,7 +499,7 @@ test('B3: approved steps run in the order asked, and a message sent after approv
   e.cleanup()
 })
 
-test('B4: a yes while Faro is paused runs nothing until she resumes it, and then once; no visible «Sigue con la tarea»', async () => {
+test('a yes while Faro is paused runs nothing until she resumes it, and then once; no visible «Sigue con la tarea»', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const t = fakeTool('mail_send', runs)
@@ -519,7 +519,7 @@ test('B4: a yes while Faro is paused runs nothing until she resumes it, and then
   e.cleanup()
 })
 
-test('B5: asks the agent did not wait for outlive a restart (their step is on disk); one that cannot comes back says so, visibly', async () => {
+test('asks the agent did not wait for outlive a restart (their step is on disk); one that cannot comes back says so, visibly', async () => {
   const e = conversationEnv()
   const t = fakeTool('mail_send', [])
   await e.exec(t, { x: 'ana' })
@@ -541,7 +541,7 @@ test('B5: asks the agent did not wait for outlive a restart (their step is on di
   e.cleanup()
 })
 
-test('B6: a queue for a conversation that no longer exists ends cleanly: no stuck «running», no unhandled rejection', async () => {
+test('a queue for a conversation that no longer exists ends cleanly: no stuck «running», no unhandled rejection', async () => {
   const e = conversationEnv()
   const failed: string[] = []
   const rejections: unknown[] = []
@@ -565,7 +565,7 @@ test('B6: a queue for a conversation that no longer exists ends cleanly: no stuc
   e.cleanup()
 })
 
-test('B7: the turn after a yes keeps the cap and depth, carries the taint of the result, and says when it failed', async () => {
+test('the turn after a yes keeps the cap and depth, carries the taint of the result, and says when it failed', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const curl = fakeTool('shell_run', runs, { group: 'shell', category: 'shell', result: () => ({ content: 'página de fuera', tainted: true }) })
@@ -585,7 +585,7 @@ test('B7: the turn after a yes keeps the cap and depth, carries the taint of the
   e.cleanup()
 })
 
-test('B8: «Detener» withdraws the conversation’s pending asks and drops approved steps not yet run', async () => {
+test('«Detener» withdraws the conversation’s pending asks and drops approved steps not yet run', async () => {
   const e = conversationEnv()
   const runs: string[] = []
   const t = fakeTool('mail_send', runs)

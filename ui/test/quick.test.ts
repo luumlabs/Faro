@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { ChatMessage } from '../src/components/chat/turn.ts'
-import { QUICK_BAR, QUICK_FOOT, QUICK_STALE_MS, QUICK_STEP, QUICK_TALL, asksInTurn, guardOf, looksLikeCard, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, whyOf } from '../src/components/quick.ts'
+import { QUICK_BAR, QUICK_FOOT, QUICK_STALE_MS, QUICK_STEP, QUICK_TALL, askedInTurn, guardOf, looksLikeCard, quickHeight, quickNote, quickOwnsRun, quickStale, quickTurn, whyOf } from '../src/components/quick.ts'
 import { isOneTimeCodeText, isVaultSecretText } from '../../shared/vault-chat.ts'
 import es from '../src/i18n/es/quick.ts'
 import en from '../src/i18n/en/quick.ts'
@@ -240,18 +240,18 @@ test('when Faro needs her the panel says which need, and the line does not say i
   assert.equal(queued.needs, 'permission')
 })
 
-test('only a question asked in this turn keeps it: one open from before is not why the answer stops', () => {
+test('only what was asked in this turn keeps it: one open from before is not why the answer stops', () => {
   const sentAt = Date.UTC(2026, 10, 10, 18, 0, 5, 400)
-  const ask = (conversationId: string | null, createdAt: string) => ({ conversationId, createdAt })
-  assert.equal(asksInTurn([], 'c', sentAt), 0)
-  assert.equal(asksInTurn([ask('c', '2026-11-09T09:00:00.000Z')], 'c', sentAt), 0, 'yesterday’s')
-  assert.equal(asksInTurn([ask('c', '2026-11-10T18:00:09.000Z')], 'c', sentAt), 1)
-  assert.equal(asksInTurn([ask('other', '2026-11-10T18:00:09.000Z'), ask(null, '2026-11-10T18:00:09.000Z')], 'c', sentAt), 0, 'another conversation’s')
+  const kept = (...open: [conversationId: string | null, createdAt: string][]) => askedInTurn(open.map(([conversationId, createdAt]) => ({ conversationId, createdAt })), 'c', sentAt).length
+  assert.equal(kept(), 0)
+  assert.equal(kept(['c', '2026-11-09T09:00:00.000Z']), 0, 'yesterday’s')
+  assert.equal(kept(['c', '2026-11-10T18:00:09.000Z']), 1)
+  assert.equal(kept(['other', '2026-11-10T18:00:09.000Z'], [null, '2026-11-10T18:00:09.000Z']), 0, 'another conversation’s')
   // A server that keeps its times to the second: asked in the same second she sent hers, it is this turn’s.
-  assert.equal(asksInTurn([ask('c', '2026-11-10T18:00:05Z')], 'c', sentAt), 1)
-  assert.equal(asksInTurn([ask('c', '2026-11-10T18:00:04Z')], 'c', sentAt), 0)
+  assert.equal(kept(['c', '2026-11-10T18:00:05Z']), 1)
+  assert.equal(kept(['c', '2026-11-10T18:00:04Z']), 0)
   // A time that cannot be read: the need is said rather than hidden.
-  assert.equal(asksInTurn([ask('c', 'not a date')], 'c', sentAt), 1)
+  assert.equal(kept(['c', 'not a date']), 1)
 })
 
 test('what went wrong is said in the server’s words, once', () => {

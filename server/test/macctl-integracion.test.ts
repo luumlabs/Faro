@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { waitFor } from './support/wait.ts'
 
 /*
- * OPT-IN integration test of the privacy code in the REAL macctl helper (audit A017). The unit tests cover the decisions
+ * OPT-IN integration test of the privacy code in the REAL macctl helper. The unit tests cover the decisions
  * (PrivateScope, SecretMark); this drives the bridges to real Accessibility that they cannot reach: markSecret, the
  * copy/cut refusal on a field Faro wrote a password into, the screenshot refusal and the quarantine after a helper restart.
  *

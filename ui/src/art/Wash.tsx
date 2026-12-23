@@ -156,14 +156,9 @@ function readTones(kind: 'wash' | 'glow'): string {
   return TONES.map((tone) => style.getPropertyValue(`--${kind}-${tone}`).trim() || style.getPropertyValue(`--wash-${tone}`).trim() || '#999').join('|')
 }
 function onTheme(changed: () => void) {
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  media.addEventListener('change', changed)
   const seen = new MutationObserver(changed)
   seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-  return () => {
-    media.removeEventListener('change', changed)
-    seen.disconnect()
-  }
+  return () => seen.disconnect()
 }
 
 /**

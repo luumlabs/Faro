@@ -23,8 +23,8 @@ import { KeepAwake, startAtLoginByDefault } from './awake'
 import { macAccess, openMicrophonePane, openPane, repairPane } from './mac-access'
 import { closeProtectedSetup, protectedSetup } from './protected-setup'
 import { paths } from './paths'
-import { bootstrapPayload, reloadPages } from './bootstrap'
 import { rememberNotNow, shouldAskToMove } from './move-prompt'
+import { once } from './once'
 import { opensOutside } from './external-link'
 import { pageMenu } from './page-menu'
 import { watchPlaceForLaunches } from './place-guard'
@@ -63,7 +63,7 @@ if (app.isPackaged && isSelfCheck(process.argv)) {
 // also folds this branch at build time so the installer never enters its bundle.
 const updater: typeof import('./updater') | undefined = process.mas ? undefined : require('./updater')
 
-// Her language before anything is said (menus, dialogs): the one last seen, else the Mac's (followLanguage below).
+// Her language before anything is said (menus, dialogs): the one last seen, else the Mac's (followSettings below).
 configureAppProfile(app)
 try {
   // Local-only native crash dumps. Electron MAS does not include crashReporter.
@@ -196,8 +196,8 @@ function afterFilesChecked(load: () => void) {
   files.afterSettled(load, appMoved)
 }
 
-/** What the menus show; the page reports agents and sidebar state, the server the rest. */
-const shellState = { agents: [] as { id: string; name: string }[], inChat: false }
+/** What the window says of its page: whether it shows what the base holds, and whether a chat is open. */
+const shellState = { loaded: false, inChat: false }
 /** Pending approvals: things that need the person. */
 let attention = 0
 let paused = false
@@ -302,14 +302,14 @@ function paperColor() {
   return nativeTheme.shouldUseDarkColors ? '#191919' : '#F5F5F5'
 }
 
-/** Apariencia (Ajustes › Tú): the page sends it; it is kept here too so the window opens in it, with no flash. */
+/** Apariencia (Ajustes › Tú): the page sends it; it is kept here too so the window opens in it, with no flash. Until one is chosen, the Mac's, as in the page (ui/src/api/theme.ts). */
 const appearanceFile = () => join(paths.data(), 'appearance.json')
 function savedAppearance(): 'system' | 'light' | 'dark' {
   try {
     const v = JSON.parse(readPlainFile(appearanceFile()) ?? '')?.theme
-    return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark'
+    return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
   } catch {
-    return 'dark'
+    return 'system'
   }
 }
 
@@ -382,10 +382,22 @@ function createWindow() {
     saveBounds(true)
     if (!quitting) {
       e.preventDefault()
+      closed = true
       win?.hide()
-      if (process.platform === 'darwin') app.dock?.hide()
+      if (process.platform === 'darwin') {
+        app.dock?.hide()
+        once(paths.data(), 'still-here', sayStillHere)
+      }
     }
   })
+}
+
+/** The first time its window is closed Faro says that it goes on, and where: it leaves the Dock too. */
+function sayStillHere() {
+  const key = quickPreferred?.replace('Control+', '⌃').replace('Alt+', '⌥ ').replace('Space', tx('main.espacio'))
+  const notice = new Notification({ title: tx('main.sigoAqui'), body: key ? tx('main.sigoAquiConTecla', { key }) : tx('main.sigoAquiDonde') })
+  notice.on('click', () => showWindow())
+  notice.show()
 }
 
 /** Faro's own page. FARO_UI_DEV (a Vite dev server) is for development only: the app never loads another page. */
@@ -418,8 +430,12 @@ function isFaroPage(e: IpcEvent) {
   return trustedSender(e.sender, e.senderFrame, [live(win), live(quick), companion?.contents])
 }
 
+/** The window is closed, with Faro in the menu bar, or there has been none yet. */
+let closed = true
+
 function revealWindow() {
   if (!filesIntact) return
+  closed = false
   if (process.platform === 'darwin') void app.dock?.show().then(refreshTray)
   if (!win || win.isDestroyed()) createWindow()
   else {
@@ -429,11 +445,14 @@ function revealWindow() {
   }
 }
 
-/** Opens the window; when something needs the person, it opens on Hoy. */
+/** Opens the window. One that was closed opens on what needs the person; one that is open stays on what is being read. */
 function showWindow() {
+  const opening = closed
   revealWindow()
-  void refreshAttention().then((n) => {
-    if (n > 0) sendCommand('go', 'today')
+  if (!opening) return
+  // The first one opens while the server is still on its way.
+  void server.whenUp().then(refreshAttention).then((n) => {
+    if (n > 0) sendCommand('go', 'bitacora')
   })
 }
 
@@ -460,9 +479,6 @@ function toMain(command: string, arg?: unknown) {
 
 function buildMenu() {
   const go = (where: string) => () => toMain('go', where)
-  const agents: MenuItemConstructorOptions[] = shellState.agents.length > 1
-    ? shellState.agents.slice(0, 9).map((a, i) => ({ label: a.name, accelerator: `Alt+CmdOrCtrl+${i + 1}`, click: () => toMain('go', `agent:${a.id}`) }))
-    : []
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'Faro',
@@ -515,14 +531,13 @@ function buildMenu() {
         // The two places of the interface, in its own order.
         { label: tx('main.bitacora'), accelerator: 'CmdOrCtrl+1', click: go('bitacora') },
         { label: 'Faro', accelerator: 'CmdOrCtrl+2', click: go('faro') },
-        ...(agents.length ? [{ type: 'separator' } as const, ...agents] : []),
         { type: 'separator' },
         { role: 'togglefullscreen', label: tx('main.pantallaCompleta') },
         ...(paths.dev ? [{ type: 'separator' } as const, { role: 'reload', label: tx('main.recargar') } as const, { role: 'toggleDevTools', label: tx('main.herramientasDeDesarrollo') } as const] : []),
       ],
     },
     {
-      label: tx('main.agente'),
+      label: tx('main.conversacion'),
       submenu: [
         { label: tx('main.detener'), accelerator: 'CmdOrCtrl+.', enabled: shellState.inChat, click: () => toMain('stop') },
         { label: tx('main.conversaciones'), accelerator: 'CmdOrCtrl+Y', enabled: shellState.inChat, click: () => toMain('history') },
@@ -559,8 +574,8 @@ function refreshTray() {
   tray.setToolTip(paused ? tx('main.faroEnPausa') : attention > 0 ? tx('main.faroNeedsyou', { needsYou: needsYou(attention) }) : notices > 0 ? tx('main.faroUnseentext', { unseenText: unseenText(notices) }) : 'Faro')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      ...(attention > 0 ? [{ label: needsYou(attention), click: () => toMain('go', 'today') }, { type: 'separator' } as const] : []),
-      ...(attention === 0 && notices > 0 ? [{ label: unseenText(notices), click: () => toMain('go', 'today') }, { type: 'separator' } as const] : []),
+      ...(attention > 0 ? [{ label: needsYou(attention), click: () => toMain('go', 'bitacora') }, { type: 'separator' } as const] : []),
+      ...(attention === 0 && notices > 0 ? [{ label: unseenText(notices), click: () => toMain('go', 'bitacora') }, { type: 'separator' } as const] : []),
       ...(paused ? [{ label: tx('main.faroEstaEnPausa'), enabled: false }] : []),
       ...(updateOffer ? [{ label: tx('main.actualizarFaroALaUpdateoffer', { updateOffer }), click: () => openUpdates(false) }, { type: 'separator' } as const] : []),
       { label: tx('main.abrirFaro'), click: () => showWindow() },
@@ -570,7 +585,7 @@ function refreshTray() {
       { label: paused ? tx('main.reanudarFaro') : tx('main.pausarFaro'), click: () => void togglePause() },
       ...(process.mas ? [] : [{ label: tx('main.abrirAlIniciarSesion'), type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: () => { app.setLoginItemSettings({ openAtLogin: !app.getLoginItemSettings().openAtLogin }); refreshTray() } }]),
       { type: 'separator' },
-      { label: tx('main.salirDeFaroLosAgentesSe'), click: quitDeliberately },
+      { label: tx('main.salirDeFaroYParar'), click: quitDeliberately },
     ]),
   )
 }
@@ -611,13 +626,6 @@ async function refreshAttention(): Promise<number> {
   return attention
 }
 
-async function refreshPaused() {
-  try {
-    const s = await server.call('GET', '/api/state')
-    setPausedState(!!s?.settings?.paused)
-  } catch {}
-}
-
 function setPausedState(p: boolean) {
   if (p === paused) return
   paused = p
@@ -625,7 +633,7 @@ function setPausedState(p: boolean) {
   buildMenu()
 }
 
-/** Pause or resume every agent. Throws when the server cannot (an older server answers 404). */
+/** Pause or resume every agent. Throws when the server cannot. */
 async function setPaused(next: boolean) {
   await server.call('POST', '/api/pause', { paused: next })
   setPausedState(next)
@@ -638,19 +646,20 @@ async function togglePause() {
     await setPaused(next)
     sendCommand('paused', next)
   } catch (e: any) {
-    new Notification({ title: next ? tx('main.noPudePausarFaro') : tx('main.noPudeReanudarFaro'), body: /no encontrado|404/i.test(e?.message ?? '') ? tx('main.estaVersionDeFaroTodaviaNo') : (e?.message ?? '') }).show()
+    new Notification({ title: next ? tx('main.noPudePausarFaro') : tx('main.noPudeReanudarFaro'), body: e?.message ?? '' }).show()
   }
 }
 
+const LOOK_AGAIN_MS = 5 * 60_000
 let pollTimer: NodeJS.Timeout | undefined
+/** The server's events say each change as it happens (`notices`, below); this only makes up for one that was lost. */
 function startPolling() {
-  let n = 0
-  void refreshAttention()
-  void refreshPaused()
-  pollTimer = setInterval(() => {
+  const look = () => {
     void refreshAttention()
-    if (++n % 4 === 0) void refreshPaused()
-  }, 15_000)
+    void followSettings()
+  }
+  look()
+  pollTimer = setInterval(look, LOOK_AGAIN_MS)
 }
 
 // ── Notifications ────────────────────────────────────────────────────────────
@@ -677,22 +686,28 @@ const notices = new MacNotices({
   dataDir: paths.data(),
   addon: paths.noticesAddon(),
   log: (m) => serverLog(m),
-  settingsChanged: () => void followLanguage(),
+  settingsChanged: () => void followSettings(),
   attentionChanged: refreshAttentionSoon,
+  updateAsked: () => void updater?.updateNow(),
 })
 
 // ── Her language (Ajustes › Tú › Idioma): the menu, the menu-bar icon, dialogs and notices say it too ──
 
 
-/** The server's answer: remembered, and when it changes the menu and the tray are rebuilt in it. */
-async function followLanguage() {
+/** The settings that show out here: whether Faro is paused, and its language, which is remembered for the next launch. */
+async function followSettings() {
   const s = await server.call('GET', '/api/settings').catch(() => undefined)
-  if (!s || !isLang(s.lang)) return
+  if (!s) return
+  setPausedState(s.paused === true)
+  if (!isLang(s.lang)) return
+  const locale = currentLocale()
   const changed = setLanguage(s.lang, s.locale)
-  try {
-    writeFileReplacing(LANG_FILE, JSON.stringify({ lang: s.lang, locale: s.locale }))
-  } catch {
-    /* only a cache */
+  if (changed || currentLocale() !== locale) {
+    try {
+      writeFileReplacing(LANG_FILE, JSON.stringify({ lang: s.lang, locale: s.locale }))
+    } catch {
+      /* only a cache */
+    }
   }
   if (changed) {
     buildMenu()
@@ -849,17 +864,18 @@ function unregisterQuickShortcut() {
   quickRegistered = null
 }
 
-/**
- * Tailscale sign-in: the node's one-time login link opens in her own browser (tailnet-login.ts: Google refuses a
- * sign-in inside an app's window), and she is told once the node is running. The person never has to install or
- * open the Tailscale app.
- */
-/** Where earlier versions kept that sign-in on disk, in plain text: removed at startup, before anything opens it. */
+/** Where earlier versions kept the Tailscale sign-in on disk, in plain text: removed at startup, before anything opens it. */
 function forgetOldTailnetLogin() {
   try {
     rmSync(join(paths.data(), 'Partitions', 'faro-tailscale'), { recursive: true, force: true })
   } catch {}
 }
+
+/**
+ * Tailscale sign-in: the node's one-time login link opens in her own browser (tailnet-login.ts: Google refuses a
+ * sign-in inside an app's window), and she is told once the node is running. The person never has to install or
+ * open the Tailscale app.
+ */
 const openTailnetLogin = tailnetSignIn({
   authURL: () => tailnet.status.authURL,
   openExternal: (url) => (opensOutside(url) ? shell.openExternal(url) : undefined),
@@ -903,7 +919,7 @@ function ownerAuth(reason: string): Promise<void> {
     const timer = setTimeout(() => child.kill('SIGTERM'), 200_000)
     child.on('error', () => {
       clearTimeout(timer)
-      reject(new Error('No se pudo confirmar que eres tú'))
+      reject(new Error(tx('launchGuard.noSePudoConfirmarQueEresTu')))
     })
     child.on('close', (code) => {
       clearTimeout(timer)
@@ -916,9 +932,9 @@ function ownerAuth(reason: string): Promise<void> {
 
 // ── Updates ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Ajustes › Estado (where updates show), optionally checking right away (Faro › Buscar actualizaciones…). */
+/** Ajustes › Esta Mac (where updates show), optionally checking right away (Faro › Buscar actualizaciones…). */
 function openUpdates(check: boolean) {
-  toMain('go', 'settings:actualizaciones')
+  toMain('go', 'settings:mac')
   if (check) void updater?.checkForUpdates(true)
 }
 
@@ -927,20 +943,50 @@ function onUpdateState(s: UpdateState) {
   // «restarting»: Faro quits in a moment for the update helper to swap the app (an update or going back). Not her quit.
   if (s.status === 'restarting') quitIntent.expected()
   if (win && !win.isDestroyed()) win.webContents.send('faro:updates', s)
-  const offer = s.status === 'available' && !s.failedBefore ? s.available?.version : undefined
+  tellUpdate(s)
+  const offer = s.status === 'available' && !s.failedBefore && !s.blocked ? s.available?.version : undefined
   if (offer !== updateOffer) {
     updateOffer = offer
     refreshTray()
   }
 }
 
+let updateToldAt = 0
+/**
+ * How the update stands, for the person's other devices: they read it from the server and may ask for it (`updateAsked`).
+ * Of a download, no more than every two seconds.
+ */
+function tellUpdate(s: UpdateState) {
+  if (s.status === 'downloading' && Date.now() - updateToldAt < 2_000) return
+  updateToldAt = Date.now()
+  void server.call('PUT', '/api/mac/update', s).catch(() => undefined)
+}
+
+/**
+ * This version works: its window shows what the base holds. A window can load and stay blank, or never reach its base,
+ * so neither its page having loaded nor the server being up is enough. Until this is said, the update helper may put
+ * the version before back.
+ */
+function sayItWorks() {
+  if (shellState.loaded) updater?.confirmStarted()
+}
+
 function registerIpc() {
-  // The window and the quick panel show Faro's own page and get the admin token; nothing else does.
   ipcMain.on('faro:bootstrap', (e) => {
-    // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «tu contraseña del Mac»).
+    // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «la contraseña de tu Mac»).
     const strongProof = process.platform === 'darwin' && systemPreferences.canPromptTouchID() ? 'touchid' : 'password'
-    // The Mac's region locale (i18n, C9: «Idioma: Como tu Mac»), only a tag.
-    e.returnValue = isFaroPage(e) ? bootstrapPayload({ url: server.url, token: server.adminToken, up: server.isUp, strongProof, locale: systemLocale() }) : null
+    // The Mac's region locale («Idioma: Como tu Mac»), only a tag.
+    e.returnValue = isFaroPage(e) ? { ...(process.mas ? { managedByStore: true } : {}), strongProof, locale: systemLocale() } : null
+  })
+  // Where the server is and the admin token, for Faro's own pages and nothing else. A page may open before the server
+  // listens, or while it restarts with new tokens and anything can hold the port: it waits for its answer.
+  ipcMain.handle('faro:connection', async (e) => {
+    if (!isFaroPage(e)) return null
+    await server.whenUp()
+    return { baseUrl: server.url, token: server.adminToken }
+  })
+  ipcMain.handle('faro:atItsData', (e) => {
+    return isFaroPage(e) && server.atItsData
   })
   const strong = strongActions({ confirm: strongConfirm, call: (method, path, body, isStrong) => server.call(method, path, body, isStrong), describeRule, locale: () => currentLocale() })
   if (process.mas) {
@@ -1078,11 +1124,6 @@ function registerIpc() {
       if (quickMicrophonePrompt === panel) quickMicrophonePrompt = undefined
     }
   })
-  ipcMain.handle('faro:confirm', async (e, o: { title?: unknown; message?: unknown; action?: unknown }) => {
-    if (!isAppWindow(e) || !win) return false
-    const r = await dialog.showMessageBox(win, { type: 'warning', message: String(o?.title ?? ''), detail: o?.message ? String(o.message) : undefined, buttons: [String(o?.action ?? tx('main.aceptar')), tx('main.cancelar')], defaultId: 1, cancelId: 1 })
-    return r.response === 0
-  })
   ipcMain.on('faro:setTheme', (e, pref: unknown) => {
     if (!isAppWindow(e) || (pref !== 'system' && pref !== 'light' && pref !== 'dark')) return
     if (nativeTheme.themeSource === pref) return
@@ -1133,16 +1174,15 @@ function registerIpc() {
     queued = []
     for (const c of waiting) e.sender.send('faro:command', c)
   })
-  // What the menus show: agents in sidebar order (⌘1–⌘9), the sidebar, whether a chat is open, approvals.
+  // How its page is: whether what the base holds is on it, whether a chat is open (some lines of the menu need one),
+  // and the approvals it counts.
   ipcMain.on('faro:shellState', (e, s: any) => {
     if (!isAppWindow(e) || !s || typeof s !== 'object') return
-    if (Array.isArray(s.agents))
-      shellState.agents = s.agents
-        .filter((a: any) => a && typeof a.id === 'string')
-        .slice(0, 50)
-        .map((a: any) => ({ id: a.id.slice(0, 100), name: String(a.name ?? '').slice(0, 80) || 'Agente' }))
-    if (typeof s.inChat === 'boolean') shellState.inChat = s.inChat
+    if (s.loaded === true) shellState.loaded = true
+    sayItWorks()
     if (Number.isSafeInteger(s.attention) && s.attention >= 0 && s.attention !== attention) refreshAttentionSoon()
+    if (typeof s.inChat !== 'boolean' || s.inChat === shellState.inChat) return
+    shellState.inChat = s.inChat
     buildMenu()
   })
   ipcMain.handle('faro:setPaused', async (e, next: unknown) => {
@@ -1224,11 +1264,6 @@ async function encryptAgentCookies() {
 }
 
 /**
- * Faro cannot work without its server: say what happened instead of leaving an empty window. Right after an update
- * whose previous version is still beside it, going back is offered first; if nobody answers, the update helper goes
- * back by itself once its time is up (update-core.ts, docs/profundidad/05 · U3).
- */
-/**
  * First launch straight from the download: she is asked whether Faro may move itself to Applications (macOS runs it
  * from a temporary copy otherwise; update-core.ts), unless it is a relaunch nobody asked for or she already said «Ahora no»
  * to this version (move-prompt.ts). True = it moved and is relaunching.
@@ -1291,6 +1326,11 @@ function appMoved() {
   void dialog.showMessageBox({ type: 'warning', message: tx('main.faroCambioDeSitio'), detail: tx('main.abreFaroDeNuevoDesdeDonde'), buttons: [tx('main.salir')] }).finally(leaveMoved)
 }
 
+/**
+ * Faro cannot work without its server: say what happened instead of leaving an empty window. Right after an update
+ * whose previous version is still beside it, going back is offered first; if nobody answers, the update helper goes
+ * back by itself once its time is up (update-core.ts).
+ */
 async function startupFailed(e: any) {
   const detail = [e?.message ?? String(e), e?.log ? tx('main.ultimasLineasDelRegistroLog', { log: e.log }) : '', tx('main.registroCompletoJoin', { join: join(paths.data(), 'logs', 'server.log') })].join('\n')
   // After a rollback, only the preserved newer app may understand these data. Verify it before offering it.
@@ -1302,7 +1342,7 @@ async function startupFailed(e: any) {
   const buttons = back ? (retryFirst ? [tx('main.reintentar'), goBack, tx('main.salir')] : [goBack, tx('main.reintentar'), tx('main.salir')]) : [tx('main.reintentar'), tx('main.salir')]
   const text = recovery ? tx('main.datosDeVersionPosterior', { version: recovery.version, detail }) : back ? tx(retryFirst ? 'main.siElProblemaEmpezoConLa' : 'main.laVersionNuevaNoArranco', { version: back.version, detail }) : detail
   const r = await dialog.showMessageBox({ type: 'error', message: tx('main.faroNoPudoArrancar'), detail: text, buttons, defaultId: 0, cancelId: buttons.length - 1 })
-  // By the button's place, never its label (in English «Try again» was taken for «Salir»: audit 2026-11-10).
+  // By the button's place, never by its label, which changes with the language.
   const choice = startupChoice(r.response, !!back, retryFirst)
   if (choice === 'back') {
     if (recovery) {
@@ -1436,7 +1476,7 @@ if (primary) {
     // The license and where the source is (NOTICE.md), under the name.
     app.setAboutPanelOptions({
       applicationName: 'Faro',
-      credits: tx('main.tusAgentesSiempreVivosEnTu'),
+      credits: tx('main.vivoEnTuMac'),
       copyright: '© 2026 Luum Labs · AGPL-3.0-only · github.com/luumlabs/faro',
     })
     registerIpc()
@@ -1463,16 +1503,20 @@ if (primary) {
       if (!ok && files.gone) appMoved()
       return ok
     })
-    // A server that died comes back with new tokens: the page reloads to get its own, and hears the network again.
-    // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
+    // A server that died hears again how the network and the update stand, and each page asks for its new tokens
+    // (`faro:connection`). Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
       dictation?.close()
       quick?.hide()
-      // The panel over her screen goes on with what she was saying as soon as its page is back.
-      reloadPages([win, quick, companion?.window], afterFilesChecked)
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
+      if (updater) tellUpdate(updater.updateState())
     })
+    server.onFalling(() => notices.show(tx('main.meCaigo'), tx('main.meCaigoQueHacer'), { id: 'server-falling' }))
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })
+    server.onMigrated(() => updater?.dataMoved())
+    // The window at once: its page waits for the server with Faro's own drawing (ui/src/ui/Waiting.tsx).
+    showWindow()
+    const loaded = new Promise<void>((resolve) => win?.webContents.once('did-finish-load', () => { mark('ventana'); resolve() }))
     const ready = server.start().then(() => mark('servidor'))
     await icon
     try {
@@ -1481,24 +1525,13 @@ if (primary) {
       if (!quitting) return startupFailed(e)
       return
     }
-    // A window or the ⌥Space panel she opened during that wait loaded with no token (the server was not up): it gets
-    // one by loading again, not by staying on «Sin conexión» until Faro is quit.
-    reloadPages([win, quick, companion?.window], afterFilesChecked)
-    // Whatever changed under the files while the server started is checked before the page loads from them.
+    // Whatever changed under the files while the server started is checked before anything else loads from them.
     if (!(await files.settled())) return void (files.gone && appMoved())
-    showWindow()
-    win?.webContents.once('did-finish-load', () => {
-      mark('ventana')
-      serverLog(`arranque: ${took.join(' · ')}`)
-    })
+    void loaded.then(() => serverLog(`arranque: ${took.join(' · ')}`))
     startPolling()
-    // Updates: checks start a little later; a version that just replaced the previous one confirms it works once
-    // its window has loaded (else the update helper puts the previous version back).
+    // Updates: checks start a little later.
     updater?.startUpdater(onUpdateState)
-    if (updater && win && !win.isDestroyed()) {
-      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', updater.confirmStarted)
-      else updater.confirmStarted()
-    }
+    sayItWorks()
     // Ready before the first ⌥Space, so it opens at once.
     createQuick()
     registerQuickShortcut()

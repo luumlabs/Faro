@@ -240,7 +240,7 @@ export interface State {
   runStarts: Record<string, number>
   /** The turn she stopped of each conversation, by when it began (api/stop.ts). */
   stopped: Record<string, number | undefined>
-  /** Persistent structured progress per conversation (C3: `/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
+  /** Persistent structured progress per conversation (`/api/state`, `task.progress`, `run.started`, `run.finished`, `ready`). */
   taskProgress: Record<string, TaskProgress>
   /**
    * Her messages sent from this screen (by id, local or stored): when, and whether the agent was at work then.
@@ -268,7 +268,7 @@ export interface State {
   guestDesktop: boolean
   /** Who runs the base, as the server says: the Mac app, or Faro Server on its own (no browser, no Mac to drive). */
   host: 'app' | 'server'
-  /** Unified active Browser & Mac holds (C2: `/api/state`, `/api/handoffs`, `handoffs.updated`). */
+  /** Unified active Browser & Mac holds (`/api/state`, `/api/handoffs`, `handoffs.updated`). */
   handoffs: ActiveHandoff[]
   /** A page or an app waiting for a verification code, by conversation (api/codes.ts): the box for it, never a code. */
   codes: Record<string, CodeWait>
@@ -1370,9 +1370,9 @@ function applyDeltas(previous: State['drafts'], list: readonly any[]): State['dr
 }
 
 /**
- * Streamed pieces waiting for the next frame (plan §6.4 D): one store commit per frame, not one per token, so every
- * `useStore` selector in the app runs at most 60 times a second while Faro writes. Any other event first lands what
- * is waiting, so the order is kept (the last words before `message.created`, `run.finished`).
+ * Streamed pieces waiting for the next frame: one store commit per frame, not one per token, so every `useStore`
+ * selector in the app runs at most 60 times a second while Faro writes. Any other event first lands what is waiting,
+ * so the order is kept (the last words before `message.created`, `run.finished`).
  */
 const deltas: any[] = []
 const commitDeltas = rafCoalesce(() => {
@@ -1491,7 +1491,7 @@ function onEvent(e: any) {
       break
     }
     case 'run.started': {
-      // The vigía's own conversation: not a run anyone should see (docs/proactividad-v2.md, «Lo que no se ve»).
+      // The vigía's own conversation: not a run anyone should see.
       if (isBackground(e.conversationId)) break
       bump('activity')
       const startedProgress = readProgress(e.taskProgress)

@@ -8,7 +8,7 @@ import { externalStyle } from '../src/api/device.ts'
  * Safari. Asked as a «popover», the iPhone shows a sheet, but an iPad shows a real popover, and without a size it
  * is a small empty box: her Tailscale sign-in on the iPad stayed blank. The style follows the width of the window.
  */
-test('the in-app Safari is a sheet on an iPhone and the whole screen on an iPad or anything wider (A194)', () => {
+test('the in-app Safari is a sheet on an iPhone and the whole screen on an iPad or anything wider', () => {
   assert.equal(externalStyle(390, 'iPhone'), 'popover')
   assert.equal(externalStyle(720, 'iPhone'), 'popover')
   assert.equal(externalStyle(721, 'iPhone'), 'fullscreen')
@@ -26,7 +26,7 @@ test('the in-app Safari is a sheet on an iPhone and the whole screen on an iPad 
   assert.doesNotMatch(platform, /presentationStyle: '(popover|fullscreen)'/)
 })
 
-test('a tap on the iPhone\'s clock scrolls the place on screen to its top: the page listens for what the native shell sends (A214)', () => {
+test('a tap on the iPhone\'s clock scrolls the place on screen to its top: the page listens for what the native shell sends', () => {
   const swift = readFileSync(new URL('../../mobile/ios/App/App/AppDelegate.swift', import.meta.url), 'utf8')
   const event = /dispatchEvent\(new Event\('([^']+)'\)\)/.exec(swift.slice(swift.indexOf('listenForStatusBarTap')))?.[1]
   assert.equal(event, 'faro:statusTap')

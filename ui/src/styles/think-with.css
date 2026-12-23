@@ -128,8 +128,6 @@
 /* En iOS el chat sigue a la vista y el menú nace del botón, incluso en una ventana dividida. */
 .think-layer[data-popover] .sheet-veil {
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   animation: none;
 }
 .think-layer[data-popover] .think-sheet {
@@ -157,8 +155,6 @@
 @media (prefers-reduced-transparency: reduce) {
   :root .think-sheet {
     background: var(--paper-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 .think-head {
@@ -402,7 +398,7 @@
   width: 100%;
   min-height: 42px;
   padding: 6px 8px 6px 6px;
-  border-radius: 12px;
+  border-radius: var(--r-s);
   color: var(--ink-soft);
   font: var(--t-body);
   line-height: 1.3;
@@ -422,7 +418,7 @@
   color: var(--ink);
 }
 .think-model:focus-visible {
-  border-radius: 12px;
+  border-radius: var(--r-s);
   outline-offset: -2px;
 }
 .think-model-mark {
@@ -482,7 +478,7 @@
   width: 100%;
   min-height: 40px;
   padding: 0 8px 0 6px;
-  border-radius: 12px;
+  border-radius: var(--r-s);
   color: var(--ink-soft);
   font: var(--t-small);
   text-align: left;
@@ -495,7 +491,7 @@
   color: var(--ink);
 }
 .think-more:focus-visible {
-  border-radius: 12px;
+  border-radius: var(--r-s);
   outline-offset: -2px;
 }
 @media (pointer: coarse) {

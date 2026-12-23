@@ -110,7 +110,7 @@ export async function confirmShown(also: string[] = []): Promise<void> {
   } catch {}
 }
 
-/** The native side hides a push that arrives with Faro in front only for the notices this page has (A114). */
+/** The native side hides a push that arrives with Faro in front only for the notices this page has. */
 export function handled(ids: string[]) {
   if (ids.length && mobileOS() === 'ios') void FaroNotices.handled({ ids }).catch(() => undefined)
 }

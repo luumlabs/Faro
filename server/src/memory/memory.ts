@@ -404,7 +404,7 @@ export function detectSecret(text: string): string | undefined {
   }
   for (const m of text.toUpperCase().matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/g)) if (ibanValid(m[0].replace(/ /g, ''))) return 'un IBAN'
   if (/\b\d{3}-\d{2}-\d{4}\b/.test(text)) return 'un número de seguro social'
-  // A token standing as a word of its own: never the «sk-» of «risk-assessment» or «task-oriented» (D7).
+  // A token standing as a word of its own: never the «sk-» of «risk-assessment» or «task-oriented».
   if (accessTokenIn(text) || providerKeyIn(text, KEY_SHAPE)) return 'una clave de acceso'
   if (labelledSecret(text)) return 'una contraseña o código'
   // «La clave del wifi es gato123», «el pin de la tarjeta es 1234»: what follows has a digit (not «la clave del
@@ -628,7 +628,7 @@ export class MemoryService {
   /**
    * A sensitive memory reaches an agent only in a run that may know sensitive things (a chat that read nothing
    * untrusted), and only the main agent, an agent she lets know that topic, one she named for this memory, or the
-   * agent she told it to herself, in a chat with her (what it promised to keep in mind, it does: docs/profundidad/03 A4).
+   * agent she told it to herself, in a chat with her (what it promised to keep in mind, it does).
    */
   mayKnowSensitive(
     agent: string | Reader,
@@ -1098,13 +1098,13 @@ export class MemoryService {
     const confidence = input.confidence ?? (origin === 'user_ui' ? 1 : origin === 'stated' ? 0.8 : origin === 'observed' ? 0.6 : 0.4)
     const volatility = ['stable', 'slow', 'volatile'].includes(input.volatility ?? '') ? input.volatility! : 'stable'
     // Health, money, beliefs… are sensitive whoever labels them: the caller, the kind, or the words themselves. A
-    // caller's «not sensitive» never overrides the words (docs/profundidad/03 M1).
-    // Exact sensitive repetitions retain their scope; related diagnoses, amounts and dates remain separate.
+    // caller's «not sensitive» never overrides the words. Exact sensitive repetitions retain their scope; related
+    // diagnoses, amounts and dates remain separate.
     if (sensitive && !input.agentId) {
       const twin = this.sameSensitive(content, category, input)
       if (twin) return this.toldAgain(twin, content, input, { importance, origin })
     }
-    // Who she is has one value at a time: a new name, city or partner replaces the old one (M8).
+    // Who she is has one value at a time: a new name, city or partner replaces the old one.
     const identity = !input.agentId && !sensitive && !input.subject ? this.identityTwin(content) : undefined
     if (identity && (identity.origin === 'user_ui' || identity.pinned) && origin !== 'user_ui')
       throw new UserError(`Tu persona escribió otra cosa en Memoria: «${identity.content}». Si cambió, que lo corrija allí, o usa memory_update.`)
@@ -1156,7 +1156,7 @@ export class MemoryService {
   /**
    * A delicate thing of hers already kept, said again in other words or to another agent: same topic, about the same
    * people, and either the same delicate cue or one saying nearly all the other does. Never shown to a model: decided
-   * here, so a specialist that may not know the first one cannot add a second copy (docs/profundidad/03 M2).
+   * here, so a specialist that may not know the first one cannot add a second copy.
    */
   private sameSensitive(content: string, category: string | null, input: RememberInput): Memory | undefined {
     for (const r of this.db.all(`SELECT * FROM memories WHERE ${this.live()} AND agent_id IS NULL AND sensitivity = 'sensitive' ORDER BY updated_at DESC LIMIT 500`, now())) {
@@ -1175,7 +1175,7 @@ export class MemoryService {
   /**
    * She told it again: one memory, with more evidence, its wording kept unless the new one says more. Told this time
    * to an agent that may not know it yet, in a chat with her: that agent may know it from now on, and «Quién lo sabe»
-   * says so (A4).
+   * says so.
    */
   private toldAgain(twin: Memory, content: string, input: RememberInput, o: { importance: number; origin: Origin }): Memory {
     const mt = terms(twin.content)
@@ -1417,10 +1417,10 @@ export class MemoryService {
   }
 
   /**
-   * Forgetting for real (docs/profundidad/03 A2): the row and its history go, and every place that repeats it is
-   * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other when there was a
-   * team, what is in hand, summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals,
-   * approvals, the Bitácora, people cards, briefs and the profile (one list:
+   * Forgetting for real: the row and its history go, and every place that repeats it is cleaned — per-turn contexts,
+   * tool results and tool-call arguments, what agents passed each other when there was a team, what is in hand,
+   * summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals, approvals, the Bitácora,
+   * people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
    * cues) keeps a reflection already running from writing it back. Returns what was removed and what stays (her own
    * messages, which only she deletes): the agent and Memoria tell her exactly that, never more.
@@ -1592,7 +1592,7 @@ export class MemoryService {
 
   /**
    * She asks, in her chat, to forget something delicate she told («Olvida lo del tiroides y la medicación. No quiero
-   * que quede guardado en ningún sitio»), whether or not it ever became a memory (docs/profundidad, second round):
+   * que quede guardado en ningún sitio»), whether or not it ever became a memory:
    * handled here, in code, before the agent reads her message. Every memory that says it is forgotten (any owner: no
    * agent needs to be asked), every derived place is cleaned (what is in hand, tool calls and results,
    * reasoning, chat titles Faro wrote, notices, checks…), a tombstone keeps a reflection from writing it back, and the
@@ -1823,7 +1823,7 @@ export class MemoryService {
     for (const p of picked) this.db.run('UPDATE memories SET use_count = use_count + 1, last_used_at = ? WHERE id = ?', ts, p.memory.id)
     const out = picked.map((p) => p.memory)
     // The few delicate things that decide how to help her are in view in every clean chat, not by lexical luck: a
-    // delicate memory has no vector when the main agent's provider does no embeddings (docs/profundidad/03 M5).
+    // delicate memory has no vector when the main agent's provider does no embeddings.
     if (opts.sensitive) for (const m of this.essentials(agentId, [...exclude, ...out.map((x) => x.id)], cap)) out.push({ ...m, essential: true })
     return this.bankKnown(agentId, out)
   }
@@ -1847,7 +1847,7 @@ export class MemoryService {
   /**
    * An agent's own rules for its work with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados»):
    * its own instructions, preferences and routines, never delicate, at most 8. They go in its frozen prompt, so they
-   * hold in every chat and every task it is given, not only when a recall happens to find them (M4). `bank`: what the
+   * hold in every chat and every task it is given, not only when a recall happens to find them. `bank`: what the
    * conversation carries of her bank data; a rule that carries more, or more than she lets this agent receive, waits
    * for one that does (services/bank-context.ts).
    */
@@ -1865,10 +1865,10 @@ export class MemoryService {
   }
 
   /**
-   * An agent is let go (docs/profundidad/03 M7): what it learned of her is handed to the main agent (`pass`: its own
-   * memories become hers for the main agent only, and what it had in hand the main agent's) or forgotten
-   * (`forget`). Either way nothing stays kept for an agent that no longer exists, and her memories kept for a set that
-   * named it no longer name it. Returns how many memories it touched.
+   * An agent is let go: what it learned of her is handed to the main agent (`pass`: its own memories become hers for
+   * the main agent only, and what it had in hand the main agent's) or forgotten (`forget`). Either way nothing stays
+   * kept for an agent that no longer exists, and her memories kept for a set that named it no longer name it. Returns
+   * how many memories it touched.
    */
   handOver(agentId: string, mode: 'pass' | 'forget', mainId: string | null): number {
     const own = this.db.all<{ id: string }>('SELECT id FROM memories WHERE agent_id = ? AND archived = 0', agentId).map((r) => r.id)

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 /*
  * The memory model she may choose (memoryModel) is for the agents that already think with a connected service. An
  * agent she put on a model on her Mac keeps its text on the Mac, and an incognito chat keeps its words with the model
- * it thinks with: neither is summarised nor reflected on by the memory model (audit 2, A035).
+ * it thinks with: neither is summarised nor reflected on by the memory model.
  */
 
 process.env.FARO_SECRETS = 'file'

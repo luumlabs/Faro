@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { openChat } from '../api/notifications.ts'
 import { api, pendingComposerText, requestComposerText, useStore } from '../api/store.ts'
-import { hasLearned, left, readLearned, rested, talkWords, touched, type Bubble, type LearnedSaid } from '../components/learned.ts'
+import { hasLearned, left, profileParts, readLearned, rested, talkWords, touched, type Bubble, type LearnedSaid } from '../components/learned.ts'
 import { t } from '../i18n/index.ts'
 
 /*
@@ -133,7 +133,16 @@ export function Learned({ ids, className, children, onOpen }: { ids: string[]; c
                   ))}
                 </ul>
               ) : (
-                <p className="learned-profile selectable">{said.profile}</p>
+                profileParts(said.profile ?? '').map(({ title, known }, i) => (
+                  <section key={i} className="learned-part">
+                    {title && <h4>{title}</h4>}
+                    <ul className="learned-list selectable">
+                      {known.map((line, n) => (
+                        <li key={n}>{line}</li>
+                      ))}
+                    </ul>
+                  </section>
+                ))
               )}
               {said.more > 0 && <p className="learned-quiet">{t('ui.yNMas', { n: said.more })}</p>}
               <button

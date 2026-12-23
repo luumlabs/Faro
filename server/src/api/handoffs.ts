@@ -26,7 +26,7 @@ function parseMode(raw: unknown): HandoffReturnMode {
   throw new UserError(say('browserApi.modoDevolucionInvalido'))
 }
 
-/** Unified endpoints for inspecting and returning/releasing active Browser & Mac handoffs (UI C6). */
+/** Unified endpoints for inspecting and returning/releasing active Browser & Mac handoffs. */
 export function handoffRoutes(app: App): HandoffRoute[] {
   return [
     {

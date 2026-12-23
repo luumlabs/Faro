@@ -1,21 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useReturn } from '../api/front.ts'
 import { useLink } from '../api/link.ts'
 import { haptic, platform } from '../api/platform.ts'
 import { api, bump, useStore } from '../api/store.ts'
 import { setThemePref, THEME_OPTIONS, useThemePref } from '../api/theme.ts'
 import { healthHeading, reconcileHealthOverrides, splitHealthNotices, type HealthPart } from '../api/today.ts'
-import { exportEverything, eraseEverything, shareExport, type ExportFile, readAhead, removeRule, saveSetting, setAutonomy, setPaused, useAct, useLoad } from '../ajustes/acts.ts'
+import { exportEverything, eraseEverything, shareExport, type ExportFile, readAhead, removeRule, saveSetting, setAutonomy, setPaused, useLoad } from '../ajustes/acts.ts'
 import { Cofre } from '../ajustes/Cofre.tsx'
 import { Concedido, useGranted, type Granted } from '../ajustes/Concedido.tsx'
 import { PrivacyNotice } from '../ajustes/PrivacyNotice.tsx'
 import { Dictado, useLocalDictation, type Dictation } from '../ajustes/Dictado.tsx'
-import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
-import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
+import { aloneTodayLine, askedRows, preferenceKind, readAloneToday, reviewLine, type ReviewStatus } from '../ajustes/concedido.ts'
+import { choosesLanguage, dictationLine } from '../ajustes/dictado.ts'
+import { MacAcceso, useLoginItem, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
-import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateFromAfar, updateInterrupts, updateWords, wayBack, type Rule, type UpdateState, type VaultItem } from '../ajustes/logic.ts'
+import { useAct } from '../ajustes/doing.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
-import { Entry, Fail, Faint, Line, Remove, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
+import { Entry, Fail, Faint, Line, Remove, Says, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
 import { useMacUpdate } from '../api/updates.ts'
 import { SettingArt } from '../art/SettingArt.tsx'
 import { holdInertOutside } from '../components/inert.ts'
@@ -70,33 +73,28 @@ function useWide(): boolean {
 function Tu() {
   const settings = useStore((s) => s.settings ?? {})
   const theme = useThemePref()
-  const { busy, failed, run } = useAct()
   const language = settings.language === 'es' || settings.language === 'en' ? (settings.language as 'es' | 'en') : 'auto'
   return (
-    <>
-      <Section label={t('ajustes.tu')} bare>
-        <TextLine label={t('ajustes.nombre')} value={String(settings.userName ?? '')} maxLength={60} placeholder={t('ajustes.comoTeLlamo')} onSave={(v) => void run(() => saveSetting({ userName: v }))} />
-        <TextLine label={t('ajustes.ciudad')} value={String(settings.userCity ?? '')} maxLength={80} placeholder={t('ajustes.dondeVives')} onSave={(v) => void run(() => saveSetting({ userCity: v }))} />
-        <Line label={t('ajustes.idioma')}>
-          <Words
-            label={t('ajustes.idioma')}
-            value={language}
-            disabled={busy}
-            options={[
-              { value: 'auto', label: t('ajustes.automatico') },
-              { value: 'es', label: LANG_NAME.es },
-              { value: 'en', label: LANG_NAME.en },
-            ]}
-            // Si el idioma que resulta no es el de la pantalla, la página se recarga en él (i18n/index.ts).
-            onChange={(v) => void run(async () => followServerLanguage(await saveSetting({ language: v })))}
-          />
-        </Line>
-        <Line label={t('ajustes.apariencia')}>
-          <Words label={t('ajustes.apariencia')} value={theme} options={THEME_OPTIONS} onChange={setThemePref} />
-        </Line>
-        <Fail>{failed}</Fail>
-      </Section>
-    </>
+    <Section label={t('ajustes.tu')} bare>
+      <TextLine label={t('ajustes.nombre')} value={String(settings.userName ?? '')} maxLength={60} placeholder={t('ajustes.comoTeLlamo')} onSave={(userName) => saveSetting({ userName })} />
+      <TextLine label={t('ajustes.ciudad')} value={String(settings.userCity ?? '')} maxLength={80} placeholder={t('ajustes.dondeVives')} onSave={(userCity) => saveSetting({ userCity })} />
+      <Line label={t('ajustes.idioma')}>
+        <Words
+          label={t('ajustes.idioma')}
+          value={language}
+          options={[
+            { value: 'auto', label: t('ajustes.automatico') },
+            { value: 'es', label: LANG_NAME.es },
+            { value: 'en', label: LANG_NAME.en },
+          ]}
+          // Si el idioma que resulta no es el de la pantalla, la página se recarga en él (i18n/index.ts).
+          onChange={async (v) => followServerLanguage(await saveSetting({ language: v }))}
+        />
+      </Line>
+      <Line label={t('ajustes.apariencia')}>
+        <Words label={t('ajustes.apariencia')} value={theme} options={THEME_OPTIONS} onChange={setThemePref} />
+      </Line>
+    </Section>
   )
 }
 
@@ -104,63 +102,69 @@ function Tu() {
 
 function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
-  const { busy, failed, run } = useAct()
+  const host = useStore((s) => s.host)
   return (
     <>
       {(settings.autonomy === 'auto' || settings.autonomy === 'ask') && (
         <Section label={t('ajustes.modoTrabajo')}>
           <div className="aj-mode">
-            <Words<'auto' | 'ask'>
-              label={t('ajustes.modoTrabajo')}
-              value={settings.autonomy}
-              disabled={busy}
-              options={[
-                { value: 'auto', label: t('ajustes.autonomo') },
-                { value: 'ask', label: t('ajustes.cuidadoso') },
-              ]}
-              onChange={mode => void run(() => setAutonomy(mode))}
-            />
-            <p className="aj-lead" aria-live="polite">{settings.autonomy === 'auto' ? t('ajustes.autonomoDetalle') : t('ajustes.cuidadosoDetalle')}</p>
+            <Says>
+              <Words<'auto' | 'ask'>
+                label={t('ajustes.modoTrabajo')}
+                value={settings.autonomy}
+                confirmed
+                options={[
+                  { value: 'auto', label: t('ajustes.autonomo') },
+                  { value: 'ask', label: t('ajustes.cuidadoso') },
+                ]}
+                onChange={(mode) => setAutonomy(mode)}
+              />
+            </Says>
+            {/* The sentence of the other mode keeps its room, so that nothing under it moves when one is changed for the other. */}
+            <div className="aj-mode-what" aria-live="polite">
+              <p className="aj-lead" data-unsaid={settings.autonomy !== 'auto' || undefined}>{t('ajustes.autonomoDetalle')}</p>
+              <p className="aj-lead" data-unsaid={settings.autonomy !== 'ask' || undefined}>{t('ajustes.cuidadosoDetalle')}</p>
+            </div>
           </div>
         </Section>
       )}
-      <Fail>{failed}</Fail>
       <Section label={t('ajustes.seguimiento')}>
         <p className="aj-lead">{t('ajustes.aprendoEnChat')}</p>
-        <Line label={t('ajustes.pausarFaro')} detail={settings.paused ? t('ajustes.enPausaAhora') : undefined}>
-          <Switch label={t('ajustes.pausarFaro')} on={!!settings.paused} disabled={busy} onChange={(on) => void run(() => setPaused(on))} />
+        <Line label={t('ajustes.pausarFaro')} detail={t('ajustes.pausarFaroQue')}>
+          <Switch label={t('ajustes.pausarFaro')} on={!!settings.paused} onChange={setPaused} />
         </Line>
         {typeof settings.privateSearchOnly === 'boolean' && (
           <Line label={t('ajustes.privateSearchOnly')} detail={t('ajustes.privateSearchOnlyDetail')}>
-            <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} disabled={busy} onChange={(on) => void run(() => saveSetting({ privateSearchOnly: on }))} />
+            <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} onChange={(on) => saveSetting({ privateSearchOnly: on })} />
           </Line>
         )}
       </Section>
       <Section label={t('ajustes.voz')}>
         <Line label={t('ajustes.contestarHablando')} detail={t('ajustes.contestarHablandoQue')}>
-          <Switch label={t('ajustes.contestarHablando')} on={settings.voiceAutoSpeak === true} disabled={busy} onChange={(on) => void run(() => saveSetting({ voiceAutoSpeak: on }))} />
+          <Switch label={t('ajustes.contestarHablando')} on={settings.voiceAutoSpeak === true} onChange={(on) => saveSetting({ voiceAutoSpeak: on })} />
         </Line>
         <Dictado dictation={dictation} model="parakeet" />
         <Dictado dictation={older} model="sensevoice" />
-        <Line label={t('ajustes.idiomaDictado')} detail={t('ajustes.idiomaDictadoQue')}>
-          <Words
-            label={t('ajustes.idiomaDictado')}
-            value={settings.dictationLanguage === 'es' || settings.dictationLanguage === 'en' ? settings.dictationLanguage : 'auto'}
-            disabled={busy}
-            options={[
-              { value: 'auto', label: t('ajustes.automatico') },
-              { value: 'es', label: LANG_NAME.es },
-              { value: 'en', label: LANG_NAME.en },
-            ]}
-            onChange={(v) => void run(() => saveSetting({ dictationLanguage: v }))}
-          />
-        </Line>
+        {choosesLanguage(dictationLine(dictation.status, settings, 'parakeet', host), dictationLine(older.status, settings, 'sensevoice', host)) && (
+          <Line label={t('ajustes.idiomaDictado')} detail={t('ajustes.idiomaDictadoQue')}>
+            <Words
+              label={t('ajustes.idiomaDictado')}
+              value={settings.dictationLanguage === 'es' || settings.dictationLanguage === 'en' ? settings.dictationLanguage : 'auto'}
+              options={[
+                { value: 'auto', label: t('ajustes.automatico') },
+                { value: 'es', label: LANG_NAME.es },
+                { value: 'en', label: LANG_NAME.en },
+              ]}
+              onChange={(v) => saveSetting({ dictationLanguage: v })}
+            />
+          </Line>
+        )}
       </Section>
     </>
   )
 }
 
-// ── 3. Cómo lo quieres ──
+// ── 3. Reglas y rutinas ──
 
 interface Preference {
   id: string
@@ -171,21 +175,23 @@ interface Preference {
 
 /** What she asked of Faro for good: read once for the first page's line and for its own page. */
 function useWishes() {
+  const settings = useStore((s) => s.settings)
+  const providers = useStore((s) => s.providers)
+  const asked = askedRows(settings, providers)
   const prefs = useLoad<Preference[]>('/api/preferences')
   const rules = useLoad<Rule[]>('/api/rules', ['rule.updated'])
   // Lo demás que concedió y puede quitar: lo que hago con horario y lo que tengo apuntado para volver a mirar.
   const granted = useGranted()
-  const live = (rules.data ?? []).filter((r) => isLive(r))
-  return { prefs, rules, granted, live, count: (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
+  // A rule kept for an agent that is no longer there reaches nobody: it is not something Faro may do.
+  const live = (rules.data ?? []).filter((r) => isLive(r) && (!r.agentId || r.agentId === main))
+  return { asked, prefs, rules, granted, live, count: asked.length + (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }
 }
 type Wishes = ReturnType<typeof useWishes> & { granted: Granted }
 
 function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
-  const { prefs, rules, granted, live } = wishes
-  const agents = useStore((s) => s.agents)
+  const { asked, prefs, rules, granted, live } = wishes
   const host = useStore((s) => s.host)
-  const { busy, failed, run } = useAct()
-  const trouble = failed || wishes.failed
   // What it did by itself today and what it cost, read again when what it does by itself changes.
   const rhythm = useLoad<ReviewStatus>('/api/rhythm', ['task.updated', 'check.updated', 'notification', 'settings.updated'])
   const review = reviewLine(rhythm.data)
@@ -195,19 +201,24 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
       {wishes.count > 0 && <p className="aj-lead">{t('ajustes.reglasQueSon')}</p>}
       {review && <Line label={review.line} detail={review.detail} />}
       {today ? <Line label={today.line} detail={today.detail} /> : null}
-      {!wishes.count && !trouble ? <Faint>{t('ajustes.reglasNada')}</Faint> : null}
+      {!wishes.count && !wishes.failed ? <Faint>{t('ajustes.reglasNada')}</Faint> : null}
+      {asked.map((row) => (
+        <Line key={row.name} label={row.line} detail={row.detail}>
+          <Remove onRemove={() => saveSetting(row.back, row.widens)} />
+        </Line>
+      ))}
       {(prefs.data ?? []).map((p) => (
         <Line key={p.id} label={<span className="selectable">{p.text}</span>} detail={preferenceKind(p) || undefined}>
-          <Remove busy={busy} onRemove={() => void run(() => api().del(`/api/preferences/${p.id}`)).then(prefs.reload)} />
+          <Remove onRemove={() => api().del(`/api/preferences/${p.id}`).finally(prefs.reload)} />
         </Line>
       ))}
       {live.map((r) => (
-        <Line key={r.id} label={ruleSentence(r, agents, undefined, host)}>
-          <Remove busy={busy} onRemove={() => void run(() => removeRule(r)).then(rules.reload)} />
+        <Line key={r.id} label={ruleSentence(r, host)}>
+          <Remove onRemove={() => removeRule(r).finally(rules.reload)} />
         </Line>
       ))}
       <Concedido granted={granted} />
-      <Fail>{trouble}</Fail>
+      <Fail>{wishes.failed}</Fail>
     </Section>
   )
 }
@@ -224,72 +235,59 @@ function cofreLine(items: VaultItem[] | undefined): string {
 
 // ── 7. Esta Mac ──
 
-function MacState() {
-  const bridge = window.faroDesktop
-  const updates = bridge?.updates
-  const [login, setLogin] = useState<boolean | null>(null)
-  const update = useMacUpdate(true)
+/** Cómo va la versión nueva de Faro en la Mac y lo único que se puede hacer ahora con ella. */
+function UpdateLine({ update, install, check }: { update: UpdateState; install: () => Promise<unknown>; check?: () => Promise<unknown> }) {
   const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
-  const { busy, failed, run } = useAct()
-
-  // El acceso a la Mac (lo que falta y lo que lo arregla) y la pantalla bloqueada están en ajustes/Mac.tsx.
-  useEffect(() => {
-    let alive = true
-    void bridge
-      ?.getLoginItem?.()
-      .then((on) => alive && setLogin(!!on))
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [])
-
   const u = updateWords(update)
-  const notes = update?.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
-  const detail = [updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
-  const canRollback = !!update?.previous && !!updates?.rollback && update.status !== 'downloading' && update.status !== 'verifying' && update.status !== 'restarting'
+  if (!u.line) return null
+  const notes = update.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
+  const detail = [u.detail, updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
+  return (
+    <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
+      {u.action === 'install' || u.action === 'again' ? (
+        <Word onClick={install}>{t(u.action === 'again' ? 'ajustes.probarOtraVez' : 'ajustes.actualizar')}</Word>
+      ) : u.action === 'check' && check ? (
+        <Word onClick={check}>{update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}</Word>
+      ) : null}
+    </Line>
+  )
+}
+
+function MacState() {
+  const updates = window.faroDesktop?.updates
+  const login = useLoginItem()
+  const update = useMacUpdate(true)
+  const back = updates?.rollback ? wayBack(update) : undefined
   return (
     <>
-      {login !== null && bridge?.setLoginItem ? (
+      {login.on !== undefined ? (
         <Line label={t('ajustes.abrirAlEncender')}>
-          <Switch label={t('ajustes.abrirAlEncender')} on={login} disabled={busy} onChange={(on) => void run(async () => setLogin(!!(await bridge.setLoginItem(on))))} />
+          <Switch label={t('ajustes.abrirAlEncender')} on={login.on} onChange={login.set} />
         </Line>
       ) : null}
-      {update && u.line ? (
-        <Line label={<span aria-live="polite">{u.line}</span>} detail={detail || undefined}>
-          {u.action === 'install' ? (
-            <Word disabled={busy} onClick={() => void run(() => updates!.install())}>
-              {t('ajustes.actualizar')}
-            </Word>
-          ) : u.action === 'check' ? (
-            <Word disabled={busy} onClick={() => void run(() => updates!.check())}>
-              {update.status === 'error' ? t('ajustes.reintentar') : t('ajustes.buscar')}
-            </Word>
-          ) : null}
+      {update ? <UpdateLine update={update} install={() => updates!.install()} check={() => updates!.check()} /> : null}
+      {back ? (
+        <Line label={t('ajustes.versionAnterior', { version: back })}>
+          <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} onRemove={() => updates!.rollback!()} />
         </Line>
       ) : null}
-      {canRollback ? (
-        <Line label={t('ajustes.versionAnterior', { version: update!.previous!.version })}>
-          <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} busy={busy} onRemove={() => void run(() => updates!.rollback!())} />
-        </Line>
-      ) : null}
-      <Fail>{failed}</Fail>
     </>
   )
 }
 
 /** This Mac's page: what Faro may do on it, opening at login, updates. Away from the Mac, how the Mac stands. */
-function EstaMac({ afar }: { afar: string }) {
+function EstaMac({ afar, update }: { afar: string; update: UpdateState | null }) {
   return (
     <Section label={t(platform === 'desktop' ? 'ajustes.estaMac' : 'ajustes.tuMac')} bare>
       {platform === 'desktop' ? (
-        <>
-          <MacAcceso>
-            <MacState />
-          </MacAcceso>
-        </>
+        <MacAcceso>
+          <MacState />
+        </MacAcceso>
       ) : (
-        <Faint>{afar || t('ajustes.todoFunciona')}</Faint>
+        <>
+          {update ? <UpdateLine update={update} install={() => api().post('/api/mac/update')} /> : null}
+          {afar || !update ? <Faint>{afar || t('ajustes.todoFunciona')}</Faint> : null}
+        </>
       )}
     </Section>
   )
@@ -300,27 +298,20 @@ function EstaMac({ afar }: { afar: string }) {
 function Datos() {
   const [erasing, setErasing] = useState(false)
   const [typed, setTyped] = useState('')
-  const exporting = useAct()
   // On the iPhone the copy waits here for her tap on «Compartir» (the share sheet opens only right after a tap).
   const [copy, setCopy] = useState<ExportFile>()
   const erase = useAct()
   const phrase = t('ajustes.fraseBorrar')
   return (
     <Section label={t('ajustes.tusDatos')} bare>
-      <PrivacyNotice />
       <Line label={t('ajustes.exportarQue')}>
         {copy ? (
-          <Word disabled={exporting.busy} onClick={() => void exporting.run(() => shareExport(copy))}>
-            {t('ajustes.compartirCopia')}
-          </Word>
+          <Word onClick={() => shareExport(copy)}>{t('ajustes.compartirCopia')}</Word>
         ) : (
-          <Word disabled={exporting.busy} onClick={() => void exporting.run(async () => setCopy(await exportEverything()))}>
-            {t('ajustes.exportar')}
-          </Word>
+          <Word onClick={async () => setCopy(await exportEverything())}>{t('ajustes.exportar')}</Word>
         )}
       </Line>
-      {copy && !exporting.failed && <Faint>{t('ajustes.copiaLista')}</Faint>}
-      <Fail>{exporting.failed}</Fail>
+      {copy && <Faint>{t('ajustes.copiaLista')}</Faint>}
       {erasing ? (
         <form
           className="aj-erase rise"
@@ -365,13 +356,16 @@ function Datos() {
 
 // ── La hoja ──
 
+/** What is announced when something is put right from Faro itself: a key, a connection, the private network, a setting. */
+const MENDS = ['providers.updated', 'mcp.updated', 'network.updated', 'settings.updated']
+
 /**
  * Lo que pone o quita filas en la lista de la hoja (lo que no va, arriba; «Tu Mac», fuera de la Mac), leído cuando
  * llega su archivo (App.tsx): también la primera vez sale entera, sin una fila que llegue tarde y mueva las de debajo.
  */
 export function readAjustesAhead() {
   readAhead('/api/health/parts')
-  if (platform !== 'desktop') readAhead('/api/mac/access')
+  if (platform !== 'desktop') for (const path of ['/api/mac/access', '/api/mac/update']) readAhead(path)
 }
 
 /** `start`: the level it opens on, when something outside sent her to one place of it («Con qué pienso», «Conexiones», «Esta Mac»). */
@@ -397,8 +391,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   const server = useStore((s) => s.host === 'server')
   const vault = useLoad<VaultItem[]>('/api/vault', ['vault.updated'])
   const devices = useLoad<{ name: string; revoked?: boolean }[]>(platform === 'desktop' || platform === 'linux' ? '/api/devices' : null, ['devices.updated'])
-  const health = useLoad<{ failing?: HealthPart[] }>('/api/health/parts')
+  // Much of what fails is mended out of Faro, where nobody tells it: it is read again on the way back too.
+  const health = useLoad<{ failing?: HealthPart[] }>('/api/health/parts', MENDS)
+  useReturn(health.reload)
   const [asideOverrides, setAsideOverrides] = useState<Record<string, boolean>>({})
+  const [asideFailed, setAsideFailed] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const inFlightIds = useRef<Record<string, number>>({})
   const latestTokens = useRef<Record<string, number>>({})
@@ -409,43 +406,31 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   }, [health.data])
   const failing = health.data?.failing ?? []
   const { visible: visibleFailing, hidden: hiddenFailing } = splitHealthNotices(failing, asideOverrides)
-  const setAside = (id: string, aside: boolean) => {
+  const setAside = async (id: string, aside: boolean) => {
     const token = ++tokenSeq.current
     latestTokens.current[id] = token
     inFlightIds.current[id] = (inFlightIds.current[id] ?? 0) + 1
     setAsideOverrides((prev) => ({ ...prev, [id]: aside }))
+    setAsideFailed('')
     void haptic('light')
-    void api()
-      .post<{ ok?: boolean }>('/api/health/aside', aside ? { id } : { id, aside: false })
-      .then((res) => {
-        inFlightIds.current[id] = Math.max(0, (inFlightIds.current[id] ?? 1) - 1)
-        if (res?.ok === false && latestTokens.current[id] === token) {
-          setAsideOverrides((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
-          return
-        }
-        bump('health')
-        health.reload()
-      })
-      .catch(() => {
-        inFlightIds.current[id] = Math.max(0, (inFlightIds.current[id] ?? 1) - 1)
-        if (latestTokens.current[id] === token) {
-          setAsideOverrides((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
-        }
-      })
+    let told = false
+    try {
+      told = (await api().post<{ ok?: boolean }>('/api/health/aside', aside ? { id } : { id, aside: false })).ok !== false
+    } catch (e) {
+      setAsideFailed(sentence(e))
+    }
+    inFlightIds.current[id]!--
+    // It could not be told, or that trouble was over by then: it goes back to what the base says.
+    if (!told && latestTokens.current[id] === token) setAsideOverrides(({ [id]: _, ...rest }) => rest)
+    bump('health')
+    void health.reload()
   }
-  const putAside = (id: string) => setAside(id, true)
-  const restoreAside = (id: string) => setAside(id, false)
+  const putAside = (id: string) => void setAside(id, true)
+  const restoreAside = (id: string) => void setAside(id, false)
   // Fuera de la Mac: cómo está la Mac, en una línea (lo que el tablero de estado ya dice del acceso no se repite).
   const afar = useMacAfar(failing.some((p) => p.id === 'mac'))
   const macUpdate = useMacUpdate()
+  const afarUpdate = updateFromAfar(useLoad<UpdateState | null>(platform === 'desktop' ? null : '/api/mac/update', ['mac.update']).data)
   const wishes = useWishes()
   // Read here, with the first page: by the time «Cómo trabajo» is drawn its line is whole, and no line moves.
   const dictation = useLocalDictation('parakeet')
@@ -478,6 +463,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   /** What is open beside the list where the list stays in view; on the phone, the level itself. */
   const level = requested === 'mac' && settings.macAppSandbox ? 'root' : requested
   const page: Page | 'root' = wide ? (level === 'root' ? (needsAttention ? 'salud' : 'tu') : level) : level === 'salud' ? 'root' : level
+  // What opened by itself beside the list stays until something else is chosen: a trouble that comes or goes later does
+  // not change the page somebody is on.
+  useEffect(() => {
+    if (wide && level === 'root' && (health.data || health.failed)) setLevel(page)
+  }, [wide, level, page, health.data, health.failed])
 
   const go = (next: Level | 'salud') => {
     if (level === 'root') rootScroll.current = scroller.current?.scrollTop ?? 0
@@ -555,16 +545,17 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
           )}
         </div>
       )}
+      <Fail>{asideFailed}</Fail>
     </section>
   ) : null
 
   const entries = (
     <nav className="aj-entries" aria-label={t('ajustes.titulo')}>
-      {wide && troubled ? (
+      {wide && (troubled || page === 'salud') ? (
         <Entry
           art={<SettingArt name="salud" />}
           title={t('ajustes.estado')}
-          state={visibleFailing.length ? t(healthHeading(visibleFailing)) : t('ajustes.avisosOcultos', { n: hiddenFailing.length })}
+          state={visibleFailing.length ? t(healthHeading(visibleFailing)) : hiddenFailing.length ? t('ajustes.avisosOcultos', { n: hiddenFailing.length }) : t('ajustes.todoFunciona')}
           current={current === 'salud'}
           onClick={() => go('salud')}
         />
@@ -592,8 +583,8 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
           current={current === 'iphone'}
           onClick={() => go('iphone')}
         />
-        {!settings.macAppSandbox && (platform === 'desktop' || afar) ? (
-          <Entry art={<SettingArt name="mac" />} title={titles.mac} state={platform === 'desktop' ? macEntryWords(macFails, macUpdate) : afar} current={current === 'mac'} onClick={() => go('mac')} />
+        {!settings.macAppSandbox && (platform === 'desktop' || afar || afarUpdate) ? (
+          <Entry art={<SettingArt name="mac" />} title={titles.mac} state={platform === 'desktop' ? macEntryWords(macFails, macUpdate) : afar || updateWords(afarUpdate).line} current={current === 'mac'} onClick={() => go('mac')} />
         ) : null}
       </div>
       <div className="aj-entry-group">
@@ -612,7 +603,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
         {!needsAttention && trouble}
       </>
     ) : page === 'salud' ? (
-      trouble
+      (trouble ?? (
+        <Section label={t('ajustes.estado')} bare>
+          <Faint>{t('ajustes.todoFunciona')}</Faint>
+        </Section>
+      ))
     ) : page === 'tu' ? (
       <Tu />
     ) : page === 'trabajo' ? (
@@ -638,9 +633,12 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     ) : page === 'cofre' ? (
       <Cofre />
     ) : page === 'mac' ? (
-      <EstaMac afar={afar} />
+      <EstaMac afar={afar} update={afarUpdate} />
     ) : (
-      <Datos />
+      <>
+        <Datos />
+        <PrivacyNotice />
+      </>
     )
 
   return (

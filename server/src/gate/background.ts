@@ -2,9 +2,9 @@ import type { Tool, ToolContext } from '../tools/types.ts'
 import { autonomyOf, type Action, type Verdict } from './policy.ts'
 
 /*
- * A background pass only looks (docs/profundidad/02-proactividad.md A5; docs/proactividad-v2.md §2, after OpenAI's
- * Dots: «background research is read-only»). The vigía and the checks an agent planned run with nobody in front of
- * them, often right after reading an email or a web page. The pass cannot inherit authority to act in a chat.
+ * A background pass only looks (after OpenAI's Dots: «background research is read-only»). The vigía and the checks an
+ * agent planned run with nobody in front of them, often right after reading an email or a web page. The pass cannot
+ * inherit authority to act in a chat.
  *
  * So, in code, a pass may: read and look anywhere (tier 0, and page or app steps whose declared effect is navegar,
  * buscar, escribir or entrar, plus signing in with a saved password to read), and do Faro's own bookkeeping (tell

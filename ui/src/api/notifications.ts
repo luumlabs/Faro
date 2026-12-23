@@ -1,13 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Place } from '../App.tsx'
 import { t } from '../i18n/index.ts'
-import { MAC_PROOF } from '../words.ts'
 import { choiceOnly, vaultReviewRequired } from './ask-policy.ts'
 import { answerSoon, isBackground, lockSafe, onAsksLoaded, openAskReview, pendingNow, readAsk, readDigest } from './asks.ts'
 import { flushDrafts } from './drafts.ts'
 import * as phone from './notices/iphone.ts'
 import { approvalLine, approvalWords, askChoice, catchUp as catchUpPlan, destinationOf, inbox, keptInBitacora, lockWords, macContext, noticeLine, offers, readDelivered, readNotice, readNotices, onItsBar, readTap, saysApproval, saysNotice, tapOf, toldLine, toldOrder, toldShown, type Destination, type Known, type Line, type Moment, type Notice, type NoticeAsk, type Permission, type Screen, type Tap, type Target, type ToldLine } from './notices/rules.ts'
-import { FaroTailscale, phoneProof, platform, resetTailnetPort } from './platform.ts'
+import { FaroTailscale, noticeProof, platform, resetTailnetPort } from './platform.ts'
 import { onPresenceReady } from './presence.ts'
 import { api, bump, forgetRequests, getState, hasClient, onStateChange, requestBook, requestConversation, useStore, whenSynced, type Approval } from './store.ts'
 import { watchMacUpdates } from './updates.ts'
@@ -36,8 +35,6 @@ export type { Line, Target } from './notices/rules.ts'
  * leads to where its card is: the conversation where Faro asked, or «Por revisar» with that card in view (goTo).
  */
 
-/** «con …» in the notice of a sensitive approval: what this device asks for; nothing where a paired phone approves. */
-const proof = () => (platform === 'mobile' ? phoneProof() : platform === 'desktop' ? MAC_PROOF : '')
 const agentName = (agentId: string | null) => getState().agents.find((a) => a.id === agentId)?.name ?? 'Faro'
 
 // ── Where she is ─────────────────────────────────────────────────────────────────────────────────────────
@@ -416,7 +413,7 @@ async function catchUp() {
   for (const id of delivered.settled) remember(id)
   awaitingConfirmation.clear()
   for (const id of delivered.waiting) awaitingConfirmation.add(id)
-  const plan = catchUpPlan(readNotices(s.unseen), Array.isArray(s.approvals) ? s.approvals : [], { shown: (id) => shown.has(id) || awaitingConfirmation.has(id), screen, nameOf: agentName, host: getState().host, proof: proof() })
+  const plan = catchUpPlan(readNotices(s.unseen), Array.isArray(s.approvals) ? s.approvals : [], { shown: (id) => shown.has(id) || awaitingConfirmation.has(id), screen, nameOf: agentName, host: getState().host, proof: noticeProof() })
   for (const id of plan.remember) remember(id)
   // What this page itself counts as said now was shown here: the Mac does not offer it to the lock screen later.
   if (platform === 'mobile' && plan.remember.length) void phone.confirmShown(plan.remember)
@@ -446,9 +443,9 @@ function onApproval(a: Approval) {
   const id = `apr:${a.id}`
   const says = saysApproval(a, moment(id))
   if (says === 'none') return
-  if (says === 'lock') return void onLockScreen(id, approvalWords(a, agentName(a.agentId), proof(), getState().host), { approvalId: a.id, target: { kind: 'today' } }, { urgent: a.tier >= 3 })
+  if (says === 'lock') return void onLockScreen(id, approvalWords(a, agentName(a.agentId), noticeProof(), getState().host), { approvalId: a.id, target: { kind: 'today' } }, { urgent: a.tier >= 3 })
   remember(id)
-  if (says === 'line') showLine(approvalLine(a, agentName(a.agentId), proof(), getState().host))
+  if (says === 'line') showLine(approvalLine(a, agentName(a.agentId), noticeProof(), getState().host))
 }
 
 /** Answered, put off, expired or withdrawn (here or on the other device), or its contract changed: its line and its notification go. */
@@ -565,7 +562,11 @@ const known = (): Known => {
 
 /** There, now: the chat on that conversation, the Bitácora at that card (the phone opens its section), or Ajustes. */
 function arrive(d: Destination) {
-  if (d.kind === 'settings') return void window.dispatchEvent(new CustomEvent('faro:open-settings', d.level ? { detail: { level: d.level } } : undefined))
+  if (d.kind === 'settings') {
+    // On a phone that page is its own connection: the devices are seen, and taken out, where Faro runs.
+    const level = platform === 'mobile' && d.level === 'iphone' ? undefined : d.level
+    return void window.dispatchEvent(new CustomEvent('faro:open-settings', { detail: { level } }))
+  }
   if (d.kind === 'conversation') requestConversation(d.agentId, d.conversationId ?? '', d.card, d.moment)
   else requestBook(d.spot)
   opener?.(d.kind === 'conversation' ? 'faro' : 'bitacora')

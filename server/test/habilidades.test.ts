@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Habilidades (docs/hermes/04-diseno.md §13.2): the store and skill_manage, the guards, the tools and the gate, the
- * prompt and its snapshot, the notebook's border, and the automatic review — when it runs, what it sees, what stops
- * it, and that it never asks, notifies or leaves a trace in the conversation. A scriptable fake provider tells the
- * agent's turns, the review (purpose 'skills' + «pon al día tu biblioteca de habilidades») and reflection apart.
+ * Habilidades: the store and skill_manage, the guards, the tools and the gate, the prompt and its snapshot, the
+ * notebook's border, and the automatic review — when it runs, what it sees, what stops it, and that it never asks,
+ * notifies or leaves a trace in the conversation. A scriptable fake provider tells the agent's turns, the review
+ * (purpose 'skills' + «pon al día tu biblioteca de habilidades») and reflection apart.
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -314,7 +314,7 @@ test('guards: secrets, sensitive topics by agent and place, and the sensitive ru
   }
   assert.match(manage(app, faro, [{ action: 'create', name: 'cita-psicologo', content: md('cita-psicologo', 'Cuando pida cita. Agenda.') }]).text, /El nombre y la descripción no pueden hablar de salud/)
   const body = 'Si nota ansiedad antes de la cita, propón respirar dos minutos.'
-  // The refusal names the word that made it delicate (H2), never her datum.
+  // The refusal names the word that made it delicate, never her datum.
   assert.match(manage(app, compras, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }]).text, /Esto toca un tema delicado \(salud: la palabra «ansiedad»\) que Compras no puede guardar aquí/)
   assert.match(manage(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }], { clean: false }).text, /tema delicado/, 'from a delegation')
   assert.equal(manage(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }]).ok, true)
@@ -537,7 +537,7 @@ test('skill_manage refuses before the gate: incognito, from incognito, tainted c
   await assert.rejects(Promise.resolve().then(() => tool('skill_manage').describe(op, ctxOf(app, faro, incog.id))), /de incógnito/)
   const chat = app.conversations.create(faro.id)
   await assert.rejects(Promise.resolve().then(() => tool('skill_manage').describe(op, ctxOf(app, faro, chat.id, { incognito: true }))), /de incógnito/)
-  // A tainted chat is not a failure (H12): the change waits for the guarded review at the end, and she sees it as done.
+  // A tainted chat is not a failure: the change waits for the guarded review at the end, and she sees it as done.
   assert.equal((await tool('skill_manage').describe(op, ctxOf(app, faro, chat.id, { tainted: true }))).tier, 0)
   assert.match((await tool('skill_manage').run(op, ctxOf(app, faro, chat.id, { tainted: true }))).content, /^Anotado para aprenderlo al terminar/)
   assert.equal(app.skills.store.live(faro.id, 'x'), undefined, 'nothing written in the foreground')
@@ -874,7 +874,7 @@ test('review: 10 model calls trigger it; same system, tools, reasoning and histo
   for (let i = 0; i < last.messages.length; i++) assert.equal(JSON.stringify(first.messages[i]), JSON.stringify(last.messages[i]), `message ${i} is a byte-prefix`)
   assert.equal(first.messages.at(-2)!.role, 'assistant')
   assert.match(first.messages.at(-1)!.content, /^Revisa la conversación de arriba y pon al día tu biblioteca de habilidades/)
-  // The allow-list (memory_remember too when the agent keeps memories: H11), then the language line.
+  // The allow-list (memory_remember too when the agent keeps memories), then the language line.
   assert.match(first.messages.at(-1)!.content, /Solo puedes usar skills_list, skill_view y skill_manage(, y memory_remember para guardar un dato que una habilidad necesite y que tu persona dijo en esta conversación)?\. Cualquier otra herramienta se rechaza: no lo intentes\./)
   assert.deepEqual(second.messages.at(-2)!.meta, { anthropic_content: [{ type: 'thinking', signature: 'firma' }] }, 'meta kept as it came')
   assert.equal(app.skills.store.live(faro.id, 'pedir-compra-semanal')!.origin, 'review')

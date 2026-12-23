@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { fork, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,9 +8,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * A database written by a newer Faro is never opened by an older one (third audit, B057): an update that is undone, by
- * hand with «Volver» or by the update helper after a start that failed, hands the old build a schema it does not know.
- * It leaves the data as it was and says so; the desktop does not try again (desktop/test/server-files.test.ts).
+ * A database written by a newer Faro is never opened by an older one: an update that is undone, by hand with «Volver»
+ * or by the update helper after a start that failed, hands the old build a schema it does not know. It leaves the
+ * data as it was and says so; the desktop does not try again (desktop/test/server-files.test.ts).
  */
 
 process.env.FARO_SECRETS = 'file'
@@ -68,6 +68,36 @@ test('a database from before the first public release is left as it was, with wo
   assert.throws(() => new Db(dir), /ábrelos una vez con Faro 0\.3\.2/)
   assert.equal(sha(join(dir, 'faro.db')), before)
   assert.deepEqual(backupsOf(dir), [])
+})
+
+test('the server tells the app that started it whether this start brought the data to its own format', async () => {
+  const dir = tmp()
+  const last = MIGRATIONS.pop()!
+  try {
+    new Db(dir).close()
+  } finally {
+    MIGRATIONS.push(last)
+  }
+  const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, FARO_DATA_DIR: dir, FARO_SECRETS: 'file', FARO_PORT: '0' }
+  const start = async () => {
+    const child = fork(new URL('../src/main.ts', import.meta.url).pathname, { env, silent: true, execArgv: [] })
+    try {
+      return await new Promise((resolve, reject) => {
+        let migrated = false
+        child.on('message', (m: any) => {
+          if (m?.type === 'data:migrated') migrated = true
+          if (m?.type === 'ready') resolve(migrated)
+        })
+        child.on('exit', (code) => reject(new Error(`it exited with ${code}`)))
+      })
+    } finally {
+      child.removeAllListeners('exit')
+      child.kill('SIGKILL')
+      await new Promise((resolve) => child.once('exit', resolve))
+    }
+  }
+  assert.equal(await start(), true, 'the version before can no longer open it')
+  assert.equal(await start(), false)
 })
 
 test('a database at the schema this build knows opens as always', () => {

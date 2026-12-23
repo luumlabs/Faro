@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import { EventEmitter } from 'node:events'
-import { availabilityPhase } from '../../shared/availability.ts'
+import type { AvailabilityStatus } from '../../shared/availability.ts'
 import { KeepAwakeController } from '../../desktop/src/keep-awake.mts'
 
 process.env.FARO_SECRETS = 'file'
@@ -17,6 +17,16 @@ const { attachSockets } = await import('../src/api/ws.ts')
 const { reportAvailability, forgetAvailability, availabilityStatus } = await import('../src/services/availability.ts')
 const admin = 'a'.repeat(32)
 const report = { type: 'power.report', mode: 'always', holding: true, suspended: false, onBattery: false, error: false }
+
+/** What the last report amounts to, `elapsedMs` after the status was read; an old report says nothing. */
+function reading({ observation: seen, ...want }: AvailabilityStatus, elapsedMs = 0) {
+  if (!seen || seen.ageMs + elapsedMs >= want.ttlMs) return 'unavailable'
+  if (seen.suspended) return 'suspended'
+  if (seen.mode !== want.mode || seen.keepDisplayAwake !== want.keepDisplayAwake) return 'applying'
+  if (seen.error || (seen.mode === 'always' && !seen.holding)) return 'error'
+  if (!want.keepDisplayAwake) return seen.holding ? seen.mode : 'idle'
+  return seen.locked === true ? 'locked' : seen.locked !== false ? 'unavailable' : seen.displayHolding ? 'interactive' : 'error'
+}
 
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-availability-')), app = new App({ dataDir: dir })
@@ -48,7 +58,7 @@ async function fixture(t: TestContext) {
 test('settings keep one durable preference; initial state requires an actual desktop report', async t => {
   const f = await fixture(t)
   assert.equal((await f.call('GET', '/api/settings')).body.keepAwake, 'working')
-  assert.equal(availabilityPhase(availabilityStatus(f.app)), 'unavailable')
+  assert.equal(reading(availabilityStatus(f.app)), 'unavailable')
   const desktop = await f.socket(); assert.equal(desktop.messages[0].keepAwake, 'working')
   assert.equal((await f.call('PATCH', '/api/settings', { keepAwake: 'always' })).body.keepAwake, 'always')
   await desktop.sync(); assert.ok(desktop.messages.some(v => v.type === 'power.config' && v.keepAwake === 'always'))
@@ -56,14 +66,13 @@ test('settings keep one durable preference; initial state requires an actual des
   assert.equal((await f.call('PATCH', '/api/settings', { keepAwake: 'unlock' })).body.keepAwake, 'always')
   desktop.ws.send(JSON.stringify(report)); await desktop.sync()
   const state = availabilityStatus(f.app)
-  assert.equal(availabilityPhase(state), 'always'); assert.equal(availabilityPhase(state, 30_000), 'unavailable')
-  assert.equal(availabilityPhase(state, 0, false), 'unavailable')
+  assert.equal(reading(state), 'always'); assert.equal(reading(state, 30_000), 'unavailable')
   await f.call('PATCH', '/api/settings', { keepAwake: 'working' })
-  assert.equal(availabilityPhase(availabilityStatus(f.app)), 'applying')
+  assert.equal(reading(availabilityStatus(f.app)), 'applying')
   await new Promise<void>(resolve => { desktop.ws.once('close', () => resolve()); desktop.ws.close() })
   // The server forgets the report when its own end of the socket closes, a moment after the client's.
   for (let i = 0; i < 400 && availabilityStatus(f.app).observation; i++) await new Promise(r => setTimeout(r, 5))
-  assert.equal(availabilityPhase(availabilityStatus(f.app)), 'unavailable')
+  assert.equal(reading(availabilityStatus(f.app)), 'unavailable')
 })
 
 test('paired phone can change the preference but cannot forge the desktop acknowledgement', async t => {
@@ -78,12 +87,12 @@ test('paired phone can change the preference but cannot forge the desktop acknow
   assert.equal(availabilityStatus(f.app).observation, null)
   const desktop = await f.socket(); assert.equal(desktop.messages[0].keepAwake, 'always')
   desktop.ws.send(JSON.stringify(report)); await desktop.sync()
-  assert.equal(availabilityPhase(availabilityStatus(f.app)), 'always')
+  assert.equal(reading(availabilityStatus(f.app)), 'always')
   // A screen that never sleeps is switched on at the Mac, never with a phone's token.
   assert.equal((await f.call('PATCH', '/api/settings', { keepDisplayAwake: true }, paired.body.token)).status, 403)
   assert.equal((await f.call('PATCH', '/api/settings', { keepDisplayAwake: true })).body.keepDisplayAwake, true)
   phone.ws.send(JSON.stringify({ ...report, keepDisplayAwake: true, displayHolding: true, locked: false })); await phone.sync()
-  assert.equal(availabilityPhase(availabilityStatus(f.app)), 'applying', 'a phone cannot confirm the display assertion')
+  assert.equal(reading(availabilityStatus(f.app)), 'applying', 'a phone cannot confirm the display assertion')
 })
 
 test('display availability is additive for old clients and off cannot re-enable it on a later old-client request', async t => {
@@ -107,8 +116,8 @@ test('old socket reports cannot revive state, and client timestamps never extend
   await f.call('PATCH', '/api/settings', { keepAwake: 'always' })
   assert.equal(reportAvailability(f.app, old, 1, report, 1000), true)
   assert.equal(reportAvailability(f.app, fresh, 2, { ...report, observedAt: '2999-01-01', ageMs: -1 }, 2000), true)
-  forgetAvailability(f.app, old); assert.equal(availabilityPhase(availabilityStatus(f.app, 3000)), 'always')
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 32_000)), 'unavailable')
+  forgetAvailability(f.app, old); assert.equal(reading(availabilityStatus(f.app, 3000)), 'always')
+  assert.equal(reading(availabilityStatus(f.app, 32_000)), 'unavailable')
   forgetAvailability(f.app, fresh)
   assert.equal(reportAvailability(f.app, fresh, 2, report, 33_000), false)
   assert.equal(reportAvailability(f.app, old, 1, report, 33_000), false)
@@ -120,11 +129,11 @@ test('invalid observations cannot erase the last valid report; suspend and failu
   await f.call('PATCH', '/api/settings', { keepAwake: 'always' })
   reportAvailability(f.app, owner, 1, report, 1000)
   for (const value of [null, {}, { ...report, holding: 'true' }, { ...report, onBattery: undefined }]) assert.equal(reportAvailability(f.app, owner, 1, value, 2000), false)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 2000)), 'always')
+  assert.equal(reading(availabilityStatus(f.app, 2000)), 'always')
   reportAvailability(f.app, owner, 1, { ...report, suspended: true }, 2000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 2001)), 'suspended')
+  assert.equal(reading(availabilityStatus(f.app, 2001)), 'suspended')
   reportAvailability(f.app, owner, 1, { ...report, holding: false, error: true }, 2000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 2001)), 'error')
+  assert.equal(reading(availabilityStatus(f.app, 2001)), 'error')
 })
 
 test('interactive is saved explicitly and only a fresh display and lock observation can confirm availability', async t => {
@@ -137,23 +146,23 @@ test('interactive is saved explicitly and only a fresh display and lock observat
   assert.ok(desktop.messages.some(v => v.type === 'power.config' && v.keepAwake === 'always' && v.keepDisplayAwake))
   assert.equal(f.app.db.setting('power.keepAwake', ''), 'always')
   reportAvailability(f.app, owner, 100, report, 1000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 1001)), 'applying', 'old desktop report cannot prove the new preference')
+  assert.equal(reading(availabilityStatus(f.app, 1001)), 'applying', 'old desktop report cannot prove the new preference')
   const interactive = { ...report, keepDisplayAwake: true, displayHolding: true, locked: false }
   reportAvailability(f.app, owner, 100, interactive, 1000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 1001)), 'interactive')
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 31000)), 'unavailable')
+  assert.equal(reading(availabilityStatus(f.app, 1001)), 'interactive')
+  assert.equal(reading(availabilityStatus(f.app, 31000)), 'unavailable')
   for (const locked of [null, undefined]) {
     reportAvailability(f.app, owner, 100, { ...interactive, locked }, 1000)
-    assert.equal(availabilityPhase(availabilityStatus(f.app, 1001)), 'unavailable')
+    assert.equal(reading(availabilityStatus(f.app, 1001)), 'unavailable')
   }
   reportAvailability(f.app, owner, 100, { ...interactive, displayHolding: false }, 1000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 1001)), 'error')
+  assert.equal(reading(availabilityStatus(f.app, 1001)), 'error')
   reportAvailability(f.app, owner, 100, { ...interactive, displayHolding: false, locked: true }, 1000)
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 1001)), 'locked')
+  assert.equal(reading(availabilityStatus(f.app, 1001)), 'locked')
   for (const invalid of [{ displayHolding: 'true' }, { locked: 'false' }]) {
     assert.equal(reportAvailability(f.app, owner, 100, { ...interactive, ...invalid }, 1001), false)
   }
-  assert.equal(availabilityPhase(availabilityStatus(f.app, 1002)), 'locked')
+  assert.equal(reading(availabilityStatus(f.app, 1002)), 'locked')
   desktop.ws.close()
 })
 
@@ -168,7 +177,7 @@ test('real HTTP and WebSocket connect settings to the desktop controller, includ
     const until = Date.now() + 2000
     let actual: string = ''
     while (Date.now() < until) {
-      actual = availabilityPhase(availabilityStatus(f.app))
+      actual = reading(availabilityStatus(f.app))
       if (actual === expected) return
       await new Promise(r => setTimeout(r, 5))
     }

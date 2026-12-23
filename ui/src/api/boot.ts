@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { FaroClient, type Refusal } from './client.ts'
 import { forgetMobileChat } from './mobile-chat.ts'
-import { FaroTailscale, forgetRefusedPairing, keychainClosed, platform, resetTailnetPort, resolveConnection, savedPairing } from './platform.ts'
+import { FaroTailscale, forgetRefusedPairing, keychainClosed, platform, resetTailnetPort, resolveConnection, savedPairing, type Connection } from './platform.ts'
 import { api, attachClient, detachClient, hasClient } from './store.ts'
+import { t } from '../i18n/index.ts'
 
 /*
  * Getting to the server, whatever Faro runs in:
- *   the Mac app  — the address and token come from the app itself;
+ *   the Mac app  — the address and token come from the app itself, once its server is up;
  *   the iPhone   — from its pairing with the Mac, through the private network;
  *   a browser tab while developing — typed once (or in the address) and kept.
  *
  * `phase` is all a screen needs to know: still getting there, there, or what is missing.
  */
 export type Phase = 'boot' | 'ready' | 'dev' | 'unpaired' | 'tailnet' | 'failed'
+
+/** What this phone lacks to get to the base, when that is why it did not; nothing when the base is what did not answer. */
+const lacking = (e: unknown) => (keychainClosed(e) ? (e as Error).message : navigator.onLine === false ? t('ui.telefonoSinConexion') : '')
 
 export function useBoot() {
   const [phase, setPhase] = useState<Phase>('boot')
@@ -34,6 +38,8 @@ export function useBoot() {
    */
   const elsewhere = (): Phase => (platform === 'mobile' ? 'unpaired' : platform === 'web' ? 'dev' : 'failed')
 
+  const attach = (conn: Connection) => attachClient(new FaroClient(conn), (reason) => void refused(reason, conn.token))
+
   const boot = async () => {
     const mine = ++attempt.current
     const stale = () => mine !== attempt.current
@@ -41,11 +47,12 @@ export function useBoot() {
     if (stale()) return
     statusSub.current = null
     setPhase('boot')
+    setFailure('')
     try {
       const conn = await resolveConnection()
       if (stale()) return
       if (!conn) return setPhase(elsewhere())
-      attachClient(new FaroClient(conn), (reason) => void refused(reason, conn.token))
+      attach(conn)
       setPhase('ready')
     } catch (e: any) {
       if (stale()) return
@@ -73,7 +80,7 @@ export function useBoot() {
         if (snapshot && events === before) update(snapshot)
       } else if (platform === 'mobile' && (savedPairing() || keychainClosed(e))) {
         // Paired, but something failed on the way (the private network, the Mac asleep): keep the pairing, offer a retry.
-        setFailure(e?.message || '')
+        setFailure(lacking(e))
         setPhase('failed')
         // Opened with no network, the private network's start gives up after a minute while the node goes on trying:
         // when it comes to run, Faro boots by itself (before, it waited for her to leave the app and come back). Only
@@ -98,9 +105,16 @@ export function useBoot() {
 
   /**
    * The Mac refused this device's token and said why. Only «revoked» and «expired» forget the pairing; a token the
-   * Mac does not know keeps what is saved, so a mix-up costs nothing.
+   * Mac does not know keeps what is saved, so a mix-up costs nothing. In the Mac app it is a server that stopped and
+   * is back with other tokens: the window takes its new one and goes on where it was, with what is being written.
    */
   const refused = async (reason: Refusal, token: string) => {
+    if (platform === 'desktop') {
+      const mine = ++attempt.current
+      const conn = await resolveConnection().catch(() => null)
+      if (mine !== attempt.current) return
+      if (conn && conn.token !== token) return attach(conn)
+    }
     detachClient()
     if (platform !== 'mobile') return setPhase(elsewhere())
     if (reason === 'unknown') return setPhase('unpaired')

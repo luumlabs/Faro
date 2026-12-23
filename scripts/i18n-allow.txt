@@ -19,6 +19,7 @@ agentBrowser	Ese código no cabe en las casillas que quedan: escríbelo entero e
 agentBrowser	Ese punto queda fuera de la captura ({w} × {h} píxeles).
 agentBrowser	Este Mac no tiene conexión a internet ahora mismo.
 agentBrowser	La página no usa https; no relleno secretos aquí
+agentBrowser	Live capture timed out
 agentBrowser	No abro {host}: es una dirección de este Mac o de la red local, y tu navegador solo sale a internet.
 agentBrowser	No abro {host}: su conexión segura no es válida ({code}).
 agentBrowser	No encuentro el archivo {f}
@@ -69,14 +70,15 @@ agentPage	p,div,li,td,th,tr,h1,h2,h3,h4,h5,h6,section,article,header,footer,nav,
 agentPage	slider
 agentPage	texto: «
 agentProfile	Agente inválido
-agentProxy	Faro: ese nombre no existe.
-agentProxy	Faro: esta dirección está en este Mac o en la red local.
+agentProxy	HTTP/1.1 200 Connection Established\r\n\r\n
 agentProxy	no port
 approvalModel	Tope por compra
 approvalWords	Método guardado en el sitio
 bitacora	calendar
 bitacora	center
 browserControl	browser
+browserStorage	Storage observation timed out
+browserStorage	Storage quota unavailable
 chatSteps	browser
 chatSteps	calendar
 chatSteps	handover
@@ -88,6 +90,10 @@ codes	browser
 integrity	other
 integrity	server
 macAccessCore	Accessibility
+main	Busy
+main	Invalid request
+main	No permitido
+main	Unavailable
 main	archivos de la app distintos de los que se construyeron ({n}): {join}{v}
 main	cookies de {dir}: {message}
 main	cookies de {dir}: {rewritten} cifradas, {skipped} sin tocar, {failed} no se pudieron reescribir
@@ -95,6 +101,7 @@ main	la app ya no está donde se abrió ({v}) y hace falta cargar de ahí otra v
 main	la app ya no está donde se abrió ({v}): se movió o se borró; Faro sigue con lo que ya tiene en marcha
 main	popover
 modelo	faro-server claude login
+notices	aviso no mostrado: {slice}
 notices	avisos: no pude cargar faro_notices ({message})
 noticesCore	later
 permissionCard	Tarjeta
@@ -107,8 +114,6 @@ remoteInput	Right
 remoteInput	Up
 remoteInput	let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
 secretVault	; los del llavero antiguo se borran en {v} h
-secretVault	El almacén de secretos no se pudo comprobar después de escribirlo
-secretVault	No pude abrir los secretos de Faro: el llavero de la Mac no está disponible
 secretVault	descifrar
 secretVault	secretos: el almacén no se pudo {v}; apartado en {aside}
 secretVault	secretos: el traslado desde el llavero quedó a medias ({message}); se reintentará
@@ -122,7 +127,7 @@ secretVault	secretos: {v} secretos antiguos borrados del llavero{v2}{v3}
 server	Nombre de secreto inválido
 server	Operación inválida
 server	Secreto inválido
-serverProof	El servidor de Faro no respondió a tiempo
+serverFiles	{head} (borrado: contenía texto personal)
 serverProof	El servidor en {host}:{port} no demostró ser el de Faro ({why})
 serverProof	cabecera inválida
 serverProof	cerró la conexión
@@ -167,6 +172,7 @@ updateCore	La {version} no es más nueva que la {version2}
 updateCore	La {version} no es para este procesador ({join})
 updateCore	Las actualizaciones automáticas aún no están activadas en esta copia (no hay versiones publicadas que pueda leer)
 updateCore	Lo que trae el zip no es una app
+updateCore	Lo que ya había de la descarga no es del zip publicado
 updateCore	Manifiesto no válido: {what}
 updateCore	No queda espacio en el disco para descomprimir la versión nueva
 updateCore	No queda espacio en el disco para la descarga
@@ -177,6 +183,7 @@ updateCore	Respuesta demasiado grande
 updateCore	Sin conexión con GitHub: {v}
 updateCore	nada
 updateCore	no es de Faro para Mac
+updateCore	no es el archivo que dejó el corte
 updateCore	no es un objeto
 updateCore	signer
 updateCore	sin equipo
@@ -242,7 +249,7 @@ updateCore	Sin respuesta de GitHub: la respuesta tardó demasiado
 updateCore	Se cortó la respuesta de GitHub: {v}
 updateCore	La descarga se paró: no llegó nada durante un buen rato
 updateCore	No se pudo guardar la descarga
-# C016: recovery verification diagnostics are caught and written only to updates.log.
+# Recovery verification diagnostics are caught and written only to updates.log.
 # startupFailed shows main.datosDeVersionPosterior / main.noPudeRecuperarVersion in the selected language.
 updateCore	The running app has no valid signing identity for recovery
 updateCore	The preserved app is not a newer version of this Faro

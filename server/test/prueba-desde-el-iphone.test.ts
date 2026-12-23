@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «Narrowing is free from anywhere; widening is hers to prove.» (the security judge of 10 Nov 2026)
+ * «Narrowing is free from anywhere; widening is hers to prove.»
  *
  * A paired phone's token alone (a stolen unlocked phone, a device that should not have been paired) must not widen
- * what Faro may do. For every route of the judge's table: refused from the phone without proof (and nothing
+ * what Faro may do. For every route that widens something: refused from the phone without proof (and nothing
  * changed), accepted with a correct Face ID proof where a proof applies, a proof for another body / route / nonce
  * refused, a reused nonce refused, the narrowing direction free, and the Mac app as it was.
  *
@@ -473,9 +473,9 @@ test('6 · own initiative to «auto» is hers from the phone as a plain request,
   assert.equal(mode(), 'observe')
   // Her rule: Face ID is for money and for the Cofre, not for working with Faro. How much Faro does on its own
   // initiative is how she works with it: the phone's token alone switches it, both ways.
-  const up = await p.as('PATCH', '/api/settings', { proactivity: 'auto', showReasoning: true })
+  const up = await p.as('PATCH', '/api/settings', { proactivity: 'auto', voiceAutoSpeak: true })
   ok(up)
-  assert.deepEqual([mode(), up.json.proactivity, up.json.showReasoning], ['auto', 'auto', true])
+  assert.deepEqual([mode(), up.json.proactivity, up.json.voiceAutoSpeak], ['auto', 'auto', true])
   ok(await p.as('PATCH', '/api/settings', { proactivity: 'off' }))
   assert.equal(mode(), 'off')
   // A proof it did not need is not held against it.
@@ -528,7 +528,7 @@ test('7b · the Proton products are hers from her paired phone too: adding one n
   cleanup()
 })
 
-test('7c · her ChatGPT plan for background work is a plain switch from her paired phone: no Face ID, no Mac (C064 not applied)', async () => {
+test('7c · her ChatGPT plan for background work is a plain switch from her paired phone: no Face ID, no Mac', async () => {
   const { app, phone, cleanup } = await setup()
   const p = await phone()
   ok(await p.as('PATCH', '/api/providers/chatgpt', { allowBackground: true }))
@@ -990,7 +990,7 @@ test('«Borrar todo»: the typed phrase, then Touch ID on the Mac or a one-use F
   }
 })
 
-test('C002: pasting a provider key from the phone keeps its proof exemption with long labels and spacing', async () => {
+test('pasting a provider key from the phone keeps its proof exemption with long labels and spacing', async () => {
   const { app, phone, main, cleanup } = await setup()
   const p = await phone(), key = `gsk_${'K'.repeat(40)}`
   try {

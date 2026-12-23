@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, request, Server } from 'node:http'
 import { connect } from 'node:net'
 import { checkedAddresses, startAgentProxy, type AgentProxy, type RefusedWhy } from '../src/agent-proxy.ts'
+import { setLanguage } from '../src/i18n/index.ts'
 import { insideChecker, type Interfaces } from '../../shared/inside-address.ts'
 import { until } from '../../server/test/support/wait.ts'
 
@@ -75,6 +76,13 @@ test('plain http goes to the checked address with the page\'s own Host; a reboun
   assert.deepEqual([ok.status, ok.body, ok.host], [200, 'ok /hola?x=1', `public.test:${port}`])
   assert.equal((await viaProxy(`http://rebind.test:${port}/`)).status, 403)
   assert.equal((await viaProxy(`http://localhost:${port}/`)).status, 403)
+  setLanguage('en')
+  try {
+    assert.match((await viaProxy(`http://rebind.test:${port}/`)).body, /this address is on this Mac/, 'in the language of the app')
+    assert.match((await viaProxy('http://nowhere.test/')).body, /does not exist/)
+  } finally {
+    setLanguage('es')
+  }
 })
 
 test('https and WebSockets are tunnelled only to a checked address', async () => {
@@ -176,9 +184,9 @@ test('nothing on this Mac goes through, at any port, by address or by name', asy
 })
 
 /*
- * A browser that resets the connection while the proxy is still checking the address (audit 2026-11-10): Node hands
- * over CONNECT and Upgrade sockets with no error listener, so the reset was an uncaught exception in Faro's main
- * process («A JavaScript error occurred in the main process»). It is heard now, and nothing is connected for nobody.
+ * A browser that resets the connection while the proxy is still checking the address: Node hands over CONNECT and
+ * Upgrade sockets with no error listener, so the reset was an uncaught exception in Faro's main process («A
+ * JavaScript error occurred in the main process»). It is heard now, and nothing is connected for nobody.
  */
 test('a connection reset while the address is being checked is not an uncaught exception, and reaches nowhere', async () => {
   await ready

@@ -1,10 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BRAND_ART, strokesOf } from '../src/art/brands.ts'
-import { AGENT_ART, GLYPHS } from '../src/art/marks-data.ts'
-import { AGENT_GLYPHS, SUGGEST_GLYPHS } from '../../shared/agent-glyphs.ts'
-import { agentMark } from '../src/components/agent-mark.ts'
-import { BRAND_IDS, connectionMark, GLYPH_IDS, markWords, pluginMark, SEAL_TONES, sealOf, type MarkRef } from '../src/art/marks.ts'
+import { GLYPHS } from '../src/art/marks-data.ts'
+import { connectionMark, GLYPH_IDS, markWords, pluginMark, SEAL_TONES, sealOf, type MarkRef } from '../src/art/marks.ts'
 import connectors from '../../server/src/services/connectors.json' with { type: 'json' }
 import { cpuNow } from '../../server/test/support/wait.ts'
 
@@ -15,46 +13,24 @@ import { cpuNow } from '../../server/test/support/wait.ts'
 
 const brand = (id: string): MarkRef => ({ kind: 'brand', id }) as MarkRef
 const glyph = (id: string): MarkRef => ({ kind: 'glyph', id }) as MarkRef
+const BRANDS = Object.keys(BRAND_ART)
 
 test('every object and brand is drawn', () => {
   assert.deepEqual(Object.keys(GLYPHS).sort(), [...GLYPH_IDS].sort())
-  assert.deepEqual(Object.keys(BRAND_ART).sort(), [...BRAND_IDS].sort())
   // Each drawing passes through the hand: a few plain paths, never empty, and only numbers and path letters in them.
-  for (const mark of [...BRAND_IDS.map(brand), ...GLYPH_IDS.map(glyph)]) {
+  for (const mark of [...BRANDS.map(brand), ...GLYPH_IDS.map(glyph)]) {
     const strokes = strokesOf(mark)
     assert.ok(strokes.length >= 1 && strokes.length <= 16, `${JSON.stringify(mark)}: ${strokes.length} paths`)
     for (const s of strokes) assert.match(s.d, /^[MLQZ0-9 .-]+$/, JSON.stringify(mark))
   }
   // The same drawing trembles the same way every time.
-  assert.deepEqual(strokesOf(brand('uber')), strokesOf(brand('uber')))
-})
-
-test('every emblem an agent can have is drawn by the same hand, and Faro never proposes its own lighthouse', () => {
-  const vectorEmblems = AGENT_GLYPHS.filter((id) => id !== 'lighthouse')
-  assert.deepEqual(Object.keys(AGENT_ART).sort(), vectorEmblems.sort())
-  assert.deepEqual(strokesOf({ kind: 'agent', id: 'lighthouse' }), [])
-  for (const id of vectorEmblems) {
-    const strokes = strokesOf({ kind: 'agent', id })
-    assert.ok(strokes.length >= 1 && strokes.length <= 16, `${id}: ${strokes.length} paths`)
-    for (const s of strokes) assert.match(s.d, /^[MLQZ0-9 .-]+$/, id)
-  }
-  // The emblems a proposal may use are emblems the app draws, all but Faro's.
-  assert.ok(SUGGEST_GLYPHS.every((g) => (AGENT_GLYPHS as readonly string[]).includes(g)))
-  assert.ok(!(SUGGEST_GLYPHS as readonly string[]).includes('lighthouse'))
-  assert.equal(SUGGEST_GLYPHS.length, AGENT_GLYPHS.length - 1)
-  // An emblem from a newer Faro, or none, is still a drawing.
-  assert.deepEqual(agentMark('globe'), { kind: 'agent', id: 'globe' })
-  assert.deepEqual(agentMark('rocket'), { kind: 'agent', id: 'compass' })
-  assert.deepEqual(agentMark(undefined), { kind: 'agent', id: 'compass' })
-  assert.deepEqual(strokesOf(agentMark('sun')), strokesOf(agentMark('sun')))
-  // The money agent's coin is a coin, not the object «money in» (a coin with an arrow coming in).
-  assert.notDeepEqual(AGENT_ART.coin, GLYPHS.coins)
+  assert.deepEqual(strokesOf(brand('ikea')), strokesOf(brand('ikea')))
 })
 
 test('a name is read by whole words: no accents, one case, only Latin letters and digits', () => {
   assert.deepEqual(markWords('  Zürich—Crédit  AGRICOLE\u0000 №5 '), ['zurich', 'credit', 'agricole', 'no5'])
   assert.deepEqual(markWords("McDonald's"), ['mcdonalds'])
-  for (const odd of [undefined, null, 42, {}, ['uber']]) assert.deepEqual(markWords(odd), [])
+  for (const odd of [undefined, null, 42, {}, ['notion']]) assert.deepEqual(markWords(odd), [])
 })
 
 test('a name without a drawing gets a seal: its initials and a colour that never changes', () => {
@@ -108,10 +84,13 @@ test('a connection shows its service\'s mark by its catalog entry or by where it
   for (const [catalogId, want] of cases) assert.deepEqual(connectionMark({ catalogId, name: 'Cualquier nombre' }), brand(want), catalogId)
   // Every entry of the real catalog resolves to something drawn; most of it to its own mark.
   let own = 0
-  for (const entry of connectors as { id: string; name: string }[]) {
+  for (const entry of connectors as { id: string; name: string; url?: string }[]) {
     const mark = connectionMark({ catalogId: entry.id, name: entry.name })
     if (mark.kind === 'brand') own++
     assert.ok(strokesOf(mark).length >= 1, entry.id)
+    // Its address and its entry never say two different things.
+    const there = connectionMark({ url: entry.url, name: entry.name })
+    if (there.kind === 'brand') assert.deepEqual(mark, there, entry.id)
   }
   assert.ok(own >= 45, `only ${own} of ${connectors.length} catalog entries have their own mark`)
 
@@ -176,13 +155,13 @@ test('text from outside cannot name anything but a drawing of this list, however
     'constructor',
     '__proto__',
     'toString valueOf hasOwnProperty',
-    'uber'.repeat(100000),
+    'notion'.repeat(100000),
     'a '.repeat(500000),
     '‮REBU‬ \u0000 \ud800',
     '((((((((((a+)+)+)+)+)+)+)+)+)+)+$ '.repeat(2000),
     'İIıi̇ ﬁ ㏂ ﷺ'.repeat(5000),
   ]
-  const known = new Set<string>([...BRAND_IDS, ...GLYPH_IDS])
+  const known = new Set<string>([...BRANDS, ...GLYPH_IDS])
   for (const text of hostile) {
     for (const mark of [connectionMark({ catalogId: text, url: text, name: text }), pluginMark(text, text)]) {
       if (mark.kind === 'seal') {
@@ -192,7 +171,7 @@ test('text from outside cannot name anything but a drawing of this list, however
       for (const s of strokesOf(mark)) assert.match(s.d, /^[MLQZ0-9 .-]+$/)
     }
   }
-  for (const odd of [undefined, null, 42, {}, ['uber']]) {
+  for (const odd of [undefined, null, 42, {}, ['notion']]) {
     assert.deepEqual(connectionMark({ catalogId: odd, url: odd, name: odd }), glyph('plug'))
     assert.deepEqual(pluginMark(odd, odd), glyph('plug'))
   }

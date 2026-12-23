@@ -6,10 +6,10 @@ import { canonicalJson, plainRequest, PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER
 import { capRaised } from '../../shared/widening.ts'
 
 /*
- * «Narrowing is free from anywhere; widening is hers to prove» (the security judge of 10 Nov 2026), from the apps'
- * side: what the iPhone signs with Face ID is, byte for byte, what the server verifies; a change is signed only on
- * the iPhone and only when it widens; and the screens that can widen something go through the one function that
- * signs (ajustes/acts.ts `signed` → api/client.ts). The Face ID sheet itself is the phone's: not here.
+ * «Narrowing is free from anywhere; widening is hers to prove», from the apps' side: what the iPhone signs with Face
+ * ID is, byte for byte, what the server verifies; a change is signed only on the iPhone and only when it widens; and
+ * the screens that can widen something go through the one function that signs (ajustes/acts.ts `signed` →
+ * api/client.ts). The Face ID sheet itself is the phone's: not here.
  */
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -136,7 +136,9 @@ test('the screens that can widen something go through the one function that sign
   assert.doesNotMatch(live, /signed/)
   const actsNow = read('../src/ajustes/acts.ts')
   assert.match(actsNow, /api\(\)\.post<\{ paused: boolean \}>\('\/api\/pause', \{ paused \}\)/)
-  assert.match(actsNow, /api\(\)\.patch<Record<string, unknown>>\('\/api\/settings', patch\)/)
+  // A setting too, unless whoever calls says that this one lets Faro spend more.
+  assert.match(actsNow, /export function saveSetting\(patch: Record<string, unknown>, widens = false\)/)
+  assert.match(actsNow, /client\.signed<Record<string, unknown>>\('PATCH', '\/api\/settings', patch, widens\)/)
   assert.match(actsNow, /api\(\)\.patch<Agent>\(`\/api\/agents\/\$\{main\.id\}`, \{ provider, model \}\)/)
   assert.match(read('../src/views/Ajustes.tsx'), /api\(\)\.del\(`\/api\/preferences\/\$\{p\.id\}`\)/)
   // The secret fields stay out of React state.

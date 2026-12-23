@@ -51,8 +51,7 @@
     "noticeId": "ntf_net4namr79f1pi",
     "target": {
      "kind": "conversation",
-     "agentId": "agt_p4dfzfvs8xgwuc",
-     "conversationId": null
+     "agentId": "agt_p4dfzfvs8xgwuc"
     }
    },
    "at": "2026-11-13T22:54:15.282Z"
@@ -67,8 +66,7 @@
    "tap": {
     "approvalId": "apr_qjdhagbkf2k3d6",
     "target": {
-     "kind": "today",
-     "approvalId": "apr_qjdhagbkf2k3d6"
+     "kind": "today"
     }
    },
    "at": "2026-11-13T22:54:15.282Z"

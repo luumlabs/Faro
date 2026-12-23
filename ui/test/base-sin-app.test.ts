@@ -115,7 +115,7 @@ test('resuming setup describes the provider in use, even when the catalog puts a
   const local = { id: 'local', label: 'Splash', auth: 'none', configured: true, enabled: true }
   const cloud = { id: 'deepseek', label: 'DeepSeek', auth: 'api-key', configured: true, enabled: true }
   const welcome = (provider: string, providers: typeof local[]) => draw('src/views/Welcome.tsx', 'Welcome', 'app', 'desktop', {
-    settings: { onboarding: 'done', userName: 'Ada' }, providers, agents: [{ role: 'main', provider, model: 'test' }],
+    settings: { onboarding: 'started', userName: 'Ada' }, providers, agents: [{ role: 'main', provider, model: 'test' }],
   })
   const here = await welcome('local', [cloud, local])
   assert.ok(here.includes(t('bienvenida.yaPienso', { label: 'Splash' })))

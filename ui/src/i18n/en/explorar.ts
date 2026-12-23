@@ -4,7 +4,6 @@ export default {
   grafica: 'A chart you can explore',
   comoRecorrer: 'Arrows to move, Enter to pick, Shift and arrows for a stretch, Esc to let go.',
   comoAcercar: 'Plus and minus to zoom in and out, 0 to see all of it.',
-  elegido: 'Picked: {label}',
   nadaElegido: 'Nothing picked',
   tramo: 'From {from} to {to}',
   // The drawn controls: the word is their name, never shown on its own.

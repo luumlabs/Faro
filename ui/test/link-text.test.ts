@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import { keepsAttr, linkText } from '../src/components/markdown.ts'
 
 /*
- * A link in an answer shows where it really goes (security review of the new interface, M2): its words and its
- * destination are chosen separately by whoever wrote the answer, and the old numbered-links list that showed each
- * real host is gone.
+ * A link in an answer shows where it really goes: its words and its destination are chosen separately by whoever wrote
+ * the answer.
  */
 
 test('words that are another site\'s address are replaced by the real host', () => {
@@ -43,7 +42,7 @@ test('an answer cannot write a link\'s tooltip', () => {
   assert.equal(keepsAttr('a', 'href', 'javascript:alert(1)'), false)
 })
 
-test('a lookalike dot or an invisible character inside the words does not hide the address (A078, A145)', () => {
+test('a lookalike dot or an invisible character inside the words does not hide the address', () => {
   for (const dot of ['․', '。', '．', '｡']) {
     assert.equal(linkText(`mibanco${dot}com/login`, 'https://evil.example/login'), 'evil.example', `U+${dot.codePointAt(0)!.toString(16)}`)
     assert.equal(linkText(`Entra en mibanco${dot}com aquí`, 'https://evil.example/'), `Entra en mibanco${dot}com aquí (evil.example)`)

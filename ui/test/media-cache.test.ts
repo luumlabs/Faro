@@ -1,5 +1,5 @@
 /*
- * The Mac's images as object URLs (audit of 10 Nov 2026). The invariants, for any interface that shows them:
+ * The Mac's images as object URLs. The invariants, for any interface that shows them:
  *
  *  1. Every object URL made is revoked: after the last one showing the image lets go, or when the connection closes.
  *  2. An image on screen is never revoked under whoever still shows it.

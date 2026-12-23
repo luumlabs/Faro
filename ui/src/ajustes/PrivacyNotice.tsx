@@ -7,15 +7,15 @@ export function PrivacyNotice() {
   const title = useId()
   const sheet = useRef<HTMLDialogElement>(null)
   return <>
-    <button type="button" className="privacy-open" aria-haspopup="dialog" onClick={() => {
+    <button type="button" className="link" aria-haspopup="dialog" onClick={() => {
       sheet.current?.showModal()
       sheet.current?.scrollTo(0, 0)
     }}>{t('ajustes.privacidadFaro')}</button>
-    <dialog ref={sheet} className="privacy-sheet" aria-labelledby={title}
+    <dialog ref={sheet} className="over-page privacy-sheet" aria-labelledby={title}
       onKeyDown={e => { if (e.key === 'Escape') e.stopPropagation() }}>
       <header>
         <h2 id={title}>{t('ajustes.privacidadFaro')}</h2>
-        <button type="button" onClick={() => sheet.current?.close()}>{t('ajustes.cerrar')}</button>
+        <button type="button" className="link" onClick={() => sheet.current?.close()}>{t('ajustes.cerrar')}</button>
       </header>
       <section>
         <h3>{t('ajustes.privacidadBase')}</h3>
