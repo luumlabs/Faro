@@ -76,8 +76,10 @@ public struct MarkFollow: Sendable {
 
     /// How often to look: at its window, and at the control itself.
     public func pace(at now: Double) -> (window: Double, control: Double) {
-        now - stirred < Self.lively ? (1 / 120, 1 / 60) : (1 / 20, 1 / 8)
+        now - stirred < Self.lively ? Self.close : Self.idle
     }
+    private static let close: (window: Double, control: Double) = (1 / 120, 1 / 60)
+    private static let idle: (window: Double, control: Double) = (1 / 20, 1 / 8)
 
     /// Its window as the window server has it now; nothing while it is minimised or in another Space.
     public mutating func moved(_ bounds: CGRect?, at now: Double) {
