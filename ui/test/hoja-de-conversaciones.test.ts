@@ -80,6 +80,7 @@ test('a paused task being worked on says «En marcha»; one nobody works on, and
   const rows: Row[] = [
     { id: 'cnv_step', title: 'Paso aprobado' }, { id: 'cnv_back', title: 'Interrumpida' }, { id: 'cnv_card', title: 'Espera su permiso' },
     { id: 'cnv_done', title: 'Terminada' }, { id: 'cnv_work', title: 'Trabajando' }, { id: 'cnv_orphan', title: 'Terminada antes' },
+    { id: 'cnv_unsent', title: 'Sin enviar' },
   ]
   const sheet = await openSheet(t, listing(rows), {
     pulse: {
@@ -87,15 +88,17 @@ test('a paused task being worked on says «En marcha»; one nobody works on, and
       approvals: [{ conversationId: 'cnv_card', agentId: 'agt_1' }],
       // The last: work it was on when the Mac closed, that nobody is on now.
       taskProgress: { cnv_step: stood('paused'), cnv_back: stood('paused'), cnv_card: stood('running'), cnv_done: stood('done'), cnv_work: stood('running'), cnv_orphan: working('Huérfano') },
+      // What she wrote and is on its way asks nothing of her; what did not go does.
+      messages: { cnv_work: [{ id: 'msg_1' }, { id: 'local:1', pending: true }], cnv_unsent: [{ id: 'msg_2' }, { id: 'local:2', failed: true }, { id: 'local:3', pending: true }] },
     },
   })
-  assert.deepEqual(rows.map((r) => sheet.row(r.title).state), ['En marcha', 'Te toca', 'Te toca', '', 'En marcha', ''])
-  assert.deepEqual(rows.map((r) => sheet.sessionStatus(r.id)), ['running', 'turn', 'turn', 'idle', 'running', 'idle'])
-  assert.equal(sheet.agentStatus(rows), 'turn')
+  assert.deepEqual(rows.map((r) => sheet.row(r.title).state), ['En marcha', 'Te toca', 'Te toca', '', 'En marcha', '', 'Te toca'])
+  assert.deepEqual(rows.map((r) => sheet.sessionStatus(r.id)), ['running', 'turn', 'turn', 'idle', 'running', 'idle', 'turn'])
+  assert.deepEqual(['Interrumpida', 'Espera su permiso', 'Sin enviar'].map((name) => sheet.row(name).line.replace('Te toca', '')), ['', ' · pide tu permiso', ' · tu mensaje no se envió'])
   await sheet.now({ approvals: [], running: { cnv_step: 'agt_1' }, taskProgress: { cnv_step: stood('paused') } })
-  assert.equal(sheet.agentStatus(rows), 'running', 'the only paused task it has is the one being worked on')
+  assert.equal(sheet.sessionStatus('cnv_step'), 'running')
   await sheet.now({ running: {} })
-  assert.equal(sheet.agentStatus(rows), 'turn')
+  assert.equal(sheet.sessionStatus('cnv_step'), 'turn', 'and once nobody is on it, it waits for her')
 })
 
 test('an incognito one says that it is there and that it works, never its name nor its step', async (t) => {

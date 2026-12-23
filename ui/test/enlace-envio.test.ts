@@ -16,6 +16,7 @@ import { SEND_PATIENCE_MS } from '../src/api/send-patience.ts'
  *    the order she sent them, and one she sends once the link is confirmed goes behind those still waiting; and it
  *    waits for the link a minute of the app in front (api/send-patience.ts), past the moment the screen says it is
  *    slow (api/link.ts STALL_MS): then it did not go, and its bubble says so;
+ *  - it goes to the conversation it was written in, whichever one she is in by then, once that one is read again;
  *  - a password or a code is never held, and neither are words she sent as she wrote them («Enviar tal cual»).
  * Invented data only.
  */
@@ -186,6 +187,39 @@ test('held through a return, it meets an answer she had not seen: it does not go
   assert.deepEqual([bubble?.pending, bubble?.failed, bubble?.outdated, bubble?.refused], [false, true, true, undefined], 'its own flag, not the Mac\'s refusal')
   assert.ok(calls.includes('changed'))
   hide()
+  store.detachClient()
+})
+
+test('she is in another conversation when the link is back: it goes all the same, once the one it was written in is read again', async () => {
+  for (const news of [false, true]) {
+    const { b, hide } = await onScreenThenGap(`mac_otra_${news}`)
+    b.add('cnv_o', { role: 'assistant', content: 'La lista de la compra, hecha.' })
+    const calls: string[] = []
+    const sending = store.sendMessage('cnv_t', { text: 'Sí', images: [], requestId: `req_fixture_otra_${news}` }, undefined, heldFor('cnv_t', calls))
+    hide()
+    const elsewhere = showingConversation('agt_faro', 'cnv_o')
+    // Faro asked something there while she was away: her «Sí» was not written under it, and nothing on screen shows it.
+    if (news) b.add('cnv_t', { role: 'assistant', content: '¿Reservo dos noches o tres?' })
+    // Its page takes a moment more than everything else the return reads.
+    b.slow.set('/api/conversations/cnv_t/messages', 300)
+    b.restore()
+    assert.equal(await bounded(sending, 20_000, 'the held one'), !news)
+    assert.ok(at(/^← GET \/api\/conversations\/cnv_t\/messages\?/) >= 0, 'read again first')
+    assert.equal(asked(POSTS).length, news ? 0 : 1)
+    if (!news) assert.ok(at(/^← GET \/api\/conversations\/cnv_t\/messages\?/) < at(`→ ${SENT}`))
+    elsewhere()
+    store.detachClient()
+  }
+})
+
+test('that conversation cannot be read again: her words are not kept waiting for it', async () => {
+  const { b, hide } = await onScreenThenGap('mac_sin_pagina')
+  const sending = store.sendMessage('cnv_t', { text: 'La del río', images: [], requestId: 'req_fixture_sin_pagina' }, undefined, heldFor('cnv_t', []))
+  hide()
+  const http = b.http.bind(b)
+  b.http = async (method, url, body) => (method === 'GET' && url.pathname === '/api/conversations/cnv_t/messages' ? { status: 503, json: { error: 'busy' } } : http(method, url, body))
+  b.restore()
+  assert.equal(await bounded(sending, 5000, 'the held one'), true)
   store.detachClient()
 })
 

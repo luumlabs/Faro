@@ -498,22 +498,20 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   /**
    * How a message goes. Written while the link is not confirmed (api/link.ts, `hold`), it waits for the link and the
    * fresh picture (store.ts heldToSend), then goes with what she saw as she pressed; so does any whose try did not get
-   * there (`patient`: it waits for the link and goes again). Not if something she had not seen is in front by then
-   * (api/held.ts), nor if she has left the conversation it was written in: nothing there can vouch for the picture.
+   * there (`patient`: it waits for the link and goes again), whichever conversation she is in by then. Not if something
+   * she had not seen came meanwhile in the one it was written in (api/held.ts).
    */
   const heldHow = useCallback((origin: string, hold = true): SendHow => {
-    const scope = scopeNow.current
     const inFront = new Set([origin])
     // What there is to read: the newest stored row she did not write. Not `seen`: her own words (another device's, one
     // held just before) are no news to her.
     const top = () => newestStored(getState().messages[origin])
     const before = pictureOf(getState(), inFront, top())
-    const left = () => scopeNow.current !== scope
     return {
       hold,
       patient: true,
       allowed: () => !lockedHere(getState(), origin),
-      changed: () => left() || cameSince(before, pictureOf(getState(), inFront, top())),
+      changed: () => cameSince(before, pictureOf(getState(), inFront, top())),
     }
   }, [])
 

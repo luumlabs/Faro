@@ -961,9 +961,13 @@ const notHeld = () => new Error(tx('store.sinConexion'))
  * there (SendHow.patient). The link is waited for a minute of the app in front (api/send-patience.ts), past the moment
  * the screen says it is slow: a return that takes long still takes her message. Then it did not go, and its bubble
  * says so with «Reintentar». It is sent by the client that is the base's by then.
+ *
+ * It goes from wherever she is by then: its conversation, if it is not the one on screen, is read again first, so that
+ * what came in it meanwhile is known too. A read that fails is not waited for.
  */
-async function heldToSend(expected: FaroClient | null, turn?: Promise<void>): Promise<FaroClient> {
+async function heldToSend(expected: FaroClient | null, conversationId: string, turn?: Promise<void>): Promise<FaroClient> {
   const wait = patience()
+  let readOn: number | undefined
   let wake = () => {}
   wait.onOver(() => wake())
   const off = subscribe(() => wake())
@@ -975,10 +979,14 @@ async function heldToSend(expected: FaroClient | null, turn?: Promise<void>): Pr
         // A socket that slept may still be confirming itself (api/client.ts wake): that is waited for too.
         await c.waitForReady?.(5000)
         if (settledToSend() && client === c) {
-          if (!turn) return c
           // Its turn, after the ones before it are done; the link may have gone meanwhile, so it is looked at again.
-          await turn
-          turn = undefined
+          if (turn) {
+            await turn
+            turn = undefined
+          } else if (stale.has(conversationId) && readOn !== state.connectionEpoch) {
+            readOn = state.connectionEpoch
+            await reloadChatAfterReconnect(conversationId).catch(() => undefined)
+          } else return c
           continue
         }
       }
@@ -1248,7 +1256,7 @@ export async function sendMessage(conversationId: string, payload: { text: strin
     if (tries >= SEND_TRIES || !ours(sender)) return null
     client!.recheck?.()
     if (tries > 1) await new Promise((resolve) => setTimeout(resolve, 1000 * (tries - 1)))
-    const c = await heldToSend(sender)
+    const c = await heldToSend(sender, conversationId)
     sender = c
     const kept = keptCopy(conversationId, requestId) ?? (how.changed?.() ? await readForCopy(conversationId, requestId) : undefined)
     if (kept) return { kept: { ok: true, messageId: kept.id, conversationId } }
@@ -1260,7 +1268,7 @@ export async function sendMessage(conversationId: string, payload: { text: strin
   try {
     if (plain && how.hold) throw notHeld()
     if (crossing) await crossed(payload.images, how.hold === true)
-    const c = how.hold ? await heldToSend(sender, place!.turn) : await readyToSend(sender, place?.turn)
+    const c = how.hold ? await heldToSend(sender, conversationId, place!.turn) : await readyToSend(sender, place?.turn)
     sender = c
     // Held, it goes only if what she saw as she pressed is still what is in front (one sent live went as she pressed).
     if (how.hold && how.allowed && !how.allowed()) throw refusedHere()

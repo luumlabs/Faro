@@ -1080,6 +1080,7 @@ export default {
   pidePermiso: 'needs your permission',
   tePregunta: 'has a question',
   teDejaElControl: 'hands you the controls',
+  tuMensajeNoSeEnvio: 'your message wasn’t sent',
   otraEnMarcha: 'working',
   otraTeToca: 'your turn',
   yOtras: { one: 'and one more', other: 'and {n} more' },

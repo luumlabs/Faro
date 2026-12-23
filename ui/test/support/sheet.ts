@@ -33,6 +33,7 @@ export interface Pulse {
   approvals?: { conversationId?: string | null; agentId?: string | null }[]
   taskProgress?: Record<string, TaskProgress>
   codes?: Record<string, unknown>
+  messages?: Record<string, { id: string; failed?: boolean; pending?: boolean }[]>
 }
 
 export interface Base {
@@ -96,13 +97,13 @@ export const listing = (rows: readonly Row[]): Base => ({ get: async () => rows.
 export const stored = (r: Row) => ({ agentId: AGENT.id, updatedAt: new Date().toISOString(), ...r })
 
 export async function openSheet(t: TestContext, base: Base, { pulse = {}, current, link = 'live' }: { pulse?: Pulse; current?: string; link?: string } = {}) {
-  const { Sessions, sessionStatus, agentStatus, sheetShownLast } = await sheetModule()
+  const { Sessions, sessionStatus, sheetShownLast } = await sheetModule()
   const { createRoot } = await import('react-dom/client')
   const { flushSync } = await import('react-dom')
   const s = said.__sheet
   s.client = base
   s.link = link
-  s.state = { agents: [AGENT], clientEpoch: 1, versions: { conversation: 0 }, approvals: [], asks: [], handoffs: [], control: {}, macHeld: null, running: {}, taskProgress: {}, codes: {}, ...pulse }
+  s.state = { agents: [AGENT], clientEpoch: 1, versions: { conversation: 0 }, approvals: [], asks: [], handoffs: [], running: {}, taskProgress: {}, codes: {}, messages: {}, ...pulse }
   const opened: { id: string; found?: { moment: string; words: readonly string[] } }[] = []
   const heard: string[] = []
   const deleted: string[] = []
@@ -191,6 +192,5 @@ export async function openSheet(t: TestContext, base: Base, { pulse = {}, curren
       await settle()
     },
     sessionStatus: (id: string) => sessionStatus(id, s.state),
-    agentStatus: (rows: readonly Row[]) => agentStatus(AGENT.id, s.state, rows.map(stored)),
   }
 }

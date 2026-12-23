@@ -1104,6 +1104,7 @@ export default {
   pidePermiso: 'pide tu permiso',
   tePregunta: 'te pregunta algo',
   teDejaElControl: 'te deja el control',
+  tuMensajeNoSeEnvio: 'tu mensaje no se envió',
   otraEnMarcha: 'en marcha',
   otraTeToca: 'te toca',
   yOtras: { one: 'y otra más', other: 'y {n} más' },

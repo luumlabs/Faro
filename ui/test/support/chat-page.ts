@@ -36,6 +36,7 @@ export function exchange(id: string, count: number, o: { seq?: number; hours?: n
 interface Moment { n: number; conversationId: string; messageId: string; stretch?: unknown }
 interface ChatView {
   Faro: any
+  LinkContext: any
   TopSlotsContext: any
   ApiError: new (message: string, status: number) => Error
   attachClient(c: unknown): void
@@ -201,6 +202,8 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   const hears = new Set<(e: unknown) => void>()
   const links = new Set<(s: string) => void>()
   const hear = (e: unknown) => { for (const f of [...hears]) f(e) }
+  /** The base can be reached. */
+  let up = true
   const find = (id: string) => talks.find((c) => c.id === id)
   const gone = () => { throw new view.ApiError('Ya no está', 404) }
   const conversation = ({ said, ...c }: Talk) => ({ agentId: AGENT.id, kind: 'chat', incognito: false, createdAt: said[0]?.createdAt ?? new Date().toISOString(), updatedAt: said.at(-1)?.createdAt ?? new Date().toISOString(), ...c })
@@ -242,6 +245,7 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     return kind === 'asks' || id === 'create-requests' ? [] : null
   }
   const ask = (method: string) => async (path: string, body?: unknown) => {
+    if (!up) throw new TypeError('Load failed')
     calls.push({ method, path, body })
     const other = answer?.(method, path, body)
     return other === undefined ? says(method, path) : other
@@ -262,7 +266,10 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
   const header = document.body.appendChild(document.createElement('header'))
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host as unknown as Element)
-  flushSync(() => root.render(createElement(view.TopSlotsContext.Provider, { value: { context: header, tools: null } }, createElement(view.Faro, { selected: true }))))
+  /** The chat as App.tsx draws it, told how the link is (api/link.ts). */
+  const draw = (link: 'live' | 'slow') => flushSync(() => root.render(createElement(view.LinkContext.Provider, { value: { link } },
+    createElement(view.TopSlotsContext.Provider, { value: { context: header, tools: null } }, createElement(view.Faro, { selected: true })))))
+  draw('live')
   t.after(async () => {
     root.unmount()
     for (const el of [header, host]) el.parentNode?.removeChild(el)
@@ -361,13 +368,17 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       hear({ type: 'conversation.updated', id })
       await settle(40)
     },
-    /** The link goes, `meanwhile` happens there, and it comes back: this screen hears that it is, and nothing of what it missed. */
-    away: async (meanwhile: () => void) => {
+    /** The link goes, `meanwhile` happens (there, or here), and it comes back: this screen hears that it is, and nothing of what it missed. */
+    away: async (meanwhile: () => unknown) => {
+      up = false
       for (const f of [...links]) f('connecting')
+      draw('slow')
       await settle(20)
-      meanwhile()
+      await meanwhile()
+      up = true
       for (const f of [...links]) f('online')
       hear({ type: 'ready', running: [], drafts: {}, browser: false })
+      draw('live')
       await settle(60)
     },
   }
