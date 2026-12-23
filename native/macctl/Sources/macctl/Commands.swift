@@ -148,7 +148,8 @@ enum Commands {
 enum MenuWalker {
     static func title(_ el: AXUIElement) -> String? { AXH.string(AXH.get(el, kAXTitleAttribute)) }
 
-    static func run(appEl: AXUIElement, appName: String, path: [String], openMenus: Bool) throws -> JSON {
+    /// Presses the menu item at `path`, and says it as the app has it.
+    static func run(appEl: AXUIElement, appName: String, path: [String], openMenus: Bool) throws -> String {
         let (bv, berr) = AXH.copy(appEl, kAXMenuBarAttribute)
         try AXH.checkResponsive(berr, app: appName)
         guard let bar = AXH.element(bv) else {
@@ -182,28 +183,22 @@ enum MenuWalker {
                     cancelOpenMenus()
                     throw MacCtlError(ErrorCode.menuItemDisabled, "menu item '\(trail.joined(separator: ">"))' is disabled")
                 }
-                let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
-                var out = JSONObject()
-                out.set("ok", true)
-                out.set("path", .string(trail.joined(separator: ">")))
-                switch err {
-                case .success: break
-                case .cannotComplete:
-                    out.set("warning", .string(AXH.slowAckWarning))
-                default:
+                let err = AXH.perform(item, kAXPressAction)
+                guard err == .success || err == .cannotComplete else {
                     cancelOpenMenus()
                     throw MacCtlError(ErrorCode.actionFailed, "pressing '\(trail.joined(separator: ">"))' failed: \(AXH.describe(err))")
                 }
-                return out.json
+                return trail.joined(separator: ">")
             }
 
+            func submenu() -> AXUIElement? { AXH.children(item).first { AXH.string(AXH.get($0, kAXRoleAttribute)) == "AXMenu" } }
             if openMenus {
-                AXUIElementPerformAction(item, kAXPressAction as CFString)
+                AXH.perform(item, kAXPressAction)
                 if opened == nil { opened = item }
-                Apps.pause(0.3)
+                // It fills its menu as it opens.
+                Apps.wait(timeout: 0.6, interval: 0.03) { submenu().map { MenuPath.match(path[level + 1], in: AXH.children($0).map(title)) != nil } == true }
             }
-            let kids = AXH.children(item)
-            guard let sub = kids.first(where: { AXH.string(AXH.get($0, kAXRoleAttribute)) == "AXMenu" }) else {
+            guard let sub = submenu() else {
                 cancelOpenMenus()
                 throw MacCtlError(ErrorCode.menuNotFound, "'\(trail.joined(separator: ">"))' has no submenu")
             }

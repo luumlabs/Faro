@@ -282,7 +282,7 @@ enum Act {
                let r = try press(el, way, c, summary: summary) {
                 return r
             }
-            if available.contains("AXScrollToVisible") { AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) }
+            if available.contains("AXScrollToVisible") { AXH.perform(el, "AXScrollToVisible") }
             guard let p = Engine.center(el) else {
                 throw MacCtlError(ErrorCode.actionFailed, "element has no on-screen frame to click; try a secondary action from its list")
             }
@@ -324,14 +324,14 @@ enum Act {
         var note: String?
         switch way {
         case .perform(let action):
-            err = AXUIElementPerformAction(el, action as CFString)
+            err = AXH.perform(el, action)
             if action == "AXShowMenu" { note = "context menu" }
         case .focus: (err, note) = (takesFocus(el, c) ? .success : .failure, "focused")
         case .select: (err, note) = (AXH.set(el, kAXSelectedAttribute, kCFBooleanTrue), "selected")
         }
         guard err == .success || err == .cannotComplete else { return nil }
         Overlay.pressed(visit)
-        return StepResult(action: "click", route: .ax, element: summary, note: err == .success ? note : AXH.slowAckWarning)
+        return StepResult(action: "click", route: .ax, element: summary, note: note)
     }
 
     /// A click by pointer on an element, or on whatever is at the point (of the window it was `pictured` from). The
@@ -415,12 +415,12 @@ enum Act {
             throw MacCtlError(ErrorCode.actionUnsupported, "the element does not offer '\(requested)'; its actions: \(shown)")
         }
         let visit = cursor(Engine.center(el), c, of: el)
-        let err = AXUIElementPerformAction(el, action as CFString)
+        let err = AXH.perform(el, action)
         guard err == .success || err == .cannotComplete else {
             throw MacCtlError(ErrorCode.actionFailed, "\(requested) failed: \(AXH.describe(err))")
         }
         if primaryActions.contains(action) { Overlay.pressed(visit) }
-        return StepResult(action: "secondary", route: .ax, element: Engine.summary(c, el), note: err == .cannotComplete ? AXH.slowAckWarning : nil)
+        return StepResult(action: "secondary", route: .ax, element: Engine.summary(c, el))
     }
 
     /// An action as accessibility calls it, from its short name («Press», «ShowMenu»).
@@ -439,7 +439,7 @@ enum Act {
         let there: Bool
         if AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXWindow" {
             AXH.set(el, kAXMainAttribute, kCFBooleanTrue)
-            AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+            AXH.perform(el, kAXRaiseAction)
             there = Apps.wait(timeout: 0.35, interval: 0.02) {
                 AXH.bool(AXH.get(el, kAXMainAttribute)) == true || AXH.element(AXH.get(c.appEl, kAXFocusedWindowAttribute)).map { CFEqual($0, el) } == true
             }
@@ -459,14 +459,14 @@ enum Act {
             throw takingSecret()
         }
         // Menu items are pressed through accessibility; the app does not need to be in front.
-        let r = try Input.toProcess(c.pid) {
+        let pressed = try Input.toProcess(c.pid) {
             do {
                 return try MenuWalker.run(appEl: c.appEl, appName: c.name, path: path, openMenus: false)
             } catch let e as MacCtlError where e.code == ErrorCode.menuNotFound && path.count > 1 {
                 return try MenuWalker.run(appEl: c.appEl, appName: c.name, path: path, openMenus: true)
             }
         }
-        return StepResult(action: "menu", route: .ax, element: r["path"], note: r["warning"]?.stringValue)
+        return StepResult(action: "menu", route: .ax, element: .string(pressed))
     }
 
     // MARK: Values and text
@@ -507,7 +507,7 @@ enum Act {
         func options() -> [AXUIElement] {
             AXH.children(el).filter { AXH.string(AXH.get($0, kAXRoleAttribute)) == "AXMenu" }.flatMap(AXH.children)
         }
-        AXUIElementPerformAction(el, kAXPressAction as CFString)
+        AXH.perform(el, kAXPressAction)
         var items: [AXUIElement] = []
         Apps.wait(timeout: 1, interval: 0.03) { items = options(); return !items.isEmpty }
         let titles = items.map { AXH.string(AXH.get($0, kAXTitleAttribute)) }
@@ -516,7 +516,7 @@ enum Act {
             if items.isEmpty { throw MacCtlError(ErrorCode.actionFailed, "its menu did not open; nothing was chosen") }
             throw MacCtlError(ErrorCode.actionFailed, "no option '\(value)'; options: \(titles.compactMap { TextUtil.nonEmpty($0) }.joined(separator: ", "))")
         }
-        AXUIElementPerformAction(items[i], kAXPressAction as CFString)
+        AXH.perform(items[i], kAXPressAction)
         // The menu blinks and goes before a pop-up shows the option; a button with a menu never shows it.
         let commands = AXH.string(AXH.get(el, kAXRoleAttribute)) == "AXMenuButton"
         let chosen = Apps.wait(timeout: 0.8, interval: 0.03) { commands ? options().isEmpty : Self.text(of: el) == titles[i] }
@@ -893,11 +893,11 @@ enum Act {
         }
         let combo = KeyCombo(modifiers: .command, key: .character("v"))
         if let item = Shortcuts.find(c, combo) {
-            let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
+            let err = AXH.perform(item, kAXPressAction)
             if PasteGuard.menuDelivered(err.rawValue) {
                 // A late answer is a paste still running: pressing cmd+V too would paste twice (her clipboard, the second time).
                 uncertain = err != .success
-                return StepResult(action: "paste", route: .ax, element: target.map { Engine.summary(c, $0) }, note: uncertain ? AXH.slowAckWarning : nil)
+                return StepResult(action: "paste", route: .ax, element: target.map { Engine.summary(c, $0) })
             }
         }
         let route = try await keyboard(c, fg: fg) { try Input.press(combo) }
@@ -935,9 +935,9 @@ enum Act {
         // Shortcuts that belong to a menu item are pressed through accessibility, with the app in the background. One
         // the app answers late has acted (as in Act.click): pressing it again by keys would do it twice.
         if times == 1, !combo.modifiers.isEmpty, let item = Shortcuts.find(c, combo) {
-            let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
+            let err = AXH.perform(item, kAXPressAction)
             if PasteGuard.menuDelivered(err.rawValue) {
-                return StepResult(action: "key", route: .ax, element: Engine.summary(c, item), note: err == .success ? "menu shortcut" : "menu shortcut; \(AXH.slowAckWarning)")
+                return StepResult(action: "key", route: .ax, element: Engine.summary(c, item), note: "menu shortcut")
             }
         }
         let keyWin = windowFor(holder, c)

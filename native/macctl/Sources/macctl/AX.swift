@@ -7,8 +7,6 @@ import MacCtlCore
 enum AXH {
     static let messagingTimeout: Float = 1.5
     static let valueLimit = 200
-    static let slowAckWarning =
-        "the app did not acknowledge within \(messagingTimeout)s (often because it opened a modal dialog); read the window again before anything else"
 
     // MARK: Setup
 
@@ -24,16 +22,29 @@ enum AXH {
         return el
     }
 
-    /// Electron/Chromium apps only build their AX tree when asked to. Harmless elsewhere.
-    static func enableManualAccessibility(_ app: AXUIElement, appName: String) throws {
+    /// Asks an app made with Chromium to show its pages to accessibility, which it does a moment later. False: they
+    /// already are, or it has none.
+    static func askForPages(_ app: AXUIElement, appName: String, chromium: Bool) throws -> Bool {
         let (current, readErr) = copy(app, "AXManualAccessibility")
         try checkResponsive(readErr, app: appName)  // fail fast on a hung app
-        if bool(current) == true { return }
-        let err = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        if err == .success {
-            debugLog("enabled AXManualAccessibility; waiting for tree")
-            Apps.pause(0.3)
+        // Electron takes this one, and may not say that it has it; the browsers take the other.
+        var asked = bool(current) != true && set(app, "AXManualAccessibility", kCFBooleanTrue) == .success
+        if chromium, bool(get(app, "AXEnhancedUserInterface")) != true {
+            asked = set(app, "AXEnhancedUserInterface", kCFBooleanTrue) == .success || asked
         }
+        return asked
+    }
+
+    /// Performs an action and waits for the app to be free, which is not to wait for its answer: one that opens a dialog
+    /// may only answer when that is closed. Not answered (`cannotComplete`) is done, or under way: asked again it would
+    /// be done twice.
+    @discardableResult
+    static func perform(_ el: AXUIElement, _ action: String) -> AXError {
+        AXUIElementSetMessagingTimeout(el, 0.4)
+        let err = AXUIElementPerformAction(el, action as CFString)
+        AXUIElementSetMessagingTimeout(el, 0)
+        if err == .cannotComplete { for _ in 0..<2 where copy(el, kAXRoleAttribute).1 != .cannotComplete { break } }
+        return err
     }
 
     // MARK: Attribute access

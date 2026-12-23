@@ -208,7 +208,7 @@ enum Live {
         // has acted, as in Act.click: that is delivered. Sending the tap again by another route would land on whatever
         // is under her finger by then («Delete» in the dialog her tap just opened).
         func perform(_ action: String, on el: AXUIElement) -> Bool {
-            let err = AXUIElementPerformAction(el, action as CFString)
+            let err = AXH.perform(el, action)
             return err == .success || err == .cannotComplete
         }
         func parent(_ el: AXUIElement) -> AXUIElement? {

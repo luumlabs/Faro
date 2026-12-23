@@ -43,6 +43,8 @@ final class Registry {
     var seen: (window: String, lines: [StateLine])?
     /// What the app is made with, read once from its bundle.
     var make: AppMake?
+    /// Asked for its pages, it showed none in time: it is not waited for again.
+    var pageless = false
     /// Cached menu shortcuts (key equivalents → menu item).
     var shortcuts: (at: Date, items: [(char: String, mods: Int, el: AXUIElement)])?
 
@@ -122,13 +124,14 @@ enum Engine {
         }
         let name = Apps.name(app)
         let appEl = AXH.appElement(app.processIdentifier)
-        try AXH.enableManualAccessibility(appEl, appName: name)
-        if WebPage.isChromium(app.bundleIdentifier), AXH.bool(AXH.get(appEl, "AXEnhancedUserInterface")) != true {
-            // Chromium only exposes web content to accessibility clients that ask for it.
-            AXH.set(appEl, "AXEnhancedUserInterface", kCFBooleanTrue)
-            Apps.pause(0.2)
+        let c = Ctx(app: app, appEl: appEl, name: name, reg: Registry.of(app.processIdentifier), launched: launched)
+        if try AXH.askForPages(appEl, appName: name, chromium: WebPage.isChromium(app.bundleIdentifier)), !c.reg.pageless {
+            c.reg.pageless = !Apps.wait(timeout: 0.5, interval: 0.03) {
+                guard let win = (try? targetWindow(c, index: nil))?.el else { return true }
+                return Pages.top(of: win).contains { !AXH.children($0).isEmpty }
+            }
         }
-        return Ctx(app: app, appEl: appEl, name: name, reg: Registry.of(app.processIdentifier), launched: launched)
+        return c
     }
 
     /// Launches an installed app (a real bundle in the Applications folders, not on the deny list) through
