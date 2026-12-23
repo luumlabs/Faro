@@ -105,7 +105,6 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
   const root = document.documentElement
   const mast = slot.closest<HTMLElement>('.bt-mast, .waiting-shore') ?? slot
   const less = matchMedia('(prefers-reduced-motion: reduce)')
-  const night = matchMedia('(prefers-color-scheme: dark)')
 
   let sheets: { firm: HTMLImageElement; pieces: HTMLImageElement; light: HTMLImageElement } | undefined
   let brush: ReturnType<typeof waterBrush>
@@ -305,7 +304,6 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
   if (view) themed.observe(view, { attributes: true, attributeFilter: ['data-view-state'] })
   document.addEventListener('visibilitychange', redraw)
   less.addEventListener('change', redraw)
-  night.addEventListener('change', redraw)
 
   loadPlates()
     .then(([firm, pieces, light]) => {
@@ -327,7 +325,6 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
       themed.disconnect()
       document.removeEventListener('visibilitychange', redraw)
       less.removeEventListener('change', redraw)
-      night.removeEventListener('change', redraw)
     },
   }
 }

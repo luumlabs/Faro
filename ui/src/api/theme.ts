@@ -3,8 +3,9 @@ import { t } from '../i18n/index.ts'
 
 /*
  * Apariencia: follow the system, or keep Faro light or dark whatever the system says. The choice lives on this
- * device (a phone in dark mode can still show Faro by day) and lands as data-theme on <html>, which every sheet
- * already reads; the Mac's window (its paper behind the page, the quick panel) follows through nativeTheme.
+ * device (a phone in dark mode can still show Faro by day). The theme in force, chosen or the system's, is
+ * data-theme on <html>: the sheets and whatever draws read only that. The Mac's window (its paper behind the page,
+ * the quick panel) follows the choice through nativeTheme.
  *
  * Follow the system until a device explicitly chooses a theme.
  */
@@ -14,6 +15,7 @@ export type ThemePref = 'system' | 'light' | 'dark'
 const KEY = 'faro.theme'
 const DEFAULT: ThemePref = 'system'
 const listeners = new Set<() => void>()
+const night = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined
 
 export function themePref(): ThemePref {
   try {
@@ -24,11 +26,14 @@ export function themePref(): ThemePref {
   }
 }
 
-/** Puts the saved choice on <html>; called once before the first render, so nothing flashes. */
+/** Puts on <html> the theme in force. */
+function show(pref: ThemePref) {
+  document.documentElement.dataset.theme = pref === 'system' ? (night?.matches ? 'dark' : 'light') : pref
+}
+
+/** The saved choice, on the page and on the Mac's windows. */
 export function applyTheme(pref: ThemePref = themePref()) {
-  const root = document.documentElement
-  if (pref === 'system') delete root.dataset.theme
-  else root.dataset.theme = pref
+  show(pref)
   window.faroDesktop?.setTheme?.(pref)
 }
 
@@ -51,7 +56,10 @@ export function useThemePref(): ThemePref {
 
 // On load, before anything is drawn: every window (the quick panel too, which never starts the shell) opens in its
 // saved look, following the device when nothing is saved.
-if (typeof document !== 'undefined') applyTheme()
+if (typeof document !== 'undefined') {
+  applyTheme()
+  night?.addEventListener('change', () => show(themePref()))
+}
 
 export const THEME_OPTIONS: { value: ThemePref; label: string }[] = [
   { value: 'system', label: t('theme.automatica') },

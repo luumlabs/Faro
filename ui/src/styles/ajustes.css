@@ -495,15 +495,6 @@ button.aj-line:active {
     background var(--quick) var(--ease),
     box-shadow var(--quick) var(--ease);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .aj-form input,
-  :root:not([data-theme='light']) .aj-form textarea {
-    background: rgba(0, 0, 0, 0.24);
-    box-shadow:
-      inset 0 1px 2px rgba(0, 0, 0, 0.35),
-      0 0 0 1px rgba(255, 255, 255, 0.11);
-  }
-}
 :root[data-theme='dark'] .aj-form input,
 :root[data-theme='dark'] .aj-form textarea {
   background: rgba(0, 0, 0, 0.24);
@@ -541,15 +532,6 @@ button.aj-line:active {
   box-shadow:
     0 0 0 1.5px var(--lamp),
     0 0 0 4px color-mix(in srgb, var(--lamp) 18%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .aj-form input:focus,
-  :root:not([data-theme='light']) .aj-form textarea:focus {
-    background: rgba(0, 0, 0, 0.36);
-    box-shadow:
-      0 0 0 1.5px var(--lamp),
-      0 0 0 4px color-mix(in srgb, var(--lamp) 22%, transparent);
-  }
 }
 :root[data-theme='dark'] .aj-form input:focus,
 :root[data-theme='dark'] .aj-form textarea:focus {
@@ -627,11 +609,6 @@ button.aj-line:active {
   background: var(--paper-raised);
   box-shadow: var(--instrument-rim), var(--lift-1);
   overflow: hidden;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .aj-now {
-    --now-light: 24%;
-  }
 }
 :root[data-theme='dark'] .aj-now {
   --now-light: 24%;
@@ -768,12 +745,6 @@ button.aj-line:active {
 .aj-qr.empty {
   background: none;
   box-shadow: inset 0 0 0 1px var(--line);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .aj-qr:not(.empty) {
-    color: var(--paper);
-    background: var(--ink);
-  }
 }
 :root[data-theme='dark'] .aj-qr:not(.empty) {
   color: var(--paper);

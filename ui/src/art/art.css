@@ -106,11 +106,6 @@
     opacity: 1;
   }
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .wash-layer {
-    mix-blend-mode: screen;
-  }
-}
 :root[data-theme='dark'] .wash-layer {
   mix-blend-mode: screen;
 }
@@ -289,10 +284,6 @@
 .beacon-unlit image {
   filter: grayscale(1);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .beacon-day { display: none; }
-  :root:not([data-theme='light']) .beacon-night { display: inline; }
-}
 :root[data-theme='dark'] .beacon-day { display: none; }
 :root[data-theme='dark'] .beacon-night { display: inline; }
 .lighthouse {
@@ -318,10 +309,6 @@
 .beacon-halo {
   opacity: 0.5;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .beacon-beams { --beam-strength: 0.82; }
-  :root:not([data-theme='light']) .beacon-halo { opacity: 1; }
-}
 :root[data-theme='dark'] .beacon-beams { --beam-strength: 0.82; }
 :root[data-theme='dark'] .beacon-halo { opacity: 1; }
 /*
@@ -337,11 +324,6 @@
 }
 .beacon[data-soft] .beacon-halo {
   opacity: 0.8;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .beacon[data-soft] { --beam-air: var(--mark-beam); }
-  :root:not([data-theme='light']) .beacon[data-soft] .beacon-beams { --beam-strength: 0.9; }
-  :root:not([data-theme='light']) .beacon[data-soft] .beacon-halo { opacity: 1; }
 }
 :root[data-theme='dark'] .beacon[data-soft] { --beam-air: var(--mark-beam); }
 :root[data-theme='dark'] .beacon[data-soft] .beacon-beams { --beam-strength: 0.9; }

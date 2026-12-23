@@ -233,9 +233,6 @@
   width: 48%;
   height: min(15.5vw, 176px);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bt-coast { --coast-light: #ffb45c; }
-}
 :root[data-theme='dark'] .bt-coast { --coast-light: #ffb45c; }
 .bt-coast-film {
   display: block;
@@ -248,9 +245,6 @@
 /* Mientras la película no tiene sus piezas (o donde no hay lienzo), la lámina impresa tal cual. */
 .bt-coast:not([data-film]) {
   background: url('../art/bitacora-costa.png') right bottom / var(--coast-size) no-repeat;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
 }
 :root[data-theme='dark'] .bt-coast:not([data-film]) { filter: grayscale(1) invert(1); }
 .bitacora[data-phone-book='index'] .bt-mast {

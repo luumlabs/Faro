@@ -47,13 +47,8 @@ export function startShell() {
     // The status bar follows the paper: dark text by day, light at night.
     void import('@capacitor/status-bar')
       .then(({ StatusBar, Style }) => {
-        const dark = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => {
-          const theme = root.dataset.theme
-          StatusBar.setStyle({ style: (theme ? theme === 'dark' : dark.matches) ? Style.Dark : Style.Light }).catch(() => undefined)
-        }
+        const apply = () => void StatusBar.setStyle({ style: root.dataset.theme === 'dark' ? Style.Dark : Style.Light }).catch(() => undefined)
         apply()
-        dark.addEventListener('change', apply)
         new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] })
       })
       .catch(() => undefined)
