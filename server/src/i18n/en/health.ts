@@ -53,7 +53,7 @@ export default {
   macProtectionRefusedFix: 'On the Mac: Faro › Settings › This Mac, remove the protection for the locked screen and install it again.',
   partPush: 'Push notices to the iPhone or iPad',
   pushFailing: 'Apple rejected the last push notice ({reason}).',
-  pushFailingFix: 'Open Faro on the device so it registers again; if it goes on, check the key in Settings › Mobile devices.',
+  pushFailingFix: 'Open Faro on the device so it registers again; if it goes on, check the key in Settings › Mobile devices, on the Mac.',
   partTailnet: 'Private network',
   tailnetSignIn: 'The Mac has not signed in to the private network: your iPhone or iPad cannot reach Faro away from home.',
   tailnetBaseSignIn: 'Your base has not signed in to the private network: your mobile devices cannot reach Faro.',

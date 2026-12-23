@@ -1299,21 +1299,19 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // Simulator on this Mac) locally.
   on('POST', '/api/pair/start', ({ body }) => ({ ...auth.startPairing(body.mode === 'direct' ? 'direct' : 'tailscale'), network: network.get() }), { desktopOnly: true })
   on('GET', '/api/pair/used', () => auth.usedPairings(), { desktopOnly: true })
+  // A device the person may not know is always announced, and rings (the one notice that must not wait for the day's
+  // budget), instead of asking for one more step to pair. Only the base itself takes one out: the notice says where.
+  const tellOfDevice = (deviceId: string, title: string, what: string) => void app.notifications.send({
+    agentId: null, kind: 'connector', thread: deviceThread(deviceId), urgency: 'high', title,
+    body: say(app.host === 'server' ? 'http.siNoFuisteTuEnLinux' : 'http.siNoFuisteTu', { what }),
+  })
+  auth.onNotice = tellOfDevice
   // Over the tailnet every request arrives from the local proxy; faro-tsnet names the real peer, and only its proxy
   // key makes that name trustworthy (auth.pairingPeer), so a local process cannot dodge the limiter by varying it.
-  // A new device is announced on the Mac, with the way to remove it (Ajustes › Conexiones): no extra step to pair.
   const pairDevice = (store: boolean): Handler => ({ body, req }) => {
     const paired = auth.completePairing(store ? { ...body, platform: 'ios-store' } : body, auth.pairingCaller(req), app.host)
     const d = paired.device
-    app.notifications.send({
-      agentId: null,
-      kind: 'connector',
-      thread: deviceThread(d.id),
-      // Always rings: a device she did not pair is the one notice that must not wait for the day's budget.
-      urgency: 'high',
-      title: say('http.nuevoDispositivoName', { name: d.name }),
-      body: say('http.vSiNoFuisteTuRevocaloEn', { v: d.node ? say('http.emparejadoRedPrivada', { node: d.node }) : say('http.emparejadoMac') }),
-    })
+    tellOfDevice(d.id, say('http.nuevoDispositivoName', { name: d.name }), d.node ? say('http.emparejadoRedPrivada', { node: d.node }) : say('http.emparejadoMac'))
     return { ...paired, calendarStoreId: internalCalendar(app).changes().storeId }
   }
   on('POST', '/api/pair/complete', pairDevice(false), { open: true })
@@ -1472,8 +1470,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     }
     return undefined
   }
-
-  auth.onNotice = (deviceId, title, body) => void app.notifications.send({ agentId: null, kind: 'connector', thread: deviceThread(deviceId), urgency: 'high', title, body })
 
   /**
    * Writes JSON text as it is produced, waiting for the client to take what was sent. When the text fails half way the

@@ -249,7 +249,7 @@ test('pairing notices describe both connection routes in the language selected o
       assert.equal((await pair(mode, mode === 'direct' ? {} : viaTsnet(), { name })).status, 200)
       const notice = app.notifications.list(5).find(n => n.title === 'New device: ' + name)
       const source = mode === 'direct' ? 'Paired from this Mac.' : 'Paired from faro-iphone.tail1234.ts.net over your private network.'
-      assert.equal(notice?.body, source + ' If it wasn’t you, revoke it in Settings › Mobile devices.')
+      assert.equal(notice?.body, source + ' If it wasn’t you, remove it on your Mac, in Settings › Mobile devices.')
     }
     // A code of the private network tried from here, and a device that later comes in from another node.
     assert.match((await pair('tailscale', {}, { name: 'Audit' })).json.error, /^This code only works/)
@@ -258,6 +258,14 @@ test('pairing notices describe both connection routes in the language selected o
     const moved = app.notifications.list(5).find(n => n.title === 'Audit moved connected from another machine')
     assert.match(moved?.body ?? '', /^It now comes in from faro-new\.tail1234\.ts\.net\. If it wasn’t you/)
   } finally { setLanguage(previous); cleanup() }
+})
+
+test('without the Mac app a device is taken out from the base’s own command, and the notice says that one', async () => {
+  const { app, pair, cleanup } = await setup(undefined, 'server')
+  try {
+    assert.equal((await pair()).status, 200)
+    assert.match(app.notifications.list(1)[0]!.body, / Si no fuiste tú, quítalo en tu base con faro-server revoke\.$/)
+  } finally { cleanup() }
 })
 
 test('pairing: a tailscale code works only through faro-tsnet; the Mac hears about every new device', async () => {
