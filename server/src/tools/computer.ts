@@ -55,7 +55,7 @@ import { asksForCode } from '../../../shared/code-given.ts'
  * resident helper per server that reads any app through its accessibility tree (every element gets a stable
  * number) and acts on those numbers in the background: accessibility actions first, then events posted to the app's
  * own process, and only when needed (asked, or the Mac is idle and unlocked) the app comes forward for a moment.
- * While it acts, an overlay says «Faro está usando tu Mac · Esc para parar»; Esc stops the run at once.
+ * While it acts, an overlay says «Faro está usando tu Mac · Esc dos veces para parar»: that stops all of Faro's work there.
  *
  * Every step goes through Faro's gate. What a press, a menu or Return does is what the agent declares (`efecto`,
  * tools/effects.ts); the card shows its sentence next to the real labels of the elements as the app reports them.

@@ -18,7 +18,7 @@ public final class Flags: @unchecked Sendable {
         return f()
     }
 
-    /// The agent is acting right now (the overlay is up): only then does Esc mean "stop".
+    /// The agent is acting right now (the overlay is up): only then does Esc twice mean "stop".
     public var active: Bool {
         get { with { _active } }
         set { with { _active = newValue } }

@@ -26,17 +26,12 @@ struct MacCtl {
     /// stdin is a pipe owned by Electron. EOF ends the watcher even if Electron crashes.
     private static func watchEscape() {
         var down = false
-        var first: TimeInterval?
+        var esc = DoubleEsc()
         var pipe = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         while poll(&pipe, 1, 25) == 0 {
             let pressed = CGEventSource.keyState(.hidSystemState, key: 53)
             defer { down = pressed }
-            guard pressed && !down else { continue }
-            let now = ProcessInfo.processInfo.systemUptime
-            if let prior = first, now - prior <= 1 {
-                first = nil
-                FileHandle.standardOutput.write(Data("stop\n".utf8))
-            } else { first = now }
+            if pressed, !down, esc.down(at: ProcessInfo.processInfo.systemUptime) { FileHandle.standardOutput.write(Data("stop\n".utf8)) }
         }
     }
 

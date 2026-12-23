@@ -25,7 +25,7 @@ final class OverlayTextTests: XCTestCase {
             XCTAssertFalse(en.isEmpty, "\(key) has no English")
             XCTAssertNotEqual(es, en, "\(key) is the same in both languages")
             // The English text never keeps a Spanish word of the pill (the bug: English users read Spanish at the Stop button).
-            for spanish in ["Faro está", "Parar", "Esc para", "Devolver", "Tienes", "agente está"] {
+            for spanish in ["Faro está", "Parar", "dos veces", "Devolver", "Tienes", "agente está"] {
                 XCTAssertFalse(en.contains(spanish), "\(key) in English still says «\(spanish)»")
             }
         }

@@ -57,7 +57,7 @@ enum Serve {
             }
             // Stopping must not wait behind the action it stops. A run the server stops is named: only that one stops.
             if cmd == "cancel" {
-                // A session named «» names no run: like Esc, it stops what acts now.
+                // A session named «» names no run: like her Esc twice, it stops what acts now.
                 let named = (args["session"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 let s = Flags.shared.cancel(session: named)
                 Writer.event("cancelled", [("reason", .string((args["reason"] as? String) ?? "server")), ("session", .from(s.session))])

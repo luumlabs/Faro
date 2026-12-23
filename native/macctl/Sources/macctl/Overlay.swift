@@ -3,7 +3,7 @@ import MacCtlCore
 
 /*
  * What the person sees while the agent drives the Mac: a pill at the top of the screen ("Faro está usando tu Mac ·
- * Esc para parar", with a «Parar» button) and the agent's own cursor, which glides to each element it acts on
+ * Esc dos veces para parar", with a «Parar» button) and the agent's own cursor, which glides to each element it acts on
  * (the person's pointer never moves). Nothing here takes focus or activates an app: non-activating panels at the
  * assistive-technology level, click-through except the pill's button, and left out of screen captures.
  */

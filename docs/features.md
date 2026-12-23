@@ -212,6 +212,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   tap the spot you want, then tap *2×* again to scroll the page.
   Faro waits for automatic website checks. If the site requires a human check, complete it in the live view.
   Faro can resume once it detects that the site accepted the check. Some sites may refuse embedded browsers.
+- **Stopping it on your Mac.** While Faro uses your Mac's apps, a small banner at the top of the screen says so. Press
+  **Esc twice** within a second, in any app, and all its work there stops. A single Esc is yours: it goes to the app
+  you are in.
 - **Files from the web on Mac.** Ask for your invoice and Faro can bring it: what a page downloads, or a PDF it
   opens, is saved in its work folder, where it can read it, work on it and share it with you in the chat. What you
   download yourself while you have control goes there too.

@@ -54,7 +54,7 @@ public enum ErrorCode {
     public static let captureRaced = "capture_raced"
     public static let cuaUnavailable = "cua_unavailable"
     public static let timeout = "timeout"
-    /// The person pressed Esc (or the server stopped the run): the session refuses further actions.
+    /// The person stopped it, by Esc twice or «Parar» (or the server stopped the run): the session refuses further actions.
     public static let cancelled = "cancelled"
     /// The person holds the Mac («Tomar el control»).
     public static let personControl = "person_control"

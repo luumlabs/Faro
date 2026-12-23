@@ -164,7 +164,7 @@ enum Act {
             if let e = takenOver(i, step) { throw e }
             if Flags.shared.abortRequested {
                 throw StepError(index: i, action: step.string("action") ?? "?", done: results,
-                                error: MacCtlError(ErrorCode.cancelled, "the person stopped the agent (Esc)"))
+                                error: MacCtlError(ErrorCode.cancelled, "the person stopped the agent"))
             }
             if i < steps.count - 1 { Apps.pause(0.05) }
         }
