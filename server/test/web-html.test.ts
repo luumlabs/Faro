@@ -53,6 +53,14 @@ test('htmlToText: a tag ends outside its quotes, and one that leaves them open e
   assert.equal(htmlToText(html, 'https://sitio.example/').text, 'Abre a las nueve.\n\nVer (https://sitio.example/ver) Los lunes no.\nCierra a las dos.')
 })
 
+test('htmlToText: the menus, the foot and what goes beside the text are left out too when only their role says so', () => {
+  const html = `<div role="navigation"><div><a href="/foro">Foro</a></div> Inicio</div><div role="main"><div>Cinco años con la misma montura.</div></div>
+    <section class="more" role='complementary'><div>Temas parecidos</div><section>Otra montura</section></section><div>Un año más.</div><div role="contentinfo">Condiciones</div>`
+  assert.equal(htmlToText(html).text, 'Cinco años con la misma montura.\n\nUn año más.')
+  // One that never closes takes nothing with it.
+  assert.equal(htmlToText('<div role="navigation">Inicio<p>Abre a las nueve.</p>').text, 'Inicio Abre a las nueve.')
+})
+
 test('htmlToText: a bullet with nothing on its line is not a line', () => {
   assert.equal(htmlToText('<ul><li><img src="x"></li><li></li><li><h3>Horario</h3><p>De nueve a dos</p></li><li>Entrada libre</li></ul>').text,
     '### Horario\nDe nueve a dos\n\n- Entrada libre')
@@ -87,6 +95,8 @@ test('htmlToText: 3 MB of openings that never close, of every kind, finish at on
     'values never closed': fill('<a b="'),
     'values closed by the next tag': fill(`<a b='>`),
     'a value with every >': `<a b="${fill('>', MB3 - 10)}"`,
+    'asides never closed': fill('<div role="complementary">'),
+    'asides one inside another': fill('<div role=navigation>', MB3 / 2) + fill('</div>', MB3 / 2),
     noscript: fill('<noscript '),
     'noscript tags': fill('<noscript>'),
     'empty noscript': fill('<noscript></noscript>'),

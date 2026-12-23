@@ -62,6 +62,21 @@ function longestBlock(html: string, name: string): string {
   return longest
 }
 
+/** What is left out by its name (a menu, a foot, what goes beside the text), when it is only its role that says so. */
+const BESIDE = /^(div|section|ul|ol)\s(?:.*\s)?role\s*=\s*["']?(?:navigation|contentinfo|complementary)\b/s
+
+/** Where the element that opens at `lt` closes, past the ones of its name inside it; -1 when it does not. */
+function elementEnd(lower: string, lt: number, name: string): number {
+  const tags = new RegExp(`<(/?)${name}(?=[\\s>])`, 'g')
+  tags.lastIndex = lt
+  let depth = 0
+  for (const tag of lower.matchAll(tags)) {
+    depth += tag[1] ? -1 : 1
+    if (!depth) return lower.indexOf('>', tag.index) + 1 || -1
+  }
+  return -1
+}
+
 function dropComments(html: string): string {
   const last = html.lastIndexOf('-->')
   const out: string[] = []
@@ -125,9 +140,16 @@ export function htmlToText(html: string, base?: string, primary = false): { titl
   // A short page may have a whole site directory before its actual text.
   // Record offsets during the existing walk, after removing scripts and
   // comments. Do not guess on malformed or multiple main landmarks.
-  let start = -1, endMain = -1, ambiguous = false
+  let start = -1, endMain = -1, ambiguous = false, closed = true
   body = walkTags(body, (lt, gt, offset) => {
     const tag = lower.slice(lt + 1, gt)
+    const beside = closed && BESIDE.exec(tag)
+    if (beside) {
+      const next = elementEnd(lower, lt, beside[1]!)
+      if (next !== -1) return { text: '\n', next }
+      // Looked for to the end of the page once, not once for each.
+      closed = false
+    }
     if (primary) {
       if (/^main(?:\s|$)/.test(tag)) {
         if (start >= 0 || /\shidden(?:\s|=|$)|\saria-hidden\s*=\s*["']?true\b/.test(tag)) ambiguous = true
