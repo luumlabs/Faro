@@ -8,7 +8,7 @@ import { Policy } from '../src/gate/policy.ts'
 import { Approvals } from '../src/gate/approvals.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { Runtime } from '../src/agents/runtime.ts'
-import { awaitAutomaticChallenge, retireVerificationClicks, verificationAction, verificationBlocked, verificationControl, verificationRejection, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
+import { awaitAutomaticChallenge, verificationAction, verificationBlocked, verificationControl, verificationRejection, requireVerification, VERIFICATION_CLOSED, stopVerification } from '../src/services/browser-verification.ts'
 import { browserTools } from '../src/tools/browser.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
@@ -511,25 +511,13 @@ test('closing leaves pending cards without an exact authenticated instruction bi
 
 // ── She proves she is human: the page is hers, Faro only waits, watches from the outside and hands it over ──
 
-test('the automated click once is gone, and what it left behind authorizes nothing', async t => {
+test('no automated click on a verification: she is the one who proves she is human', () => {
   assert.equal(browserTools.some(x => /click_once/.test(x.name)), false)
   for (const file of ['../src/agents/prompt.ts', '../src/tools/browser.ts', '../src/agents/runtime.ts', '../src/api/http.ts', '../src/gate/approvals.ts', '../src/gate/policy.ts']) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /click_once|VERIFICATION_CLICK_TOOL|verificationTarget/, file)
   }
   assert.match(readFileSync(new URL('../src/agents/prompt.ts', import.meta.url), 'utf8'), /the one who proves she is human is your person; browser_verification hands her the page/)
   for (const x of browserTools) assert.doesNotMatch(x.description, /intento automático|clic nativo/, x.name)
-  // An installation that used it: its one-use receipts go and a card of it still waiting is closed, nothing else.
-  const e = fixture(t), kept = await e.oldAsk(), old = await e.oldAsk()
-  e.db.run('UPDATE approvals SET tool = ? WHERE id = ?', 'browser_verification_click_once', old.approval.id)
-  e.db.setSetting('browser.verificationClick29:receipt:fixture', { requestId: 'fixture' })
-  e.db.setSetting('browser.verificationClick29:instruction:fixture', 'fixture')
-  e.db.setSetting(`browser.verificationAttempt:${e.c.id}:agt_test`, { document: 'd', domain: 'jobs.example.test', outcome: 'blocked' })
-  retireVerificationClicks(e.app)
-  assert.equal(e.db.all("SELECT key FROM settings WHERE key LIKE 'browser.verificationClick29:%'").length, 0)
-  assert.equal(e.approvals.get(old.approval.id).status, 'expired')
-  assert.equal(e.approvals.get(kept.approval.id).status, 'pending')
-  assert.equal(e.db.setting<any>(`browser.verificationAttempt:${e.c.id}:agt_test`, {}).outcome, 'blocked')
-  retireVerificationClicks(e.app)
 })
 
 test('a document its own site marks as a challenge is a barrier in any language, known from the outside only', async t => {

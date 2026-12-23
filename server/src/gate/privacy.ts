@@ -206,7 +206,7 @@ export function exportHead(db: Db) {
     skills: exportSkills(db),
     calendar: db.all<{ payload: string }>('SELECT payload FROM faro_calendar_records ORDER BY revision').map((r) => parseJson(r.payload, null)).filter((r: any) => r && !r.deleted),
     // What she told Faro to do from now on (her words and the sentence they came from), and what her settings were before each change.
-    standingInstructions: db.all('SELECT id, kind, scope, text, quote, conversation_id, created_at, removed_at FROM standing_instructions ORDER BY created_at').map((r) => ({ id: r.id, kind: r.kind, scope: r.scope, text: r.text, quote: r.quote, conversationId: r.conversation_id, createdAt: r.created_at, removedAt: r.removed_at })),
+    standingInstructions: db.all('SELECT id, kind, scope, text, quote, conversation_id, created_at FROM standing_instructions ORDER BY created_at').map((r) => ({ id: r.id, kind: r.kind, scope: r.scope, text: r.text, quote: r.quote, conversationId: r.conversation_id, createdAt: r.created_at })),
     settingsHistory: db.all('SELECT id, name, old_value, new_value, origin, at FROM settings_history ORDER BY id').map((r) => ({ id: r.id, name: r.name, oldValue: r.old_value, newValue: r.new_value, origin: r.origin, at: r.at })),
     user: { name: db.setting<string | null>('user.name', null), city: db.setting<string | null>('user.city', null) },
     // Her rhythm: when she is quiet, when she woke (the settings «rhythm.*», and the presence Faro learned it from).
@@ -358,7 +358,7 @@ export const ERASED_SETTINGS = [
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */
 export const ERASED_SETTING_PREFIXES = [
   'rhythm.', 'vault.chat.receipt:', 'vault.edit.', 'vault.file.receipt:', 'ask.decision.receipt:', 'memory.continuity.', 'skills.retry:', 'skills.cooldown:', 'skills.curator.archiveObservations:', 'skills.personRevision:',
-  'resume.receipt:', 'browser.verificationClick29:', 'browser.verificationAttempt:', 'payment.trust.plan:',
+  'resume.receipt:', 'browser.verificationAttempt:', 'payment.trust.plan:',
   // Which message of a chat a turn that saw a key keeps screenshots out from (agents/conversations.ts keepNoCaptures).
   'keys.captureSince:',
   // Finanzas, retired on 1 Dec 2026: her banks, her movements, the review of them and Faro's own Actual Budget. The
@@ -378,7 +378,6 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'autonomy': 'her setting',
   'backups.refreshOwed': 'a flag for the backup scheduler', 'backups.erased': 'the ids of what the copies still have to lose (they go with the copies)',
   'backup.checkFirst': 'a flag for the backup scheduler',
-  'memory.observationsCanonicalized': 'completed receipt migration; independent of the erased contents',
   'browser.legacyJarAgent': 'which agent owns the old shared browser profile',
   'browser.pass.enabled:': 'her choice of which browsers use the Pass extension',
   'browser.pendingWipes': 'the browser wipes still owed (eraseAll adds to it)',
@@ -418,7 +417,7 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'server.baseId': 'the identity of the installed Faro Server, shared by its paired devices',
   'skills.creationNudgeInterval': 'her setting', 'skills.curator.consolidate': 'her setting', 'skills.curator.enabled': 'her setting',
   'skills.curator.unusedArchiveAfterDays': 'her setting', 'skills.dailyBudgetUsd': 'her setting', 'skills.enabled': 'her setting',
-  'skills.reviewCooldownMs': 'her setting', 'skills.reviewDelayMs': 'her setting', 'skills.reviewQuiescenceMs': 'her setting', 'skills.upgrade': 'a migration mark',
+  'skills.reviewCooldownMs': 'her setting', 'skills.reviewDelayMs': 'her setting', 'skills.reviewQuiescenceMs': 'her setting',
   'system.lastSleep': 'when the Mac last slept (a time, nothing else)',
   'titles.delayMs': 'her setting',
   'tools.timeoutMs': 'her setting', 'turn.burstMs': 'her setting', 'turn.maxRounds': 'her setting', 'turn.maxSteps': 'her setting', 'turn.segment': 'her setting',

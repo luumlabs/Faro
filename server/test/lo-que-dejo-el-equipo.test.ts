@@ -19,7 +19,7 @@ const { listBackups } = await import('../src/services/backups.ts')
 
 const at = '2026-10-04T10:00:00.000Z'
 const BOOKS = ['agent_artifacts', 'agent_audit', 'agent_grants', 'agent_messages', 'agent_tasks', 'agent_threads', 'board_members', 'board_posts', 'boards', 'collaboration_grants', 'collaboration_requests']
-/** The two that were made beside the migrations, as they were. */
+/** What was made beside the migrations, as it was. */
 const BESIDE = `
   CREATE TABLE collaboration_requests (
     id TEXT PRIMARY KEY, requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -31,7 +31,10 @@ const BESIDE = `
     requester_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, recipient_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     approval_id TEXT NOT NULL REFERENCES approvals(id) ON DELETE CASCADE, scope_key TEXT NOT NULL,
     payload TEXT NOT NULL CHECK(json_valid(payload)), revoked_at TEXT, created_at TEXT NOT NULL);
-  CREATE INDEX collaboration_grant_scope ON collaboration_grants(requester_id, recipient_id, scope_key);`
+  CREATE INDEX collaboration_grant_scope ON collaboration_grants(requester_id, recipient_id, scope_key);
+  CREATE TABLE standing_instructions (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', message_id TEXT,
+    conversation_id TEXT, bank INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, removed_at TEXT);`
 
 /** faro.db as the last build with those books left it. */
 function teamBase(dir: string) {
@@ -68,7 +71,8 @@ function teamBase(dir: string) {
   put('collaboration_requests', { id: 'ask', requester_id: 'faro', recipient_id: 'luz', conversation_id: 'chat', approval_id: 'yes', state: 'running', payload: '{}', created_at: at, updated_at: at })
   put('collaboration_grants', { id: 'may', request_id: 'ask', requester_id: 'faro', recipient_id: 'luz', approval_id: 'yes', scope_key: 'k', payload: '{}', created_at: at })
   for (const category of ['agents', 'messages']) put('rules', { id: category, category, effect: 'ask', created_at: at })
-  for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
+  for (const [key, value] of [['agents.rootBudgetUsd', '2'], ['upgrade.groups.v5', 'true'], ['memory.organization.v1', 'true'], ['skills.upgrade', '3'], ['user.name', '"Alba"']]) put('settings', { key: key!, value: value! })
+  put('standing_instructions', { id: 'usted', kind: 'note', text: 'A los clientes, de usted', bank: 1, created_at: at })
   raw.close()
   return version
 }
@@ -96,6 +100,7 @@ test('the books of the old team leave the base; every conversation stays as it w
   assert.deepEqual(db.all<{ tools: string }>('SELECT DISTINCT tools FROM agents').map((a) => a.tools), ['["memory","web"]'])
   assert.deepEqual(db.all<{ id: string }>('SELECT id FROM rules').map((r) => r.id), ['messages'])
   assert.deepEqual(db.all<{ key: string }>('SELECT key FROM settings').map((s) => s.key), ['user.name'])
+  assert.deepEqual({ ...db.get<object>('SELECT text, bank FROM standing_instructions')! }, { text: 'A los clientes, de usted', bank: 1 })
 })
 
 test('the copy made before that update has the books, without what came from an incognito chat', (t) => {

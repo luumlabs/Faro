@@ -358,34 +358,6 @@ export class Policy {
   constructor(db: Db, host: App['host'] = 'app') {
     this.db = db
     this.host = host
-    this.dropDuplicatesOnce()
-  }
-
-  /**
-   * One-time cleanup: exact copies of a rule (same agent, kind, tool, conditions, effect, note and expiry — what
-   * pressing «Siempre» twice used to leave) collapse into the most used one. Behavior-preserving: a copy decides
-   * exactly what the rule it copies does. Nothing that differs in any of those is touched.
-   */
-  private dropDuplicatesOnce() {
-    if (this.db.setting('upgrade.rules.dedupe.v1', false)) return
-    const seen = new Map<string, Rule>()
-    const drop: { copy: Rule; kept: Rule }[] = []
-    const all = this.rules().sort((a, b) => b.uses - a.uses || a.createdAt.localeCompare(b.createdAt))
-    for (const r of all) {
-      const key = `${ruleKey(r)}|${r.note}`
-      const kept = seen.get(key)
-      if (kept) drop.push({ copy: r, kept })
-      else seen.set(key, r)
-    }
-    this.db.tx(() => {
-      for (const { copy, kept } of drop) {
-        // One rule, one count and one budget: what was paid under the copy counts against the rule that stays.
-        this.db.run('UPDATE ledger SET rule_id = ? WHERE rule_id = ?', kept.id, copy.id)
-        this.db.run('UPDATE rules SET uses = uses + ? WHERE id = ?', copy.uses, kept.id)
-        this.db.run('DELETE FROM rules WHERE id = ?', copy.id)
-      }
-      this.db.setSetting('upgrade.rules.dedupe.v1', true)
-    })
   }
 
   rules(): Rule[] {

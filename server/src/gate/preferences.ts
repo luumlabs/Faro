@@ -46,7 +46,7 @@ export function topicWindow(topic: unknown, from: unknown, to: unknown, at: Date
 export function topicMuted(db: Db, subject: string, at: Date) {
   if (!subject) return false
   const words = new Set(tokens(subject))
-  const rules = db.all<{ scope: string }>("SELECT scope FROM standing_instructions WHERE kind='note' AND bank=0 AND scope!='' AND removed_at IS NULL")
+  const rules = db.all<{ scope: string }>("SELECT scope FROM standing_instructions WHERE kind='note' AND bank=0 AND scope!=''")
   return rules.some(({ scope }) => {
     const q = parseJson<ReturnType<typeof topicWindow>>(scope, undefined)
     return !!q && typeof q.topic === 'string' && !!q.topic && validTime(q.start) && validTime(q.end)
@@ -58,16 +58,13 @@ export class Preferences {
   private db: Db
   /** A standing instruction was withdrawn: it leaves the copies of faro.db too (app.ts). */
   afterDelete?: (id: string) => void
-  readonly purgedRemoved: boolean
 
   constructor(db: Db) {
     this.db = db
-    // Older versions hid removed instructions but retained their words indefinitely.
-    this.purgedRemoved = Number(db.run('DELETE FROM standing_instructions WHERE removed_at IS NOT NULL').changes) > 0
   }
 
   all(): Preference[] {
-    return this.db.all('SELECT * FROM standing_instructions WHERE removed_at IS NULL ORDER BY created_at').map(toPreference)
+    return this.db.all('SELECT * FROM standing_instructions ORDER BY created_at').map(toPreference)
   }
 
   /**
@@ -83,7 +80,7 @@ export class Preferences {
     const scope = input.silence ? JSON.stringify(input.silence) : ''
     if (input.silence) {
       // A changed time for the same subject replaces the old interval. Removing the visible note removes it too.
-      const prior = this.db.all<{ id: string; scope: string }>("SELECT id,scope FROM standing_instructions WHERE kind='note' AND scope!='' AND bank=? AND removed_at IS NULL", bank)
+      const prior = this.db.all<{ id: string; scope: string }>("SELECT id,scope FROM standing_instructions WHERE kind='note' AND scope!='' AND bank=?", bank)
         .find(row => parseJson<{ topic?: string }>(row.scope, {})?.topic === input.silence!.topic)
       if (prior) {
         this.db.run('UPDATE standing_instructions SET scope=?, text=?, quote=?, message_id=?, conversation_id=? WHERE id=?', scope, text, input.quote.trim().slice(0, 300), input.messageId ?? null, input.conversationId ?? null, prior.id)
@@ -102,7 +99,7 @@ export class Preferences {
   }
 
   remove(preferenceId: string): Preference | undefined {
-    const r = this.db.get('SELECT * FROM standing_instructions WHERE id = ? AND removed_at IS NULL', preferenceId)
+    const r = this.db.get('SELECT * FROM standing_instructions WHERE id = ?', preferenceId)
     if (!r) return undefined
     ERASE.standing_instructions(this.db, preferenceId)
     this.afterDelete?.(preferenceId)
@@ -116,7 +113,7 @@ export class Preferences {
    */
   forAgent(heldBack?: (p: Preference & { bank: number }) => string | undefined): string {
     const rows = this.db
-      .all('SELECT * FROM standing_instructions WHERE removed_at IS NULL ORDER BY created_at')
+      .all('SELECT * FROM standing_instructions ORDER BY created_at')
       .map((r: any) => ({ ...toPreference(r), bank: bankLevel(r.bank) }))
     if (!rows.length) return ''
     const label: Record<PreferenceKind, string> = { show_first: 'Enséñaselo siempre antes', no_ask: 'Sin preguntarle', note: 'Así lo quiere' }

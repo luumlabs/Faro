@@ -383,9 +383,5 @@ test('removed standing instructions leave no text; forgetting also cleans them, 
     const forgotten = app.preferences.add({ kind: 'note', text: 'No mencionar el tratamiento', quote: content })
     app.memory.forget(m.id)
     assert.equal(app.db.get('SELECT * FROM standing_instructions WHERE id = ?', forgotten.id), undefined)
-    app.db.insert('standing_instructions', { id: 'removed-old', kind: 'note', text: 'former private instruction', quote: 'former private quote', created_at: new Date().toISOString(), removed_at: new Date().toISOString() })
-    const { Preferences } = await import('../src/gate/preferences.ts')
-    assert.equal(new Preferences(app.db).purgedRemoved, true)
-    assert.equal(app.db.get('SELECT * FROM standing_instructions WHERE id = ?', 'removed-old'), undefined)
   } finally { await cleanup() }
 })

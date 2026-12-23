@@ -35,18 +35,6 @@ export const SIDE_TABLES = `
   END;
   -- The «enséñamelo antes» lock is gone (gate/preferences.ts): its table leaves the installs that had it.
   DROP TABLE IF EXISTS holds;
-  CREATE TABLE IF NOT EXISTS standing_instructions (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    scope TEXT NOT NULL DEFAULT '',
-    text TEXT NOT NULL,
-    quote TEXT NOT NULL DEFAULT '',
-    message_id TEXT,
-    conversation_id TEXT,
-    bank INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    removed_at TEXT
-  );
   CREATE TABLE IF NOT EXISTS vault_login_methods (
     item_id TEXT PRIMARY KEY REFERENCES vault_items(id) ON DELETE CASCADE,
     auth_method TEXT NOT NULL CHECK(auth_method IN ('password','email_code'))
@@ -1416,9 +1404,11 @@ export const MIGRATIONS: string[] = [
   // How far she has seen each conversation, on whichever of her devices. What was there until now is not news.
   `ALTER TABLE conversations ADD COLUMN seen_seq INTEGER NOT NULL DEFAULT 0;
    UPDATE conversations SET seen_seq = (SELECT COALESCE(MAX(seq), 0) FROM messages);`,
-  // The books of the team of agents, retired in Dec 2026: who asked whom, with what permission and how it went. The
-  // words stay in the conversations they were said in. The first two were made after the migrations: a new base never
-  // had them.
+  // The books of the team of agents, retired in Dec 2026: who asked whom, with what permission and how it went, and what
+  // could still be decided about it (a permission, rules). The words stay in the conversations they were said in. The
+  // first two were made after the migrations: a new base never had them. Then the marks of changes that were made once,
+  // at a start: every base there is has been through them. And a standing instruction she removes is deleted: none is
+  // kept as removed.
   `DROP TABLE IF EXISTS collaboration_grants;
    DROP TABLE IF EXISTS collaboration_requests;
    DROP TABLE agent_messages;
@@ -1437,8 +1427,20 @@ export const MIGRATIONS: string[] = [
    UPDATE agents SET tools = (SELECT json_group_array(value) FROM json_each(agents.tools) WHERE value != 'agents')
      WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(agents.tools) THEN agents.tools ELSE '[]' END) WHERE value = 'agents');
    DELETE FROM rules WHERE category = 'agents';
-   -- Marks of changes made once at a start: every base there is has been through them.
-   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key = 'memory.organization.v1';`,
+   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade');
+   CREATE TABLE IF NOT EXISTS standing_instructions (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     scope TEXT NOT NULL DEFAULT '',
+     text TEXT NOT NULL,
+     quote TEXT NOT NULL DEFAULT '',
+     message_id TEXT,
+     conversation_id TEXT,
+     bank INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL,
+     removed_at TEXT
+   );
+   ALTER TABLE standing_instructions DROP COLUMN removed_at;`,
 ]
 
 /**

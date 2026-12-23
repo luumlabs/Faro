@@ -29,7 +29,6 @@ import { announceAsk, repairCredentialAsks } from './services/attention.ts'
 import { Vault } from './services/vault.ts'
 import { BrowserBridge } from './services/bridge.ts'
 import { ChallengeSessions } from './services/challenge-session.ts'
-import { retireVerificationClicks } from './services/browser-verification.ts'
 import { sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
 import { BrowserProfiles } from './services/profiles.ts'
 import { financeFarewell, financeFarewellLater } from './services/finance-farewell.ts'
@@ -211,8 +210,6 @@ export class App {
     this.activity = new ActivityLog(this.db)
     // Before any queue recovery or notification delivery, retire old credential solicitations in place.
     repairCredentialAsks(this)
-    // The automated «click once» on a verification is retired: what it left behind authorizes nothing and goes.
-    retireVerificationClicks(this)
     this.vault = new Vault(this.db, this.secrets)
     this.bridge = new BrowserBridge()
     this.bridge.storeWeb = () => this.storeWeb
@@ -325,7 +322,6 @@ export class App {
     this.mcp.afterDelete = (id) => this.backups.erased('mcp_servers', id)
     this.tasks.afterDelete = (id) => this.backups.erased('tasks', id)
     this.preferences.afterDelete = (id) => this.backups.erased('standing_instructions', id)
-    if (this.preferences.purgedRemoved) this.backups.refreshSoon()
     this.conversations.filesGone = removeSavedCopies
     // A browser handoff that ends: its notice goes, and «Listo, sigue» lets the agent go on (services/handoff.ts).
     wireHandoffs(this)
