@@ -83,7 +83,7 @@ jobs:
           (cd "$project" && npm run setup)
       - name: Test the native Android transport
         working-directory: native/tsnet
-        run: go test -race -mod=readonly -tags ts_omit_webclient ./androidclient ./wake
+        run: go test -race -mod=readonly -tags ts_omit_webclient ./androidclient ./signin ./wake
       # Maven Central answers 429 once an address has downloaded too much (https://central.sonatype.org/faq/429-error/),
       # and run 48112138226 lost its APK build to it. What Gradle downloads is kept between runs, keyed by the files that
       # decide it (the lockfile brings the Capacitor plugins' Gradle files), so a run asks only for what changed. Only
