@@ -45,9 +45,8 @@ struct MacCtl {
     static func once(_ argv: [String]) async {
         do {
             let args = try ArgParser.parse(argv, specs: Commands.specs)
-            let timeout = try args.double("timeout") ?? Commands.defaultTimeout(args)
+            let timeout = try args.double("timeout") ?? 30
             guard timeout > 0 else { throw MacCtlError(ErrorCode.invalidArgument, "--timeout must be > 0") }
-            Commands.timeoutSeconds = timeout
             Output.startWatchdog(seconds: timeout)
             let result = try await Commands.run(args)
             Output.success(result)

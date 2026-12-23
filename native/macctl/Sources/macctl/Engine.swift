@@ -277,20 +277,18 @@ enum Engine {
         var truncated = false
         var warnings: [String] = []
 
-        func crawl(_ el: AXUIElement, _ ref: RefPath) throws {
+        func crawl(_ el: AXUIElement) throws {
             guard limits.maxVisits > 0 else { truncated = true; return }
-            let r = try Crawler.crawl(el, ref: ref, limits: limits, appName: c.name, idFor: idFor)
+            let r = try Crawler.crawl(el, limits: limits, appName: c.name, idFor: idFor)
             limits.maxVisits -= r.visited
             truncated = truncated || r.truncated
             if let w = r.warning { warnings.append(w) }
             roots.append(TreePruner.prune(r.root))
         }
         if !identityOnly {
-            if let t = target { try crawl(t.el, RefPath(root: .window(t.index))) }
+            if let t = target { try crawl(t.el) }
             // Open context menus and pop-ups hang off the application element.
-            for (i, k) in AXH.children(c.appEl).enumerated() where AXH.string(AXH.get(k, kAXRoleAttribute)) == "AXMenu" {
-                try crawl(k, RefPath(root: .application, path: [i]))
-            }
+            for k in AXH.children(c.appEl) where AXH.string(AXH.get(k, kAXRoleAttribute)) == "AXMenu" { try crawl(k) }
         }
         let (limited, dropped) = TreePruner.limit(roots, max: maxNodes)
         truncated = truncated || dropped > 0
@@ -531,9 +529,6 @@ enum Engine {
             }
             try AXH.checkResponsive(err, app: c.name)
             return el
-        }
-        if let ref = step.string("ref") {
-            return try Resolver.resolve(try RefPath.parse(ref), app: c.appEl, appName: c.name)
         }
         return nil
     }

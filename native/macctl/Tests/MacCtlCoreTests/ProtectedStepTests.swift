@@ -28,7 +28,7 @@ final class ProtectedStepTests: XCTestCase {
         XCTAssertEqual(ProtectedStep(command: "quit", args: ["app": "Pages", "force": true, "tidy": true]), .scoped)
         // A tidy that does carry a task's scope is checked against it.
         XCTAssertEqual(ProtectedStep(command: "quit", args: ["app": "Pages", "tidy": true, "_protected": ["runId": "r", "conversationId": "c"]]), .scoped)
-        for command in ["act", "state", "describe", "open", "activate", "click", "type", "key", "screenshot", "live_capture", "live_input", "handoff", "protected_validation"] {
+        for command in ["act", "state", "describe", "open", "screenshot", "live_capture", "live_input", "handoff", "protected_validation"] {
             XCTAssertEqual(ProtectedStep(command: command, args: [:]), .scoped, command)
         }
     }

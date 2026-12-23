@@ -89,40 +89,6 @@ final class KeyComboTests: XCTestCase {
     }
 }
 
-final class RefPathTests: XCTestCase {
-    func testWindowPath() throws {
-        let r = try RefPath.parse("w0/3/1")
-        XCTAssertEqual(r.root, .window(0))
-        XCTAssertEqual(r.path, [3, 1])
-        XCTAssertEqual(r.description, "w0/3/1")
-    }
-
-    func testRoots() throws {
-        XCTAssertEqual(try RefPath.parse("w12"), RefPath(root: .window(12)))
-        XCTAssertEqual(try RefPath.parse("m"), RefPath(root: .menuBar))
-        XCTAssertEqual(try RefPath.parse("m/2"), RefPath(root: .menuBar, path: [2]))
-        XCTAssertEqual(try RefPath.parse("m/2/0/5").description, "m/2/0/5")
-        XCTAssertEqual(try RefPath.parse("f"), RefPath(root: .focused))
-        XCTAssertEqual(try RefPath.parse("a/4/0"), RefPath(root: .application, path: [4, 0]))
-        XCTAssertEqual(try RefPath.parse(" W1/0 ").description, "w1/0")
-    }
-
-    func testRoundTripAndChild() throws {
-        for s in ["w0", "w0/0", "w3/10/2/7", "m/0", "f/1", "a"] {
-            XCTAssertEqual(try RefPath.parse(s).description, s)
-        }
-        XCTAssertEqual(try RefPath.parse("w0/3").child(1).description, "w0/3/1")
-    }
-
-    func testErrors() {
-        for bad in ["", "w", "w-1", "x/1", "w0//1", "w0/a", "m2", "w0/", "/w0", "w0/-1", "wx", "w0/1.5", "w0/９"] {
-            XCTAssertThrowsError(try RefPath.parse(bad), "should reject '\(bad)'") { err in
-                XCTAssertEqual((err as? MacCtlError)?.code, ErrorCode.invalidArgument)
-            }
-        }
-    }
-}
-
 final class MenuPathTests: XCTestCase {
     func testParse() throws {
         XCTAssertEqual(try MenuPath.parse("File>Save As…"), ["File", "Save As…"])

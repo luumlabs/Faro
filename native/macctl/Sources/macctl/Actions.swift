@@ -437,7 +437,7 @@ enum Act {
         let requested = s.string("name") ?? s.string("axAction") ?? "AXPress"
         let available = AXH.actions(el)
         let action = AXActionName.resolve(requested, available: available)
-            ?? AXActionName.resolve(Commands.normalizeAction(requested), available: available)
+            ?? AXActionName.resolve(axName(requested), available: available)
         guard let action else {
             let shown = available.isEmpty ? "none" : available.map { StateText.compactRole(AXActionName.display($0)) }.joined(separator: ", ")
             throw MacCtlError(ErrorCode.actionUnsupported, "the element does not offer '\(requested)'; its actions: \(shown)")
@@ -449,6 +449,16 @@ enum Act {
         }
         if primaryActions.contains(action) { Overlay.pressed(visit) }
         return StepResult(action: "secondary", route: .ax, element: Engine.summary(c, el), note: err == .cannotComplete ? AXH.slowAckWarning : nil)
+    }
+
+    /// An action as accessibility calls it, from its short name («Press», «ShowMenu»).
+    private static func axName(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("AX") { return t }
+        let known = ["press": "AXPress", "showmenu": "AXShowMenu", "confirm": "AXConfirm", "cancel": "AXCancel",
+                     "raise": "AXRaise", "increment": "AXIncrement", "decrement": "AXDecrement", "pick": "AXPick",
+                     "open": "AXOpen", "scrolltovisible": "AXScrollToVisible"]
+        return known[t.lowercased()] ?? "AX" + t.prefix(1).uppercased() + t.dropFirst()
     }
 
     static func focus(_ s: Req, _ c: Engine.Ctx) throws -> StepResult {

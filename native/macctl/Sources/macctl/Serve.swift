@@ -5,8 +5,8 @@ import MacCtlCore
  * `macctl serve`: the resident engine. One process for the life of the Faro server, so an action costs an IPC
  * round trip (milliseconds) instead of launching a binary. Protocol, one JSON object per line:
  *
- *   in   {"id": "r1", "cmd": "state" | "act" | "open" | "apps" | "session" | "handoff" | "cancel" | "ping" | <any CLI
- *         command>, "args": {...}}
+ *   in   {"id": "r1", "cmd": "state" | "act" | "open" | "session" | "handoff" | "cancel" | "ping" | <any CLI command>,
+ *         "args": {...}}
  *   out  {"id": "r1", "ok": true, "result": {...}}  or  {"id": "r1", "ok": false, "error": "...", "code": "..."}
  *   out  {"event": "cancelled" | "locked" | "unlocked" | "handback" | "hers", ...}   (unsolicited)
  *
@@ -99,8 +99,6 @@ enum Serve {
     }
 
     static func handle(id: JSON, cmd: String, args: [String: Any]) async -> JSON {
-        Commands.started = Date()
-        Commands.timeoutSeconds = (args["timeout"] as? NSNumber)?.doubleValue ?? 30
         do {
             try ProtectedAccess.before(cmd, args: args)
             defer { ProtectedAccess.after() }
@@ -187,7 +185,7 @@ enum Serve {
         }
     }
 
-    /// Any CLI command, with its options as JSON fields ({"cmd": "menu", "args": {"app": "Notas", "path": "Archivo>Nueva"}}).
+    /// Any CLI command, with its options as JSON fields ({"cmd": "screenshot", "args": {"app": "Notas", "out": "/tmp/a.png"}}).
     static func legacy(_ cmd: String, _ a: Req) async throws -> JSON {
         guard let spec = Commands.specs[cmd], cmd != "help" else {
             throw MacCtlError(ErrorCode.usage, "unknown command '\(cmd)'")
@@ -204,10 +202,7 @@ enum Serve {
             }
         }
         flags.remove("prompt")
-        // Actions through the old commands follow the same session rules as `act`.
-        if ["press", "setvalue", "focus", "menu", "click", "move", "scroll", "type", "key", "activate", "quit"].contains(cmd) {
-            try Session.checkCanAct(nil)
-        }
+        if cmd == "quit" { try Session.checkCanAct(nil) }
         return try await Commands.run(ParsedArgs(command: cmd, options: options, flags: flags))
     }
 }

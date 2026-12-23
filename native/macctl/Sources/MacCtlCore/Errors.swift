@@ -35,7 +35,6 @@ public enum ErrorCode {
     public static let appNotFound = "app_not_found"
     public static let appNotResponding = "app_not_responding"
     public static let refNotFound = "ref_not_found"
-    public static let refMismatch = "ref_mismatch"
     public static let actionFailed = "action_failed"
     public static let actionUnsupported = "action_unsupported"
     public static let denied = "denied"

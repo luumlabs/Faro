@@ -10,7 +10,7 @@ public struct Frame: Equatable, Sendable {
     }
 }
 
-/// One accessibility element as reported by `tree`.
+/// One accessibility element of a reading; `ref` is the number it is given (Registry).
 public struct TreeNode: Equatable, Sendable {
     public var ref: String
     public var role: String?
@@ -38,25 +38,6 @@ public struct TreeNode: Equatable, Sendable {
         self.label = label; self.value = value; self.placeholder = placeholder
         self.identifier = identifier; self.enabled = enabled; self.focused = focused
         self.frame = frame; self.actions = actions; self.children = children; self.more = more
-    }
-
-    public var json: JSON {
-        var o = JSONObject()
-        o.set("ref", .string(ref))
-        o.set("role", .from(role))
-        o.setIfPresent("subrole", subrole)
-        o.setIfPresent("title", title)
-        o.setIfPresent("label", label)
-        o.setIfPresent("value", value)
-        o.setIfPresent("placeholder", placeholder)
-        o.setIfPresent("identifier", identifier)
-        o.setIfPresent("enabled", enabled)
-        o.setIfPresent("focused", focused)
-        if let frame { o.set("frame", frame.json) }
-        o.set("actions", .array(actions.map { .string($0) }))
-        if more > 0 { o.set("more", .int(more)) }
-        if !children.isEmpty { o.set("children", .array(children.map(\.json))) }
-        return o.json
     }
 
     /// Total number of nodes in this subtree (including self).
@@ -101,8 +82,7 @@ public enum TreePruner {
     }
 
     /// Prunes below `root` (the root itself is always kept):
-    ///  - bare structural nodes with a single child are replaced by that child (refs keep the
-    ///    full raw path, so they stay resolvable)
+    ///  - bare structural nodes with a single child are replaced by that child
     ///  - bare structural/static-text/image leaves are dropped
     public static func prune(_ root: TreeNode) -> TreeNode {
         var r = root
@@ -161,38 +141,8 @@ public enum TreePruner {
     }
 }
 
-/// Compact indented text rendering, e.g. `[w0/3/1] AXButton "Guardar" (AXPress)`.
+/// How a name or a value is written in the outline.
 public enum TreeText {
-    public static func render(_ node: TreeNode, frames: Bool, indent: Int = 0, into lines: inout [String]) {
-        lines.append(String(repeating: "  ", count: indent) + line(node, frames: frames))
-        for c in node.children { render(c, frames: frames, indent: indent + 1, into: &lines) }
-    }
-
-    public static func line(_ n: TreeNode, frames: Bool) -> String {
-        var s = "[\(n.ref)] \(n.role ?? "AXUnknown")"
-        if let sr = TextUtil.nonEmpty(n.subrole), sr != "AXUnknown" { s += ":" + sr }
-        let title = TextUtil.nonEmpty(n.title)
-        let label = TextUtil.nonEmpty(n.label)
-        let value = TextUtil.nonEmpty(n.value)
-        let name = title ?? label ?? (n.role == "AXStaticText" ? value : nil)
-        if let name { s += " " + quote(name) }
-        if let title, let label, title != label { s += " desc=" + quote(label) }
-        if let value, value != name { s += " value=" + quote(value) }
-        if let p = TextUtil.nonEmpty(n.placeholder) { s += " placeholder=" + quote(p) }
-        let isMenu = n.role == "AXMenuItem" || n.role == "AXMenuBarItem" || n.role == "AXMenu"
-        let acts = n.actions.filter {
-            !TreePruner.hiddenTextActions.contains($0) && !(isMenu && TreePruner.menuNoiseActions.contains($0))
-        }
-        if !acts.isEmpty { s += " (" + acts.joined(separator: ", ") + ")" }
-        if n.enabled == false { s += " disabled" }
-        if n.focused == true { s += " focused" }
-        if frames, let f = n.frame {
-            s += " @\(num(f.x)),\(num(f.y)) \(num(f.w))x\(num(f.h))"
-        }
-        if n.more > 0 { s += " (+\(n.more) more)" }
-        return s
-    }
-
     public static func quote(_ s: String) -> String {
         var out = "\""
         for ch in s {
@@ -206,8 +156,6 @@ public enum TreeText {
         }
         return out + "\""
     }
-
-    static func num(_ d: Double) -> String { JSON.format(round1(d)) }
 }
 
 /// AX action names. Custom actions (NSAccessibilityCustomAction) are reported by AppKit as

@@ -179,24 +179,3 @@ enum Windows {
         return o.json
     }
 }
-
-
-/// Who owns the window under a point, and which window it is: what the engine needs to address an action.
-enum WindowHit {
-    static func at(_ p: CGPoint) -> (pid: pid_t, window: CGWindowID)? {
-        // CGWindowListCopyWindowInfo already returns front-to-back, so the first match is what a click would hit.
-        let candidates = Windows.onScreen().filter {
-            $0.alpha > 0.01 && $0.layer == 0 && $0.bounds.contains(p) && $0.bounds.width > 8 && $0.bounds.height > 8
-        }
-        // Only a regular app takes a click: helper agents and daemons (the Cua cursor, our own panels) share the point
-        // and would swallow it.
-        for w in candidates where NSRunningApplication(processIdentifier: w.pid)?.activationPolicy == .regular {
-            // The window list is front-to-back but a window can be listed while its app is behind: the accessibility
-            // hit test says whether that app really has something at the point.
-            let el = AXH.appElement(w.pid)
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(el, Float(p.x), Float(p.y), &hit) == .success, hit != nil { return (w.pid, w.id) }
-        }
-        return nil
-    }
-}
