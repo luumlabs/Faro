@@ -138,7 +138,7 @@ test('a page Faro itself refused: one calm line in place of a blank picture, and
   assert.match(live, /state === 'withheld' && refusedPage\(stream\) \? 'chat\.vivoPaginaPrivada' : /)
   // «Tomar el control» is not offered for a page her hands could not open either; a window she already holds can still be given back.
   assert.match(live, /const refused = useStore\(\(s\) => refusedPage\(s\.browserStreams\[conversationId\]\)\)/)
-  assert.match(live, /\{shown && \(held \|\| !refused\) && \(\s*<LiveActs/)
+  assert.match(live, /shown && \(held \|\| !refused\) && \(\s*<LiveActs/)
   assert.equal(es.vivoPaginaPrivada, 'Esta página es privada: no la abro.')
   assert.equal(en.vivoPaginaPrivada, 'This page is private, so I’m not opening it.')
 })

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import type { PanelEvent } from '../../shared/companion-panel.ts'
 import type { LineNow } from '../src/components/chat/work.ts'
-import { asksHer, CLOSED, glassOf, READ_MS, staysFor, THINKS_MS, told, type Glass, type Panel } from '../src/components/companion.ts'
+import { askedSince, asksHer, CLOSED, glassOf, READ_MS, readsFor, staysFor, THINKS_MS, told, type Glass, type Panel } from '../src/components/companion.ts'
 import type { QuickTurn } from '../src/components/quick.ts'
 import en from '../src/i18n/en/companion.ts'
 import es from '../src/i18n/es/companion.ts'
@@ -14,7 +14,7 @@ const thinking = turn({ working: true, line: { key: 't', text: 'Pensando', state
 const doing = (state: LineNow['state']) => turn({ working: true, line: { key: 's0', text: 'Abriendo el calendario', state, row: {} as LineNow['row'] } })
 const step = doing('running')
 const answer = (text: string, writing = false) => turn({ answers: [text], writing })
-const see = (p: Panel, a: Partial<Parameters<typeof glassOf>[1]> = {}): Glass | undefined => glassOf(p, { mic: 'on', paused: false, since: 60_000, silent: false, ...a })
+const see = (p: Panel, a: Partial<Parameters<typeof glassOf>[1]> = {}): Glass | undefined => glassOf(p, { mic: 'on', paused: false, waits: false, since: 60_000, silent: false, ...a })
 const open: PanelEvent = { open: true }
 const said: PanelEvent = { said: 'Abre la agenda', id: 'r1', spoken: true }
 
@@ -57,6 +57,22 @@ test('what it needs from her comes before what it does, and what has just happen
   assert.deepEqual(see(told(told(p, { stopped: true }), said), { since: 0 }), { kind: 'hers', text: 'Abre la agenda', said: true })
   assert.deepEqual(see(p, { turn: turn({ failed: 'No hay saldo.' }) }), { kind: 'say', say: 'failed', text: 'No hay saldo.' })
   assert.deepEqual(see(p, { paused: true, turn: answer('De antes.') }), { kind: 'say', say: 'paused' }, 'and nothing will be done while it is on hold')
+})
+
+test('leave for a step gives way to what she says next, and comes back once there has been time to read its answer', () => {
+  const p = after(open, said), then = answer('Es a las 10.')
+  assert.deepEqual(see(p, { turn: step }), { kind: 'work', line: step.line })
+  assert.deepEqual(see(p, { waits: true, turn: step }), { kind: 'work', line: step.line })
+  assert.deepEqual(see(p, { turn: then }), { kind: 'answer', text: 'Es a las 10.', writing: false })
+  assert.deepEqual(see(p, { waits: true, turn: then }), { kind: 'permission' })
+  assert.deepEqual(see(after(open), { waits: true, silent: true }), { kind: 'permission' }, 'opened again, it is what there is to say')
+  assert.ok(readsFor('Es a las 10.') < readsFor('Es a las 10. '.repeat(20)))
+  assert.ok(readsFor('Es a las 10. ¿La cambio?') > readsFor('Es a las 10. '.repeat(20)), 'what it asks her is answered first')
+  for (const text of ['Es a las 10.', '¿Lo mando?', 'Es a las 10. '.repeat(400)]) assert.ok(readsFor(text) < staysFor({ kind: 'answer', text, writing: false }, false)!, 'it does not go before')
+  const at = (conversationId: string | null, createdAt: string) => ({ conversationId, createdAt })
+  const asked = [at('c', '2026-12-22T10:00:01.200Z'), at('c', '2026-12-22T10:00:00.900Z'), at('other', '2026-12-22T10:00:02.000Z'), at(null, '2026-12-22T10:00:02.000Z')]
+  assert.deepEqual(asked.filter(askedSince('c', '2026-12-22T10:00:01.000Z')), [asked[0]])
+  assert.equal(asked.filter(askedSince('c', '')).length, 2, 'while her words have not been read, all of them count')
 })
 
 test('what this Mac does not let it do is said once there is nothing better to say', () => {

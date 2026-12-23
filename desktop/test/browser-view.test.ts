@@ -185,6 +185,26 @@ test('an in-flight capture spanning resize is discarded, never relabelled with n
  assert.equal(frame.imageW,393);assert.equal(frame.imageH,640);
 });
 
+test('a picture to watch is wide enough for its words to be read; one she drives, for her fingers; neither wider than the page gave',async()=>{
+ const {socket,browser,session:s}=await live();
+ const next=async(w: number,h: number)=>{s.win.webContents.capture=async()=>img(w,h);socket.sent= [] as any[];s.lastFrame=undefined;await browser.sendFrame('fixture',s);const f=socket.sent.find((x: any)=>x.type==='frame');return [f.w,f.imageW,f.imageH]};
+ s.control='agent';s.controlId=undefined;s.drive=false;
+ assert.deepEqual(await next(2560,1800),[1280,1600,1125],'a Retina display: two pixels for each of the page');
+ assert.deepEqual(await next(1280,900),[1280,1280,900],'a plain one has no more to give');
+ s.control='person';s.drive=true;
+ assert.deepEqual(await next(2560,1800),[1280,1440,1013]);
+});
+
+test('the size of her phone is named in the pictures only while the page wears it',async()=>{
+ const {socket,browser,session:s}=await live();
+ const next=async()=>{socket.sent= [] as any[];s.lastFrame=undefined;await browser.sendFrame('fixture',s);const f=socket.sent.find((x: any)=>x.type==='frame');return [f.w,f.viewportId]};
+ s.win.webContents.capture=async()=>img(...s.win.getContentSize() as [number, number]);
+ await browser.viewport('fixture',{width:393,height:640},{viewportId:'phone'});
+ assert.deepEqual(await next(),[393,'phone']);
+ await browser.viewport('fixture',null);
+ assert.deepEqual(await next(),[1280,undefined]);
+});
+
 test('each picture she can tap goes out with its own name and how the page was scrolled in it; one taken while it scrolled says between what',async()=>{
  const {socket,browser,session:s}=await live();
  // The page answers its scroll version (agent-page.ts viewState): still at 7, then moving while the picture is taken.

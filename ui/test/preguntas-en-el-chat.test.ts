@@ -131,7 +131,7 @@ test('answered while Faro is at work, it waits after the turn at work, as her wo
   await c.answer('Para seis')
   assert.equal(c.state().asks.find((a) => a.id === 'ask_mesa')?.midTurn, true, 'kept with the answer, after the Mac\'s copy came back')
   const rows = c.rows()
-  const live = rows.findIndex((r) => r.className.includes('row his live'))
+  const live = rows.findIndex((r) => r.className === 'row his' && r.getAttribute('data-live') !== null)
   const asked = c.asked()
   assert.ok(live >= 0 && rows.indexOf(asked) > live, 'after the turn at work')
   const bubble = rows[rows.indexOf(asked) + 1]!

@@ -3485,7 +3485,11 @@ export class Runtime {
       if (onMac(tool) && action.app) {
         const scope = stepScope(action, tool)
         const pending = [...this.open].find((s) => s.conversationId === ctx.conversationId && s.scope === scope && onMac(s.tool))
-        if (pending) return {
+        // She has asked for something else since, and not answered: what she wants there now takes its place.
+        if (pending && !pending.decided && (activeOrder(ctx)?.createdAt ?? '') > app.approvals.get(pending.approvalId).createdAt) {
+          app.approvals.expire(pending.approvalId, 'superseded')
+          this.pruneExpired(ctx.conversationId)
+        } else if (pending) return {
           content: 'La app espera el resultado de un paso anterior. No se hizo ni se puso en cola este otro paso. Termina sin volver a pedir permiso. Al recibir el resultado, lee la app de nuevo.',
           outcome: 'blocked', effect: 'none', next: 'none', endTurn: true,
         }

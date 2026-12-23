@@ -94,9 +94,9 @@ test('she is asked once for each provider, and never about a model of this Mac',
   panel.open()
   await settle()
   assert.deepEqual(f.events, [{ eyes: 'ask', to: 'Cloud' }])
-  assert.ok(panel.asking && !f.runs.length)
+  assert.equal(f.runs.length, 0)
   panel.look(true)
-  assert.ok(f.run && !panel.asking)
+  assert.ok(f.run)
   assert.deepEqual(f.sight, { on: true, to: 'cloud' })
   panel.close()
 

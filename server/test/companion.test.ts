@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { EngineError } from '../src/tools/computer.ts'
 import { call, click, panelFixture, pending, read, reply, textEdit, type Window } from './support/panel.ts'
 import { until } from './support/wait.ts'
+const { publicMessage } = await import('../src/agents/conversations.ts')
 const { listed } = await import('../src/agents/sheet.ts')
 const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
@@ -315,13 +316,41 @@ test('«para» stops without a model, an «ajá» while it works changes nothing
   await until(() => f.requests.length === 1)
   assert.equal((await f.panel.say('Ajá')).sent, false)
   assert.equal(f.requests[0]!.signal!.aborted, false)
-  assert.equal((await f.panel.say('Para, Faro.')).stopped, true)
+  assert.equal((await f.panel.say('Para, por favor.')).stopped, true)
   await f.panel.done()
   assert.equal(f.requests[0]!.signal!.aborted, true)
   assert.equal(f.requests.length, 1)
-  // With nothing under way «vale» answers something: it is read.
-  assert.equal((await f.panel.say('Vale')).sent, true)
+  // With nothing under way there is nothing to stop, and «vale» or «cancela» answer something: they are read.
+  assert.equal((await f.panel.say('Para')).sent, false)
+  for (const [i, words] of ['Vale', 'Cancela'].entries()) {
+    assert.equal((await f.panel.say(words)).sent, true)
+    await f.panel.done()
+    assert.equal(f.requests.length, i + 2)
+  }
+  // While it works, «cancela» is to stop.
+  f.script.push(pending)
+  await f.panel.say('Resúmela otra vez')
+  await until(() => f.requests.length === 4)
+  assert.equal((await f.panel.say('No, cancela')).stopped, true)
   await f.panel.done()
+})
+
+test('what still waits for her once its turn is over is something to stop', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  f.script.push(reply(call('mac_click', { element: 12, efecto: 'pagar', para_que: 'Comprar dos entradas' })), reply('¿Las compro?'))
+  await f.panel.say('Compra dos entradas')
+  await until(() => f.app.approvals.list('pending').length === 1)
+  await f.panel.done()
+  assert.equal((await f.panel.say('Déjalo')).stopped, true)
+  assert.equal(f.app.approvals.list('pending').length, 0)
+
+  f.script.push(reply(call('mac_point', { element: 13, sigue: true })), reply('Pulsa Exportar.'))
+  await f.panel.say('¿Cómo lo exporto?')
+  await f.panel.done()
+  assert.equal((await f.panel.stop()).stopped, true, 'the light it had put for her')
+  assert.equal((await f.panel.stop()).stopped, false)
+  assert.equal(f.requests.length, 4)
 })
 
 test('Esc twice that the Mac’s helper hears first is one stop with the panel’s, and leaves the panel there', async (t) => {
@@ -551,49 +580,83 @@ test('what asks first anywhere asks first here, on any of her screens, and a «N
   assert.equal(f.mac.did('act').length, 1)
 })
 
-test('a yes or a no said right after what it asks leave for answers it; what needs her finger is only shown', async (t) => {
+test('a yes or a no answers the request the panel shows her, and no other; what needs her finger is only shown', async (t) => {
   const f = await panelFixture(t)
   f.app.db.setSetting('autonomy', 'ask')
   f.app.policy.addRule({ agentId: null, category: 'mac', tool: '*', conditions: {}, effect: 'ask', note: 'Confirmar' })
   await f.panel.open()
-  const asks = async (words: string) => {
-    f.script.push(reply(click(12)))
+  const asks = async (words: string, control = 12) => {
+    const waiting = f.app.approvals.list('pending').map((a) => a.id), another = () => f.app.approvals.list('pending').find((a) => !waiting.includes(a.id))
+    f.script.push(reply(click(control)))
     await f.panel.say(words)
-    await until(() => f.app.approvals.list('pending').length === 1)
+    await until(() => !!another())
     await f.panel.done()
-    return f.app.approvals.list('pending')[0]!
+    return another()!
   }
   /** What she decides goes on in a turn of its own. */
   const goesOn = async (decide: () => unknown) => {
     const before = f.requests.length
-    await decide()
+    const r = await decide()
     await until(() => f.requests.length > before)
     await f.panel.done()
+    return r as any
   }
+  const status = (a: { id: string }) => f.app.approvals.get(a.id).status
   const first = await asks('Crea uno')
-  await goesOn(async () => assert.equal((await f.panel.say('Sí, claro.')).sent, true))
+  const sent = await goesOn(() => f.panel.answer('Sí, claro.', first.id, true, 'req_yes'))
+  assert.equal(sent.sent, true)
   assert.equal(f.mac.did('act').length, 1)
-  assert.equal(f.app.approvals.get(first.id).status, 'approved')
-  assert.match(f.panel.kept(), /Sí, claro\./, 'the chat keeps what she answered')
+  assert.equal(status(first), 'approved')
+  const said = f.app.conversations.messages(f.panel.id).find((m) => m.content === 'Sí, claro.')!
+  assert.equal(publicMessage(said).verificationReply, first.id, 'the chat keeps what she answered, and to what')
+  // The answer got lost on the way back, and it is sent again.
+  const before = f.requests.length
+  assert.equal((await f.panel.answer('Sí, claro.', first.id, true, 'req_yes')).messageId, said.id)
+  assert.equal(f.requests.length, before)
 
   const second = await asks('Crea otro')
-  await goesOn(() => f.panel.say('No, gracias'))
-  assert.equal(f.app.approvals.get(second.id).status, 'denied')
+  await goesOn(() => f.panel.answer('No, gracias', second.id, false))
+  assert.equal(status(second), 'denied')
   assert.equal(f.mac.did('act').length, 1)
 
-  // Other words in between: her yes is to those.
+  // Decided from her phone just before: her words are words.
+  await goesOn(() => f.panel.answer('Sí', second.id, true))
+  assert.equal(status(second), 'denied')
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages.at(-1)), /Sí/)
+
+  // With other words in between it still waits, and a yes to something else leaves it as it was.
   const third = await asks('Crea el último')
   await f.panel.say('¿Cómo se va a llamar?')
   await f.panel.done()
   await f.panel.say('Vale')
   await f.panel.done()
-  assert.equal(f.app.approvals.get(third.id).status, 'pending')
+  // What she asks for next in that app takes its place.
+  const other = await asks('Pues expórtalo', 13)
+  assert.equal(status(third), 'expired')
+  await goesOn(() => f.panel.answer('Sí', other.id, true))
+  assert.equal(status(other), 'approved')
+  assert.deepEqual(f.mac.done.map((s) => s.element), [12, 13])
 
-  await goesOn(() => f.app.approvals.decide(third.id, 'deny', { by: 'desktop', strong: false }))
   const fourth = await asks('Crea uno más')
   f.app.db.run('UPDATE approvals SET tier = 3 WHERE id = ?', fourth.id)
-  assert.equal((await f.panel.say('Sí')).review, fourth.id)
-  assert.equal(f.app.approvals.get(fourth.id).status, 'pending')
+  assert.equal((await f.panel.answer('Sí', fourth.id, true)).review, fourth.id)
+  assert.equal(status(fourth), 'pending')
+  await goesOn(() => f.panel.answer('No', fourth.id, false))
+  assert.equal(status(fourth), 'denied')
+})
+
+test('a no said out loud stops that step, and not the rest of what she asked for', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  const does = (element: number, efecto: string) => reply(call('mac_click', { element, efecto, para_que: 'Seguir' }))
+  f.script.push(does(12, 'pagar'), reply('¿Lo compro?'), does(13, 'enviar'), reply('Enviado.'))
+  await f.panel.say('Cómpralo y envía la lista')
+  await until(() => f.app.approvals.list('pending').length === 1)
+  await f.panel.done()
+  await f.panel.answer('No', f.app.approvals.list('pending')[0]!.id, false)
+  await until(() => f.requests.length === 4)
+  await f.panel.done()
+  assert.deepEqual(f.mac.done.map((s) => s.element), [13], read(f.requests[3]!))
 })
 
 test('in «Automático» it answers beside her without long thought; a level she chose is hers, and any other chat thinks as always', async (t) => {

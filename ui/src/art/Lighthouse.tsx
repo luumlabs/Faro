@@ -97,7 +97,7 @@ export function Lighthouse({ size = 132, lit = true, working = false, className 
   // A large lighthouse always throws its beams; a small one only while Faro works.
   const large = size >= 64
   return (
-    <div className={`lighthouse${lit ? ' lit' : ''}${working ? ' working' : ''} ${className}`} style={{ width: size, height: size }} aria-hidden="true">
+    <div className={`lighthouse${lit ? ' lit' : ''} ${className}`} style={{ width: size, height: size }} aria-hidden="true">
       <svg className="lh-drawing" viewBox={MARK_BOX}><Beacon lit={lit} animated={working || size >= 24} working={working} beams={working || large} reach={large ? 21 : 13} soft={large} /></svg>
     </div>
   )

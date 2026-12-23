@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { transformSync } from 'esbuild'
 import { splitProse } from '../src/components/chat/prose.ts'
 import { closeMarkdown } from '../src/components/chat/steps.ts'
-import { VisualContext } from '../src/chat/context.ts'
+import { VisualContext, WindowPlace } from '../src/chat/context.ts'
 import { REFS, type ReaderView, type RefOut, type StoredRef } from '../../shared/articles.ts'
 import type { BarChart, FlowChart, LinkCard, Slide } from '../src/components/chat/visual/types.ts'
 import es from '../src/i18n/es/index.ts'
@@ -62,8 +62,8 @@ function stretchBlock(view: Record<string, unknown>) {
     './Visual.tsx': { Visual },
     './Prose.tsx': { Prose },
     './Reader.tsx': { useReader: () => undefined },
-    './context.ts': { VisualContext },
-    '../components/chat/thread.ts': { readStretch: () => view, sourcesOf: () => [] },
+    './context.ts': { VisualContext, WindowPlace },
+    '../components/chat/thread.ts': { readStretch: () => ({ ...view, pieces: [view] }), sourcesOf: () => [] },
     '../components/chat/turn.ts': { stretchLabel: () => '' },
     '../fmt.ts': { clock: () => '' },
     '../i18n/index.ts': { t: (k: string) => k },
@@ -75,7 +75,7 @@ function stretchBlock(view: Record<string, unknown>) {
   return { tree, Visual, Prose }
 }
 
-const quiet = { saved: [], messages: [], plain: [], pictures: [], apart: [], stopped: false, writing: false }
+const quiet = { saved: [], messages: [], plain: [], pictures: [], stopped: false, writing: false }
 
 test('every visual of the conversation knows the message it came in, and Visual takes no new property for it', () => {
   const visuals = [

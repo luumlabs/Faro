@@ -65,6 +65,38 @@ test('a state of her bubble is never a class some stylesheet styles on its own',
   }
 })
 
+test('a state an element of the app takes on is not a word another sheet styles on its own', () => {
+  // It happened: the turn at work wore `row his live`, and `.live` is the window Faro works in. Its margin and its gaps
+  // were the turn's while it lasted, and every answer in the app jumped 14 px up the moment it was done.
+  const src = new URL('../src/', import.meta.url)
+  const styled = new Map<string, Set<string>>()
+  const named = new Map<string, Set<string>>()
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.css'))) {
+    const css = readFileSync(new URL(file, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const rule of css.matchAll(/(?:^|[}{;\n])\s*([^{}@;]+)\{/g)) {
+      for (const selector of rule[1]!.split(',').map((s) => s.trim())) {
+        const own = /^\.([a-z][\w-]*)$/.exec(selector)?.[1]
+        if (own) styled.set(own, (styled.get(own) ?? new Set()).add(file))
+        for (const [, name] of selector.matchAll(/\.([a-z][\w-]*)/g)) named.set(name!, (named.get(name!) ?? new Set()).add(file))
+      }
+    }
+  }
+  // A tint, meant for whoever wears it.
+  const shared = new Set(['faint'])
+  const clashes: string[] = []
+  for (const file of (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx'))) {
+    for (const [, name] of readFileSync(new URL(file, src), 'utf8').matchAll(/className=\{`((?:[^`\\]|\\.)*)`\}/g)) {
+      const own = new Set(name!.replace(/\$\{[^}]*\}/g, ' ').split(/\s+/).flatMap((word) => [...(named.get(word) ?? [])]))
+      const states = [...name!.matchAll(/\$\{([^}]*)\}/g)].flatMap((m) => [...m[1]!.matchAll(/'([^']*)'/g)].flatMap((s) => s[1]!.split(/\s+/)))
+      for (const state of states) {
+        const others = [...(styled.get(state) ?? [])].filter((sheet) => !own.has(sheet))
+        if (others.length && !shared.has(state)) clashes.push(`${file}: .${state} is styled in ${others.join(', ')}`)
+      }
+    }
+  }
+  assert.deepEqual(clashes, [])
+})
+
 test('a class one sheet styles on its own is not worn beside another in a second sheet', () => {
   // It happened: the sheet of a product was `.pd`, a diagram wore `plot pd`, and every diagram came out inside a white
   // sheet over the chat. Every style sheet is loaded on every screen, so a short name belongs to one of them.
@@ -107,7 +139,7 @@ test('the active title wraps within two lines and never widens the thread', () =
   // Every phrase but the one that waits for her yes (she reads that one whole).
   assert.match(css, /\.work:not\(\[data-activity-state='held'\]\) \.work-title \{[^}]*-webkit-line-clamp: 2;/)
   assert.match(css, /\.work-text \{[^}]*min-width: 0;/)
-  assert.match(css, /\.work \{[^}]*grid-template-columns: minmax\(0, 1fr\);/)
+  assert.match(css, /\.work \{[^}]*display: flex;\s*flex-direction: column;[^}]*min-width: 0;/)
 })
 
 test('the logbook coast is a film on its own canvas: the printed plate stands in until it has its pieces', () => {

@@ -19,6 +19,9 @@ export function labelOf(label: string | undefined): string | undefined {
 /** The shape its place takes: a panorama or a long page is cut to one that can be looked at in the column. */
 export const placeOf = (ratio: number | undefined): number => Math.max(0.45, Math.min(3, ratio ?? 1.5))
 
+/** Faro took it of its own window, and it is known whose page or which app was there. */
+export const ofWindow = (image: { shot?: boolean; site?: string }): boolean => !!image.shot && !!image.site
+
 /** What is written under each of a few pictures takes of a row, at the conversation's letter: a line of it, or two. */
 export const wordsUnder = (images: readonly { label?: string; caption?: string; detail?: string }[]): number =>
   10 + 19 * (images.some((image) => image.detail || `${image.label ?? ''} ${image.caption ?? ''}`.length > 28) ? 2 : 1)

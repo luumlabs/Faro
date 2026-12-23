@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import type { PictureSide } from '../../../shared/picture-sides.ts'
 import { placeOf, ratioOf } from '../components/chat/visual/album.ts'
 import { t } from '../i18n/index.ts'
-import { useMedia } from './hooks.ts'
+import { useLasting, useMedia } from './hooks.ts'
 import { useNear } from './print.ts'
 import { PictureViewer } from './Viewer.tsx'
 import '../styles/pictures.css'
@@ -23,7 +23,7 @@ export interface PictureRef {
   id: string
   /** Its width and height in pixels, when it is known before it arrives. */
   px?: [width: number, height: number]
-  /** Hers, before the server has it: the picture's own data. */
+  /** What is seen in its place until it comes: hers, before the server has it, or what Faro's window was showing. */
   preview?: string
   /** Which one it is of those beside it ("Antes", "Después", "2"). */
   label?: string
@@ -73,17 +73,6 @@ export function PictureWay({ round = 12.5 }: { round?: number }) {
   )
 }
 
-/** True once `on` has lasted `ms`: what is over in a moment is never drawn as waiting. */
-function useLasting(on: boolean, ms: number): boolean {
-  const [lasting, setLasting] = useState(false)
-  useEffect(() => {
-    if (!on) return setLasting(false)
-    const timer = setTimeout(() => setLasting(true), ms)
-    return () => clearTimeout(timer)
-  }, [on, ms])
-  return on && lasting
-}
-
 /** How long her message may be on its way before its pictures are drawn as travelling. */
 const TRAVELS_AFTER_MS = 320
 
@@ -103,7 +92,8 @@ export function Picture({ image, side = 1440, row, hers = false, travelling = fa
       {url ? (
         <img
           src={url}
-          decoding="async"
+          // One that takes the place of another gives no blank between the two.
+          decoding={image.preview ? 'sync' : 'async'}
           alt=""
           draggable={false}
           onLoad={(e) => {

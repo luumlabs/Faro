@@ -357,12 +357,14 @@ export class NativeLive {
           // send (a still window would otherwise cost the same bandwidth as a moving one). It is sent again every
           // HEARTBEAT_MS, so a watcher never holds a frame the helper has forgotten (the helper keeps them 8 s).
           const cursor = this.locked || this.hold || frame.holder === 'person' ? undefined : liveCursor(frame.cursor)
-          const sig = sha256(`${frame.data}\n${JSON.stringify([mime, frame.width, frame.height, frame.app, frame.title, cursor, this.locked, this.holder(conversation), this.errors.has(conversation)])}`)
+          // How wide the window is, whatever the pixels of its picture: from it the apps tell how small its words are.
+          const points = Number.isInteger(frame.points) && frame.points > 0 ? frame.points : undefined
+          const sig = sha256(`${frame.data}\n${JSON.stringify([mime, frame.width, frame.height, points, frame.app, frame.title, cursor, this.locked, this.holder(conversation), this.errors.has(conversation)])}`)
           const before = this.sent.get(conversation)
           if (before && before.sig === sig && before.revision === watchRevision && at - before.at < HEARTBEAT_MS) continue
           this.sent.set(conversation, { sig, at, revision: watchRevision })
           // The Mac is exclusive while any person holds it; no other chat should paint an agent cursor.
-          bus.publish({ type: 'computer.frame', sessionKey: conversation, available: true, locked: this.locked, at, frameId: frame.frameId, data: frame.data, mime, width: frame.width, height: frame.height, app: frame.app, title: frame.title, cursor, holder: this.holder(conversation) })
+          bus.publish({ type: 'computer.frame', sessionKey: conversation, available: true, locked: this.locked, at, frameId: frame.frameId, data: frame.data, mime, width: frame.width, height: frame.height, points, app: frame.app, title: frame.title, cursor, holder: this.holder(conversation) })
         } catch (cause) {
           if (!current()) continue
           // The window moved or changed while it was being pictured (macctl Live.capture): nothing to say about it, and

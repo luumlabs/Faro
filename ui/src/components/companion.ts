@@ -76,6 +76,8 @@ export const THINKS_MS = 3200
 export function glassOf(p: Panel, a: {
   turn?: QuickTurn
   need?: 'permission' | 'question' | 'handoff'
+  /** It asked leave for something before her last words, and they are answered. */
+  waits: boolean
   mic: Mic
   /** She put Faro on hold, from anywhere: what she says waits until she lets it go on. */
   paused: boolean
@@ -96,6 +98,7 @@ export function glassOf(p: Panel, a: {
   if (need) return { kind: need }
   if (turn?.failed) return { kind: 'say', say: 'failed', text: turn.failed }
   if (turn?.working) return turn.line && { kind: 'work', line: turn.line }
+  if (a.waits) return { kind: 'permission' }
   if (answer) return { kind: 'answer', text: answer, writing: turn!.writing }
   if (p.asks) return { kind: 'eyes', to: p.asks }
   if (p.needs) return { kind: 'say', say: 'needs' }
@@ -107,6 +110,12 @@ export function glassOf(p: Panel, a: {
 
 /** It ends asking her something. */
 export const asksHer = (text: string) => /[?？]["'»”)\]*_]*\s*$/.test(text)
+
+/** How long an answer is left to be read before what waited for it comes back, in ms: with a question in it, to be answered too. */
+export const readsFor = (answer: string) => asksHer(answer) ? 20_000 : 1200 + 35 * answer.length
+
+/** What waits on her in a chat, of what Faro has asked for since then. */
+export const askedSince = (chat: string, since: string) => (a: { conversationId: string | null; createdAt: string }) => a.conversationId === chat && a.createdAt >= since
 
 /**
  * How long it stays, in ms, if nothing else happens: while the lantern is lit it hears the room, so it is not left on

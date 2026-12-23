@@ -22,8 +22,8 @@ import { returnMac } from '../components/chat/live.ts'
 import { pendingHandoff } from '../components/chat/steps.ts'
 import type { ChatMessage } from '../components/chat/turn.ts'
 import type { LineNow } from '../components/chat/work.ts'
-import { CLOSED, glassOf, READ_MS, staysFor, THINKS_MS, told, type Glass, type Mic, type Say } from '../components/companion.ts'
-import { asksInTurn, guardOf, quickTurn } from '../components/quick.ts'
+import { askedSince, CLOSED, glassOf, READ_MS, readsFor, staysFor, THINKS_MS, told, type Glass, type Mic, type Say } from '../components/companion.ts'
+import { guardOf, quickTurn } from '../components/quick.ts'
 import { ScreenMic } from '../components/screen-mic.ts'
 import { ScreenVoice } from '../components/screen-voice.ts'
 import { followServerLanguage, LANG_KEY, t, type Key } from '../i18n/index.ts'
@@ -73,8 +73,14 @@ function useTurn(chat: string, floor: number) {
   const running = useStore(s => chat in s.running)
   const draft = useStore(s => s.drafts[chat])
   const error = useStore(s => s.errors[chat])
-  const approvals = useStore(s => s.approvals)
-  const asks = useStore(s => s.asks)
+  // What it asks her for stands until she says something else. Leave for a step waits then for that to be answered, unless
+  // it has asked again after it: what she wanted before is no longer what she wants.
+  const said = messages?.findLast(m => m.role === 'user' && !m.hidden && !m.verificationReply)?.createdAt ?? ''
+  const approval = useStore(s => s.approvals.findLast(askedSince(chat, said)))
+  const ask = useStore(s => s.asks.filter(pendingNow).findLast(askedSince(chat, said)))
+  const [from, setFrom] = useState('')
+  if (approval && said > from) setFrom(said)
+  const before = useStore(s => s.approvals.findLast(askedSince(chat, from)))
   const hand = useStore(s => {
     const h = pendingHandoff(s, chat)
     return h && `${h.where} ${h.reason ?? ''}`
@@ -84,21 +90,19 @@ function useTurn(chat: string, floor: number) {
   const long = useLater(running ? 20_000 : undefined, draft?.at)
   return useMemo(() => {
     const mine = messages?.filter(m => m.role === 'user' && m.seq > floor && m.steering !== 'incorporated' && !m.queued)
-    const latest = mine?.at(-1), approval = approvals.find(a => a.conversationId === chat)
-    const open = asks.filter(pendingNow)
-    const ask = latest && asksInTurn(open, chat, Date.parse(latest.createdAt)) ? open.findLast(a => a.conversationId === chat) : undefined
+    const latest = mine?.at(-1)
     const turn = latest && quickTurn({
       conversationId: chat, messages: messages!, after: latest.seq - 1, requestId: latest.requestId ?? undefined, running, draft, error,
       approvals: approval && [approval.tool], asks: ask && 1, handoff: hand !== undefined, long, names,
     })
     const need: Extract<Glass['kind'], 'permission' | 'question' | 'handoff'> | undefined = approval ? 'permission' : ask ? 'question' : hand !== undefined ? 'handoff' : undefined
     return {
-      turn, need, approval, ask, running, latest,
+      turn, need, approval, before, ask, running, latest,
       hand: hand === undefined ? undefined : { mac: hand.startsWith('mac'), reason: hand.slice(hand.indexOf(' ') + 1) },
       /** What she asked for herself: a guide goes on by itself after it. */
       asked: mine?.findLast(m => !m.hidden)?.requestId,
     }
-  }, [chat, floor, messages, running, draft, error, approvals, asks, hand, long, names])
+  }, [chat, floor, messages, running, draft, error, approval, before, ask, hand, long, names])
 }
 
 /**
@@ -146,7 +150,7 @@ export function Companion() {
   const online = useStore(s => s.ready && s.conn === 'online' ? s.connectionEpoch : null)
   const settings = useStore(s => s.settings)
   const messages = useStore(s => s.messages[p.chat]) as ChatMessage[] | undefined
-  const { turn, need, approval, ask, hand, running, latest, asked } = useTurn(p.chat, floor?.seq ?? Infinity)
+  const { turn, need, approval, before, ask, hand, running, latest, asked } = useTurn(p.chat, floor?.seq ?? Infinity)
   /** A base that stopped is back with other keys, and refuses the ones it gave before (`refused`). */
   const connect = (refused?: string) => {
     const mine = ++line.current
@@ -327,18 +331,33 @@ export function Companion() {
 
   const id = p.said?.id
   const read = useLater(READ_MS, id), thought = useLater(THINKS_MS, id), silent = useLater(SILENT_MS, `${p.open} ${p.hearing} ${id}`)
+  /** The words of hers whose answer she has had time to read: what it had asked leave for before them is back. */
+  const [answered, setAnswered] = useState<string>()
   const now = glassOf(p, {
     turn, need, mic, paused: settings?.paused === true,
+    waits: !!before && (!turn?.answers.length || answered === latest?.id),
     since: thought ? THINKS_MS : read ? READ_MS : 0, silent: silent && !p.hearing && !writing,
   })
   const glass: Glass | undefined = p.open ? now : going === 'goodbye' ? { kind: 'say', say: 'goodbye' } : undefined
+  const card = glass?.kind === 'permission' ? approval ?? before : undefined
+
+  // A yes or a no is to what the glass asks her, if it was there to be read before she began to say it.
+  const asking = glass?.kind === 'eyes' ? glass.kind : card?.id
+  const [front, setFront] = useState<string>()
+  if (!p.hearing && front !== asking) setFront(asking)
+  const legible = useLater(KEYS_ARM_MS, front)
+  useEffect(() => {
+    if (!p.hearing) void command('asks', !legible ? undefined : card ? { approval: card.id, words: [card.title, yesWords(card)] } : front === 'eyes' ? front : undefined)
+  }, [p.hearing, legible, front])
 
   // ── Its voice ──
 
   const aloud = p.open && mic !== 'off' && !!asked && spoken.has(asked) && latest?.id !== floor?.ended
-  const part = !latest || !turn ? '' : approval ? `leave ${approval.id}` : ask ? `ask ${ask.id}` : hand ? `hand ${latest.id}`
+  const request = approval ?? card
+  // One that comes back is said again.
+  const part = !latest || !turn ? '' : request ? `leave ${request.id} ${answered}` : ask ? `ask ${ask.id}` : hand ? `hand ${latest.id}`
     : turn.failed ? `failed ${latest.id}` : `${latest.id} ${Math.max(1, turn.answers.length)}`
-  const out = approval ? (byWord(approval) ? t('companion.aloud', { what: sentence(approval.title) }) : approval.title)
+  const out = request ? (byWord(request) ? t('companion.aloud', { what: sentence(request.title) }) : request.title)
     : ask ? ask.question : hand ? hand.reason || t('companion.handoff') : turn?.failed ?? turn?.answers.at(-1) ?? ''
   const unfinished = !!turn?.writing && !need
   useEffect(() => {
@@ -355,6 +374,8 @@ export function Companion() {
   const stir = `${glass?.kind} ${shown} ${mic} ${pointing} ${id}`
   const dims = useLater(stays && stays - DIMS_MS, stir), goes = useLater(stays, stir)
   useEffect(() => { if (goes) void command('close') }, [goes])
+  const enough = useLater(before && !busy && !pointing && glass?.kind === 'answer' ? readsFor(glass.text) : undefined, stir)
+  useEffect(() => { if (enough) setAnswered(latest?.id) }, [enough])
 
   // ── What it is drawn with ──
 
@@ -389,7 +410,7 @@ export function Companion() {
       <Sheet empty={!glass && !fielded}>
         {last.current && (glass || !fielded) && <div className="os-shown" aria-live={last.current.kind === 'hers' || turn?.writing ? 'off' : 'polite'}>
           <Shown key={last.current.kind === 'say' ? last.current.say : last.current.kind} glass={last.current} chat={p.chat}
-            approval={approval} ask={ask} hand={hand} more={!!turn?.more} />
+            approval={approval ?? before} ask={ask} hand={hand} more={!!turn?.more} />
         </div>}
         <form className="os-form" data-open={fielded || undefined} data-fit={fielded ? 'whole' : undefined} onSubmit={e => { e.preventDefault(); send() }}>
           <textarea ref={field} rows={1} autoFocus maxLength={8000} spellCheck={false} aria-label={t('companion.field')}
@@ -500,7 +521,7 @@ function Shown({ glass, chat, approval, ask, hand, more }: {
   hand?: { mac: boolean; reason: string }; more: boolean
 }) {
   // A click meant for something else does not answer what has just come up under it.
-  const armed = useLater(KEYS_ARM_MS, 'shown')
+  const armed = useLater(KEYS_ARM_MS, glass.kind === 'question' ? ask?.id : approval?.id)
   const [busy, setBusy] = useState(false)
   const agent = useStore(s => s.agents.find(a => a.role === 'main')?.id)
   const messages = useStore(s => s.messages[chat])

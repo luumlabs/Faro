@@ -34,6 +34,16 @@ final class CaptureSizeTests: XCTestCase {
         XCTAssertEqual(full.width, 3024)
         XCTAssertEqual(full.height, 1964)
     }
+
+    func testWhatAPersonWatchesIsAsSharpAsItsDisplayUpToALimit() {
+        let window = CaptureSize.live(width: 1200, height: 800, pixelScale: 2, maxWidth: 1600)
+        XCTAssertEqual(window.width, 1600)
+        XCTAssertEqual(Double(window.width) / Double(window.height), 1.5, accuracy: 0.01)
+        let small = CaptureSize.live(width: 420, height: 300, pixelScale: 2, maxWidth: 1600)
+        XCTAssertEqual(small.width, 840, "all it has")
+        let tall = CaptureSize.live(width: 900, height: 2400, pixelScale: 2, maxWidth: 1600)
+        XCTAssertLessThanOrEqual(tall.width * tall.height, CaptureSize.maxLivePixels)
+    }
 }
 
 final class ResponsibleAppTests: XCTestCase {
