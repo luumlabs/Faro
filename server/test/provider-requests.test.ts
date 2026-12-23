@@ -7,6 +7,8 @@ import { Db } from '../src/db.ts'
 import { ProviderService } from '../src/providers/service.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import { openAICompatModels } from '../src/providers/openai-compat.ts'
+import type { ReasoningLevel } from '../src/providers/types.ts'
+import { sleep } from '../src/util.ts'
 
 const id = 'catalog-fixture'
 const base = 'https://catalog.invalid/v1'
@@ -110,6 +112,72 @@ test('a list that comes back empty, or is no list at all, does not take the plac
   now += 60_001
   answer = () => Response.json({ data: [{ id: 'fixture', context_window: 2000 }] })
   assert.equal(await context(), 2000)
+})
+
+test('what is known of a model answers while its list is read again, and a stop does not wait for one that hangs', async t => {
+  const { service, provider } = fixture(t)
+  await service.configure(id, { apiKey: 'fixture' })
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const soon = <T>(work: Promise<T>) => Promise.race([work, sleep(1_000).then(() => 'still waiting')])
+  assert.equal((await service.modelInfo(id, 'fixture'))?.id, 'fixture')
+  const read = t.mock.method(provider, 'models', () => new Promise<never>(() => undefined))
+  now += 3_600_001
+  assert.deepEqual(await soon(service.modelInfo(id, 'fixture')), { id: 'fixture', reasoningLevels: [] })
+  assert.equal(read.mock.callCount(), 1)
+
+  await service.configure(id, { apiKey: 'another' })
+  const stop = new AbortController()
+  const reply = service.get(id).chat({ model: 'fixture', system: '', messages: [], tools: [], reasoning: 'off', cacheKey: 'test', userId: 'test', signal: stop.signal }, await service.config(id))
+  const first = soon(reply.next()).catch((e) => e.message)
+  setTimeout(() => stop.abort(new Error('stopped')), 20)
+  assert.equal(await first, 'stopped')
+})
+
+test('a list that takes long to fail is not waited for at every call, and one refused at once is asked again', async t => {
+  const { service, provider } = fixture(t)
+  await service.configure(id, { apiKey: 'fixture' })
+  let now = Date.now(), slow = 20_000
+  t.mock.method(Date, 'now', () => now)
+  const read = t.mock.method(provider, 'models', async () => { now += slow; throw new Error('offline') })
+  assert.equal(await service.modelInfo(id, 'fixture'), undefined)
+  assert.equal(await service.modelInfo(id, 'fixture'), undefined)
+  assert.equal(read.mock.callCount(), 1)
+  now += 60_000
+  slow = 0
+  await service.modelInfo(id, 'fixture')
+  await service.modelInfo(id, 'fixture')
+  assert.equal(read.mock.callCount(), 3)
+  // A new key asks at once, whatever the last one waited.
+  slow = 20_000
+  await service.modelInfo(id, 'fixture')
+  await service.configure(id, { apiKey: 'another' })
+  await service.modelInfo(id, 'fixture')
+  assert.equal(read.mock.callCount(), 5)
+})
+
+test('the level chosen for a model is sent while the list that says what it takes cannot be read', async t => {
+  const { service, db } = fixture(t)
+  const ts = new Date().toISOString()
+  db.insert('agents', { id: 'agt_1', name: 'Fixture', glyph: 'x', color: '#000', provider: 'local', model: 'thinker', reasoning: 'xhigh', created_at: ts, updated_at: ts })
+  const sent: any[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    if (!init?.body) return Response.json({ error: 'down' }, { status: 503 })
+    sent.push(JSON.parse(String(init.body)))
+    return new Response('data: {"choices":[{"delta":{"content":"hola"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+  })
+  const ask = async (who: string, reasoning: ReasoningLevel, agentId = 'agt_1') => {
+    for await (const _ of service.get(who).chat({ model: 'thinker', system: '', messages: [], tools: [], reasoning, agentId, cacheKey: 'test', userId: 'test' }, await service.config(who))) { /* drain */ }
+    return sent.at(-1).reasoning?.effort ?? sent.at(-1).reasoning_effort
+  }
+  await service.configure('openrouter', { apiKey: 'fixture' })
+  await service.configure('venice', { apiKey: 'fixture' })
+  await service.configure('local', { enabled: true })
+  assert.equal(await ask('openrouter', 'high'), 'high')
+  assert.equal(await ask('venice', 'high'), 'high')
+  // On this Mac, only what the owner chose: a helper's own level could be refused by a model that does not think.
+  assert.equal(await ask('local', 'high'), 'xhigh')
+  assert.equal(await ask('local', 'low', 'agt_2'), undefined)
 })
 
 test('a provider read overlapping a stored credential change never pairs different settings', async t => {

@@ -5,7 +5,7 @@ import { isOnThisComputer } from '../services/side-providers.ts'
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
 import { bus } from '../bus.ts'
-import { log, now, parseJson, UserError } from '../util.ts'
+import { log, now, parseJson, untilAborted, UserError } from '../util.ts'
 import { PROVIDERS, providerById } from './catalog.ts'
 import { ChatGPTAuth, friendly } from './chatgpt-oauth.ts'
 import { GoogleAuth } from './google-oauth.ts'
@@ -68,6 +68,8 @@ export class ProviderService {
   private readonly writes = new Map<string, Promise<void>>()
   private readonly catalogs = new Map<string, Promise<ModelInfo[]>>()
   private modelCache = new Map<string, { until: number; models: ModelInfo[] }>()
+  /** Until when a list that could not be read is not asked for again (see modelInfo). */
+  private unread = new Map<string, number>()
   /**
    * Each provider's setup as it stands, counted: a new key, address, on/off or sign-in moves it on. A model list asked
    * before a change and answered after it is not kept (the old account's list would be served for an hour), and what
@@ -393,16 +395,26 @@ export class ProviderService {
   /** Its key, address, on/off or sign-in changed: the list it gave goes, and what was chosen from it is chosen again. */
   private changed(id: string) {
     this.modelCache.delete(id)
+    this.unread.delete(id)
     this.catalogs.delete(id)
     this.setups.set(id, this.setup(id) + 1)
   }
 
+  /**
+   * What is known of a model. A list past its time still answers, and the new one it asks for serves the next: a
+   * message never waits for a provider to list its models again. Nor does every call wait for one that cannot be read:
+   * it is left alone for three times what it took to fail.
+   */
   async modelInfo(providerId: string, model: string): Promise<ModelInfo | undefined> {
-    try {
-      return named(await this.models(providerId), model)
-    } catch {
-      return undefined
-    }
+    const had = this.modelCache.get(providerId)
+    const began = Date.now()
+    if (!had && began < (this.unread.get(providerId) ?? 0)) return undefined
+    const old = had && began >= had.until ? named(had.models, model) : undefined
+    const listed = this.models(providerId).then(
+      (models) => named(models, model),
+      () => void this.unread.set(providerId, Date.now() + 3 * (Date.now() - began)),
+    )
+    return old ?? listed
   }
 
   /** Fast non-blocking label lookup from the in-memory model cache (never triggers a remote fetch). */
@@ -441,7 +453,8 @@ export class ProviderService {
     // Splash batches concurrent decodes and can suspend a background request for a live reply.
     // Trust only the selected endpoint's catalog. Never infer this capability from the model name.
     req.signal?.throwIfAborted()
-    const info = await this.modelInfo(p.id, req.model)
+    const about = this.modelInfo(p.id, req.model)
+    const info = await (req.signal ? untilAborted(about, req.signal) : about)
     const sameEndpoint = p.id !== 'local' || this.status(p).baseUrl === cfg.baseUrl
     const splash = p.id === 'local' && sameEndpoint && info?.localEngine === 'splash'
     const release = local && !splash ? await this.localReads.acquire(!!req.auxiliaryRead, req.signal) : undefined
@@ -467,7 +480,6 @@ export class ProviderService {
    * reviews have their own accounting keys, so never change their budget owner here. */
   private localRequest(req: ChatRequest, info: ModelInfo | undefined, agentId: string | undefined): ChatRequest {
     const levels = supportedEfforts('local', req.model, info)
-    if (!levels.length) return { ...req, reasoning: 'off', localReasoning: false }
     type Choice = { model: string; reasoning: ModelEffort | 'auto' }
     const owner = agentId
       ? this.db.get<Choice>("SELECT model, reasoning FROM agents WHERE id = ? AND provider = 'local' AND archived = 0", agentId)
@@ -476,6 +488,8 @@ export class ProviderService {
         : undefined
     const same = owner && (owner.model === req.model || owner.model === info?.id || info?.aliases?.includes(owner.model))
     const selected = same && owner.reasoning !== 'auto' ? owner.reasoning : undefined
+    // It takes no level, or its list cannot be read now to know: then the one chosen from it is sent as it is.
+    if (!levels.length) return { ...req, reasoning: (!info && selected) || 'off', localReasoning: !info && !!selected }
     const reasoning = resolveEffort('local', req.model, selected ?? req.reasoning, info, req.background)
     // Qwen counts reasoning against max_tokens. Small JSON helpers otherwise exhaust their
     // entire 128–1600 token allowance before they can return even one character of the answer.

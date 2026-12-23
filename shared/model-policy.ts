@@ -81,7 +81,10 @@ export function supportedEfforts(provider: string, model: string, info?: ModelPo
 }
 export function resolveEffort(provider: string, model: string, wanted: ModelEffort | 'auto', info?: ModelPolicyInfo, background = false): ModelEffort {
   const levels = supportedEfforts(provider, model, info)
-  if (!levels.length) return 'off'
+  if (!levels.length) {
+    // What these two serve is known only by their list. While it cannot be read, the level chosen from it stands.
+    return !info && (provider === 'openrouter' || provider === 'venice') && wanted !== 'auto' ? wanted : 'off'
+  }
   // Only Auto trades reasoning for latency in the background. Explicit Off is a choice too.
   const defaultLevel = info?.reasoningDefault && levels.includes(info.reasoningDefault) ? info.reasoningDefault : levels.includes('medium') ? 'medium' : levels.includes('high') ? 'high' : levels[0]!
   if (wanted === 'auto') return background && levels.includes('low') ? 'low' : defaultLevel

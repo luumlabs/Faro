@@ -73,22 +73,21 @@ const deepseek = defineOpenAICompat(
 // first because unsupported features count against a separate 429 budget. On Claude, Venice places the cache
 // breakpoints itself (system prompt and history): nothing to mark here.
 const veniceSpecs = new Map<string, any>()
-let veniceLoaded = 0
+/** When they are read again: in an hour, or in a minute when they could not be. */
+let veniceDue = 0
 
 async function veniceSpec(cfg: ProviderConfig, model: string) {
-  if (!veniceLoaded || Date.now() - veniceLoaded > 3_600_000) {
-    try {
-      await veniceModels(cfg)
-    } catch {}
-  }
+  if (Date.now() >= veniceDue) await veniceModels(cfg).catch(() => undefined)
   return veniceSpecs.get(model)
 }
 
 async function veniceModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
+  veniceDue = Date.now() + 60_000
   const body = await getJson(`${cfg.baseUrl.replace(/\/$/, '')}/models?type=text`, cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {})
+  if (!body.data?.length) return []
   veniceSpecs.clear()
   const out: ModelInfo[] = []
-  for (const m of body.data ?? []) {
+  for (const m of body.data) {
     const spec = m.model_spec ?? {}
     const caps = spec.capabilities ?? {}
     veniceSpecs.set(m.id, spec)
@@ -104,7 +103,7 @@ async function veniceModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
       pricing: { input: spec.pricing?.input?.usd, cachedInput: spec.pricing?.cache_input?.usd, cacheWrite: spec.pricing?.cache_write?.usd, output: spec.pricing?.output?.usd },
     })
   }
-  veniceLoaded = Date.now()
+  veniceDue = Date.now() + 3_600_000
   return out
 }
 
@@ -126,6 +125,8 @@ const venice = defineOpenAICompat(
         venice_parameters: { include_venice_system_prompt: false },
         prompt_cache_key: req.cacheKey,
       }
+      // Nothing says now what it takes: the level goes as it was chosen (shared/model-policy.ts resolveEffort).
+      if (!spec && req.reasoning !== 'off') body.reasoning_effort = req.reasoning
       if (caps.supportsReasoning) {
         if (req.reasoning === 'off') body.reasoning = { enabled: false }
         else {
