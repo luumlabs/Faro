@@ -61,12 +61,16 @@ export function inProtectedScope<T>(ctx: ToolContext, engine: Engine, operation:
     if (scope.stopped) throw new Error('This task has ended')
     ctx.signal.addEventListener('abort', scope.close, { once: true })
     let heartbeat: ReturnType<typeof setInterval> | undefined
+    let lost = false
     try {
-      await ctx.app.bridge.call('protected_scope', { ...scope.value }, 6000)
+      await ctx.app.bridge.call('protected_scope', { ...scope.value }, 6000).catch((error) => {
+        // The lease of a locked Mac is one task's until it ends (native/locked-use FaroDesktopChannel).
+        throw error instanceof Error && error.message === 'busy' ? new Error('La Mac está bloqueada y otra tarea de Faro trabaja en ella: hasta que termine, solo puede esa. Sigue con lo que no la necesite y vuelve a intentarlo luego.') : error
+      })
       if (scope.stopped || ctx.signal.aborted) throw ctx.signal.reason ?? new Error('This task has ended')
       heartbeat = setInterval(() => {
         if (scope.stopped) return
-        void ctx.app.bridge.call('protected_scope', { ...scope.value }, 5000).catch(() => { scope.close(); engine.cancel('protected_access_lost', ctx.runId) })
+        void ctx.app.bridge.call('protected_scope', { ...scope.value }, 5000).catch(() => { lost = true; scope.close(); engine.cancel('protected_access_lost', ctx.runId) })
       }, 10_000)
       try {
         const result = await operation({ _protected: { runId: ctx.runId, conversationId: ctx.conversationId } })
@@ -74,7 +78,7 @@ export function inProtectedScope<T>(ctx: ToolContext, engine: Engine, operation:
         return result
       } catch (error) {
         noteOutcome(ctx, error)
-        throw error
+        throw lost ? new Error('El acceso protegido a la Mac se cortó a mitad de este paso y no sé si llegó a hacerse: míralo antes de repetirlo.') : error
       }
     } finally {
       clearInterval(heartbeat)

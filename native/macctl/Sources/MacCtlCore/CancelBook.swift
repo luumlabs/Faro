@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which agent sessions were stopped, and whether a stop reaches the action in progress. Her Esc and the screen
+/// Which agent sessions were stopped, and whether a stop reaches the action in progress. Her own stop and the screen
 /// locking stop whatever session is acting now; the server stops one run by its session, and only that one: an
 /// action of another run that acted last is never the one stopped, and the stopped run's requests still waiting in
 /// the queue are refused when their turn comes (Session.checkCanAct). Not thread-safe: Flags holds it behind a lock.
@@ -16,7 +16,7 @@ public struct CancelBook: Sendable {
         current = session
     }
 
-    /// Esc, the screen locking: the session acting now is stopped. Returns it.
+    /// Her stop, the screen locking: the session acting now is stopped. Returns it.
     @discardableResult
     public mutating func cancelCurrent() -> String? {
         if let current { remember(current) }

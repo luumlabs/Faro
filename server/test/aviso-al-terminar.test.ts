@@ -202,6 +202,17 @@ test('work that only waits on her is not over: the notice comes with the turn th
   finish()
   assert.equal(replies().length, 2)
   assert.equal(replies()[0]!.body, 'Con el código entré y renové la suscripción.')
+
+  // The Mac, the same: what rang was the handoff, not the answer that comes once she gives it back.
+  await asks('mac')
+  const mac = app.notifications.send({ agentId: agent.id, conversationId: c.id, title: 'Faro te pasa el control de la Mac', body: 'Entra en tu cuenta', urgency: 'high', thread: `computer:${c.id}` })
+  finish()
+  assert.equal(replies().length, 2, 'not yet')
+  app.notifications.markRead([mac.id])
+  app.conversations.add(c.id, { role: 'assistant', content: 'Ya está descargada la factura.', source: 'agent' })
+  finish()
+  assert.equal(replies().length, 3)
+  assert.equal(replies()[0]!.body, 'Ya está descargada la factura.')
 })
 
 test('a job that worked the whole day still tells her it is done; a run that began hours after her words does not', async () => {

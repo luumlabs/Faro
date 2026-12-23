@@ -18,7 +18,6 @@ import MacCtlCore
 enum Cua {
     struct Delivery {
         let effect: CuaEffect
-        let milliseconds: Int
         var observationError: String? = nil
         /// How the driver says it reached the app: an accessibility action, or events posted to its process.
         var route: InputRoute = .ax
@@ -27,6 +26,13 @@ enum Cua {
     private static let session = "faro-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
     private static let previewSession = "faro-live-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
     private static var previewLastUse = Date.distantPast
+    private static let prepared: Void = transport.prepare()
+
+    /// Starts the driver, once: the first click does not wait for it.
+    static func warm() async {
+        guard await !ProtectedAccess.leased else { return }
+        prepared
+    }
 
     /// Human observation only. A session of its own avoids changing the agent's tokens and snapshots.
     /// No AX tree, activation, input or file export; private pixels stay on the authenticated live path.
@@ -135,11 +141,11 @@ enum Cua {
     }
 
     /// Ground the next token in exactly this window and the same session. No screenshot is needed for AX input.
-    private static func read(pid: pid_t, window: CGWindowID) async throws -> [[String: Any]] {
+    private static func read(_ window: CGWindowInfo) async throws -> [[String: Any]] {
         // Cua's tree does not know Faro's private-field marks. Never send such a window to another reader.
-        do { try PrivateInput.shared.requirePublicCapture(pid: pid) } catch { return [] }
-        guard let result = try await call("get_window_state", [
-            "pid": Int(pid), "window_id": Int(window), "tree_format": "elements",
+        do { try PrivateInput.shared.requirePublicCapture(pid: window.pid) } catch { return [] }
+        guard window.ordinary, let result = try await call("get_window_state", [
+            "pid": Int(window.pid), "window_id": Int(window.id), "tree_format": "elements",
             "include_screenshot": false, "max_elements": 400, "timeout_ms": 1000,
         ]), let structured = result["structuredContent"] as? [String: Any] else { return [] }
         // The driver cannot reach this window in the background (hidden, on another Space…; a locked Mac is said
@@ -149,65 +155,45 @@ enum Cua {
         return elements
     }
 
-    /// Only unmodified, single AX clicks use this route. Modified/double clicks keep their original semantics in
-    /// macctl; a click by point is `pixelClick`.
-    static func click(at point: CGPoint, button: String, count: Int, modifiers: KeyModifiers, pid: pid_t, window: CGWindowID, element: AXUIElement? = nil) async throws -> Delivery? {
-        try checkCancellation()
-        guard count == 1, button == "left", modifiers.isEmpty, let element,
-              AXH.actions(element).contains("AXPress"), let bounds = AXH.frame(element),
-              let role = AXH.string(AXH.get(element, kAXRoleAttribute)) else { return nil }
-        let start = Date()
-        let elements = try await read(pid: pid, window: window)
-        try checkCancellation()
-        let pressable = elements.filter { element in
-            (element["actions"] as? [String] ?? []).contains { ["press", "axpress"].contains($0.lowercased()) }
-        }
-        guard let token = CuaTarget.token(elements: pressable, role: role, frame: bounds) else { return nil }
-        return try await deliver("click", ["element_token": token, "pid": Int(pid), "window_id": Int(window),
-                                       "delivery_mode": "background", "post_action_wait": "none"], start: start, point: point)
-    }
-
     /// A click by point, for what accessibility cannot press (web content, drawn surfaces). The driver's events reach
     /// a window that is not in front, where many apps ignore the ones macctl posts to their process, and the person's
     /// pointer stays where it is. Modified clicks are not delivered in the background by the driver: macctl's route.
-    static func pixelClick(at point: CGPoint, button: String, count: Int, modifiers: KeyModifiers, pid: pid_t, window: CGWindowID) async throws -> Delivery? {
+    static func pixelClick(at point: CGPoint, button: String, count: Int, modifiers: KeyModifiers, window: CGWindowInfo) async throws -> Delivery? {
         try checkCancellation()
         guard modifiers.isEmpty else { return nil }
-        let start = Date()
-        guard let capture = try await capture(pid: pid, window: window), let pixel = capture.pixel(for: point) else { return nil }
+        guard let capture = try await capture(window), let pixel = capture.pixel(for: point) else { return nil }
         return try await deliver("click", [
-            "x": Double(pixel.x), "y": Double(pixel.y), "capture_id": capture.id, "pid": Int(pid), "window_id": Int(window),
+            "x": Double(pixel.x), "y": Double(pixel.y), "capture_id": capture.id, "pid": Int(window.pid), "window_id": Int(window.id),
             "button": button, "count": count, "delivery_mode": "background", "post_action_wait": "none",
-        ], start: start, point: point)
+        ], point: point)
     }
 
     /// A scroll at a point of a window that is not in front (12 Nov 2026: Safari ignores the wheel macctl posts to its
     /// process, and a chat's thread scrolls in a box of its own). The driver sends a real wheel at that point, so the
     /// box under it scrolls; where an app drops background wheels (Chromium), it reveals what is past that box's edge
     /// through accessibility. `notches`: wheel notches.
-    static func scroll(at point: CGPoint, direction: String, notches: Int, pid: pid_t, window: CGWindowID) async throws -> Delivery? {
+    static func scroll(at point: CGPoint, direction: String, notches: Int, window: CGWindowInfo) async throws -> Delivery? {
         try checkCancellation()
-        let start = Date()
         guard ["up", "down", "left", "right"].contains(direction),
-              let capture = try await capture(pid: pid, window: window), let pixel = capture.pixel(for: point) else { return nil }
+              let capture = try await capture(window), let pixel = capture.pixel(for: point) else { return nil }
         return try await deliver("scroll", [
-            "x": Double(pixel.x), "y": Double(pixel.y), "pid": Int(pid), "window_id": Int(window),
+            "x": Double(pixel.x), "y": Double(pixel.y), "pid": Int(window.pid), "window_id": Int(window.id),
             "direction": direction, "amount": max(1, min(30, notches)), "delivery_mode": "background", "post_action_wait": "none",
-        ], start: start, point: point)
+        ], point: point)
     }
 
     /// The driver's own capture of the window, which a click by point is bound to (CuaCapture). The image comes back
-    /// with it and is dropped here; it is asked no larger than the live view's.
-    private static func capture(pid: pid_t, window: CGWindowID) async throws -> CuaCapture? {
+    /// with it and is dropped here, so it is asked small: the point goes in fractions of its pixels.
+    private static func capture(_ window: CGWindowInfo) async throws -> CuaCapture? {
         // Cua's capture does not know Faro's private-field marks. Never send such a window to another reader.
-        do { try PrivateInput.shared.requirePublicCapture(pid: pid) } catch { return nil }
-        guard let bounds = Windows.onScreen().first(where: { $0.id == window && $0.pid == pid })?.bounds else { return nil }
+        do { try PrivateInput.shared.requirePublicCapture(pid: window.pid) } catch { return nil }
+        guard window.ordinary else { return nil }
         do {
             guard let result = try await call("get_window_state", [
-                "pid": Int(pid), "window_id": Int(window), "include_accessibility_tree": false,
-                "include_screenshot": true, "max_image_dimension": 1280,
+                "pid": Int(window.pid), "window_id": Int(window.id), "include_accessibility_tree": false,
+                "include_screenshot": true, "max_image_dimension": 640,
             ]) else { return nil }
-            return CuaCapture.parse(result, pid: Int(pid), window: Int(window), bounds: bounds)
+            return CuaCapture.parse(result, pid: Int(window.pid), window: Int(window.id), bounds: window.bounds)
         } catch let error as MacCtlError where error.code != ErrorCode.cancelled && error.code != ErrorCode.screenLocked {
             // Nothing has been sent to the app yet: whatever kept the driver from capturing (macOS has not let the
             // app capture windows, a window it cannot see) leaves the click to macctl's own route. Her stop, and a
@@ -216,9 +202,8 @@ enum Cua {
         }
     }
 
-    private static func deliver(_ tool: String, _ args: [String: Any], start: Date, point: CGPoint? = nil) async throws -> Delivery? {
+    private static func deliver(_ tool: String, _ args: [String: Any], point: CGPoint? = nil) async throws -> Delivery? {
         // Direct token delivery fails stale handles instead of run_steps re-finding a different control by name.
-        // Act.run supplies the bounded post-action observation before any uncertain input can continue.
         guard let reply = try await call(tool, args, input: true, point: point) else { return nil }
         let effect = CuaEffect.classify(reply)
         if effect == .refused {
@@ -227,8 +212,7 @@ enum Cua {
         }
         let structured = reply["structuredContent"] as? [String: Any]
         let observation = structured?["observationError"] as? [String: Any]
-        return Delivery(effect: effect, milliseconds: Int(Date().timeIntervalSince(start) * 1000),
-                        observationError: observation?["code"] as? String == ErrorCode.screenLocked ? ErrorCode.screenLocked : nil,
+        return Delivery(effect: effect, observationError: observation?["code"] as? String == ErrorCode.screenLocked ? ErrorCode.screenLocked : nil,
                         route: structured?["route"] as? String == "synthetic_events" ? .pid : .ax)
     }
 
@@ -242,32 +226,28 @@ enum Cua {
         return false
     }
 
-    /// `pace`: milliseconds between characters, one key each (a page's field: Act.typeOnPage); 0, the driver's fastest.
-    /// `foreground`: the window is brought in front for the typing and the front is given back (Chromium drops keys
-    /// sent to a window that is behind).
-    static func text(_ text: String, at point: CGPoint, replace: Bool, pid: pid_t, window: CGWindowID, element: AXUIElement, pace: Int = 0, foreground: Bool = false) async throws -> Delivery? {
-        if replace, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.finder" { return nil }
+    static func text(_ text: String, at point: CGPoint, replace: Bool, window: CGWindowInfo, element: AXUIElement) async throws -> Delivery? {
+        if replace, NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier == "com.apple.finder" { return nil }
         guard let bounds = AXH.frame(element), let role = AXH.string(AXH.get(element, kAXRoleAttribute)) else { return nil }
-        let start = Date()
-        let elements = try await read(pid: pid, window: window)
+        let elements = try await read(window)
         let fields = elements.filter { element in
             let role = (element["role"] as? String ?? "").lowercased()
             return ["textfield", "textarea", "combobox", "searchfield", "axtextfield", "axtextarea", "axcombobox", "axsearchfield"].contains(role)
         }
         guard let token = CuaTarget.token(elements: fields, role: role, frame: bounds) else { return nil }
-        var args: [String: Any] = ["element_token": token, "pid": Int(pid), "window_id": Int(window), "post_action_wait": "none"]
+        var args: [String: Any] = ["element_token": token, "pid": Int(window.pid), "window_id": Int(window.id), "post_action_wait": "none"]
         args[replace ? "value" : "text"] = text
-        if !replace { args["delivery_mode"] = foreground ? "foreground" : "background"; args["delay_ms"] = max(0, min(200, pace)) }
-        return try await deliver(replace ? "set_value" : "type_text", args, start: start, point: point)
+        if !replace { args["delivery_mode"] = "background"; args["delay_ms"] = 0 }
+        return try await deliver(replace ? "set_value" : "type_text", args, point: point)
     }
 
-    static func key(_ combo: KeyCombo, pid: pid_t, window: CGWindowID) async throws -> Delivery? {
-        do { try PrivateInput.shared.requirePublicCapture(pid: pid) } catch { return nil }
-        if scripted(key: combo) { return nil }
+    static func key(_ combo: KeyCombo, window: CGWindowInfo) async throws -> Delivery? {
+        do { try PrivateInput.shared.requirePublicCapture(pid: window.pid) } catch { return nil }
+        guard window.ordinary, !scripted(key: combo) else { return nil }
         let names: [UInt16: String] = [36:"return",48:"tab",49:"space",51:"delete",53:"escape",115:"home",119:"end",116:"pageup",121:"pagedown",123:"left",124:"right",125:"down",126:"up"]
         let key: String
         switch combo.key { case .character(let c): key = String(c); case .keyCode(let code): guard let name = names[code] else { return nil }; key = name }
         let modifiers = [(KeyModifiers.command,"cmd"),(.shift,"shift"),(.option,"option"),(.control,"ctrl"),(.function,"fn")].filter { combo.modifiers.contains($0.0) }.map { $0.1 }
-        return try await deliver("press_key", ["key": key, "modifiers": modifiers, "pid": Int(pid), "window_id": Int(window), "delivery_mode": "background", "post_action_wait": "none"], start: Date())
+        return try await deliver("press_key", ["key": key, "modifiers": modifiers, "pid": Int(window.pid), "window_id": Int(window.id), "delivery_mode": "background", "post_action_wait": "none"])
     }
 }

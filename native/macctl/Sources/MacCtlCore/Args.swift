@@ -23,15 +23,10 @@ public struct ParsedArgs: Sendable {
 
     public func string(_ name: String) -> String? { options[name] }
 
-    public func require(_ name: String) throws -> String {
+    public func requireNonEmpty(_ name: String) throws -> String {
         guard let v = options[name] else {
             throw MacCtlError(ErrorCode.usage, "\(command): missing required option --\(name)")
         }
-        return v
-    }
-
-    public func requireNonEmpty(_ name: String) throws -> String {
-        let v = try require(name)
         guard !v.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw MacCtlError(ErrorCode.usage, "\(command): --\(name) must not be empty")
         }
@@ -50,13 +45,6 @@ public struct ParsedArgs: Sendable {
         guard let raw = options[name] else { return nil }
         guard let v = Double(raw.trimmingCharacters(in: .whitespaces)), v.isFinite else {
             throw MacCtlError(ErrorCode.invalidArgument, "--\(name) expects a number, got '\(raw)'")
-        }
-        return v
-    }
-
-    public func requireDouble(_ name: String) throws -> Double {
-        guard let v = try double(name) else {
-            throw MacCtlError(ErrorCode.usage, "\(command): missing required option --\(name)")
         }
         return v
     }

@@ -5,8 +5,8 @@ import MacCtlCore
  * `macctl serve`: the resident engine. One process for the life of the Faro server, so an action costs an IPC
  * round trip (milliseconds) instead of launching a binary. Protocol, one JSON object per line:
  *
- *   in   {"id": "r1", "cmd": "state" | "act" | "open" | "apps" | "session" | "handoff" | "cancel" | "ping" | <any CLI
- *         command>, "args": {...}}
+ *   in   {"id": "r1", "cmd": "state" | "act" | "open" | "session" | "handoff" | "cancel" | "ping" | <any CLI command>,
+ *         "args": {...}}
  *   out  {"id": "r1", "ok": true, "result": {...}}  or  {"id": "r1", "ok": false, "error": "...", "code": "..."}
  *   out  {"event": "cancelled" | "locked" | "unlocked" | "handback" | "hers", ...}   (unsolicited)
  *
@@ -15,7 +15,8 @@ import MacCtlCore
  */
 @MainActor
 enum Serve {
-    private static var queue: [(id: JSON, cmd: String, args: [String: Any])] = []
+    /// `stops`: how many times she had stopped everything when it came (Flags.stops).
+    private static var queue: [(id: JSON, cmd: String, args: [String: Any], stops: Int)] = []
     private static var busy = false
 
     static func run() -> Never {
@@ -56,7 +57,7 @@ enum Serve {
             }
             // Stopping must not wait behind the action it stops. A run the server stops is named: only that one stops.
             if cmd == "cancel" {
-                // A session named «» names no run: like Esc, it stops what acts now.
+                // A session named «» names no run: like her Esc twice, it stops what acts now.
                 let named = (args["session"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 let s = Flags.shared.cancel(session: named)
                 Writer.event("cancelled", [("reason", .string((args["reason"] as? String) ?? "server")), ("session", .from(s.session))])
@@ -64,7 +65,8 @@ enum Serve {
                 Writer.line(["id": id, "ok": true, "result": ["ok": true]])
                 continue
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { enqueue(id: id, cmd: cmd, args: args) } }
+            let stops = Flags.shared.stops
+            DispatchQueue.main.async { MainActor.assumeIsolated { enqueue(id: id, cmd: cmd, args: args, stops: stops) } }
         }
         // The server is gone: nothing should stay on screen, and a paste in flight gives her clipboard back (a secret it
         // lent stays readable by any app otherwise). Not from the main thread, which may be inside that paste, and the
@@ -80,9 +82,9 @@ enum Serve {
         }
     }
 
-    static func enqueue(id: JSON, cmd: String, args: [String: Any]) {
-        if cmd == "live_take" { queue.insert((id, cmd, args), at: 0) }
-        else { queue.append((id, cmd, args)) }
+    static func enqueue(id: JSON, cmd: String, args: [String: Any], stops: Int = Flags.shared.stops) {
+        if cmd == "live_take" { queue.insert((id, cmd, args, stops), at: 0) }
+        else { queue.append((id, cmd, args, stops)) }
         pump()
     }
 
@@ -91,17 +93,18 @@ enum Serve {
         let next = queue.removeFirst()
         busy = true
         Task { @MainActor in
-            let reply = await handle(id: next.id, cmd: next.cmd, args: next.args)
+            let reply = await handle(id: next.id, cmd: next.cmd, args: next.args, stops: next.stops)
             Writer.line(reply)
             busy = false
             pump()
         }
     }
 
-    static func handle(id: JSON, cmd: String, args: [String: Any]) async -> JSON {
-        Commands.started = Date()
-        Commands.timeoutSeconds = (args["timeout"] as? NSNumber)?.doubleValue ?? 30
+    static func handle(id: JSON, cmd: String, args: [String: Any], stops: Int) async -> JSON {
         do {
+            if stops != Flags.shared.stops, cmd == "act" || cmd == "open" {
+                throw MacCtlError(ErrorCode.cancelled, "the person stopped the agent before this began")
+            }
             try ProtectedAccess.before(cmd, args: args)
             defer { ProtectedAccess.after() }
             var commandArgs = args
@@ -187,7 +190,7 @@ enum Serve {
         }
     }
 
-    /// Any CLI command, with its options as JSON fields ({"cmd": "menu", "args": {"app": "Notas", "path": "Archivo>Nueva"}}).
+    /// Any CLI command, with its options as JSON fields ({"cmd": "screenshot", "args": {"app": "Notas", "out": "/tmp/a.png"}}).
     static func legacy(_ cmd: String, _ a: Req) async throws -> JSON {
         guard let spec = Commands.specs[cmd], cmd != "help" else {
             throw MacCtlError(ErrorCode.usage, "unknown command '\(cmd)'")
@@ -204,10 +207,7 @@ enum Serve {
             }
         }
         flags.remove("prompt")
-        // Actions through the old commands follow the same session rules as `act`.
-        if ["press", "setvalue", "focus", "menu", "click", "move", "scroll", "type", "key", "activate", "quit"].contains(cmd) {
-            try Session.checkCanAct(nil)
-        }
+        if cmd == "quit" { try Session.checkCanAct(nil) }
         return try await Commands.run(ParsedArgs(command: cmd, options: options, flags: flags))
     }
 }

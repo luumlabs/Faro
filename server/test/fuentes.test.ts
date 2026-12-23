@@ -64,11 +64,12 @@ function setup(t: any, at = NOON) {
   const original = looker.look
   const jxa = runner.jxa
   /** Her inbox, as Mail answers. */
-  const inbox = { mails: [] as { id: number; date: string; from: string; subject: string }[], open: true, fails: undefined as Error | undefined, only: '', opened: 0 }
+  const inbox = { mails: [] as { id: number; date: string; from: string; subject: string }[], open: true, fails: undefined as Error | undefined, only: '', opened: 0, moving: 0 }
   runner.jxa = async (_app: string, script: string, args: any) => {
     if (inbox.fails && script !== inbox.only) throw inbox.fails
     if (script === SCRIPTS.mailIds && !args.opens && !inbox.open) return {}
     if (!inbox.open) inbox.opened++
+    if (script === SCRIPTS.mailSearch && inbox.moving) return { total: 0, rows: [], moving: inbox.moving }
     const rows = inbox.mails.filter((m) => m.date > args.since).sort((a, b) => b.date.localeCompare(a.date))
     return script === SCRIPTS.mailIds ? { ids: rows.map((m) => m.id) } : { total: rows.length, rows: rows.slice(0, args.limit).map((m) => ({ ...m, read: false, mailbox: 'INBOX', account: 'iCloud' })) }
   }
@@ -457,6 +458,18 @@ test('mail that arrives late, dated in the night, is new all the same', async (t
   mail('Tu vuelo sale antes', 'Aerolínea <avisos@ejemplo.es>', new Date(2027, 1, 11, 3, 0))
   await go(30 * MINUTE)
   assert.deepEqual(handed(), ['Tu vuelo sale antes'])
+})
+
+test('an inbox that would not keep still while it was read is looked at again', async (t) => {
+  const { app, go, mail, inbox, handed } = withMail(t)
+  await go(5 * MINUTE)
+  mail('El contrato, para firmar mañana')
+  inbox.moving = 1
+  await go(4 * HOUR)
+  assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON).toISOString())
+  inbox.moving = 0
+  await go(HOUR)
+  assert.deepEqual(handed(), ['El contrato, para firmar mañana'])
 })
 
 test('new mail brings the next look forward; Mail is never opened just to see', async (t) => {

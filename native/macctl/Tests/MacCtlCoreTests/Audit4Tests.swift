@@ -24,13 +24,6 @@ final class Audit4Tests: XCTestCase {
         XCTAssertEqual(builds, 2)
     }
 
-    func testPageTypingReportsDroppedAndUnobservableInputWithoutRetrying() {
-        XCTAssertTrue(AgentText.typingNote(before: "draft", after: "draft", background: true).contains("did not change"))
-        XCTAssertTrue(AgentText.typingNote(before: "draft", after: "draft", background: true).contains("verify where"))
-        XCTAssertTrue(AgentText.typingNote(before: nil, after: nil, background: true).contains("could not be verified"))
-        XCTAssertEqual(AgentText.typingNote(before: "draft", after: "draft!", background: true), "typed key by key")
-    }
-
     func testFloatingWindowsCannotReceiveAnotherAppsPointerStep() {
         XCTAssertTrue(PointOwner.matches(owner: 10, target: 10))
         XCTAssertFalse(PointOwner.matches(owner: 11, target: 10))

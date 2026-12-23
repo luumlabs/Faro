@@ -6,8 +6,8 @@ import MacCtlCore
 
 /*
  * The resident engine's session: while the agent drives the Mac, an overlay says so ("Faro está usando tu Mac ·
- * Esc para parar"), the Mac does not fall asleep, and Esc stops everything at once. The lock-screen guard and the
- * person's «Tomar el control» live here too.
+ * Esc dos veces para parar"), the Mac does not fall asleep, and Esc twice stops everything at once. The lock-screen
+ * guard and the person's «Tomar el control» live here too.
  */
 
 /// One JSON object per line on stdout, from any thread.
@@ -80,9 +80,7 @@ enum Guard {
     }
 
     /// Seconds since the person last touched the keyboard, mouse or trackpad (Faro's own keys and clicks are not hers).
-    static var userIdleSeconds: Double {
-        Presence.idle(combined: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!))
-    }
+    static var userIdleSeconds: Double { Presence.idle }
 }
 
 /// Her presence told apart from Faro's own input (MacCtlCore/PresenceClock), from any thread: Input.post notes Faro's
@@ -90,14 +88,21 @@ enum Guard {
 enum Presence {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var clock = PresenceClock()
-    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    static var now: Double { ProcessInfo.processInfo.systemUptime }
+    private static var combined: Double {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!)
+    }
 
-    static func posted() { lock.lock(); clock.posted(at: now); lock.unlock() }
-    static func saw() { lock.lock(); clock.saw(hersAt: now); lock.unlock() }
-    static func idle(combined: Double) -> Double {
+    static func posted() { with { $0.posted(at: now) } }
+    static func saw(staying: Bool) { with { $0.saw(hersAt: now, staying: staying) } }
+    static var idle: Double { let combined = combined; return with { $0.idle(combined: combined, now: now) } }
+    /// Seconds since her last input that could take her to another app.
+    static var hand: Double { let combined = combined; return with { $0.hand(combined: combined, now: now) } }
+
+    private static func with<T>(_ body: (inout PresenceClock) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return clock.idle(combined: combined, now: now)
+        return body(&clock)
     }
 }
 
@@ -122,11 +127,12 @@ enum Power {
     }
 }
 
-// MARK: - Esc to stop
+// MARK: - Esc twice to stop
 
 /// Watches for the person's Esc on its own thread (so it works while the main thread is busy typing) through an
-/// event tap, which the Accessibility permission already allows. Esc stops the agent and is swallowed, so it does
-/// not also reach the app. Faro's own key events are tagged and ignored.
+/// event tap, which the Accessibility permission already allows. The first one goes to the app in front, as any key
+/// of hers; the second within a second stops the agent and is swallowed (MacCtlCore/DoubleEsc). Faro's own key events
+/// are tagged and ignored.
 final class EscWatch: @unchecked Sendable {
     static let shared = EscWatch()
     /// The tap thread is running (or starting).
@@ -134,6 +140,8 @@ final class EscWatch: @unchecked Sendable {
     private var monitorUp = false
     private var lastFailure: Date?
     private var tap: CFMachPort?
+    /// What the tap saw, on its own thread.
+    private var esc = DoubleEsc()
     private let lock = NSLock()
 
     /// Called before every action. The tap needs Accessibility: when the permission arrives while this engine is
@@ -179,8 +187,10 @@ final class EscWatch: @unchecked Sendable {
                 return Unmanaged.passUnretained(event)
             }
             let hers = event.getIntegerValueField(.eventSourceUserData) != Input.marker
-            if hers { Presence.saw() }
-            if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53, hers, Flags.shared.active {
+            if hers { Presence.saw(staying: type == .scrollWheel || type == .keyDown && EscWatch.writes(event)) }
+            if type == .keyDown, hers, Flags.shared.active,
+               EscWatch.shared.esc.down(event.getIntegerValueField(.keyboardEventKeycode),
+                                        repeated: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, at: Presence.now) {
                 EscWatch.stop(reason: "esc")
                 return nil
             }
@@ -199,10 +209,18 @@ final class EscWatch: @unchecked Sendable {
         CFRunLoopRun()
     }
 
+    private static func writes(_ key: CGEvent) -> Bool {
+        var length = 0
+        var character: UniChar = 0
+        key.keyboardGetUnicodeString(maxStringLength: 1, actualStringLength: &length, unicodeString: &character)
+        return PresenceClock.writes(length > 0 ? character : nil, shortcut: !key.flags.isDisjoint(with: [.maskCommand, .maskControl]))
+    }
+
     /// Without a tap: a global key monitor (sees Esc, cannot swallow it).
     @MainActor static func globalMonitorFallback() {
+        var esc = DoubleEsc()
         NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in
-            if e.keyCode == 53, Flags.shared.active { EscWatch.stop(reason: "esc") }
+            if Flags.shared.active, esc.down(Int64(e.keyCode), repeated: e.isARepeat, at: Presence.now) { EscWatch.stop(reason: "esc") }
         }
     }
 
@@ -250,7 +268,7 @@ enum Session {
             throw MacCtlError(ErrorCode.personControl, "the person has taken control of the Mac; wait until she gives it back")
         }
         if Flags.shared.isCancelled(session) {
-            throw MacCtlError(ErrorCode.cancelled, "the person stopped the agent (Esc); do not keep using the Mac in this task")
+            throw MacCtlError(ErrorCode.cancelled, "the person stopped the agent; do not keep using the Mac in this task")
         }
         if Guard.locked, Engine.lockPolicy == .stop {
             throw MacCtlError(ErrorCode.screenLocked, "the screen is locked; nothing is operated until it is unlocked")

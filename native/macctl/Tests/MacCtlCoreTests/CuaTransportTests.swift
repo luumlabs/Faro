@@ -100,6 +100,22 @@ final class CuaTransportTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(drivers.asked, 1, "one driver, one wire, for as long as it answers")
     }
 
+    func testPreparedADriverIsThereBeforeAnythingIsAskedOfIt() async {
+        let started = expectation(description: "started with nothing to deliver yet")
+        let driver = FakeDriver { stdin, stdout in
+            guard let request = FakeDriver.line(stdin) else { return }
+            FakeDriver.answer(stdout, id: request["id"]!, result: ["real": true])
+        }
+        let drivers = Drivers(driver)
+        let client = CuaTransport(timeout: 1) { defer { started.fulfill() }; return drivers.next() }
+        client.prepare()
+        await fulfillment(of: [started], timeout: 2)
+        client.prepare()
+        let reply = body(await client.call("click", arguments: Data("{}".utf8), session: "s"))
+        XCTAssertNotNil(reply)
+        XCTAssertEqual(drivers.asked, 1, "the one it has is the one it uses")
+    }
+
     func testWhatTheDriverSaysOnItsOwnIsNotAnAnswer() async {
         let driver = FakeDriver { stdin, stdout in
             guard let request = FakeDriver.line(stdin) else { return }

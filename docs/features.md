@@ -219,6 +219,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   tap the spot you want, then tap *2×* again to scroll the page.
   Faro waits for automatic website checks. If the site requires a human check, complete it in the live view.
   Faro can resume once it detects that the site accepted the check. Some sites may refuse embedded browsers.
+- **Stopping it on your Mac.** While Faro uses your Mac's apps, a small banner at the top of the screen says so. Press
+  **Esc twice** within a second, in any app, and all its work there stops. A single Esc is yours: it goes to the app
+  you are in.
 - **Files from the web on Mac.** Ask for your invoice and Faro can bring it: what a page downloads, or a PDF it
   opens, is saved in its work folder, where it can read it, work on it and share it with you in the chat. What you
   download yourself while you have control goes there too.
@@ -236,8 +239,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   activity it says you have held it for a while. A browser hold nobody touched for 30 minutes is given back by itself:
   if Faro had handed it to you, it tells you, leaves a line in the chat so that “continue” picks it up again, and goes
   on with whatever does not need that page. A Mac hold is given back after 15 minutes without activity, once you have
-  not touched the keyboard or mouse for a minute (never while you may be using the Mac). Neither says the job was done.
-  A hold in one chat does not freeze the others.
+  not touched the keyboard or mouse for a minute (never while you may be using the Mac), and Faro tells you the same
+  way; if you were at the Mac meanwhile, it looks whether the step was done and goes on from there. Neither says the job
+  was done. A hold in one chat does not freeze the others.
 
 ## Voice, images, plugins and connections
 

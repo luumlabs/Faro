@@ -102,22 +102,23 @@ enum Input {
         post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
     }
 
-    /// Press, move in small steps, release: a drag the app sees as one gesture.
-    static func drag(from a: CGPoint, to b: CGPoint, steps: Int = 12) {
+    /// Press, move in small steps, release: a drag the app sees as one gesture. False: she stopped it, and it was let go
+    /// where it began.
+    static func drag(from a: CGPoint, to b: CGPoint) -> Bool {
+        func mouse(_ type: CGEventType, _ p: CGPoint) {
+            post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left))
+        }
         move(to: a)
         pause(30)
-        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left))
+        mouse(.leftMouseDown, a)
         pause(60)
-        let n = max(2, steps)
-        for i in 1...n {
-            if Flags.shared.abortRequested { break }
-            let t = Double(i) / Double(n)
-            let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-            post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
+        let arrived = DragPath.follow(from: a, to: b, stopped: { Flags.shared.abortRequested }) {
+            mouse(.leftMouseDragged, $0)
             pause(16)
         }
         pause(40)
-        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: b, mouseButton: .left))
+        mouse(.leftMouseUp, arrived ? b : a)
+        return arrived
     }
 
     enum Button: String { case left, right, middle }
@@ -267,7 +268,7 @@ enum Input {
     /// Types arbitrary Unicode (accents, emoji, CJK) independent of keyboard layout.
     static func type(_ text: String, chunk: Int, delayMs: Int) {
         for seg in TypeChunker.segments(text, graphemesPerEvent: chunk) {
-            // Esc (or the server) stops typing between two characters; so does another app coming to the front.
+            // Her stop, or the server's, comes between two characters; so does another app coming to the front.
             if Flags.shared.abortRequested { return }
             switch seg {
             case .key(let code):

@@ -228,6 +228,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   Faro espera las comprobaciones automáticas de la web. Si el sitio pide una verificación humana, complétala
   en la vista en vivo. Faro puede continuar al detectar que el sitio la aceptó. Algunas webs rechazan los
   navegadores integrados.
+- **Pararlo en tu Mac.** Mientras Faro usa las apps de tu Mac, un aviso pequeño arriba de la pantalla lo dice. Pulsa
+  **Esc dos veces** en un segundo, en cualquier app, y se detiene todo lo que hace ahí. Un solo Esc es tuyo: llega a la
+  app en la que estás.
 - **Archivos de la web en Mac.** Pídele tu factura y Faro te la trae: lo que una página descarga, o el PDF que abre,
   queda en su carpeta de trabajo, donde puede leerlo, trabajar con él y dártelo en el chat. Lo que descargues tú
   mientras tienes el control va también ahí.
@@ -245,8 +248,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   actividad dice que llevas un rato con él. Un control del navegador que nadie tocó en 30 minutos se devuelve solo: si
   Faro te lo había pasado, te avisa, lo deja dicho en el chat para retomarlo con un «sigue» y continúa con lo que no
   dependa de esa página. El de la Mac se devuelve a los 15 minutos sin actividad y cuando llevas un minuto sin tocar el
-  teclado ni el ratón (nunca mientras puedas estar usándola). Ninguno dice que el encargo está hecho. Un control retenido
-  en un chat no paraliza los demás.
+  teclado ni el ratón (nunca mientras puedas estar usándola), y Faro te lo dice igual; si mientras tanto estuviste en
+  ella, mira si el paso quedó hecho y sigue desde ahí. Ninguno dice que el encargo está hecho. Un control retenido en un
+  chat no paraliza los demás.
 
 ## Voz, imágenes, plugins y conexiones
 

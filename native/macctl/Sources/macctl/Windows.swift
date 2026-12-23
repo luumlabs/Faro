@@ -11,6 +11,15 @@ struct CGWindowInfo {
     var bounds: CGRect
     var layer: Int
     var alpha: Double
+    /// On a Space she is looking at, covered or not.
+    var onScreen: Bool
+
+    var shows: Bool { alpha > 0.01 && bounds.width > 1 && bounds.height > 1 }
+    /// Something to act in: a normal window or, over them, a floating panel or a dialog. Not a menu, nor what an app
+    /// lays over the whole screen.
+    var holdsContent: Bool { shows && (0...Int(CGWindowLevelForKey(.modalPanelWindow))).contains(layer) }
+    /// The only ones the driver aims at.
+    var ordinary: Bool { layer == 0 }
 }
 
 /// Window listing via CGWindowList (works without any permission; titles need Screen Recording).
@@ -18,7 +27,8 @@ enum Windows {
     static func onScreen(pid: pid_t? = nil) -> [CGWindowInfo] {
         list(options: [.optionOnScreenOnly, .excludeDesktopElements], pid: pid)
     }
-    static func all() -> [CGWindowInfo] { list(options: [.optionAll, .excludeDesktopElements]) }
+    /// On any Space, minimized ones too.
+    static func all(pid: pid_t? = nil) -> [CGWindowInfo] { list(options: [.optionAll, .excludeDesktopElements], pid: pid) }
     private static func list(options: CGWindowListOption, pid owner: pid_t? = nil) -> [CGWindowInfo] {
         // Keep the native dictionaries. Reject other processes before bridging their titles and geometry.
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)
@@ -37,7 +47,8 @@ enum Windows {
                 title: w[kCGWindowName as String] as? String,
                 bounds: rect,
                 layer: (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
-                alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
+                alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1,
+                onScreen: (w[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false)
         }
     }
 
@@ -120,7 +131,7 @@ enum Windows {
 
     /// The app's frontmost normal (layer 0) on-screen window.
     static func frontWindow(pid: pid_t) -> CGWindowInfo? {
-        onScreen().first { $0.pid == pid && $0.layer == 0 && $0.alpha > 0.01 && $0.bounds.width > 1 && $0.bounds.height > 1 }
+        onScreen(pid: pid).first { $0.layer == 0 && $0.shows }
     }
 
     static func frameJSON(_ r: CGRect) -> JSON {
@@ -177,26 +188,5 @@ enum Windows {
         o.set("title", .from(w.title))
         o.set("frame", frameJSON(w.bounds))
         return o.json
-    }
-}
-
-
-/// Who owns the window under a point, and which window it is: what the engine needs to address an action.
-enum WindowHit {
-    static func at(_ p: CGPoint) -> (pid: pid_t, window: CGWindowID)? {
-        // CGWindowListCopyWindowInfo already returns front-to-back, so the first match is what a click would hit.
-        let candidates = Windows.onScreen().filter {
-            $0.alpha > 0.01 && $0.layer == 0 && $0.bounds.contains(p) && $0.bounds.width > 8 && $0.bounds.height > 8
-        }
-        // Only a regular app takes a click: helper agents and daemons (the Cua cursor, our own panels) share the point
-        // and would swallow it.
-        for w in candidates where NSRunningApplication(processIdentifier: w.pid)?.activationPolicy == .regular {
-            // The window list is front-to-back but a window can be listed while its app is behind: the accessibility
-            // hit test says whether that app really has something at the point.
-            let el = AXH.appElement(w.pid)
-            var hit: AXUIElement?
-            if AXUIElementCopyElementAtPosition(el, Float(p.x), Float(p.y), &hit) == .success, hit != nil { return (w.pid, w.id) }
-        }
-        return nil
     }
 }

@@ -71,9 +71,9 @@ test('a refusal of the protection after the step ran says the step ran, in one S
 })
 
 for (const scenario of [
-  { name: 'structured lock', result: { observationRequired: true, observationError: { code: 'screen_locked' } }, locked: true },
+  { name: 'structured lock', result: { observationError: { code: 'screen_locked' } }, locked: true },
   { name: 'older helper lock', result: { state: { locked: true, text: 'PhantomRepeatedWindow', screenshot: { base64: 'FakeImage', mime: 'image/png' } } }, locked: true },
-  { name: 'failed capture', result: { observationRequired: true, observationError: { code: 'capture_failed', message: 'PrivateNativeText' } }, locked: false },
+  { name: 'failed capture', result: { observationError: { code: 'capture_failed', message: 'PrivateNativeText' } }, locked: false },
 ]) test(`a ${scenario.name} after input preserves the receipt without replay or false success`, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-lock-receipt-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

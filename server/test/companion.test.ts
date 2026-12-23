@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import type { ChatMessage, ChatRequest, ModelInfo } from '../src/providers/types.ts'
 import { until } from './support/wait.ts'
+import { describing } from './support/describing.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
@@ -55,8 +56,8 @@ async function fixture(t: TestContext, vision = true) {
           screenshot: { path: args.out, windowId: screen.shotId, width: 840, height: 600, scale: 2, scaleY: 1.5, origin: { x: -800, y: 100 } },
         } : {}) } as T
       }
-      if (cmd === 'describe') return { ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } } as T
-      if (cmd === 'act') return { ok: true, observationRequired: screen.uncertain, steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
+      if (cmd === 'describe') return describing(() => ({ ...window, windowId: screen.describedId, id: args.app === String(window.app.pid) ? screen.liveId : '12', role: 'AXButton', window: screen.currentTitle, title: screen.title, label: 'Documento [35]', elementFrame: { x: -600, y: 200, w: 52, h: 24 } }))(args) as T
+      if (cmd === 'act') return { ok: true, ...(screen.uncertain ? { stopped: 'missed' } : {}), steps: [{ action: 'click', route: 'ax', element: '[12] Button "Crear"' }], state: { ...window, text: '[12] Button "Crear"', ...screen.after } } as T
       if (cmd === 'open') return { ...window.app, active: true } as T
       if (cmd === 'config') return {} as T
       throw new Error('Unexpected request to helper ' + cmd)
@@ -1113,7 +1114,7 @@ test('an incomplete or changed post-action observation cannot supply the next ta
   const f = await fixture(t)
   const verified = { panelFollowup: true, pages: ['example.invalid'], nodeCount: 1, text: '[12] Button "Crear" desc="Documento [35]" value="changed"' }
   for (const problem of [{ truncated: true }, { warning: 'busy' }, { windowId: 8 }, { window: 'Otro' },
-    { pages: ['other.invalid'] }, { locked: true }, { nodeCount: 2 }, { unchanged: true }, { uncertain: true }]) {
+    { pages: ['other.invalid'] }, { locked: true }, { nodeCount: 2 }, { text: '[12] Button "Crear" desc="Documento [35]"' }, { uncertain: true }]) {
     f.screen.after = { ...verified, ...problem }
     f.screen.uncertain = 'uncertain' in problem
     const count = f.helper.filter(c => c.cmd === 'act').length

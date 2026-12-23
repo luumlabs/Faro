@@ -37,7 +37,7 @@ public enum StateText {
         let title = TextUtil.nonEmpty(n.title)
         let label = TextUtil.nonEmpty(n.label)
         let value = TextUtil.nonEmpty(n.value)
-        let name = title ?? label ?? (n.role == "AXStaticText" ? value : nil)
+        let name = title ?? label ?? (n.role == "AXStaticText" ? value : n.said.isEmpty ? nil : TextUtil.truncate(n.said.joined(separator: " · "), 400))
         if let name { s += " " + TreeText.quote(name) }
         if let title, let label, title != label { s += " desc=" + TreeText.quote(label) }
         if let value, value != name { s += " value=" + TreeText.quote(value) }
@@ -52,77 +52,6 @@ public enum StateText {
         if n.focused == true { s += " focused" }
         if n.more > 0 { s += " (+\(n.more) more)" }
         return s
-    }
-}
-
-/// Changes between two renderings of the same window, keyed by element id: what appeared, what went away and
-/// what changed (its text: name, value, state). Order follows the new rendering.
-public struct StateDiff: Equatable, Sendable {
-    public var added: [StateLine]
-    public var removed: [StateLine]
-    public var changed: [StateLine]
-    // A flat +/-/~ patch cannot describe a new sibling order, a moved
-    // control or multiple occurrences of one ID. Send the current outline.
-    private var needsOutline = false
-
-    public init(added: [StateLine] = [], removed: [StateLine] = [], changed: [StateLine] = []) {
-        self.added = added; self.removed = removed; self.changed = changed
-    }
-
-    public var isEmpty: Bool { !needsOutline && added.isEmpty && removed.isEmpty && changed.isEmpty }
-    public var count: Int { added.count + removed.count + changed.count }
-
-    public static func compute(old: [StateLine], new: [StateLine]) -> StateDiff {
-        if old == new { return StateDiff() }
-        var d = StateDiff()
-        var oldById: [String: (index: Int, parent: String?)] = [:]
-        var ancestors: [StateLine] = []
-        func parent(of line: StateLine) -> String? {
-            while let top = ancestors.last, top.depth >= line.depth { ancestors.removeLast() }
-            let parent = ancestors.last?.id
-            ancestors.append(line)
-            return parent
-        }
-        for (i, line) in old.enumerated() {
-            let parentID = parent(of: line)
-            guard oldById[line.id] == nil else { d.needsOutline = true; continue }
-            oldById[line.id] = (i, parentID)
-        }
-        ancestors.removeAll(keepingCapacity: true)
-        var seen = Set<String>()
-        var previous = -1
-        for line in new {
-            let parentID = parent(of: line)
-            guard seen.insert(line.id).inserted else { d.needsOutline = true; continue }
-            if let entry = oldById[line.id] {
-                let source = old[entry.index]
-                if entry.index < previous || entry.parent != parentID || source.depth != line.depth {
-                    d.needsOutline = true
-                }
-                previous = entry.index
-                if source.text != line.text { d.changed.append(line) }
-            } else {
-                d.added.append(line)
-            }
-        }
-        for line in old where seen.insert(line.id).inserted {
-            d.removed.append(line)
-        }
-        return d
-    }
-
-    /// A diff is worth sending instead of the full state when it is clearly smaller.
-    public func worthIt(fullCount: Int) -> Bool {
-        !needsOutline && fullCount > 0 && count * 2 < fullCount
-    }
-
-    /// `+ [41] Button "Enviar"` / `- [12] StaticText "Cargando…"` / `~ [7] TextField "Para" value="ana@…"`.
-    public func render() -> String {
-        var out: [String] = []
-        for l in added { out.append("+ " + l.text) }
-        for l in changed { out.append("~ " + l.text) }
-        for l in removed { out.append("- " + l.text) }
-        return out.joined(separator: "\n")
     }
 }
 

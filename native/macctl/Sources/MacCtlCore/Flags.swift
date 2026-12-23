@@ -7,6 +7,7 @@ public final class Flags: @unchecked Sendable {
     private var book = CancelBook()
     private var _abort = false
     private var _interruptions = 0
+    private var _stops = 0
     private var _active = false
 
     public init() {}
@@ -17,7 +18,7 @@ public final class Flags: @unchecked Sendable {
         return f()
     }
 
-    /// The agent is acting right now (the overlay is up): only then does Esc mean "stop".
+    /// The agent is acting right now (the overlay is up): only then does Esc twice mean "stop".
     public var active: Bool {
         get { with { _active } }
         set { with { _active = newValue } }
@@ -40,7 +41,7 @@ public final class Flags: @unchecked Sendable {
         public var wasCurrent: Bool
     }
 
-    /// Stops a session: it stays refused until the server starts another one. Without one (Esc, the lock), the session
+    /// Stops a session: it stays refused until the server starts another one. Without one (her stop, the lock), the session
     /// that acted last. With one (the server stopping that run), exactly that one: an act of it still waiting in the
     /// queue is refused when it comes up, and another run that acted last is left alone.
     @discardableResult
@@ -52,7 +53,7 @@ public final class Flags: @unchecked Sendable {
                 _abort = true
                 _active = false
             }
-            if let session { book.cancel(session: session) } else { book.cancelCurrent() }
+            if let session { book.cancel(session: session) } else { book.cancelCurrent(); _stops += 1 }
             return Cancelled(session: target, wasCurrent: current)
         }
     }
@@ -60,6 +61,9 @@ public final class Flags: @unchecked Sendable {
     public func isCancelled(_ session: String?) -> Bool {
         with { book.isCancelled(session) }
     }
+
+    /// How many times everything was stopped (by her, by the lock): what was asked before the last one, by whichever run, is not begun.
+    public var stops: Int { with { _stops } }
 
     public func clearAbort() { with { _abort = false } }
     /// «Tomar el control» on its way: counted, so an act that began before it stops at its next step even when the

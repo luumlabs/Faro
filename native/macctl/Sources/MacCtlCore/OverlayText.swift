@@ -36,9 +36,9 @@ public enum OverlayText: CaseIterable, Sendable {
 
     private var words: (es: String, en: String) {
         switch self {
-        case .pillTitle: return ("Faro está usando tu Mac · Esc para parar", "Faro is using your Mac · Esc to stop")
+        case .pillTitle: return ("Faro está usando tu Mac · Esc dos veces para parar", "Faro is using your Mac · Esc twice to stop")
         case .pillStop: return ("Parar", "Stop")
-        case .pillLabel: return ("Faro está usando tu Mac. Pulsa Esc para parar.", "Faro is using your Mac. Press Esc to stop.")
+        case .pillLabel: return ("Faro está usando tu Mac. Pulsa Esc dos veces para parar.", "Faro is using your Mac. Press Esc twice to stop.")
         case .handoffTitle: return ("Tienes el control de tu Mac", "You have control of your Mac")
         case .handoffBody: return ("El agente está en pausa hasta que se lo devuelvas.", "The agent is paused until you give control back.")
         case .handoffBack: return ("Devolver el control", "Give control back")

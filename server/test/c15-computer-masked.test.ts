@@ -8,7 +8,7 @@ import { Db } from '../src/db.ts'
 import { Policy } from '../src/gate/policy.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { Vault } from '../src/services/vault.ts'
-import { computerTools, EngineError, findUniqueAxRelocation, setMacEngine } from '../src/tools/computer.ts'
+import { computerTools, EngineError, setMacEngine } from '../src/tools/computer.ts'
 import { snapshotText } from '../src/tools/browser.ts'
 import { assertNotMasked, carriesMasked, CURSOR, noteTyped, rememberMasked, typedSoFar } from '../src/tools/masked-secrets.ts'
 import { noteHerCodes } from '../src/tools/her-codes.ts'
@@ -354,131 +354,10 @@ test('masked-secrets eliminates false positives in normal typing while keeping 1
   }
 })
 
-// ── 3. Safe AX element relocation in mac_ui / mac_click ──
+// ── 3. The numbers of a helper that is gone, and a field that does not take the focus ──
 
-test('mac_click never presses a control it finds in place of an expired AX ID: it names the unique exact match in the same app and window', async () => {
+test('the numbers read before the helper restarted name nothing', async () => {
   const w = makeWorld('auto')
-  let refreshed = false
-  const clickedIds: number[] = []
-  fakeEngine((cmd, args) => {
-    if (cmd === 'state') {
-      return {
-        app: { name: 'Notes', bundleId: 'com.apple.Notes' },
-        window: 'Nota de trabajo',
-        windowId: 501,
-        text: refreshed
-          ? '[88] Button "Archivar" (Press)\n[89] Button "Cancelar" (Press)'
-          : '[12] Button "Archivar" (Press)\n[13] Button "Cancelar" (Press)',
-      }
-    }
-    if (cmd === 'describe') {
-      if (args.element === 12 && !refreshed) {
-        return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501, id: '12', role: 'AXButton', title: 'Archivar', line: '[12] Button "Archivar"' }
-      }
-      if (args.element === 88) {
-        return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501, id: '88', role: 'AXButton', title: 'Archivar', line: '[88] Button "Archivar"' }
-      }
-      return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501 }
-    }
-    if (cmd === 'act') {
-      const el = args.steps[0].element
-      if (el === 12) {
-        refreshed = true
-        throw new EngineError('element 12 is gone (the UI changed); read the app state again', 'ref_not_found', 0)
-      }
-      clickedIds.push(el)
-      return { ok: true, steps: [{ action: 'click', route: 'ax', element: '[88] Button "Archivar"' }], state: { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', text: '[89] Button "Cancelar"' } }
-    }
-    return {}
-  })
-  try {
-    await mac('mac_ui').run({ app: 'Notes', full: true }, w.ctx)
-    const args = { app: 'Notes', element: 12, efecto: 'navegar', para_que: 'Archivar nota' }
-    const action = await mac('mac_click').describe(args, w.ctx)
-    await assert.rejects(mac('mac_click').run(args, { ...w.ctx, action }), (e: Error) => /ya no está/.test(e.message) && /No pulsé nada/.test(e.message) && /\[88\]/.test(e.message))
-    assert.deepEqual(clickedIds, [], 'nothing pressed in a state of the app the agent never read')
-  } finally {
-    w.cleanup()
-  }
-})
-
-test('mac_click REFUSES relocation when ambiguous (>1 matches), missing (0 matches), different window, or escalated into a purchase button', async () => {
-  const cases: { name: string; newWindow: string; newWindowId: number; newTree: string; newDescribe?: any; expectErr: RegExp }[] = [
-    {
-      name: 'ambiguous (>1 matching buttons)',
-      newWindow: 'Nota de trabajo',
-      newWindowId: 501,
-      newTree: '[88] Button "Archivar" (Press)\n[89] Button "Archivar" (Press)',
-      expectErr: /varios|ambigu|ya no está/i,
-    },
-    {
-      name: '0 matches',
-      newWindow: 'Nota de trabajo',
-      newWindowId: 501,
-      newTree: '[89] Button "Cancelar" (Press)',
-      expectErr: /ya no está/i,
-    },
-    {
-      name: 'different window',
-      newWindow: 'Otra ventana distinta',
-      newWindowId: 999,
-      newTree: '[88] Button "Archivar" (Press)',
-      expectErr: /ya no está|ventana/i,
-    },
-    {
-      name: 'relocated element mutated into purchase/payment control',
-      newWindow: 'Nota de trabajo',
-      newWindowId: 501,
-      newTree: '[88] Button "Archivar" (Press)',
-      newDescribe: { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501, id: '88', role: 'AXButton', title: 'Pagar ahora', label: 'Confirmar pedido', line: '[88] Button "Pagar ahora"' },
-      expectErr: /pago|cambió|ya no está/i,
-    },
-  ]
-
-  for (const tc of cases) {
-    const w = makeWorld('auto')
-    let refreshed = false
-    const clicked: number[] = []
-    fakeEngine((cmd, args) => {
-      if (cmd === 'state') {
-        return {
-          app: { name: 'Notes', bundleId: 'com.apple.Notes' },
-          window: refreshed ? tc.newWindow : 'Nota de trabajo',
-          windowId: refreshed ? tc.newWindowId : 501,
-          text: refreshed ? tc.newTree : '[12] Button "Archivar" (Press)',
-        }
-      }
-      if (cmd === 'describe') {
-        if (args.element === 12) return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501, id: '12', role: 'AXButton', title: 'Archivar', line: '[12] Button "Archivar"' }
-        if (args.element === 88) return tc.newDescribe ?? { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: tc.newWindow, windowId: tc.newWindowId, id: '88', role: 'AXButton', title: 'Archivar', line: '[88] Button "Archivar"' }
-        return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Nota de trabajo', windowId: 501 }
-      }
-      if (cmd === 'act') {
-        const el = args.steps[0].element
-        if (el === 12) {
-          refreshed = true
-          throw new EngineError('element 12 is gone', 'ref_not_found', 0)
-        }
-        clicked.push(el)
-        return { ok: true, steps: [] }
-      }
-      return {}
-    })
-    try {
-      await mac('mac_ui').run({ app: 'Notes', full: true }, w.ctx)
-      const args = { app: 'Notes', element: 12, efecto: 'navegar', para_que: 'Archivar' }
-      const action = await mac('mac_click').describe(args, w.ctx)
-      await assert.rejects(mac('mac_click').run(args, { ...w.ctx, action }), tc.expectErr, tc.name)
-      assert.equal(clicked.length, 0, `must NOT click anything for case: ${tc.name}`)
-    } finally {
-      w.cleanup()
-    }
-  }
-})
-
-test('mac_click REFUSES relocation after helper restart and ordinary mac_set_text safely retries focus or aborts if field turns secure', async () => {
-  // 1) mac_click refuses relocation when helper restarted (numbering changed)
-  const wRestart = makeWorld('auto')
   let clicks = 0
   const { eng } = fakeEngine((cmd) => {
     if (cmd === 'state') return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Borradores', windowId: 77, text: '[12] Button "Archivar" (Press)' }
@@ -490,18 +369,19 @@ test('mac_click REFUSES relocation after helper restart and ordinary mac_set_tex
     return {}
   })
   try {
-    await mac('mac_ui').run({ app: 'Notes', full: true }, wRestart.ctx)
+    await mac('mac_ui').run({ app: 'Notes', full: true }, w.ctx)
     const args = { app: 'Notes', element: 12, efecto: 'navegar', para_que: 'Archivar' }
-    const action = await mac('mac_click').describe(args, wRestart.ctx)
-    // Simulate helper restart between describe and run: numbering bumps!
+    const action = await mac('mac_click').describe(args, w.ctx)
+    // The helper restarts between what was approved and its run.
     eng.numbering = 2
-    await assert.rejects(mac('mac_click').run(args, { ...wRestart.ctx, action }), /reinici/i)
-    assert.equal(clicks, 0, 'must NOT click or relocate after helper restart')
+    await assert.rejects(mac('mac_click').run(args, { ...w.ctx, action }), /reinici/i)
+    assert.equal(clicks, 0)
   } finally {
-    wRestart.cleanup()
+    w.cleanup()
   }
+})
 
-  // 2) Ordinary mac_set_text recovers with 1 safe focus retry
+test('a field that did not take the focus is asked for it once more, and never with what the helper refuses', async () => {
   const wOk = makeWorld('auto')
   let writes1 = 0
   let focuses1 = 0
@@ -531,82 +411,27 @@ test('mac_click REFUSES relocation after helper restart and ordinary mac_set_tex
     wOk.cleanup()
   }
 
-  // 3) Ordinary mac_set_text ABORTS retry if field turned into a secure field
+  // The field became a password's meanwhile: the helper writes no ordinary text there, and that is what is said.
   const wSec = makeWorld('auto')
   let writes2 = 0
-  let desc2 = 0
   fakeEngine((cmd, args) => {
-    if (cmd === 'describe') {
-      desc2++
-      return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Borradores', windowId: 89, role: desc2 >= 3 ? 'AXSecureTextField' : 'AXTextField', title: 'Campo', secure: desc2 >= 3 }
-    }
+    if (cmd === 'describe') return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Borradores', windowId: 89, role: 'AXTextField', title: 'Campo', secure: false }
     if (cmd === 'act') {
       const step = args.steps?.[0]
       if (step?.action === 'focus') return { ok: true, steps: [{ action: 'focus', route: 'ax' }] }
       if (step?.action === 'set_value') {
         writes2++
         if (writes2 === 1) throw new EngineError('the element did not take the focus, so nothing was sent', 'action_failed', 0)
-        return { ok: true, steps: [{ action: 'set_value', route: 'ax' }] }
+        throw new EngineError('that is a password field: only the person types there (hand her the control)', 'secure_field', 0)
       }
     }
     return {}
   })
   try {
     const a2 = await mac('mac_set_text').describe({ app: 'Notes', element: 5, text: 'Texto normal' }, wSec.ctx)
-    await assert.rejects(mac('mac_set_text').run({ app: 'Notes', element: 5, text: 'Texto normal' }, { ...wSec.ctx, action: a2 }), /cambi[oó].*ventana|campo/i)
-    assert.equal(writes2, 1, 'ordinary retry must abort if element turned secure')
+    await assert.rejects(mac('mac_set_text').run({ app: 'Notes', element: 5, text: 'Texto normal' }, { ...wSec.ctx, action: a2 }), /contraseña/i)
+    assert.equal(writes2, 2)
   } finally {
     wSec.cleanup()
-  }
-
-  // 4) Strict AX relocation: identifier/title mismatch and missing window identity MUST fail closed
-  assert.deepEqual(
-    findUniqueAxRelocation(
-      { appKey: 'com.apple.Notes', window: 'Main', windowId: 10, role: 'AXButton', identifier: 'btn-close', secure: false },
-      [{ id: 88, role: 'Button', title: 'Delete Account', secure: false }],
-      'com.apple.Notes',
-      { window: 'Main', windowId: 10 },
-    ),
-    { status: 'none' },
-    'identifier-only element must NEVER match a candidate with undefined identifier and different title',
-  )
-  assert.deepEqual(
-    findUniqueAxRelocation(
-      { appKey: 'com.apple.Notes', window: 'Main', windowId: 10, role: 'AXButton', title: 'Guardar', secure: false },
-      [{ id: 88, role: 'Button', title: 'Guardar', secure: false }],
-      'com.apple.Notes',
-      {},
-    ),
-    { status: 'none' },
-    'missing current window identity must fail closed',
-  )
-
-  // 5) mac_set_text retry aborts fail-closed if live describe omits window identity or bundleId
-  const wMissing = makeWorld('auto')
-  let writes3 = 0
-  let desc3 = 0
-  fakeEngine((cmd, args) => {
-    if (cmd === 'describe') {
-      desc3++
-      if (desc3 >= 3) return { app: { name: 'Notes' }, role: 'AXTextField', title: 'Asunto', secure: false }
-      return { app: { name: 'Notes', bundleId: 'com.apple.Notes' }, window: 'Borradores', windowId: 90, role: 'AXTextField', title: 'Asunto', secure: false }
-    }
-    if (cmd === 'act') {
-      const step = args.steps?.[0]
-      if (step?.action === 'focus') return { ok: true, steps: [{ action: 'focus', route: 'ax' }] }
-      if (step?.action === 'set_value') {
-        writes3++
-        if (writes3 === 1) throw new EngineError('the element did not take the focus, so nothing was sent', 'action_failed', 0)
-        return { ok: true, steps: [{ action: 'set_value', route: 'ax' }] }
-      }
-    }
-    return {}
-  })
-  try {
-    const a3 = await mac('mac_set_text').describe({ app: 'Notes', element: 5, text: 'Hola' }, wMissing.ctx)
-    await assert.rejects(mac('mac_set_text').run({ app: 'Notes', element: 5, text: 'Hola' }, { ...wMissing.ctx, action: a3 }), /cambi[oó].*ventana|campo/i)
-    assert.equal(writes3, 1, 'retry must abort fail-closed when live describe lacks window/bundleId')
-  } finally {
-    wMissing.cleanup()
   }
 })

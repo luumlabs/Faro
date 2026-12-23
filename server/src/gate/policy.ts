@@ -101,7 +101,7 @@ export interface Action {
   /** The native step only types ordinary text. No Return, shortcuts or submission. */
   macDraft?: true
   /** Observed macOS accessibility targets pressed by this action (server-observed via macctl describe). */
-  macTargets?: Array<{ label: string; names?: string[]; role?: string; subrole?: string; webContent?: boolean; actions?: string[]; action: string; stepIndex?: number }>
+  macTargets?: Array<{ label: string; names?: string[]; role?: string; subrole?: string; webContent?: boolean; actions?: string[]; mark?: string; action: string; stepIndex?: number }>
 }
 
 /** Whatever pays, charges, refunds or moves money: the one thing automatic mode always asks about. */

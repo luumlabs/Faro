@@ -68,6 +68,12 @@ test('a step the background driver turned away before sending it says so, with w
   assert.match(said, /^Paso 1: Ese paso no se envió: el control en segundo plano no pudo dirigirlo a esa ventana sin riesgo \(same_pid_keyboard_ambiguity\)\. Vuelve a leer la app y hazlo sobre un elemento \[N\]; si de verdad hace falta, repítelo con foreground: true/)
 })
 
+test('a step that another window of the same app would have taken says so, and that nothing was sent', () => {
+  const said = explain(new EngineError('another window of Notas is in front at that point; nothing was sent', 'window_covered', 0)).message
+  assert.match(said, /No envié nada/)
+  assert.match(said, /otra ventana de la misma app/)
+})
+
 test('a field with a password the Cofre wrote: the fact and where she can do it, never the restart quarantine', () => {
   const said = explain(new EngineError('step 2 (key): that field holds a password Faro wrote for her', 'private_field', 1)).message
   assert.match(said, /^Paso 2: Ese campo tiene una contraseña que el Cofre escribió para tu persona: su texto no se copia, no se corta ni se busca\. Ella puede hacerlo desde la vista en vivo\./)

@@ -52,6 +52,26 @@ public enum VisibleWindow {
         return !requireButtons && abs(dx - 6) < 1 && abs(dy - 6) < 1 && abs(box.width - 66) < 1 && abs(box.height - 20) < 1
     }
 
+    /// The surface of one accessibility window among all those of its app. Two can share a frame (documents one over
+    /// the other, or in full screen on two Spaces): then the title tells them apart, whole or as what a browser adds
+    /// its own name to for accessibility. Nil when nothing does.
+    public static func own<T>(_ windows: [T], frame: CGRect, title: String?, bounds: (T) -> CGRect, name: (T) -> String?) -> T? {
+        let alike = windows.filter { sameFrame(bounds($0), frame) }
+        guard alike.count > 1 else { return alike.first }
+        guard let title = TextUtil.nonEmpty(title) else { return nil }
+        let named = alike.filter { name($0) == title }
+        if !named.isEmpty { return named.count == 1 ? named[0] : nil }
+        let begun = alike.filter { TextUtil.nonEmpty(name($0)).map(title.hasPrefix) == true }
+        return begun.count == 1 ? begun[0] : nil
+    }
+
+    /// The windows that came up in an app between two looks at it: each one's number, and whether it is on screen. On
+    /// another Space nothing of it is, and they are the ones it did not have.
+    public static func opened(before: [UInt32: Bool], now: [UInt32: Bool]) -> Set<UInt32> {
+        let here = now.values.contains(true)
+        return Set(now.filter { here ? $0.value && before[$0.key] != true : before[$0.key] == nil }.keys)
+    }
+
     public static func match<T>(_ windows: [T], frame: CGRect, bounds: (T) -> CGRect,
                                 title: ((T) -> String?)? = nil, buttons: () -> [CGRect] = { [] }) -> T? {
         guard frame.width > 1, frame.height > 1, let front = windows.first else { return nil }

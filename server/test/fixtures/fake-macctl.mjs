@@ -2,6 +2,7 @@
 // fake app, no access to the real Mac. Each reply echoes what it received so tests can check what Faro sent.
 import { createInterface } from 'node:readline'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { describing } from '../support/describing.ts'
 
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const PASSWORD = { role: 'AXTextField', subrole: 'AXSecureTextField', title: 'Password', secure: true }
@@ -47,6 +48,8 @@ const ELEMENTS = {
   // A protected code field as some apps say it: by its role, with no subrole.
   30: { role: 'AXSecureTextField', title: 'Código de verificación', secure: true },
 }
+// The window of any other app, with what its field holds.
+const plainText = (value) => ['[900] Window "Sin título"', `  [5] TextField "Nombre"${value ? ` value="${value}"` : ''}`, '  [1] Button "Guardar" (Press)', '  [3] Button "Enviar" (Press)'].join('\n')
 // The Mensajes window as accessibility reads it: no history file, no Full Disk Access.
 const MESSAGES_TEXT = [
   '[1] Window "Mensajes"',
@@ -165,7 +168,7 @@ const picture = (id, args) => {
   if (args.app === 'hang') return
   setTimeout(() => setTimeout(() => send({ id, ok: true, result: { frameId: 'fake-frame', mime: 'image/jpeg', data: '', width: 1, height: 1, app: args.app, received: { cmd: 'live_capture', args } } }), 30), 30)
 }
-// FAKE_PROTECTED=1: the protected access (the locked-use service) is installed, so reads take the Mac's turn too.
+// FAKE_PROTECTED=1: the protected access (the locked-use service) is installed.
 send({ event: 'ready', version: 'fake', pid: process.pid, accessibility: !NO_AX, screenRecording: true, responsible: RESPONSIBLE, ...(process.env.FAKE_PROTECTED === '1' ? { protectedAccess: { installed: true, endpoint: { path: `/tmp/faro-pa-${process.getuid()}-fake00/socket`, challenge: '00000000-0000-0000-0000-000000000000', pid: process.pid } } } : {}), ...(LANE ? { liveLane: true } : {}) })
 // The helper runs one request at a time (Serve.swift): one that comes while a slow reading crawls waits for it.
 let busyUntil = 0
@@ -266,8 +269,8 @@ function handle(line) {
       const names = ['TextEdit', ...(process.env.FAKE_VISIBLE ? process.env.FAKE_VISIBLE.split(',') : [])]
       return ok({ source: 'cg', windows: names.map((n, i) => ({ windowId: 100 + i, app: appOf(n).name, bundleId: appOf(n).bundleId, pid: appOf(n).pid, title: 'Ventana', frame: { x: 0, y: 0, w: 800, h: 600 } })) })
     }
-    case 'describe': {
-      if (NO_FRONT && !args.app) return ok({})
+    case 'describe': return ok(describing((args) => {
+      if (NO_FRONT && !args.app) return {}
       const { movesTo, interrupts, web, ...el } = ELEMENTS[args.element] ?? (args.x !== undefined ? ELEMENTS[1] : {})
       const app = appOf(args.app)
       // Engine.describe: `browser` only for a browser whose signature it checked, `webContent` and `pages` for any app
@@ -275,12 +278,12 @@ function handle(line) {
       const known = ['com.google.Chrome', 'org.mozilla.firefox'].includes(app.bundleId)
       const page = known && web ? { webContent: true, pages: el.pages ?? (el.pageOrigin ? [el.pageOrigin] : ['about:blank']) } : {}
       if (app.bundleId !== 'com.google.Chrome') delete el.framedIn
-      return ok({ app, focusedSecure: false, ...(app.bundleId === 'com.google.Chrome' ? { browser: true } : {}), ...(el.role ? { ...el, ...page, line: `[${args.element ?? 1}] ${el.role.slice(2)} "${el.title}"${el.value ? ` value="${el.value}"` : ''}` } : {}) })
-    }
+      return { app, focusedSecure: false, ...(app.bundleId === 'com.google.Chrome' ? { browser: true } : {}), ...(el.role ? { ...el, ...page, line: `[${args.element ?? 1}] ${el.role.slice(2)} "${el.title}"${el.value ? ` value="${el.value}"` : ''}` } : {}) }
+    })(args))
     case 'state': {
       // An app still launching: the first read finds it busy, the next one answers.
       if (/lenta/i.test(args.app ?? '') && slowReads++ === 0) return fail('app_not_responding', 'Lenta did not answer accessibility requests within 1.5s')
-      const result = { app: appOf(args.app), window: 'Sin título', text: '[1] Window "Sin título"\n  [5] TextField "Nombre"', nodeCount: 2, ...(launches(args.app) ? launchedAs(args.app) : {}) }
+      const result = { app: appOf(args.app), window: 'Sin título', text: plainText(), nodeCount: 4, ...(launches(args.app) ? launchedAs(args.app) : {}) }
       if (PAGES[args.app]) Object.assign(result, { pages: PAGES[args.app], window: 'Proton Pass', text: VAULT_TEXT, focused: '[1208] TextField "Password" value="FAKE@pw.me-1!"' })
       // «Lector» shows the same words and is no channel of hers.
       if (result.app.bundleId === 'com.apple.MobileSMS' || /^lector$/i.test(args.app ?? '')) Object.assign(result, { window: 'Mensajes', text: MESSAGES_TEXT })
@@ -301,7 +304,7 @@ function handle(line) {
       if (args.screenshot) {
         writeFileSync(args.out, PNG)
         // Engine.state → Snap.window: the window captured, by its number, at its origin.
-        result.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 }, windowId: 77 }
+        result.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 }, frame: { x: 100, y: 200, w: 420, h: 300 }, windowId: 77 }
       }
       // FAKE_SLOW_BANNER_MS: reading the words of Centro de notificaciones takes that long, or the reading's budget
       // (Engine.state: 6 s unless asked) and a moment more: its crawl stops there. Meanwhile the helper answers nothing else.
@@ -344,7 +347,7 @@ function handle(line) {
         return fail('cancelled', 'the person stopped the agent (Esc)', { step: 0, done: [] })
       }
       const said = shown && shown.app === args.app ? ` value="${shown.text}"` : PAGES[args.app] ? ' "Password" value="FAKE@pw.me-1!"' : ''
-      const state = { app: appOf(args.app), diff: `~ [5] TextField "Nombre" value="${shown && shown.app === args.app ? shown.text : 'Hola'}"`, nodeCount: 2, ...(PAGES[args.app] ? { pages: PAGES[args.app] } : {}) }
+      const state = { app: appOf(args.app), text: plainText(shown && shown.app === args.app ? shown.text : 'Hola'), nodeCount: 4, ...(PAGES[args.app] ? { pages: PAGES[args.app] } : {}) }
       if (args.screenshot && args.state !== false) {
         writeFileSync(args.out, PNG)
         state.screenshot = { path: args.out, width: 840, height: 600, scale: 2, origin: { x: 100, y: 200 } }

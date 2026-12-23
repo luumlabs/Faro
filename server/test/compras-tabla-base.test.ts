@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describing } from './support/describing.ts'
 
 /*
  * The purchase guard holds every pay control that c36aba16 held (fixtures/compras-c36aba16.json, written by
@@ -259,8 +260,8 @@ const conversation = app.conversations.create(agent.id)
 // The control the helper describes: whatever the step names, it is this one, in an invented shop app.
 let control: Record<string, unknown> = {}
 class FakeMac extends (MacEngine as any) {
-  async call(cmd: string): Promise<any> {
-    if (cmd === 'describe') return { app: { name: 'Tienda', bundleId: 'com.example.tienda' }, focusedSecure: false, ...control }
+  async call(cmd: string, args: any): Promise<any> {
+    if (cmd === 'describe') return describing(() => ({ app: { name: 'Tienda', bundleId: 'com.example.tienda' }, focusedSecure: false, ...control }))(args)
     return { ok: true }
   }
   stop() {}

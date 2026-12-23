@@ -68,6 +68,7 @@ import { moneyRoutes } from './money.ts'
 import { computerRoutes } from './computer.ts'
 import { handoffRoutes } from './handoffs.ts'
 import { listActiveHandoffs } from '../services/handoff.ts'
+import { nativeLive } from '../services/native-live.ts'
 import { nativeControlView, nativeViewState } from '../services/native-view-state.ts'
 import { passExtensionRoutes } from './pass-extension.ts'
 import { browserRoutes } from './browser.ts'
@@ -967,8 +968,9 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
   on('POST', '/api/conversations/:id/stop', ({ params }) => {
     const stopped = app.runtime.stop(params.id!)
-    // A browser window the agent handed over goes back with the run (one she took herself stays hers).
+    // A browser window the agent handed over goes back with the run (one she took herself stays hers); so does the Mac.
     app.bridge.stopHandoff(params.id!)
+    nativeLive(app).stopped(params.id!)
     return { stopped }
   })
   on('GET', '/api/media/:id', () => undefined) // handled as a raw response below
