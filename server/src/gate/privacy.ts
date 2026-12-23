@@ -361,9 +361,6 @@ export const ERASED_SETTING_PREFIXES = [
   'resume.receipt:', 'browser.verificationAttempt:', 'payment.trust.plan:',
   // Which message of a chat a turn that saw a key keeps screenshots out from (agents/conversations.ts keepNoCaptures).
   'keys.captureSince:',
-  // Finanzas, retired on 1 Dec 2026: her banks, her movements, the review of them and Faro's own Actual Budget. The
-  // farewell deletes every one of them at the first start (services/finance-farewell.ts); «Borrar todo» would too.
-  'banking.', 'finance.', 'actual.',
 ]
 
 /**
@@ -420,7 +417,6 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'titles.delayMs': 'her setting',
   'tools.timeoutMs': 'her setting', 'turn.burstMs': 'her setting', 'turn.maxRounds': 'her setting', 'turn.maxSteps': 'her setting', 'turn.segment': 'her setting',
   'ui.': 'how she sees Faro',
-  'upgrade.': 'migration marks',
   'vault.revision': 'a counter for the Cofre',
   'vault.purge': 'ids of Cofre entries she deleted whose secret is still to be deleted (no name, no secret): erasing it would leave the secret behind',
   'vigia.enabled': 'her setting', 'vigia.everyHours': 'her setting',

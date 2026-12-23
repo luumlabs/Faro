@@ -74,12 +74,6 @@ export const SIDE_TABLES = `
   CREATE TRIGGER IF NOT EXISTS vault_removal_item_cleanup BEFORE DELETE ON vault_items BEGIN
     DELETE FROM vault_edit_proposals WHERE json_extract(payload, '$.decision') IS NULL AND EXISTS (SELECT 1 FROM json_each(payload, '$.removals') WHERE json_extract(value, '$.id') = OLD.id);
   END;
-  -- Finanzas left Faro (1 Dec 2026): the tables of its review of her movements leave the installs that had them. What
-  -- they pointed at is handled by services/finance-farewell.ts, which reads none of them: the settings go; the review's
-  -- chat and its questions stay hers, with only what was provably Finanzas' turned into notes.
-  DROP TABLE IF EXISTS banking_review_research;
-  DROP TABLE IF EXISTS banking_reviews;
-  DROP TABLE IF EXISTS banking_review_answer_receipts;
   DROP TABLE IF EXISTS ask_followups;
   -- start_ms, end_ms: the span of instants the record's events fall in (calendarRecordSpan), so a read of a range takes
   -- the records that meet it (services/internal-calendar.ts). The default is the open span: read for every range.
@@ -1427,7 +1421,7 @@ export const MIGRATIONS: string[] = [
    UPDATE agents SET tools = (SELECT json_group_array(value) FROM json_each(agents.tools) WHERE value != 'agents')
      WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(agents.tools) THEN agents.tools ELSE '[]' END) WHERE value = 'agents');
    DELETE FROM rules WHERE category = 'agents';
-   DELETE FROM settings WHERE (key GLOB 'upgrade.*' AND key != 'upgrade.financeFarewell') OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade') OR key GLOB 'conversations.mainMade.*';
+   DELETE FROM settings WHERE key GLOB 'upgrade.*' OR key IN ('memory.organization.v1', 'memory.observationsCanonicalized', 'skills.upgrade') OR key GLOB 'conversations.mainMade.*';
    CREATE TABLE IF NOT EXISTS standing_instructions (
      id TEXT PRIMARY KEY,
      kind TEXT NOT NULL,

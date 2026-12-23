@@ -7,16 +7,14 @@ import { DatabaseSync } from 'node:sqlite'
 
 /*
  * What is removed on purpose does not live on in the copies of faro.db: a conversation, a Cofre item, a connector, a
- * routine, a rule, a phone, a standing instruction leave each copy, which stays the copy of its day; what Finanzas kept
- * when it left Faro takes the copies with it. Every database lives in a temp folder; nothing here touches the person's
- * data.
+ * routine, a rule, a phone, a standing instruction leave each copy, which stays the copy of its day. Every database
+ * lives in a temp folder; nothing here touches the person's data.
  */
 
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { checkFile, listBackups } = await import('../src/services/backups.ts')
-const { financeFarewell } = await import('../src/services/finance-farewell.ts')
 const { endIncognito } = await import('../src/gate/privacy.ts')
 const { expireProposals } = await import('../src/services/proactivity.ts')
 const { Auth } = await import('../src/api/auth.ts')
@@ -49,7 +47,6 @@ function fixture(t: { after(fn: () => unknown): void }) {
       db.close()
     }
   }
-  const newest = <T>(sql: string, ...params: any[]): T[] => read<T>(listBackups(dir)[0]!.file, sql, ...params)
   /** How many of the copies have a row for this. */
   const holding = (sql: string, ...params: any[]) => listBackups(dir).filter((b) => read(b.file, sql, ...params).length).length
   /** The copies are as `work` found them: the same ones, with their dates, and whole. */
@@ -61,29 +58,8 @@ function fixture(t: { after(fn: () => unknown): void }) {
     assert.deepEqual(listBackups(dir).map((b) => [b.name, b.at.getTime()]), before, 'every copy stays, the copy of its day')
     for (const b of listBackups(dir)) assert.ok(checkFile(b.file))
   }
-  /** The removal was made: the copies are owed a refresh, and after it none holds what was removed. */
-  const refreshed = async () => {
-    assert.equal(app.backups.owes(), true, 'the removal owes the copies a refresh')
-    await app.backups.refresh()
-    assert.equal(app.backups.owes(), false)
-    assert.equal(listBackups(dir).length, 1, 'the old copies were replaced by one fresh copy')
-  }
-  return { app, dir, main, other, copy, newest, holding, kept, refreshed }
+  return { app, dir, main, other, copy, holding, kept }
 }
-
-test('the farewell to Finanzas replaces the copies that held her sealed bank snapshot', async (t) => {
-  const f = fixture(t)
-  // What an install with Finanzas kept (invented): the sealed snapshot and a connection.
-  f.app.db.setSetting('banking.sealed', 'c29icmUtc2VsbGFkby1pbnZlbnRhZG8=')
-  f.app.db.setSetting('banking.config', { connections: [{ provider: 'simplefin', connectedAt: '2026-11-01T10:00:00.000Z', syncedAt: null, attemptedAt: null, error: null, warnings: [] }], syncHours: 12 })
-  await f.copy()
-  assert.equal(f.newest("SELECT 1 FROM settings WHERE key = 'banking.sealed'").length, 1, 'control: the copy holds it')
-  // Its quick part, at start: the settings go, and the copies are owed a refresh.
-  const result = await financeFarewell(f.app, { exec: async () => ({ code: 0, stdout: '', stderr: '' }), kill: () => { throw new Error('no such process') } })
-  assert.deepEqual(result.owed.slice(0, 1), ['sandbox'], 'secrets and settings done')
-  await f.refreshed()
-  assert.deepEqual(f.newest("SELECT key FROM settings WHERE substr(key, 1, 8) = 'banking.'"), [], 'the fresh copy holds nothing of it')
-})
 
 test('a deleted conversation leaves the copies of every day, with what the others were told of it', async (t) => {
   const f = fixture(t)

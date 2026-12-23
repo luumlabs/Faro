@@ -31,7 +31,6 @@ import { BrowserBridge } from './services/bridge.ts'
 import { ChallengeSessions } from './services/challenge-session.ts'
 import { sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
 import { BrowserProfiles } from './services/profiles.ts'
-import { financeFarewell, financeFarewellLater } from './services/finance-farewell.ts'
 import { McpHub } from './services/mcp.ts'
 import { passExpiryNotice, protonSetup } from './services/proton-setup.ts'
 import { Runtimes } from './services/runtimes.ts'
@@ -168,8 +167,6 @@ export class App {
   /** Rotating copies of faro.db (services/backups.ts). */
   readonly backups: Backups
   private storageNoticeAt = 0
-  /** The farewell to Finanzas' longer part, while it runs (services/finance-farewell.ts): stop() waits for it a moment. */
-  private farewell?: Promise<unknown>
   private timers: NodeJS.Timeout[] = []
   private unwatchNotices?: () => void
   private unwatchPresence?: () => void
@@ -636,10 +633,6 @@ export class App {
     try {
       if (process.env.FARO_IMPORT_ENV_KEYS === '1') await this.importKeysFromEnv()
       this.seed()
-      // Finanzas left Faro (1 Dec 2026): what it kept of her money goes, once. Here only what is quick (its secrets and
-      // settings, a few seconds at most); the rest once Faro is up (below). What cannot be done now, like a container
-      // whose engine is closed, is retried at the next start.
-      await financeFarewell(this)
       // Answers the person waited for and connections to sign in to become notices on every device.
       this.unwatchNotices ??= watchNotices(this)
       // Her messages and approvals count as presence; checks cut by a restart go back to pending.
@@ -720,13 +713,6 @@ export class App {
       // after migrations, then at most one a day.
       this.backups.resumeOwed()
       this.scheduleCopies()
-      // The farewell to Finanzas' longer part (Actual's server, container and folders, the review's chat, the finance
-      // tools' answers): once Faro is up, with the other timers (stop() clears it).
-      this.timers.push(
-        setTimeout(() => {
-          if (this.db.raw.isOpen) this.farewell = financeFarewellLater(this).finally(() => (this.farewell = undefined))
-        }, 3_000),
-      )
       this.tick()
     } catch (error) {
       // A failed boot never leaves its background work running against half-recovered state.
@@ -841,8 +827,6 @@ export class App {
     // What a terminal command runs in the foreground does not outlive Faro; what it left in the background does.
     await killShellGroups()
     await this.mcp.closeAll()
-    // The farewell to Finanzas, if it is under way, a moment: what it has not done by then is done at the next start.
-    if (this.farewell) await Promise.race([this.farewell, sleep(3_000)])
     // The cut turns have ended (and settled what a forget owed them).
     this.unwatchForgets?.()
     await backupsStopped

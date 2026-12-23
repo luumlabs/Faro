@@ -1,4 +1,3 @@
-import financeFarewell from './financeFarewell.ts'
 import calendar from './calendar.ts'
 import computerLive from './computerLive.ts'
 // Spanish, the source. One namespace per screen or module (scripts/i18n-extract.mjs writes them).
@@ -64,7 +63,6 @@ import selfTools from './selfTools.ts'
 import settings from './settings.ts'
 
 export default {
-  financeFarewell,
   calendar,
   computerLive,
   agentTools,

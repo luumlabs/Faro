@@ -1,4 +1,3 @@
-import financeFarewell from './financeFarewell.ts'
 import calendar from './calendar.ts'
 import computerLive from './computerLive.ts'
 // English: the same keys as Spanish, checked by TypeScript (Mirror) and by test/i18n.test.ts.
@@ -66,7 +65,6 @@ import selfTools from './selfTools.ts'
 import settings from './settings.ts'
 
 export default {
-  financeFarewell,
   calendar,
   computerLive,
   agentTools,
