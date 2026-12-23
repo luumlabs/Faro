@@ -611,6 +611,7 @@ export class BrowserBridge {
 
   attach(socket: WebSocket) {
     this.socket?.close()
+    this.unanswered()
     this.socket = socket
     log.info('browser bridge connected')
     bus.publish({ type: 'browser.status', connected: true })
@@ -686,11 +687,7 @@ export class BrowserBridge {
     socket.on('close', () => {
       if (this.socket !== socket) return
       this.socket = undefined
-      for (const [, p] of this.pending) {
-        clearTimeout(p.timer)
-        p.reject(new Error('El navegador interno se desconectó'))
-      }
-      this.pending.clear()
+      this.unanswered()
       // Nobody can give these back now; kept aside in case the desktop says they are still held once it is back.
       for (const [key, s] of this.held) {
         this.orphaned.set(key, { ...s, waiting: false })
@@ -704,6 +701,15 @@ export class BrowserBridge {
     // Only now can the desktop's answers reach a waiting call.
     for (const [sessionKey, drive] of this.watched) this.tellWatch(sessionKey, true, drive)
     for (const hook of this.connectHooks) hook()
+  }
+
+  /** What was asked of a connection that went away will not be answered on another. */
+  private unanswered() {
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer)
+      p.reject(new Error('El navegador interno se desconectó'))
+    }
+    this.pending.clear()
   }
 
   call<T = any>(op: string, params: Record<string, unknown>, options: number | CallOptions = {}): Promise<T> {
