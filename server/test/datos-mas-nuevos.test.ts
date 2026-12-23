@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { fork, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,6 +56,32 @@ test('the server process of an older build exits with the newer-data code and le
   assert.match(r.stdout + r.stderr, /los guardó una versión más nueva/)
   assert.equal(sha(join(dir, 'faro.db')), before)
   assert.deepEqual(backupsOf(dir), [])
+})
+
+test('the server tells the app that started it whether this start brought the data to its own format', async () => {
+  const dir = tmp()
+  const last = MIGRATIONS.pop()!
+  try {
+    new Db(dir).close()
+  } finally {
+    MIGRATIONS.push(last)
+  }
+  const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, FARO_DATA_DIR: dir, FARO_SECRETS: 'file', FARO_PORT: '0' }
+  const start = async () => {
+    const child = fork(new URL('../src/main.ts', import.meta.url).pathname, { env, silent: true, execArgv: [] })
+    try {
+      return await new Promise((resolve, reject) => {
+        child.on('message', (m: any) => m?.type === 'starting' && m.phase === 'services' && resolve(m.migrated))
+        child.on('exit', (code) => reject(new Error(`it exited with ${code}`)))
+      })
+    } finally {
+      child.removeAllListeners('exit')
+      child.kill('SIGKILL')
+      await new Promise((resolve) => child.once('exit', resolve))
+    }
+  }
+  assert.equal(await start(), true, 'the version before can no longer open it')
+  assert.equal(await start(), false)
 })
 
 test('a database at the schema this build knows opens as always', () => {

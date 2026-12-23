@@ -115,6 +115,15 @@ test('C050: a busy database phase survives 45 seconds; a silent startup still ex
   await turn(); await silent.advance(45_000); await rejected
 })
 
+test('each part of a start is told as the server says it, with whether it brought the data to a new format', async (t) => {
+  const f = fixture(t), told: unknown[] = []
+  f.server.onStarting((phase: string, migrated: boolean) => told.push([phase, migrated]))
+  const pending = f.server.start(); await turn()
+  for (const message of [{ phase: 'database', migrated: false }, { phase: 'services', migrated: true }]) f.children[0]!.emit('message', { type: 'starting', ...message })
+  f.children[0]!.emit('message', { type: 'ready' }); await pending
+  assert.deepEqual(told, [['database', false], ['services', true]])
+})
+
 test('C140: a port conflict is explained without retrying a server that cannot bind', async (t) => {
   const f = fixture(t); const rejected = assert.rejects(f.server.start(), /puertoOcupado.*47820/); await turn()
   f.children[0]!.emit('message', { type: 'startup:error', code: 'EADDRINUSE' }); f.children[0]!.end()

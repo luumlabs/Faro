@@ -22,6 +22,7 @@ import {
   rollbackHelperScript,
   recoverableApp,
   recoveryHelperScript,
+  run,
   siblings,
   signerOf,
   stageUpdate,
@@ -52,7 +53,9 @@ import { t } from './i18n/index.ts'
  *     it, swaps the app (the old one stays beside it as a backup), opens the new one and waits for it to confirm
  *     (confirmStarted, once its window shows what the base holds). If it quits, asks to go back, or never confirms (hung, or stuck in
  *     «Faro no pudo arrancar»), it is closed, the backup goes back and the old one reopens.
- *   - Once confirmed, the previous version stays beside it for KEEP_PREVIOUS_MS: Ajustes can go back to it.
+ *   - Once confirmed, the previous version stays beside it for KEEP_PREVIOUS_MS: Ajustes can go back to it. Not when
+ *     the update brought the data to a new format (dataMoved): that version could not open it, so its copy goes and
+ *     Ajustes says why.
  *   - Where releases come from: a new home a signed manifest announced (movedTo, remembered in source.json), then
  *     the repos this build carries (faro.updates.repos), in order (docs/profundidad/05 · U1, U2).
  *   - What it keeps (install.json, failed.json, source.json, and what the helper and the new version tell each other)
@@ -87,8 +90,11 @@ export interface UpdateState {
   updatedFrom?: string
   /** A newer version that did not stay on this Mac, and why (`rollback`: the person left it). It is not announced again on its own. */
   failedBefore?: { version: string; reason: string }
-  /** The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. */
-  previous?: { version: string; build: number; until: string }
+  /**
+   * The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. `dataMoved`:
+   * the data has this version's format since, so there is no way back, and that is what is said meanwhile.
+   */
+  previous?: { version: string; build: number; until: string; dataMoved?: boolean }
 }
 
 type Journal = InstallJournal
@@ -480,18 +486,7 @@ function settle() {
     return
   }
   if (j.to.version === here.version && j.to.build === here.build) {
-    const backup = backupOf(j)
-    if (j.confirmedAt) {
-      // An update that started well: its previous version stays a while for «Volver a la versión anterior».
-      const until = Date.parse(j.confirmedAt) + KEEP_PREVIOUS_MS
-      if (backup && Date.now() < until) state = { ...state, previous: { version: j.from.version, build: j.from.build, until: new Date(until).toISOString() } }
-      else {
-        if (backup) rmSync(backup, { recursive: true, force: true })
-        rmSync(journalFile(), { force: true })
-        log(`previous version ${j.from.version} removed`)
-      }
-      return
-    }
+    if (j.confirmedAt) return keepPrevious(j)
     confirmPending = j
     state = { ...state, updatedFrom: j.from.version }
     log(`started as ${here.version} (${here.build}), updated from ${j.from.version}`)
@@ -504,22 +499,60 @@ function settle() {
   if (failed?.version === j.to.version) log(`the ${j.to.version} did not stay (${failed.reason}); back on ${here.version}`)
 }
 
+/**
+ * The version this one replaced, once this one is known to work: what Ajustes says of it while its time lasts, and
+ * its copy beside the app (~600 MB), which goes when that ends or when it could no longer open the data.
+ */
+function keepPrevious(j: Journal) {
+  const until = Date.parse(j.confirmedAt!) + KEEP_PREVIOUS_MS
+  const backup = backupOf(j)
+  const over = Date.now() >= until || !(backup || j.dataMoved)
+  set({ previous: over ? undefined : { version: j.from.version, build: j.from.build, until: new Date(until).toISOString(), ...(j.dataMoved ? { dataMoved: true } : {}) } })
+  // The journal is what remembers that copy: it goes after it, unless another update has written its own meanwhile.
+  const forget = () => { if (over && readJournal()?.at === j.at) rmSync(journalFile(), { force: true }) }
+  if (!backup || !(over || j.dataMoved)) return forget()
+  // Another process removes it: thousands of files, and Electron's own fs would do it on the thread of the windows.
+  void run('/bin/rm', ['-rf', backup]).then(() => (log(`previous version ${j.from.version} removed`), forget())).catch((e) => log(`previous version not removed: ${(e as Error).message}`))
+}
+
+/** Tells the helper of the update in `j` that its new version stays; one the version before started looks in that version's folder. */
+function tellHelper(j: Journal) {
+  const helper = helperOf(j)
+  mkdirSync(helper.dir, { recursive: true })
+  writeFileReplacing(helper.marker(j.to), new Date().toISOString())
+  return helper
+}
+
 /** main.ts, each time the window shows what the base holds: this version works. The previous one is kept a while. */
 export function confirmStarted() {
   const j = confirmPending
   if (!j) return
   confirmPending = null
   try {
-    // Where its helper looks: one the version before started waits in that version's folder.
-    const helper = helperOf(j)
-    mkdirSync(helper.dir, { recursive: true })
-    writeFileReplacing(helper.marker(j.to), new Date().toISOString())
+    const helper = tellHelper(j)
     // That version's journal has done its part: taken once (update-state.ts), never again.
     if (j.legacy) rmSync(helper.journal, { force: true })
     const confirmed: Journal = { ...j, confirmedAt: new Date().toISOString() }
     writeJson(journalFile(), confirmed)
-    if (backupOf(confirmed)) set({ previous: { version: j.from.version, build: j.from.build, until: new Date(Date.now() + KEEP_PREVIOUS_MS).toISOString() } })
+    keepPrevious(confirmed)
   } catch {}
+}
+
+/**
+ * main.ts, when the server has just brought the data to this version's format. The version before cannot open it:
+ * from here on nothing goes back to it, neither its helper if this one fails later nor «Volver a la versión anterior».
+ */
+export function dataMoved() {
+  const j = readJournal()
+  const here = current()
+  if (!j || j.dataMoved || j.to.version !== here.version || j.to.build !== here.build) return
+  try {
+    writeJson(journalFile(), { ...j, dataMoved: true })
+    tellHelper(j)
+    log(`the data is in the format of ${here.version}: no way back to ${j.from.version}`)
+  } catch (e) {
+    log(`the data moved, but it could not be noted: ${(e as Error).message}`)
+  }
 }
 
 /**
@@ -547,7 +580,8 @@ export async function recoverFailedUpdate(expected: Release): Promise<boolean> {
     const here = current(), recovered = await recoverableApp({ ...here, app: target, bundleId: BUNDLE_ID })
     if (!recovered || recovered.version !== expected.version || recovered.build !== expected.build) return false
     const side = siblings(target)
-    const journal: Journal = { from: here, to: { version: recovered.version, build: recovered.build }, target, backup: side.backup, stageDir: side.stageDir, at: new Date().toISOString() }
+    // It is recovered because this version could not open the data, so there is no way back from it.
+    const journal: Journal = { from: here, to: { version: recovered.version, build: recovered.build }, target, backup: side.backup, stageDir: side.stageDir, at: new Date().toISOString(), dataMoved: true }
     writeJson(journalFile(), journal)
     spawnHelper(recoveryHelperScript({ target, candidate: recovered.app, backup: side.backup, pid: process.pid, executable: basename(process.execPath) }), { log: updatesLog() }).unref()
     set({ status: 'restarting' })
@@ -567,7 +601,7 @@ export function rollBack(): boolean {
   const j = readJournal()
   const target = appBundleOf(process.execPath)
   const backup = backupOf(j)
-  if (!j || !target || !backup || !app.isPackaged) return false
+  if (!j || j.dataMoved || !target || !backup || !app.isPackaged) return false
   const here = current()
   try {
     const helper = helperOf(j)

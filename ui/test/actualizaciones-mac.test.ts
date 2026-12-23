@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { macEntryWords, updateWords, type UpdateState } from '../src/ajustes/logic.ts'
+import { macEntryWords, updateWords, wayBack, type UpdateState } from '../src/ajustes/logic.ts'
 import { readTap, readTarget } from '../src/api/notices/rules.ts'
 import { updateNotice, watchMacUpdates, type MacUpdatesBridge, type UpdateNotice } from '../src/api/updates.ts'
 
@@ -86,6 +86,18 @@ test('una actualización desde GitHub en macOS tiene aviso propio y lleva a Ajus
     body: 'Ahora tienes la versión 0.2.0.',
     tap: { target: { kind: 'settings', level: 'mac' } },
   })
+})
+
+test('se puede volver a la versión anterior mientras sepa leer los datos; si no, se dice por qué en vez de ofrecerlo', () => {
+  const previous = { version: '0.1.0', build: 1, until: '2026-12-20T10:00:00.000Z' }
+  const settled: UpdateState = { status: 'current', current: { version: '0.2.0', build: 2 }, previous }
+  assert.equal(wayBack(settled), '0.1.0')
+  assert.equal(updateWords(settled).detail, undefined)
+  assert.equal(wayBack({ ...settled, status: 'downloading' }), undefined, 'con otra versión en camino')
+
+  const moved: UpdateState = { ...settled, previous: { ...previous, dataMoved: true } }
+  assert.equal(wayBack(moved), undefined)
+  assert.equal(updateWords(moved).detail, 'Ya no se puede volver a la 0.1.0: tus datos se pusieron al día con esta.')
 })
 
 test('watchMacUpdates anuncia cada versión nueva una sola vez, calla si Esta Mac ya está abierta y reintenta si estaba oculta sin permiso', async () => {

@@ -264,6 +264,7 @@ export default {
   versionAnterior: 'Versión anterior guardada: {version}.',
   volverAnterior: 'Volver',
   siVolver: 'Sí, volver',
+  sinVueltaAtras: 'Ya no se puede volver a la {version}: tus datos se pusieron al día con esta.',
 
   // 8. Tus datos
   tusDatos: 'Tus datos',

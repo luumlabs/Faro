@@ -126,6 +126,7 @@ describe('versions', () => {
     assert.equal(rollbackFor(journal, now, false), null)
     assert.equal(rollbackFor(journal, { version: '0.2.0', build: 2 }, true), null)
     assert.equal(rollbackFor(null, now, true), null)
+    assert.equal(rollbackFor({ ...journal, dataMoved: true }, now, true), null, 'the version before could not open the data')
   })
 
   test('feedMismatch: what was published must be what the repos a copy carries lead to', () => {
@@ -1119,6 +1120,7 @@ test('install.json is believed only when the folders it names are the running ap
   const good = { from: { version: '0.1.0', build: 1 }, to: { version: '0.2.0', build: 2 }, target, backup: own.backup, stageDir: own.stageDir, at: '2026-11-13T10:00:00.000Z' }
   assert.deepEqual(trustedJournal(good, target), good)
   assert.deepEqual(trustedJournal({ ...good, confirmedAt: '2026-11-13T10:05:00.000Z' }, target)?.confirmedAt, '2026-11-13T10:05:00.000Z')
+  assert.equal(trustedJournal({ ...good, dataMoved: true }, target)?.dataMoved, true)
   const data = '/Users/p/Library/Application Support/Faro'
   for (const forged of [
     { ...good, stageDir: `${data}/backups/..` },

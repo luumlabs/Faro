@@ -14,7 +14,7 @@ import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type Review
 import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
-import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateInterrupts, updateWords, wayBack, type Rule, type VaultItem } from '../ajustes/logic.ts'
 import { useAct } from '../ajustes/doing.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
 import { Entry, Fail, Faint, Line, Remove, Says, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
@@ -239,8 +239,8 @@ function MacState() {
 
   const u = updateWords(update)
   const notes = update?.status === 'available' && update.available?.notes ? clip(update.available.notes, 180) : ''
-  const detail = [updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
-  const canRollback = !!update?.previous && !!updates?.rollback && update.status !== 'downloading' && update.status !== 'verifying' && update.status !== 'restarting'
+  const detail = [u.detail, updateInterrupts(update, JSON.parse(goals)), notes].filter(Boolean).join(' ')
+  const back = updates?.rollback ? wayBack(update) : undefined
   return (
     <>
       {login !== null && bridge?.setLoginItem ? (
@@ -257,8 +257,8 @@ function MacState() {
           ) : null}
         </Line>
       ) : null}
-      {canRollback ? (
-        <Line label={t('ajustes.versionAnterior', { version: update!.previous!.version })}>
+      {back ? (
+        <Line label={t('ajustes.versionAnterior', { version: back })}>
           <Remove label={t('ajustes.volverAnterior')} yes={t('ajustes.siVolver')} onRemove={() => updates!.rollback!()} />
         </Line>
       ) : null}

@@ -1475,6 +1475,7 @@ if (primary) {
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })
+    server.onStarting((_phase, migrated) => { if (migrated) updater?.dataMoved() })
     const ready = server.start().then(() => mark('servidor'))
     await icon
     try {

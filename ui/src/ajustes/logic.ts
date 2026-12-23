@@ -730,7 +730,8 @@ export interface UpdateState {
   updatedFrom?: string
   /** Una versión nueva que no se quedó en esta Mac, y por qué (`rollback`: quien usa Faro volvió a la de antes). */
   failedBefore?: { version: string; reason: string }
-  previous?: { version: string; build: number; until: string }
+  /** La versión que esta reemplazó, a la que se puede volver; `dataMoved`: ya no, porque no sabría leer los datos. */
+  previous?: { version: string; build: number; until: string; dataMoved?: boolean }
 }
 
 /** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, la versión nueva que espera, o el resumen habitual. */
@@ -748,8 +749,14 @@ function didNotStay({ version, reason }: NonNullable<UpdateState['failedBefore']
   return { line: t(reason === 'start' || reason === 'hung' ? 'ajustes.versionNoAbrio' : 'ajustes.versionNoInstalada', { here, version }), action: 'again' }
 }
 
-/** Las actualizaciones en una línea, y lo único que se puede hacer ahora (buscar, instalar o nada). */
-export function updateWords(s: UpdateState | null | undefined): { line: string; action?: 'check' | 'install' | 'again' } {
+/** La versión a la que se puede volver ahora: la anterior, mientras se guarda, si aún sabría leer los datos. */
+export function wayBack(s: UpdateState | null | undefined): string | undefined {
+  if (!s?.previous || s.previous.dataMoved || s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting') return undefined
+  return s.previous.version
+}
+
+/** Las actualizaciones en una línea, lo que haya que saber debajo, y lo único que se puede hacer ahora (buscar, instalar o nada). */
+export function updateWords(s: UpdateState | null | undefined): { line: string; detail?: string; action?: 'check' | 'install' | 'again' } {
   const version = s?.current?.version ?? ''
   if (!s) return { line: '' }
   if (s.failedBefore && !s.blocked && (s.status === 'available' || s.status === 'idle' || s.status === 'current')) return didNotStay(s.failedBefore, version)
@@ -768,7 +775,7 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
     case 'error':
       return { line: s.error?.message || t('ajustes.noSePudo'), action: 'check' }
     default:
-      return { line: t('ajustes.versionAlDia', { version }), action: 'check' }
+      return { line: t('ajustes.versionAlDia', { version }), action: 'check', ...(s.previous?.dataMoved ? { detail: t('ajustes.sinVueltaAtras', { version: s.previous.version }) } : {}) }
   }
 }
 

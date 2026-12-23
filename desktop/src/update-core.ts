@@ -838,10 +838,11 @@ export function siblings(target: string): { backup: string; stageDir: string; fa
 /**
  * What «Faro no pudo arrancar» can offer: going back to the version the running one replaced. `confirmed`: the running
  * version already started well once, so this failure may well not be the update's doing (the offer is then worded
- * neutrally and is not the default button).
+ * neutrally and is not the default button). Nothing once the data moved to this version's format: the other cannot
+ * open it.
  */
 export function rollbackFor(j: InstallJournal | null, here: Release, backupExists: boolean): { version: string; confirmed: boolean } | null {
-  if (!j?.to || !j.from || j.to.version !== here.version || j.to.build !== here.build || !backupExists) return null
+  if (!j?.to || !j.from || j.dataMoved || j.to.version !== here.version || j.to.build !== here.build || !backupExists) return null
   return { version: j.from.version, confirmed: !!j.confirmedAt }
 }
 
@@ -871,6 +872,8 @@ export interface InstallJournal {
   at: string
   /** When the new version confirmed it started (its backup is kept a while after that). */
   confirmedAt?: string
+  /** The data already has the format of `to`, which `from` cannot open: nothing goes back to it. */
+  dataMoved?: true
   /**
    * Written by a version that kept its update state in the data folder's updates/ (update-state.ts
    * adoptLegacyUpdates): the helper of this update, and that version if it comes back, use the files there.
@@ -896,7 +899,7 @@ export function trustedJournal(raw: unknown, target: string | null): InstallJour
   if (!from || !to || j.target !== target || j.backup !== own.backup || j.stageDir !== own.stageDir) return null
   const confirmedAt = typeof j.confirmedAt === 'string' && !Number.isNaN(Date.parse(j.confirmedAt)) ? j.confirmedAt : undefined
   if (j.confirmedAt !== undefined && !confirmedAt) return null
-  return { from, to, target, backup: own.backup, stageDir: own.stageDir, at: typeof j.at === 'string' ? j.at : '', ...(confirmedAt ? { confirmedAt } : {}), ...(j.legacy === true ? { legacy: true as const } : {}) }
+  return { from, to, target, backup: own.backup, stageDir: own.stageDir, at: typeof j.at === 'string' ? j.at : '', ...(confirmedAt ? { confirmedAt } : {}), ...(j.dataMoved === true ? { dataMoved: true as const } : {}), ...(j.legacy === true ? { legacy: true as const } : {}) }
 }
 
 /**

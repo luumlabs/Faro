@@ -126,7 +126,7 @@ test('C016: the action revalidates the exact offered release before writing a jo
   const context: any = { app: { isPackaged: true }, process: { execPath: '/fake/Faro.app/Contents/MacOS/Faro', pid: 123 },
     appBundleOf: () => '/fake/Faro.app', current: () => ({ version: '0.1.0', build: 1 }), BUNDLE_ID: 'com.faro.desktop',
     recoverableApp: async () => { calls.push('verify'); return candidate }, siblings,
-    writeJson: () => calls.push('journal'), journalFile: () => '/fake-journal', updatesLog: () => '/fake-log',
+    writeJson: (_file: string, journal: { dataMoved?: boolean }) => { calls.push('journal'); assert.equal(journal.dataMoved, true, 'this version could not open the data: no way back to it is offered later') }, journalFile: () => '/fake-journal', updatesLog: () => '/fake-log',
     recoveryHelperScript: () => 'fake-helper', basename: () => 'Faro', set: () => calls.push('state'), log() {},
     spawnHelper: () => { calls.push('spawn'); return { unref() {} } },
   }

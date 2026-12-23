@@ -264,6 +264,7 @@ export default {
   versionAnterior: 'Previous version kept: {version}.',
   volverAnterior: 'Go back',
   siVolver: 'Yes, go back',
+  sinVueltaAtras: 'There’s no going back to {version}: your data was brought up to date with this one.',
 
   // 8. Your data
   tusDatos: 'Your data',

@@ -84,6 +84,7 @@ export class ServerProcess {
   private startupTimer?: NodeJS.Timeout
   private stoppingPromise?: Promise<void>
   private fatalHandler?: (error: Error) => void
+  private startingHandler?: (phase: 'database' | 'services', migrated: boolean) => void
   private spawns = 0
   /** The current child said it is listening, and has not exited since. */
   private up = false
@@ -122,6 +123,12 @@ export class ServerProcess {
     this.restartListeners.add(fn)
     return () => this.restartListeners.delete(fn)
   }
+
+  /**
+   * Each part of a start, as the server says it: first its data, which can take minutes, then its services.
+   * `migrated`: the data has just been brought to this version's format.
+   */
+  onStarting(fn: (phase: 'database' | 'services', migrated: boolean) => void) { this.startingHandler = fn }
 
   /** A restart loop after the first ready is visible through the same failure dialog as a failed launch. */
   onFailure(fn: (error: Error) => void) { this.fatalHandler = fn }
@@ -296,11 +303,11 @@ export class ServerProcess {
       if (this.child !== child || this.stopping || this.failed) return
       if (m?.type === 'secret') return void this.secret(child, m)
       if (m?.type === 'place:changed') return void (this.child === child && this.placeChanged?.())
-      if (m?.type === 'starting' && m.phase === 'database') {
+      if (m?.type === 'starting' && (m.phase === 'database' || m.phase === 'services')) {
         // quick_check and the pre-migration VACUUM are synchronous: the database may legitimately take minutes.
-        this.startupDeadline(10 * 60_000)
+        this.startupDeadline(m.phase === 'database' ? 10 * 60_000 : undefined)
+        this.startingHandler?.(m.phase, m.migrated === true)
       }
-      if (m?.type === 'starting' && m.phase === 'services') this.startupDeadline()
       if (m?.type === 'startup:error' && m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
       if (m?.type === 'ready' && !this.up) {
         clearTimeout(this.startupTimer)
