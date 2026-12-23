@@ -216,7 +216,8 @@ def exercise(root):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="faro-chat-") as scratch, http.server.ThreadingHTTPServer(("127.0.0.1", 11434), TestModel) as model:
+    # WebKit's own processes may still be writing their cache there as it is emptied: what is left goes with the machine.
+    with tempfile.TemporaryDirectory(prefix="faro-chat-", ignore_cleanup_errors=True) as scratch, http.server.ThreadingHTTPServer(("127.0.0.1", 11434), TestModel) as model:
         thread = threading.Thread(target=model.serve_forever, daemon=True)
         thread.start()
         try:
