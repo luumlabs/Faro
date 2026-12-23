@@ -1584,7 +1584,7 @@ export class Runtime {
     forgetCompanionSession(conversationId, this.app)
   }
 
-  /** Her new message: what she refused, or what failed, in this conversation may be tried again (H3). */
+  /** Her new message: what she refused, or what failed, in this conversation may be tried again. */
   private forgive(conversationId: string) {
     for (const key of [...this.failing.keys()]) if (key.startsWith(`${conversationId}|`)) this.failing.delete(key)
   }
@@ -3082,7 +3082,7 @@ export class Runtime {
         let visualShown = false
         let suppressedSearches = 0
         let awaitingWindow = false
-        // C9 live steering: a message of hers that is waiting is read at the next step; a call with a side effect
+        // Live steering: a message of hers that is waiting is read at the next step; a call with a side effect
         // does not start before that (execute checks it once it knows what the call does), a read finishes.
         const run = async (call: ToolCall): Promise<ToolResult> => {
           const callCtx: ToolContext = call.name === 'web_search'
