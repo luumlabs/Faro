@@ -3,6 +3,7 @@ import type { App } from '../app.ts'
 import { isHers, newsTaken, nextRun, WATCH_MINUTES, WATCH_SEEN, type Task, type TaskNews, type WatchState } from './basics.ts'
 import { fireCalendarAlarms } from './calendar-alarms.ts'
 import { enforceMandate } from './proactivity.ts'
+import { readsMail } from './mail-pulse.ts'
 import { forgetSource, looked as noteLook, sources } from './sources.ts'
 import { isWakeBrief } from './vigia.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
@@ -104,9 +105,10 @@ const lastLook = new Map<string, { at: number; due: string | null }>()
 /** How a watch looks: the terminal's box (tools/mac.ts). Held here so that tests look with a stand-in. */
 export const looker = { look: shellLook }
 
-/** Not a watch that is gone or switched off, nor an agent that left: those look at nothing. */
+/** Not a watch that is gone or switched off, an agent that left, nor her mail once she took it back: those look at nothing. */
 function stillLooks(app: App, id: string): boolean {
   const [kind, ref = ''] = id.split(':')
+  if (kind === 'mail') return readsMail(app)
   if (kind === 'model') return !!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', ref)
   if (kind !== 'watch') return true
   const task = app.tasks.find(ref)

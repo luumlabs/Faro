@@ -325,7 +325,9 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
     if (!task || !isHers(task)) return undefined
     return { name: !task.incognito && visibleTaskTitle(app, task) ? `«${task.title}»` : say('notices.unaVigilancia'), tainted: task.tainted }
   }
-  const agent = kind === 'model' && s.okAt ? app.agents.list().find((a) => a.id === ref) : undefined
+  if (!s.okAt) return undefined
+  if (kind === 'mail') return { name: say('notices.tuCorreo'), who: 'Mail' }
+  const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
   return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: providerById(agent.provider)?.label }
 }
 

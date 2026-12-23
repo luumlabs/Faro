@@ -1322,7 +1322,8 @@ export function openAsksNote(db: Db, conversationId: string): string[] {
 // ── What came of her answer ───────────────────────────────────────────────────────────────────────────────
 
 const OUTCOME_WAIT_MS = 30 * 60_000
-const FAILED = /^(Error\b|Bloqueado\b|No usé\b|En una pasada de fondo\b|\(prueba\))/
+/** What a tool's answer begins with when it did not do or see what it was asked. */
+export const FAILED = /^(Error\b|Bloqueado\b|No usé\b|En una pasada de fondo\b|\(prueba\))/
 
 /**
  * Watches the turn her answer started: when it ends, the card says «Hecho: …» or what failed, and a failure becomes

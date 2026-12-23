@@ -13,21 +13,30 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { agendaTick, looker } = await import('../src/services/agenda.ts')
-const { proactiveTick } = await import('../src/services/vigia.ts')
-const { source, sources } = await import('../src/services/sources.ts')
+const { notePresence, proactiveTick } = await import('../src/services/vigia.ts')
+const { looked, source, sources } = await import('../src/services/sources.ts')
 const { health } = await import('../src/services/health.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { ProviderError } = await import('../src/providers/types.ts')
 const { UserError } = await import('../src/util.ts')
+const { AppleDenied, AppleTimeout, runner, SCRIPTS } = await import('../src/tools/apple.ts')
+const { isHerCode } = await import('../src/tools/her-codes.ts')
 
-/** The model of these tests: what it answers to a pass, or how it fails. */
-const model = { answer: (_said: string): string => 'NADA' }
+type Said = { text?: string; calls?: { name: string; args: unknown }[] }
+/** The model of these tests: what each run was told, and what it answers to it, or how it fails. */
+const model = { told: [] as string[][], answer: (_said: string): string | Said => 'NADA' }
+let calls = 0
 PROVIDERS.push({
   id: 'fake-fuentes', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
   async *chat(req: any): AsyncGenerator<any> {
-    const said = [...req.messages].reverse().find((m: any) => m.role === 'user')?.content ?? ''
-    yield { type: 'done', finishReason: 'stop', usage: { input: 100, output: 10, cachedInput: 0 }, message: { role: 'assistant', content: model.answer(said) } }
+    const users = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
+    const after = req.messages.at(-1)?.role === 'tool'
+    if (!after) model.told.push(users)
+    const r = after ? 'NADA' : model.answer(users.at(-1) ?? '')
+    const said: Said = typeof r === 'string' ? { text: r } : r
+    yield { type: 'done', finishReason: said.calls ? 'tool_calls' : 'stop', usage: { input: 100, output: 10, cachedInput: 0 },
+      message: { role: 'assistant', content: said.text ?? '', toolCalls: said.calls?.map((c) => ({ id: `call_${++calls}`, name: c.name, arguments: JSON.stringify(c.args) })) } }
   },
   async models() { return [{ id: 'm', tools: true, vision: false }] },
 } as any)
@@ -42,15 +51,27 @@ function setup(t: any, at = NOON) {
   t.mock.timers.enable({ apis: ['Date'], now: at })
   const dir = mkdtempSync(join(tmpdir(), 'faro-fuentes-'))
   const app = new App({ dataDir: dir, realMac: true })
-  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuentes', model: 'm', reasoning: 'off', tools: ['shell', 'tasks', 'notify'] } as any)
+  const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuentes', model: 'm', reasoning: 'off', tools: ['shell', 'tasks', 'notify', 'mail'] } as any)
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '08:00' })
   app.db.setSetting('vigia.enabled', false)
   model.answer = () => 'NADA'
+  model.told.length = 0
   const original = looker.look
+  const jxa = runner.jxa
+  /** Her inbox, as Mail answers. */
+  const inbox = { mails: [] as { id: number; date: string; from: string; subject: string }[], open: true, fails: undefined as Error | undefined, only: '', opened: 0 }
+  runner.jxa = async (_app: string, script: string, args: any) => {
+    if (inbox.fails && script !== inbox.only) throw inbox.fails
+    if (script === SCRIPTS.mailIds && !args.opens && !inbox.open) return {}
+    if (!inbox.open) inbox.opened++
+    const rows = inbox.mails.filter((m) => m.date > args.since).sort((a, b) => b.date.localeCompare(a.date))
+    return script === SCRIPTS.mailIds ? { ids: rows.map((m) => m.id) } : { total: rows.length, rows: rows.slice(0, args.limit).map((m) => ({ ...m, read: false, mailbox: 'INBOX', account: 'iCloud' })) }
+  }
   const site = { answer: { ok: true, out: 'Lisboa 120\n' } as any }
   looker.look = async () => site.answer
   t.after(() => {
     looker.look = original
+    runner.jxa = jxa
     setLanguage('es')
     t.mock.timers.reset()
     app.db.close()
@@ -71,7 +92,9 @@ function setup(t: any, at = NOON) {
   const works = () => void (site.answer = { ok: true, out: 'Lisboa 120\n' })
   const fails = () => void (site.answer = { ok: false, error: 'terminó con salida 6' })
   const notices = () => app.notifications.list(200).reverse().filter((n) => n.kind === 'notice').map((n) => ({ title: n.title, body: n.body, rang: n.alert, live: !n.replacedBy }))
-  return { app, agent, watch, works, fails, go, notices }
+  /** A mail comes in now, or came in then. */
+  const mail = (subject: string, from = 'Clara Ruiz <clara@ejemplo.es>', date = new Date()) => void inbox.mails.push({ id: inbox.mails.length + 1, date: date.toISOString(), from, subject })
+  return { app, agent, watch, works, fails, go, notices, inbox, mail }
 }
 
 test('a watch of hers that cannot look is said once, and once when it can again', async (t) => {
@@ -226,6 +249,148 @@ test('a model that was never connected is not missed', async (t) => {
   app.providers.config = async () => { throw new UserError('Conecta Modelo de prueba en Ajustes.', 412, 'provider_key_missing') }
   await go(10 * HOUR, 10 * MINUTE)
   assert.deepEqual(notices(), [])
+})
+
+test('a plan she keeps out of what Faro does alone is no model that fails', async (t) => {
+  const { app, go, notices } = setup(t)
+  app.db.setSetting('vigia.enabled', true)
+  await go(4 * HOUR, 10 * MINUTE)
+  model.answer = () => { throw new UserError('Las tareas programadas no usan tu plan de Modelo de prueba.', 409) }
+  await go(24 * HOUR, 10 * MINUTE)
+  assert.deepEqual(notices(), [])
+  assert.equal(sources(app.db).find((s) => s.id.startsWith('model:'))?.blind, undefined)
+})
+
+/** Her mail, read before from here, and the vigía looking at it. */
+function withMail(t: any, at = NOON) {
+  const x = setup(t, at)
+  x.app.db.setSetting('consent.mail', true)
+  x.app.db.setSetting('vigia.enabled', true)
+  x.app.db.setSetting('vigia.lastRunAt', new Date(at).toISOString())
+  looked(x.app.db, 'mail', { ok: true }, new Date(at))
+  /** What the last run was handed of her mail, by subject. */
+  const handed = () => (model.told.at(-1)?.filter((m) => m.startsWith('(Correo')).at(-1)?.match(/«[^»]+»/g) ?? []).map((m) => m.slice(1, -1))
+  return { ...x, handed, order: () => model.told.at(-1)?.at(-1) ?? '' }
+}
+
+test('mail that could not be read is still new once it can be, and she is told of it', async (t) => {
+  const { go, mail, inbox, notices, handed, order } = withMail(t)
+  await go(3 * HOUR + 10 * MINUTE)
+  assert.match(order(), /Correo: nada nuevo desde el 2027-02-10 12:00/)
+  inbox.fails = new AppleDenied('Faro no tiene permiso para usar Mail.')
+  mail('El contrato, para firmar mañana')
+  await go(26 * HOUR, 10 * MINUTE)
+  assert.match(order(), /Correo: no se puede leer desde el 2027-02-10 15:20 \(.*Automatización\).*empieza el 2027-02-10 15:00 \(mail_search con days: 1/)
+  assert.deepEqual(notices().map(({ title, body }) => [title, body]), [['No puedo mirar tu correo', 'Hay que volver a dar permiso a Faro para usar Mail en Ajustes del Sistema › Privacidad y seguridad › Automatización. Te digo cuando pueda otra vez.']])
+  inbox.fails = undefined
+  mail('Reunión del jueves')
+  await go(HOUR)
+  assert.deepEqual(handed(), ['Reunión del jueves', 'El contrato, para firmar mañana'])
+  assert.deepEqual(notices().map((n) => n.title).slice(1), ['Ya puedo mirar otra vez tu correo'])
+  await go(4 * HOUR)
+  assert.deepEqual(handed(), [], 'what a pass went through is not new again')
+})
+
+test('a search of its own that works moves her mail on; one that fails does not', async (t) => {
+  const { app, go, mail, inbox } = withMail(t)
+  inbox.fails = new AppleTimeout('Mail no respondió a tiempo.')
+  model.answer = () => ({ calls: [{ name: 'mail_search', args: { days: 1 } }] })
+  mail('El contrato, para firmar mañana')
+  await go(4 * HOUR)
+  assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON).toISOString())
+  // The look by code still fails; the agent's own search is the first that sees.
+  inbox.only = SCRIPTS.mailSearch
+  await go(3 * HOUR)
+  assert.equal(source(app.db, 'mail')?.upTo, new Date(NOON + 6 * HOUR).toISOString())
+})
+
+test('what she switched off is not looked at', async (t) => {
+  const { app, go, inbox, mail } = withMail(t)
+  for (const [key, value] of [['capabilities.disabled', ['mail']], ['proactivity', 'observe']] as const) {
+    const before = app.db.setting(key, null)
+    app.db.setSetting(key, value)
+    inbox.fails = new Error(`looked at with ${key} off`)
+    mail('Oferta')
+    await go(50 * MINUTE)
+    assert.equal(source(app.db, 'mail')?.blind, undefined, key)
+    if (before === null) app.db.run('DELETE FROM settings WHERE key = ?', key)
+    else app.db.setSetting(key, before)
+    inbox.fails = undefined
+    // Taken back and given again: a search that works is what makes it Faro's to look at.
+    looked(app.db, 'mail', { ok: true })
+  }
+})
+
+test('after a weekend away the first morning is handed all the mail since Friday', async (t) => {
+  const friday = new Date(2027, 1, 12, 20, 0)
+  const monday = new Date(2027, 1, 15, 9, 0)
+  const { app, mail, handed, order } = withMail(t, friday.getTime())
+  app.setMorningBrief(true)
+  mail('Presupuesto del baño', 'Obras Ría <obras@ejemplo.es>', new Date(2027, 1, 12, 22, 0))
+  mail('Cambio de aula', 'Colegio <colegio@ejemplo.es>', new Date(2027, 1, 13, 11, 0))
+  mail('Buenos días', undefined, new Date(2027, 1, 15, 7, 0))
+  t.mock.timers.setTime(monday.getTime())
+  await notePresence(app, { device: 'mac' }, monday).delivery
+  assert.deepEqual(handed(), ['Buenos días', 'Cambio de aula', 'Presupuesto del baño'])
+  assert.match(order(), /mira su correo\. Correo: quién escribió y sobre qué está en el mensaje anterior/)
+})
+
+test('a morning that could not see her mail leaves it to the next look', async (t) => {
+  const friday = new Date(2027, 1, 12, 20, 0)
+  const monday = new Date(2027, 1, 15, 9, 0)
+  const { app, go, mail, inbox, handed, order } = withMail(t, friday.getTime())
+  app.setMorningBrief(true)
+  mail('Cambio de aula', 'Colegio <colegio@ejemplo.es>', new Date(2027, 1, 13, 11, 0))
+  inbox.fails = new AppleTimeout('Mail no respondió a tiempo.')
+  t.mock.timers.setTime(monday.getTime())
+  await notePresence(app, { device: 'mac' }, monday).delivery
+  assert.match(order(), /empieza el 2027-02-12 20:00 \(mail_search con days: 3, también lo ya leído\)/)
+  inbox.fails = undefined
+  await go(HOUR)
+  assert.deepEqual(handed(), ['Cambio de aula'])
+})
+
+test('mail that arrives late, dated in the night, is new all the same', async (t) => {
+  const { app, go, mail, handed } = withMail(t, new Date(2027, 1, 10, 22, 0).getTime())
+  app.setMorningBrief(true)
+  const nine = new Date(2027, 1, 11, 9, 0)
+  t.mock.timers.setTime(nine.getTime())
+  await notePresence(app, { device: 'mac' }, nine).delivery
+  // The Mac slept: what came at three reaches Mail once it is awake.
+  mail('Tu vuelo sale antes', 'Aerolínea <avisos@ejemplo.es>', new Date(2027, 1, 11, 3, 0))
+  await go(30 * MINUTE)
+  assert.deepEqual(handed(), ['Tu vuelo sale antes'])
+})
+
+test('new mail brings the next look forward; Mail is never opened just to see', async (t) => {
+  const { go, mail, inbox, handed } = withMail(t)
+  inbox.open = false
+  await go(5 * MINUTE)
+  mail('El contrato, para firmar mañana')
+  await go(HOUR)
+  assert.deepEqual([model.told.length, inbox.opened], [0, 0])
+  inbox.open = true
+  await go(20 * MINUTE)
+  assert.deepEqual(handed(), ['El contrato, para firmar mañana'])
+})
+
+test('where her mail was never read, Faro does not look at it by itself', async (t) => {
+  const { app, go, mail, inbox, order } = withMail(t)
+  app.db.run("DELETE FROM settings WHERE key = 'rhythm.sources'")
+  inbox.open = false
+  mail('El contrato, para firmar mañana')
+  await go(4 * HOUR)
+  assert.equal(inbox.opened, 0)
+  assert.equal(source(app.db, 'mail'), undefined)
+  assert.match(order(), /Correo: lo que falta por mirar empieza el 2027-02-10 12:00 \(mail_search con days: 1/)
+})
+
+test('a code in a subject keeps its protection when Faro reads the inbox by itself', async (t) => {
+  const { app, agent, go, mail } = withMail(t)
+  await go(5 * MINUTE)
+  mail('482913 es tu código de acceso', 'Ejemplo <no-reply@ejemplo.es>')
+  await go(15 * MINUTE)
+  assert.equal(isHerCode(app.db.setting<Record<string, string>>('vigia.conversations', {})[agent.id]!, '482913'), true)
 })
 
 test('it is said in her language', async (t) => {

@@ -34,7 +34,7 @@ import { log, now } from '../util.ts'
  *       tailnet              the private network                   noteTailnet (the Mac app reports it)
  *       tailnet-key          its last day there, once it is near   noteTailnet
  *       background           the vigía and the other passes        services/vigia.ts (backgroundRun)
- *       watch:<task>         a watch of hers                       services/sources.ts (looked)
+ *       mail, watch:<task>   what Faro looks at by itself          services/sources.ts (looked)
  *       reflection           memory's reflection                   memory/reflect.ts
  *       embeddings           search by meaning: paused, or none    providers/embed-pause.ts (noteEmbeddings…)
  *

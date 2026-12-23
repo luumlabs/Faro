@@ -16,6 +16,7 @@ export default {
   redTerminaRuta: 'Termina el permiso de tu base en la red privada. En la Bitácora está cómo evitarlo.',
   noPuedoMirar: 'No puedo mirar {que}',
   unaVigilancia: 'una de tus vigilancias',
+  tuCorreo: 'tu correo',
   loQueVigilo: 'lo que vigilo por mi cuenta',
   loQueVigila: 'lo que vigila {name} por su cuenta',
   noResponde: 'no responde desde {cuando}',

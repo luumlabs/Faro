@@ -1,4 +1,4 @@
-import { noteMailAccess } from '../services/mail-pulse.ts'
+import { looked, type Look } from '../services/sources.ts'
 import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -32,13 +32,17 @@ export function permissionHint(app: AppleApp | 'disk'): string {
   return `Faro no tiene permiso para usar ${es}. Actívalo en ${SETTINGS} › Automatización › Faro › ${es} y vuelve a intentarlo.${extra}`
 }
 
+/** macOS does not let Faro use the app: nothing but her brings that back. */
+const DENIED = /\(-1743\)|not authori[sz]ed to send apple events|no autorizad/i
+export class AppleDenied extends ToolError {}
+
 /** Turns osascript's stderr into a sentence the person can act on. */
 export function appleError(app: AppleApp, stderr: string, opts: { killed?: boolean; timeoutMs?: number; message?: string } = {}): string {
   const es = APP_ES[app]
   if (opts.killed) return `${es} tardó demasiado en responder (más de ${Math.round((opts.timeoutMs ?? 0) / 1000)} s). Prueba con una búsqueda más acotada o vuelve a intentarlo cuando ${es} termine de sincronizar.`
   const text = stderr.trim()
   const code = Number(text.match(/\((-\d{3,5})\)\s*$/)?.[1] ?? text.match(/\((-\d{3,5})\)/)?.[1] ?? Number.NaN)
-  if (code === -1743 || /not authori[sz]ed to send apple events|no autorizad/i.test(text)) return permissionHint(app)
+  if (DENIED.test(text)) return permissionHint(app)
   if (code === -1744) return `macOS tiene que pedirte permiso para que Faro use ${es}: acepta el aviso en la Mac (o actívalo en ${SETTINGS} › Automatización › Faro › ${es}) y vuelve a intentarlo.`
   if (code === -1712) return `${es} no respondió a tiempo. Puede estar ocupada sincronizando; vuelve a intentarlo en un momento.`
   if (code === -600 || code === -609 || code === -10810 || code === -10827) return `No pude abrir ${es}. Ábrela una vez en la Mac y vuelve a intentarlo.`
@@ -79,7 +83,7 @@ export class AppleTimeout extends ToolError {}
 
 function failure(app: AppleApp, stderr: string, error: Error & { killed?: boolean }, o: RunOpts): ToolError {
   const text = appleError(app, stderr, { killed: error.killed, timeoutMs: o.timeoutMs, message: error.message })
-  return error.killed || /\(-1712\)/.test(stderr) ? new AppleTimeout(text) : new ToolError(text)
+  return error.killed || /\(-1712\)/.test(stderr) ? new AppleTimeout(text) : DENIED.test(stderr) ? new AppleDenied(text) : new ToolError(text)
 }
 
 /** Runs constant JXA source; `args` arrives in the script as JSON.parse(argv[0]). */
@@ -118,17 +122,25 @@ export const paths = { messagesDb: join(homedir(), 'Library/Messages/chat.db') }
 
 // ── Scripts (constant source; never built from input) ──
 
-export async function inboxChanged(since: string): Promise<boolean | null> {
-  const r = await runner.jxa('Mail', SCRIPTS.mailPulse, { since }, { timeoutMs: 5000 })
-  return typeof r?.changed === 'boolean' ? r.changed : null
+/** What came into her inbox since then, by id alone; null with Mail closed, unless it may be opened for it. */
+export async function inboxIds(since: string, opens: boolean): Promise<string[] | null> {
+  const r = await runner.jxa('Mail', SCRIPTS.mailIds, { since, opens }, { timeoutMs: opens ? 30_000 : 5000 })
+  return Array.isArray(r?.ids) ? r.ids.map(String) : null
 }
 
+/** Who wrote what came into her inbox since then, and about what: the newest first. */
+export async function inboxRows(since: string, limit: number): Promise<MailRow[]> {
+  return (await runner.jxa('Mail', SCRIPTS.mailSearch, { since, limit }, { timeoutMs: 30_000 }))?.rows ?? []
+}
+
+/** What a failed look at Mail says of it, in words for her. */
+export const mailBlind = (e: unknown): Look => (e instanceof AppleDenied ? { ok: false, why: say('sources.mailDenied'), sure: true } : { ok: false, why: say('sources.mailSilent') })
+
 export const SCRIPTS = {
-  mailPulse: `function run(argv) {
+  mailIds: `function run(argv) {
   var a = JSON.parse(argv[0]), Mail = Application('Mail');
-  if (!Mail.running()) return JSON.stringify({});
-  var recent = Mail.inbox.messages.whose({ dateReceived: { _greaterThan: new Date(a.since) } });
-  return JSON.stringify({ changed: recent.id().length > 0 });
+  if (!a.opens && !Mail.running()) return JSON.stringify({});
+  return JSON.stringify({ ids: Mail.inbox.messages.whose({ dateReceived: { _greaterThan: new Date(a.since) } }).id() });
 }`,
   mailSearch: `function run(argv) {
   var a = JSON.parse(argv[0]);
@@ -601,7 +613,7 @@ export function resetAppleCaches() {
   mailLocations.clear()
 }
 
-interface MailRow {
+export interface MailRow {
   id: number | string
   date: string | null
   from: string
@@ -630,11 +642,23 @@ export function formatMailRows(rows: MailRow[], total: number, days: number, emp
   }
   if (!rows.length) return `Sin correos que coincidan en los últimos ${days} días.`
   const head = total > rows.length ? `${rows.length} más recientes de ${total} correos (últimos ${days} días):` : `${rows.length} correos (últimos ${days} días):`
-  const lines = rows.map((r) => {
-    const where = [r.mailbox, r.account].filter(Boolean).join(' · ')
-    return `[id ${r.id}] ${fmtDate(r.date)} · De: ${r.from || '?'} · «${r.subject || '(sin asunto)'}»${where ? ` · ${where}` : ''}${r.read === false ? ' · NO LEÍDO' : ''}`
-  })
-  return `${head}\n${lines.join('\n')}`
+  return `${head}\n${rows.map(mailLine).join('\n')}`
+}
+
+export const mailLine = (r: MailRow) => {
+  const where = [r.mailbox, r.account].filter(Boolean).join(' · ')
+  return `[id ${r.id}] ${fmtDate(r.date)} · De: ${r.from || '?'} · «${r.subject || '(sin asunto)'}»${where ? ` · ${where}` : ''}${r.read === false ? ' · NO LEÍDO' : ''}`
+}
+
+/**
+ * A conversation is shown these mails: mail_read goes straight to each of them, and a one-time code, which often comes
+ * in the subject itself («482913 es tu código»), is hers to have typed where its sender is (her-codes.ts).
+ */
+export function mailShown(conversationId: string, rows: MailRow[]): void {
+  for (const row of rows) {
+    remember(String(row.id), { account: row.account ?? null, mailbox: row.mailbox ?? null })
+    noteHerCodes(conversationId, row.subject, { mail: row.from })
+  }
 }
 
 const mailSearch = defineTool<{ query?: string; from?: string; mailbox?: string; unread?: boolean; days?: number; limit?: number }>({
@@ -665,20 +689,23 @@ const mailSearch = defineTool<{ query?: string; from?: string; mailbox?: string;
       special,
       mailbox: special ? undefined : mailbox,
     }
-    const r = await runner.jxa('Mail', SCRIPTS.mailSearch, args, { timeoutMs: 90_000, signal: ctx.signal })
+    // Whether her mail can be seen from here is known by looking: what Faro looks at by itself goes by it (services/mail-pulse.ts).
+    const note = (look: Look) => ctx.app?.realMac && ctx.agent?.role === 'main' && !ctx.incognito && !ctx.signal?.aborted && looked(ctx.app.db, 'mail', look)
+    const r = await runner.jxa('Mail', SCRIPTS.mailSearch, args, { timeoutMs: 90_000, signal: ctx.signal }).catch((e) => {
+      note(mailBlind(e))
+      throw e
+    })
     if (r?.error === 'no_mailbox') {
       const names = [...new Set<string>(r.mailboxes ?? [])]
       throw new ToolError(`No encontré el buzón «${mailbox}» en Mail.${names.length ? ` Buzones: ${names.join(', ')}.` : ''}`)
     }
-    if (Array.isArray(r?.rows) && ctx.app?.realMac && ctx.agent?.role === 'main' && !ctx.incognito) noteMailAccess(ctx.app, ctx.agent.id)
+    note({ ok: true })
     const rows: MailRow[] = r?.rows ?? []
-    for (const row of rows) remember(String(row.id), { account: row.account ?? null, mailbox: row.mailbox ?? null })
-    // A one-time code often comes in the subject itself («482913 es tu código»): hers to have typed where its sender is (her-codes.ts).
-    for (const row of rows) noteHerCodes(ctx.conversationId, row.subject, { mail: row.from })
     // A look at what came into the inbox («¿hay correo nuevo?», all of it or only the unread), not a search for one
     // sender or subject, nor another mailbox.
     const look = !args.query && !args.from && (!mailbox || special === 'inbox')
     const empty = look ? { accounts: Array.isArray(r?.accounts) ? r.accounts.map(String) : null, month: typeof r?.month === 'number' ? r.month : null, unread: args.unread } : undefined
+    mailShown(ctx.conversationId, rows)
     return { content: formatMailRows(rows, Number(r?.total ?? rows.length), days, empty), tainted: true }
   },
 })

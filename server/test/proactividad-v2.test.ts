@@ -1162,31 +1162,13 @@ test('an agenda change brings one automatic review forward, with no extra pass i
   }
 })
 
-test('Mail hints require access, merge bursts, respect off and expire on a successful review', async () => {
-  const { noteMailAccess, pollMail } = await import('../src/services/mail-pulse.ts')
-  const { app, agent, cleanup } = setup()
+test('a mail hint goes before a calendar one, merges bursts and expires on a successful review', () => {
+  const { app, cleanup } = setup()
   try {
     const d = new Date(2026, 10, 12, 12)
     const after = (min: number) => new Date(d.getTime() + min * 60_000)
-    const since = d.toISOString()
-    app.db.setSetting('vigia.lastRunAt', since)
-    const calls: string[] = []
-    const read = async (s: string) => { calls.push(s); return true }
-    const local = Object.create(app)
-    Object.defineProperty(local, 'realMac', { value: true })
-    if (!agent.tools.includes('mail')) app.agents.update(agent.id, { tools: [...agent.tools, 'mail'] })
-    const check = (min: number) => pollMail(local, since, after(min), read)
-    await check(1)
-    noteMailAccess(local, agent.id)
-    app.db.setSetting('capabilities.disabled', ['mail'])
-    await check(2)
-    app.db.setSetting('capabilities.disabled', [])
-    app.db.setSetting('proactivity', 'off')
-    await check(18)
-    app.db.setSetting('proactivity', 'auto')
-    assert.deepEqual(calls, [])
-    await Promise.all([check(35), check(35)])
-    assert.deepEqual(calls, [since])
+    app.db.setSetting('vigia.lastRunAt', d.toISOString())
+    R.mailHint(app.db, after(35))
     R.mailHint(app.db, after(36))
     R.calendarHint(app.db, after(36))
     assert.equal(R.reviewSchedule(app.db, after(36)).due, after(36).getTime())

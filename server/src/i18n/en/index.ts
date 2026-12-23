@@ -54,6 +54,7 @@ import runtimes from './runtimes.ts'
 import secrets from './secrets.ts'
 import service from './service.ts'
 import skillTools from './skillTools.ts'
+import sources from './sources.ts'
 import today from './today.ts'
 import vault from './vault.ts'
 import vigia from './vigia.ts'
@@ -122,6 +123,7 @@ export default {
   secrets,
   service,
   skillTools,
+  sources,
   today,
   vault,
   vigia,

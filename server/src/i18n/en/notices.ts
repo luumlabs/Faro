@@ -16,6 +16,7 @@ export default {
   redTerminaRuta: 'Your base’s place in the private network ends. The Logbook says how to avoid it.',
   noPuedoMirar: 'I can’t check {que}',
   unaVigilancia: 'one of your watches',
+  tuCorreo: 'your mail',
   loQueVigilo: 'what I keep an eye on for you',
   loQueVigila: 'what {name} keeps an eye on for you',
   noResponde: 'it has not answered since {cuando}',
