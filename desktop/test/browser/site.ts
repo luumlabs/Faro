@@ -20,6 +20,18 @@ export interface Site {
   close: () => void
 }
 
+/** A page that says «Factura 2041», as small as a PDF gets. */
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 43>>stream
+BT /F1 18 Tf 40 100 Td (Factura 2041) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+`
+
 const page = (title: string, body: string, head = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title>${head}<style>body{font:14px sans-serif;margin:16px}</style></head><body>${body}</body></html>`
 
 function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: { http: number; https: number }) {
@@ -109,6 +121,27 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
           </form><script>customElements.define('x-calle', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<input>' } })</script>`,
         ),
       )
+    case '/descargas':
+      return html(
+        page(
+          'Tus archivos',
+          `<h1>Tus archivos</h1><p><a href="/archivo?nombre=factura%20de%20marzo.csv">Factura</a> <a href="/archivo?nombre=factura%20de%20marzo.csv" target="_blank">Factura en otra pestaña</a>
+           <a href="/archivo?nombre=copia.zip&lento=1">Todo en un archivo</a> <a href="/archivo?nombre=cortado.zip&corta=1">Copia vieja</a> <a href="/archivo?nombre=manual.pdf">Manual</a></p>
+           <button onclick="window.open('/archivo?nombre=recibo.csv', 'recibo', 'width=300,height=200')">Recibo</button>
+           <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['nota de la página'])); a.download = 'notas.txt'; a.click()">Exportar notas</button>
+           <button onclick="fetch('/archivo?nombre=manual.pdf').then((r) => r.blob()).then((b) => window.open(window.URL.createObjectURL(b)))">Factura en PDF</button>`,
+        ),
+      )
+    case '/archivo': {
+      const name = u.searchParams.get('nombre')!
+      const text = u.searchParams.get('dice') ?? (name.endsWith('.pdf') ? PDF : 'Concepto;Importe\nCafé;4,50\n')
+      const [slow, cut] = [u.searchParams.has('lento'), u.searchParams.has('corta')]
+      const type = name.endsWith('.pdf') ? { 'content-type': 'application/pdf' } : { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"` }
+      res.writeHead(200, { ...type, ...(slow || cut ? { 'content-length': '2000000' } : {}) })
+      if (!slow && !cut) return res.end(text)
+      res.write(Buffer.alloc(1_000_000))
+      return setTimeout(() => (cut ? res.destroy() : res.end(Buffer.alloc(1_000_000))), cut ? 200 : 8000)
+    }
     case '/landing':
       return html(page('Llegada', `<h1>Llegaste</h1><p>Desde ${u.searchParams.get('from') ?? 'directo'}</p>`))
     case '/hints':

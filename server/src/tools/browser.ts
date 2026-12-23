@@ -19,6 +19,7 @@ import { fromIncognito } from './incognito.ts'
 import { jarFor } from '../services/profiles.ts'
 import { assertPublicUrl } from './netguard.ts'
 import { detectSecret } from '../memory/memory.ts'
+import { downloadNotes, takeDownloads } from './downloads.ts'
 import { agentWorkDir, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
 import { EFFECT_WEIGHT, effectNote, effectParams, readEffect, readPurpose, withRetryVerification, type Effect } from './effects.ts'
 import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, rememberHandoff, rememberOpened, siteOf, urlOrigin } from './provenance.ts'
@@ -34,6 +35,7 @@ import { knownChallengeMark } from '../../../shared/verification-providers.ts'
 import { vaultHost } from '../../../shared/vault-hosts.ts'
 import { challengeOutcomeText, type ChallengeLease } from '../../../shared/challenge-session.ts'
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_WORDS } from '../../../shared/upload.ts'
+import type { HandedFile } from '../../../shared/handed-file.ts'
 import { CHAT_MARK, OWNER_MARK, UPLOAD_COPY_KEEP_MS, dropUploadCopies, uploadRoot } from './upload-copies.ts'
 import { closeCodeWait, codesAllowed, keepGivenCode, noteCodeUsed, openCodeWait, takeGivenCode, withoutCodesPut } from '../services/codes.ts'
 import { awaitCode, CODE_FROM, noCodeYet, waitSeconds } from './code-finder.ts'
@@ -202,8 +204,9 @@ const browserOpen = defineTool<{ url: string }>({
     await assertPublicUrl(a.url)
     // Opened before anything untrusted was read, or named by the person: a site she knows (browser_handoff).
     const clean = !ctx.tainted || urlOrigin(ctx, a.url) === 'person'
-    const r = await ctx.app.bridge.call<{ url: string; title: string }>('open', { sessionKey: ctx.conversationId, url: a.url, ...openJar(ctx) }, { signal: ctx.signal })
+    const r = await ctx.app.bridge.call<{ url: string; title: string; downloads?: HandedFile[] }>('open', { sessionKey: ctx.conversationId, url: a.url, ...openJar(ctx) }, { signal: ctx.signal })
     rememberOpened(ctx, a.url, clean)
+    if (r.downloads) return { content: `Esa dirección es un archivo, no una página.${pageNotes({ downloads: await takeDownloads(ctx, r.downloads) })}`, effect: 'none', tainted: true }
     const loading = (r as { loading?: boolean })?.loading ? ' (todavía carga algo, pero ya se puede leer)' : ''
     // The first reading comes with it: one step instead of open → read. A page that opened on an automatic challenge
     // («Just a moment…», nothing to press) is given the moment it takes to pass by itself before it is called blocked.
@@ -238,6 +241,8 @@ export interface Snapshot {
   loading?: boolean
   /** What the page said in a dialog since the last reading (answered by the desktop: desktop/src/agent-browser.ts). */
   dialogs?: { kind: string; text: string }[]
+  /** Files the page handed over since the last reading. */
+  downloads?: HandedFile[]
   /** The window had been closed (for being idle, or by its own page) and was opened again on this page. */
   reopened?: string
   /** With `reopened`: the window had been closed by its own page, not for being idle. */
@@ -257,10 +262,11 @@ export interface Snapshot {
 }
 
 /**
- * What happened to the page besides its content: dialogs it showed, a window opened again, a pop-up that came in front
- * or went. Untrusted page words; a pop-up's opener is a host as the browser says it, never the page's own account.
+ * What happened to the page besides its content: dialogs it showed, files it handed over, a window opened again, a
+ * pop-up that came in front or went. Untrusted page words; a pop-up's opener is a host as the browser says it, never
+ * the page's own account.
  */
-function pageNotes(r: Pick<Snapshot, 'dialogs' | 'reopened' | 'closedByPage' | 'popup' | 'popupClosed' | 'popupRefused'>): string {
+function pageNotes(r: Pick<Snapshot, 'dialogs' | 'downloads' | 'reopened' | 'closedByPage' | 'popup' | 'popupClosed' | 'popupRefused'>): string {
   const out: string[] = []
   if (r.popup) {
     const host = typeof r.popup.opener === 'string' && /^[a-z0-9.-]{1,253}$/i.test(r.popup.opener) ? r.popup.opener : ''
@@ -278,6 +284,7 @@ function pageNotes(r: Pick<Snapshot, 'dialogs' | 'reopened' | 'closedByPage' | '
     else if (d.kind === 'prompt') out.push(`La página pidió un dato («${t}») y no lo di; si hace falta, escríbelo en un campo de la página.`)
     else out.push(`La página dijo: «${t}».`)
   }
+  out.push(...downloadNotes(r.downloads ?? []))
   return out.length ? `\n${out.join('\n')}` : ''
 }
 
@@ -715,13 +722,20 @@ export async function withPageNow(ctx: ToolContext, said: string): Promise<strin
   return `${refusal}\n\nEsta es la página ahora, con sus referencias nuevas:\n\n${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}`
 }
 
+/** A reading as the desktop gives it, with the files the page handed over taken to the work folder. */
+async function snapshot(ctx: ToolContext, params: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
+  const snap = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, ...params, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal })
+  if (snap?.downloads) snap.downloads = await takeDownloads(ctx, snap.downloads)
+  return snap
+}
+
 /**
  * The page now, as the desktop reads it after an action (a diff on the same page, all of it on a new one). A reading
  * that fails is an unknown result (`failed`: why); one turned away because the person took the window ends the step
  * saying so, at once.
  */
 async function readPage(ctx: ToolContext, opts: { full?: boolean; failed?: (why: string) => void } = {}): Promise<Snapshot | undefined> {
-  const snap = await ctx.app.bridge.call<Snapshot>('snapshot', { sessionKey: ctx.conversationId, ...(opts.full ? { full: true } : {}), ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal }).catch((e) => {
+  const snap: Snapshot | undefined = await snapshot(ctx, opts.full ? { full: true } : {}, ctx.signal).catch((e) => {
     if (e instanceof ControlRefusal) throw e
     opts.failed?.(` (${String(e?.message ?? e).replace(/\.$/, '')})`)
     return undefined
@@ -826,7 +840,7 @@ async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix 
   if (stale) return { content: `${say('browserTools.observationPageChanged')}\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   if (snap.loading) return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}${loadFailed(snap) ? '' : '\n\nLa página todavía carga. Espera o consulta el estado antes de repetir una escritura.'}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   // A measured viewport change or a text match can leave the accessibility outline identical.
-  if (snap.unchanged && !snap.dialogs?.length && !viewObserved)
+  if (snap.unchanged && !snap.dialogs?.length && !snap.downloads?.length && !viewObserved)
     return { content: `${prefix}${page(snap)}${pageNotes(snap)}${suffix}\n\nLa página no cambió ${what}. Esto no confirma que la acción fallara ni que terminara. Espera o consulta el estado; antes de repetir una escritura, usar otra tecla o cambiar de vía, comprueba si ya se realizó.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, effect: 'observed', next: 'none', tainted: true }
 }
@@ -843,7 +857,7 @@ const browserSnapshot = defineTool<{ full_text?: boolean; full?: boolean; screen
   parameters: obj({ full_text: bool('Todo el texto de la página (por defecto se resume)'), full: bool('La lectura completa aunque haya pocos cambios'), screenshot: bool('Adjuntar una captura (si el diseño importa)') }),
   describe: () => ({ tool: 'browser_snapshot', category: 'browser', tier: 0, title: say('browserTools.leerLaPagina'), details: {} }),
   async run(a, ctx) {
-    const s = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, fullText: !!a.full_text, full: !!a.full || !!a.full_text, screenshot: !!a.screenshot, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { signal: ctx.signal })
+    const s = await snapshot(ctx, { fullText: !!a.full_text, full: !!a.full || !!a.full_text, screenshot: !!a.screenshot }, ctx.signal)
     s.captioned = await captioned(ctx, s.url, s.elements)
     // The desktop takes no picture of a password manager; were one to come, it stops here. By where the picture says
     // it was taken, too: the page may have moved between the reading and the picture.
@@ -1856,12 +1870,15 @@ const browserScreenshot = defineTool<{}>({
   },
 })
 
+/** `arrived`: files were on their way when the wait began, and they came. */
+interface WaitedPage { url: string; title: string; met: boolean; waited: number; arrived?: boolean }
+
 /**
  * browser_wait on a password manager: the desktop's own wait looks for the text in the page as it is, and would say
  * whether a guess is inside a revealed secret. Here the page is looked at as the model reads it, secrets hidden: a
  * text that is only inside one never «appears».
  */
-async function waitReadable(ctx: ToolContext, text: string, gone: boolean, seconds: number): Promise<{ url: string; title: string; met: boolean; waited: number }> {
+async function waitReadable(ctx: ToolContext, text: string, gone: boolean, seconds: number): Promise<WaitedPage> {
   const started = Date.now()
   const quiet = ctx.browserNoReopen ? { noReopen: true } : {}
   let met = false
@@ -1894,10 +1911,11 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
     const protectedPage = !!text && vaultHost(await currentUrl(ctx).catch(() => undefined))
     const r = protectedPage
       ? await waitReadable(ctx, text, !!a.hasta_que_desaparezca, seconds)
-      : await ctx.app.bridge.call<{ url: string; title: string; met: boolean; waited: number }>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal })
+      : await ctx.app.bridge.call<WaitedPage>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal })
     // With no text the desktop comes back as soon as the page is still (at once, on a page that already was): the
-    // seconds the agent asked for are waited out here (a payment that settles, a code on its way).
-    if (!text && asked) await sleep(seconds * 1000 - (Date.now() - started), ctx.signal)
+    // seconds the agent asked for are waited out here (a payment that settles, a code on its way), unless what was on
+    // its way were files, and they came.
+    if (!text && asked && !r?.arrived) await sleep(seconds * 1000 - (Date.now() - started), ctx.signal)
     const secs = Math.max(1, Math.round((!text && asked ? Date.now() - started : (r?.waited ?? 0)) / 1000))
     const said = !text
       ? asked
@@ -2151,7 +2169,7 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
       // Shown as «sitio nuevo»: she knows it from now on, but it is not one of her own sites (tools/provenance.ts).
       rememberHandoff(ctx, site, unknown)
       // The page as she left it (what she typed in fields is never in it: desktop/src/agent-browser.ts).
-      let snap = await ctx.app.bridge.call<any>('snapshot', { sessionKey: ctx.conversationId, full: true, noReopen: true }).catch(() => undefined)
+      let snap = await snapshot(ctx, { full: true, noReopen: true }).catch(() => undefined)
       // A code she gave under the card goes into the page's code field now (or waits for browser_code).
       closeCodeWait(ctx.conversationId)
       const given = await putGivenCode(ctx, site, snap)

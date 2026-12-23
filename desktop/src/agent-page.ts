@@ -1332,6 +1332,12 @@ export function saysText(words: string, text: string): boolean {
   return !!flat(text) && flat(words).includes(flat(text))
 }
 
+/** A long number (a card) as it may be written, its digits grouped by spaces, hyphens or full stops; undefined for anything else. */
+export function groupedNumber(value: string): RegExp | undefined {
+  const digits = value.replace(/[\s.\-\u2010-\u2015]/g, '')
+  return /^\d{8,}$/.test(digits) ? new RegExp([...digits].join('[\\s.\\-\\u2010-\\u2015]{0,3}'), 'g') : undefined
+}
+
 /**
  * `text` with `mark` wherever it says one of `values` (the secrets the Cofre wrote into the page): whole, with the
  * quotes a reading turns into apostrophes, or cut where a reading cuts what it quotes (the start of the value before
@@ -1344,8 +1350,8 @@ export function withoutValues(text: string, values: readonly string[], mark: str
   let out = text
   for (const value of [...values].sort((a, b) => b.length - a.length)) {
     if (value.length < 3) continue
-    const digits = value.replace(/[\s.\-\u2010-\u2015]/g, '')
-    if (/^\d{8,}$/.test(digits)) out = out.replace(new RegExp([...digits].join('[\\s.\\-\\u2010-\\u2015]{0,3}'), 'g'), mark)
+    const number = groupedNumber(value)
+    if (number) out = out.replace(number, mark)
     for (const said of new Set([value, value.replace(/"/g, "'")])) {
       if (value.length < 6) {
         let whole = ''

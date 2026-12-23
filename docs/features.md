@@ -217,6 +217,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   tap the spot you want, then tap *2×* again to scroll the page.
   Faro waits for automatic website checks. If the site requires a human check, complete it in the live view.
   Faro can resume once it detects that the site accepted the check. Some sites may refuse embedded browsers.
+- **Files from the web on Mac.** Ask for your invoice and Faro can bring it: what a page downloads, or a PDF it
+  opens, is saved in its work folder, where it can read it, work on it and share it with you in the chat. What you
+  download yourself while you have control goes there too.
 - **Sign-in codes on Mac.** With access to Mail or Messages, Faro can fill a matching sign-in code.
   When you see a one-time lookup offer, choose *Yes, find it* or reply *yes* with that card in view.
   This applies to the current request only. Faro leaves payment codes to you.

@@ -93,7 +93,7 @@ export function loadAgentBrowser(overrides: Record<string, unknown> = {}) {
     IDLE_MS: 1800000,
     ROOMY_IDLE_MS: 7200000,
     tx,
-    collaborationPages: new Map(),
+    conversationPages: new Map(),
     privateProfiles: new Set(),
     NEEDS_PAGE: new Set(),
     liveViewToken,

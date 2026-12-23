@@ -25,6 +25,7 @@ class Contents extends EventEmitter {
   setBackgroundThrottling(allowed: any) { this.throttled = allowed; }
   setAudioMuted(muted: any) { this.muted = muted; }
   loadURL(url: any) { this.url = url; return Promise.resolve(); }
+  downloadURL(url: any) { this.downloaded = url; }
   getTitle() { return this.title; }
   getURL() { return this.url || 'https://example.com/'; }
   isLoading() { return false }
@@ -77,7 +78,7 @@ const context: any = {
   Map,Set,Date,Promise,JSON,String,Number,Math,URL,Error,Boolean,encodeURIComponent,
   setInterval:()=>0,clearInterval:()=>{},setTimeout:()=>({unref(){}}),clearTimeout:()=>{},
   harden:()=>storageSession,LEGACY_PARTITION:'synthetic', ...require('../src/live-frame.ts'),MAX_WINDOWS:6,IDLE_MS:1800000,ROOMY_IDLE_MS:7200000,
-  tx:(x: any)=>x,collaborationPages:new Map(),privateProfiles:new Set(),NEEDS_PAGE: new Set(),
+  tx:(x: any)=>x,conversationPages:new Map(),privateProfiles:new Set(),NEEDS_PAGE: new Set(),
   ...require('../../shared/verification-providers.ts'), ...require('../../shared/vault-hosts.ts'), takeChallengeResponse: () => undefined,
   withoutValues: require('../src/agent-page.ts').withoutValues, holdsValue: null,
   hostOf:(raw: any)=>new URL(raw).hostname,siteOf:require('../src/agent-profile.ts').siteOf,
@@ -649,8 +650,9 @@ test('a new tab or a window without opener is not a pop-up: the window that aske
  const tab=childOf(main,{opener:false});opens(main,tab,'https://example.com/terms');
  assert.equal(tab.isDestroyed(),true);assert.equal(context.stillborn.has(tab.webContents.id),true);
  assert.equal(s.win,main);assert.equal(s.opener,undefined);assert.equal(s.unread,undefined);assert.equal(main.webContents.url,'https://example.com/terms');
- // Nothing that is not a web page, with or without opener.
+ // Nothing that is not a web page, with or without opener (what the page made itself is kept as a file).
  for(const url of ['javascript:alert(1)','file:///etc/hosts','data:text/html,x','blob:https://example.com/1','chrome://settings']){assert.equal(asks(main,url).action,'deny',url);assert.equal(main.webContents.url,'https://example.com/terms')}
+ assert.equal(main.webContents.downloaded,'blob:https://example.com/1');
  const empty=childOf(main,{opener:false});opens(main,empty,'about:blank');assert.equal(empty.isDestroyed(),true);assert.equal(main.webContents.url,'https://example.com/terms');
  // A window that did not come out in this profile, sandboxed and isolated, is not kept either.
  for(const prefs of [{sandbox:false,contextIsolation:true,nodeIntegration:false},{sandbox:true,contextIsolation:true,nodeIntegration:true}]){const weak=childOf(main);weak.webContents.getLastWebPreferences=()=>prefs;opens(main,weak);assert.equal(weak.isDestroyed(),true);assert.equal(s.win,main)}

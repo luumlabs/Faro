@@ -1,5 +1,5 @@
 import { directLinkOnly } from '../../shared/publisher-access'
-import { app, BrowserWindow, clipboard, ClipboardItem, session, webFrameMain, type ClipboardBookmark, type NativeImage, type Session as ElectronSession, type WebContents, type WebFrameMain } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, session, webFrameMain, type ClipboardBookmark, type DownloadItem, type NativeImage, type Session as ElectronSession, type WebContents, type WebFrameMain } from 'electron'
 import { lookup } from 'node:dns/promises'
 import { ProtectedAccessClient } from './protected-access.ts'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +8,7 @@ import { isIP } from 'node:net'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import { dialUrl } from './bridge-socket'
+import { Downloads } from './agent-downloads'
 import { opening } from './agent-popup'
 import { assertExpectedDomain, belongsTo, cookieUrl, LEGACY_PARTITION, originsFor, partitionDir, partitionFor, secretHostAllowed, secretHosts, SITE_RE, siteOf, sitesFrom } from './agent-profile'
 import { startAgentProxy, type AgentProxy, type RefusedWhy } from './agent-proxy'
@@ -31,6 +32,7 @@ import type { LiveCursor } from '../../shared/live-cursor'
 import { challengeMark, verificationProviderHost, verificationProviderHosts, type ChallengeMark } from '../../shared/verification-providers'
 import { collaborationBrowserLease, collaborationConnectionControl, collaborationOriginAllowed, type CollaborationBrowserLease } from '../../shared/collaboration-browser'
 import { vaultHost } from '../../shared/vault-hosts'
+import { HANDED_FOLDER } from '../../shared/handed-file'
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_WORDS } from '../../shared/upload'
 import { sealedCopy } from './upload-copy'
 import { insideAddress, usableAnswers } from '../../shared/inside-address'
@@ -257,7 +259,7 @@ const storage = () => storageBaseline ??= new BrowserStorage({
   },
 })
 
-/** The same rules for every agent's profile: public internet only, no permissions, no downloads, no Electron in the UA. */
+/** The same rules for every agent's profile: public internet only, no permissions, no file kept but a conversation's, no Electron in the UA. */
 const hardened = new Set<string>()
 /**
  * Profiles that are hers alone for now: Proton Pass (the extension) is open in them, or they are being wiped. No
@@ -265,10 +267,21 @@ const hardened = new Set<string>()
  * profile like any other site, to be signed in to by her hands or with a login from the Cofre.
  */
 const privateProfiles = new Set<string>()
-/** Only this task window is constrained; the recipient's ordinary windows and cookies are unchanged. */
-const collaborationPages = new Map<number, () => { lease?: CollaborationBrowserLease; human: boolean; storeWeb: boolean }>()
+/**
+ * What a profile's rules ask of each window of a conversation: whether a collaboration's lease constrains it (only it:
+ * the recipient's ordinary windows and cookies are unchanged), who drives it, and what is done with a file its page
+ * hands over (true: it is kept).
+ */
+const conversationPages = new Map<number, () => { lease?: CollaborationBrowserLease; human: boolean; storeWeb: boolean; file: (item: DownloadItem) => boolean }>()
 /** The sessions of the agents' browser (main.ts: a client certificate is chosen there as Electron does). */
 const agentSessions = new WeakSet<ElectronSession>()
+/** The headers of a PDF, made to say «download it» under the name it had; undefined for anything else. */
+function pdfAsFile(headers: Record<string, string[]> = {}): Record<string, string[]> | undefined {
+  const header = (name: RegExp) => Object.keys(headers).find((k) => name.test(k)) ?? ''
+  if (!/^\s*application\/(x-)?pdf\b/i.test(headers[header(/^content-type$/i)]?.[0] ?? '')) return undefined
+  const how = header(/^content-disposition$/i) || 'content-disposition'
+  return { ...headers, [how]: [(headers[how]?.[0] ?? '').replace(/^[^;]*/, 'attachment')] }
+}
 export const isAgentSession = (s: ElectronSession | undefined): boolean => !!s && agentSessions.has(s)
 function harden(partition: string): ElectronSession {
   const s = session.fromPartition(partition)
@@ -296,7 +309,7 @@ function harden(partition: string): ElectronSession {
     lastNet.set(details.webContentsId, Date.now())
   }
   s.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
-    const scope = details.webContentsId === undefined ? undefined : collaborationPages.get(details.webContentsId)?.()
+    const scope = details.webContentsId === undefined ? undefined : conversationPages.get(details.webContentsId)?.()
     if ((process.mas || scope?.storeWeb) && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') &&
         /^https?:/i.test(details.url) && directLinkOnly(details.url)) return cb({ cancel: true })
     // An incognito chat's page asks for an address (a frame, a redirect, a script of another site): noted to be cleared
@@ -341,12 +354,15 @@ function harden(partition: string): ElectronSession {
       if (mark) challengeResponses.set(details.webContentsId, { url: details.url, mark })
       // A window destroyed before its page committed leaves its note behind: bounded, oldest first.
       if (challengeResponses.size > 64) challengeResponses.delete(challengeResponses.keys().next().value!)
+      // A PDF shows in a viewer the agent cannot read: while it drives, it is handed over as a file.
+      const file = conversationPages.get(details.webContentsId)?.().human === false && pdfAsFile(details.responseHeaders)
+      if (file) return cb({ responseHeaders: file })
     }
     cb({})
   })
   s.webRequest.onCompleted({ urls: ['<all_urls>'] }, netDone)
   s.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, netDone)
-  s.on('will-download', (e) => e.preventDefault())
+  s.on('will-download', (e, item, wc) => { if (!conversationPages.get(wc?.id)?.().file(item)) e.preventDefault() })
   s.setUserAgent(s.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?faro-desktop\/\S+/i, ''))
   return s
 }
@@ -656,6 +672,8 @@ export class AgentBrowser {
   private watched = new Set<string>()
   /** …and those driven from a live view. */
   private driven = new Set<string>()
+  /** The files its pages handed over (agent-downloads.ts), from the first one. */
+  private handed?: Downloads
   /** Handbacks said while the server was away, said again once it is back (resync). */
   private unsent: Record<string, unknown>[] = []
   private ws?: WebSocket
@@ -677,6 +695,10 @@ export class AgentBrowser {
   /** How long a frame inside the page is waited for. */
   private static readonly FRAME_MS = 3000
   private static readonly SILENT = Symbol('silent')
+  /** Chromium's own page for a PDF: a frame inside the document at the PDF's address. */
+  private static readonly PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/'
+  /** How long a file is waited for since it began to arrive: a longer one is told as it goes. */
+  private static readonly FILE_MS = 10_000
   /** How much of each frame's own text goes into a reading, and of all the frames together (a share of the text budget). */
   private static readonly FRAME_TEXT = 2000
   private static readonly FRAMES_TEXT_SHARE = 0.5
@@ -720,6 +742,8 @@ export class AgentBrowser {
     await (this.leftovers ??= Promise.resolve()
       .then(() => sweepPassPackages(app.getPath('userData')).catch(() => undefined))
       .then(() => endLeftoverWebSessions(passPictures(), (partition) => (agentPartition(partition) ? harden(partition) : undefined), oldPassPictures()))
+      // Files that nobody was told of when Faro last ended.
+      .then(() => rmSync(join(app.getPath('userData'), HANDED_FOLDER), { recursive: true, force: true }))
       .catch(() => undefined))
     if (this.stopped) return
     // The token goes only to Faro's own server, over a connection that proved it is that server; otherwise later.
@@ -1171,10 +1195,14 @@ export class AgentBrowser {
     wc.on('dom-ready', () => quietDialogs())
     wc.on('did-frame-finish-load', (_e, main, pid, rid) => quietDialogs(main === false ? webFrameMain.fromId(pid, rid) : undefined))
     wc.on('will-redirect', (e, url) => refuse(url) && e.preventDefault())
-    wc.on('will-frame-navigate', (e: any) => refuse(e.url) && e.preventDefault())
-    collaborationPages.set(contentsId, () => ({ lease: s.collaboration, human: s.control === 'person', storeWeb: this.storeWeb }))
+    wc.on('will-frame-navigate', (e: any) => {
+      if (!refuse(e.url)) return
+      e.preventDefault()
+      if (e.isMainFrame) AgentBrowser.keptBlob(wc, e.url)
+    })
+    conversationPages.set(contentsId, () => ({ lease: s.collaboration, human: s.control === 'person', storeWeb: this.storeWeb, file: (item) => this.handsOver(key, s, win, item) }))
     wc.once('destroyed', () => {
-      collaborationPages.delete(contentsId)
+      conversationPages.delete(contentsId)
     })
     // A page whose renderer died is a dead picture for her and nothing to read for the agent: it is loaded again,
     // once per death and not in a loop (a page that dies on loading stays as it is, and the stream says so).
@@ -1284,6 +1312,7 @@ export class AgentBrowser {
     const deny = { action: 'deny' as const }
     if (this.sessions.get(key) !== s || from.isDestroyed() || !this.windows(s).includes(from)) return deny
     const url = details.url
+    if (AgentBrowser.keptBlob(from.webContents, url)) return deny
     const now = Date.now()
     s.popups = (s.popups ?? []).filter((at) => now - at < 60_000)
     s.newTabs = (s.newTabs ?? []).filter((at) => now - at < 60_000)
@@ -1351,6 +1380,29 @@ export class AgentBrowser {
     this.frontChanged(key, s, 'opened')
     // A pop-up this one replaced is not news any more: what the agent reads next is this one.
     s.popupNews = undefined
+  }
+
+  /** A window goes to a document the page made itself (an invoice as a PDF): no window shows those, it is a file. */
+  private static keptBlob(wc: WebContents, url: string): boolean {
+    if (!/^blob:/i.test(url)) return false
+    wc.downloadURL(url)
+    return true
+  }
+
+  /** A page of the conversation hands over a file: true, it is being kept for the agent. */
+  private handsOver(key: string, s: Session, win: BrowserWindow, item: DownloadItem): boolean {
+    // A password manager's export has every password in it, an incognito chat leaves nothing behind, and a
+    // collaboration's window is only for its sign-in.
+    const from = [win.webContents.getURL(), ...item.getURLChain()].map((url) => url.replace(/^blob:/, ''))
+    const refused = from.some((url) => vaultHost(url)) ? tx('agentBrowser.downloadVault') : this.traced.has(key) ? tx('agentBrowser.downloadIncognito') : s.collaboration ? tx('agentBrowser.downloadHere') : undefined
+    // A window opened only for the file has no page to show: the one that opened it is in front again.
+    if (s.opener && s.win === win && !s.address)
+      setImmediate(() => {
+        if (s.win !== win) return
+        this.closePopup(key, s)
+        s.popupNews = undefined
+      })
+    return (this.handed ??= new Downloads(join(app.getPath('userData'), HANDED_FOLDER))).take(key, item, refused, this.cofre(key))
   }
 
   /**
@@ -1577,6 +1629,7 @@ export class AgentBrowser {
       clearInterval(s.frameTimer)
       this.destroy(s)
       this.sessions.delete(key)
+      this.handed?.drop(key)
     }
     const ses = harden(partition)
     // clearStorageData does not erase chrome.storage.local. This also covers a closed extension or a restart.
@@ -2470,6 +2523,10 @@ export class AgentBrowser {
         continue
       }
       if (!r) continue
+      if (inner[n]!.url.startsWith(AgentBrowser.PDF_VIEWER)) {
+        lines.push({ ref: `f${i}:frame`, depth: 0, line: tx('agentBrowser.framePdf', { url: inner[n]!.parent?.url ?? '' }), dist: 0, dir: '' })
+        continue
+      }
       if (r === AgentBrowser.SILENT) {
         lines.push({ ref: `f${i}:frame`, depth: 0, line: tx('agentBrowser.frameSilent', { host: hostOf(inner[n]!.url) }), dist: 0, dir: '' })
         continue
@@ -2829,7 +2886,16 @@ export class AgentBrowser {
         const wc = s.win.webContents
         if (!ALLOW_LOCAL && !(await proxied.get(partition))) throw new Error('El navegador de los agentes no pudo protegerse; no abro páginas así')
         const started = Date.now()
+        const before = s.documentVersion
         const failed = await this.load(wc, url)
+        // The address was a file: it is kept, and the window stays on the page it had.
+        const key = String(p.sessionKey)
+        if (s.documentVersion === before && this.handed?.since(key, started)) {
+          await this.handed.arrived(key, AgentBrowser.FILE_MS)
+          const downloads = this.handed.news(key)
+          this.handed.told(key)
+          return { ...this.where(wc), downloads }
+        }
         if (failed) throw new Error(this.loadError(failed))
         await this.settle(wc, 6000)
         // A plain-http page the proxy refused shows as its short answer, not as a failure.
@@ -2905,6 +2971,7 @@ export class AgentBrowser {
         s.keyRoute = undefined
         // A reading right after an action or an open: let what the page started finish first.
         await this.settle(wc, 1500)
+        await this.handed?.arrived(String(p.sessionKey), AgentBrowser.FILE_MS)
         // A human-verification page is not read: what is known of it from the outside is the whole reading.
         const unread = async () => {
           const out: any = this.outside(s)
@@ -2989,6 +3056,8 @@ export class AgentBrowser {
         if (looksEmpty(lines, main.text)) out.loading = true
         // What the page said in a dialog since the last reading, and a page opened again after it was closed.
         if (s.dialogs.length) out.dialogs = s.dialogs.slice(0, 10).map(([kind, text]) => ({ kind, text }))
+        const downloads = this.handed?.news(String(p.sessionKey))
+        if (downloads?.length) out.downloads = downloads
         if (s.reopened) {
           out.reopened = s.reopened.url
           if (s.reopened.byPage) out.closedByPage = true
@@ -3013,6 +3082,7 @@ export class AgentBrowser {
         s.outline = { doc: now.doc, lines: new Map(fit.shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text, textWindow: now.textWindow }
         s.dialogs = []
         s.reopened = undefined
+        this.handed?.told(String(p.sessionKey))
         return out
       }
       case 'describe': {
@@ -3186,7 +3256,7 @@ export class AgentBrowser {
       }
       case 'wait': {
         // browser_wait: until a text shows (or goes), polling the page and its frames, at most 30 s; with no text, the
-        // page settling (a batch may hold nothing but a `wait`).
+        // page settling (a batch may hold nothing but a `wait`) and the files on their way (`arrived`: they came).
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         const text = String(p.text ?? '').trim().slice(0, 200)
@@ -3195,7 +3265,8 @@ export class AgentBrowser {
         const start = Date.now()
         if (!text) {
           await this.settle(wc, cap)
-          return { ...this.here(s), met: true, waited: Date.now() - start }
+          const arrived = await this.handed?.arrived(String(p.sessionKey), cap, start)
+          return { ...this.here(s), met: true, waited: Date.now() - start, ...(arrived ? { arrived } : {}) }
         }
         let met = false
         let measured = this.where(wc)

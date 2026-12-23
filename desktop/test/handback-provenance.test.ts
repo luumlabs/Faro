@@ -60,7 +60,7 @@ const context: any = {
   Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,
   setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {},
   harden: () => storageFixture.session, LEGACY_PARTITION: 'synthetic', ...liveFrame, MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000,
-  tx: (x: string) => x, collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  tx: (x: string) => x, conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   verificationProviderHost, verificationProviderHosts, takeChallengeResponse: () => undefined, STAYS: '', hostOf: (raw: string) => new URL(raw).hostname, flushSoon() {}, DIALOGS: '',
 }
 runInNewContext(js, context)

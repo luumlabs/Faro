@@ -115,7 +115,7 @@ const context: any = {
   LEGACY_PARTITION: 'synthetic', ...liveFrame,
   MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000, OUTLINE_BUDGET: 10_000,
   tx: (key: string, vars?: Record<string, string>) => (vars?.host ? `${key}:${vars.host}` : key),
-  collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   hostOf: (raw: string) => { try { return new URL(raw).hostname } catch { return '' } }, flushSoon() {},
   sleep: (ms = 0) => new Promise((r) => setTimeout(r, Math.min(ms, 1))), netBusy: () => false,
   verificationProviderHost, verificationProviderHosts, vaultHost,

@@ -74,7 +74,7 @@ const context = {
   ...input, randomUUID, Buffer, Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,
   setInterval: () => 0, clearInterval: () => {}, setTimeout, clearTimeout,
   harden: () => storageFixture.session, LEGACY_PARTITION: 'synthetic', ...require('../src/live-frame.ts'), MAX_WINDOWS: 6, IDLE_MS: 1800000, ROOMY_IDLE_MS: 7200000,
-  tx: (x: any) => x, collaborationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
+  tx: (x: any) => x, conversationPages: new Map(), privateProfiles: new Set(), NEEDS_PAGE: new Set(),
   ...require('../../shared/verification-providers.ts'), takeChallengeResponse: () => undefined, STAYS: '',
   hostOf: (raw: any) => { try { return new URL(raw).hostname } catch { return '' } }, flushSoon: () => {}, DIALOGS: '',
   sleep: (ms = 0) => new Promise((r) => setTimeout(r, ms)),

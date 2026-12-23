@@ -225,6 +225,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   Faro espera las comprobaciones automáticas de la web. Si el sitio pide una verificación humana, complétala
   en la vista en vivo. Faro puede continuar al detectar que el sitio la aceptó. Algunas webs rechazan los
   navegadores integrados.
+- **Archivos de la web en Mac.** Pídele tu factura y Faro te la trae: lo que una página descarga, o el PDF que abre,
+  queda en su carpeta de trabajo, donde puede leerlo, trabajar con él y dártelo en el chat. Lo que descargues tú
+  mientras tienes el control va también ahí.
 - **Códigos de acceso en Mac.** Con acceso a Mail o Mensajes, Faro puede completar el código que corresponda
   a ese inicio de sesión. Si te ofrece buscarlo esta vez, toca *Sí, búscalo* o responde *sí* con la tarjeta
   a la vista. Ese permiso solo vale para esa solicitud. Los códigos de pago los introduces tú.

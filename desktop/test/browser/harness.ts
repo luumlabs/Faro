@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, nativeImage, session, webContents } from 'electron'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import { AgentBrowser, useTestNetwork } from '../../src/agent-browser'
@@ -54,6 +55,7 @@ if (opt('--screen') && !screen) throw new Error(`--screen ${opt('--screen')}: va
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.faro.test 127.0.0.1, MAP entrar.otro-sitio.test 127.0.0.1')
 app.setName('FaroBrowserHarness')
 app.setPath('userData', join(dir, 'profile'))
+process.env.FARO_WORK_DIR = join(dir, 'trabajo')
 app.dock?.hide()
 app.on('window-all-closed', () => undefined)
 
@@ -105,9 +107,6 @@ const results: Result[] = []
 async function main() {
   await app.whenReady()
   mkdirSync(join(dir, 'site'), { recursive: true })
-  // Faro's data folder, which the app always has: what the tools make in it (the copies an upload hands the page, in
-  // runtimes/subidas) is made one folder at a time inside it, never with the folder itself.
-  mkdirSync(join(dir, 'data'), { recursive: true })
   const site = await startSite(join(dir, 'site'), phase === 2 ? JSON.parse(readFileSync(join(dir, 'ports.json'), 'utf8')) : undefined)
   writeFileSync(join(dir, 'ports.json'), JSON.stringify({ http: site.http, https: site.https }))
   // The throwaway certificate is trusted by this profile only, for the test names only.
@@ -147,7 +146,7 @@ async function main() {
       },
       db: { setting: (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), setSetting() {} },
       agents: { main: () => ({ id: AGENT }) },
-      options: { dataDir: join(dir, 'data') },
+      options: { dataDir: app.getPath('userData') },
       notifications: { send() {} },
     },
     agent: { id: AGENT, name: 'Faro' },
@@ -639,6 +638,62 @@ async function main() {
       const r = await tool('browser_upload', { ref: ref(s, /file "Archivo/), files: [f] })
       expect(/Subido: factura\.pdf/.test(r), r)
       expect(/Archivo: factura\.pdf/.test(await text()), 'la página no recibió el archivo')
+    })
+    await scenario('descargas: lo que una página entrega queda en la carpeta de trabajo, dicho con su tamaño y su ruta, venga como venga; nada se queda por el camino', async () => {
+      const waiting = join(app.getPath('userData'), 'descargas')
+      const press = async (re: RegExp) => tool('browser_click', { ref: ref(await snap(), re), efecto: 'navegar', para_que: 'Bajar el archivo' })
+      /** The file a step says it kept: its name, and what is in it. */
+      const kept = (said: string) => {
+        const [, name, path] = said.match(/Se descargó «(.+?)» \(\d+ KB\): (.+)/) ?? []
+        expect(path?.startsWith(join(dir, 'trabajo', AGENT, 'descargas')), said)
+        expect(!/ventana emergente|no cambió/.test(said), said)
+        return { name, path: path!, text: readFileSync(path!, 'utf8') }
+      }
+      await openPage(`${S}/descargas`)
+      const one = kept(await press(/link "Factura"/))
+      expect(one.name === 'factura de marzo.csv' && one.path.endsWith('/factura de marzo.csv') && one.text === 'Concepto;Importe\nCafé;4,50\n', JSON.stringify(one))
+      if (process.platform === 'darwin') expect(/^0081;/.test(execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', one.path], { encoding: 'utf8' })), 'sin la marca de cuarentena')
+      expect(kept(await press(/link "Factura en otra pestaña"/)).path.endsWith('/factura de marzo (2).csv'), 'el segundo pisó al primero')
+      expect(kept(await press(/button "Recibo"/)).name === 'recibo.csv', 'desde una ventana que solo era para el archivo')
+      expect(kept(await press(/button "Exportar notas"/)).text === 'nota de la página', 'el que hace la propia página')
+      expect(kept(await press(/link "Manual"/)).text.startsWith('%PDF'), 'un PDF, que en la ventana solo sería un visor')
+      expect(kept(await press(/button "Factura en PDF"/)).text.startsWith('%PDF'), 'un PDF que la página abre en otra ventana')
+      expect(front().webContents.getURL() === `${S}/descargas` && !popupOpen(), 'la página no siguió donde estaba')
+      const cut = await press(/link "Copia vieja"/)
+      expect(/No se guardó «cortado\.zip»: la descarga no terminó\./.test(cut), cut)
+      // One that takes longer than a step waits is told as it goes, and waited for.
+      const patience = (AgentBrowser as any).FILE_MS
+      ;(AgentBrowser as any).FILE_MS = 500
+      try {
+        const slow = await press(/link "Todo en un archivo"/)
+        expect(/«copia\.zip» se está descargando \(1\.0 MB de 2\.0 MB\)/.test(slow), slow)
+        const started = Date.now()
+        const waited = await tool('browser_wait', { segundos: 20 })
+        expect(/Se descargó «copia\.zip» \(2\.0 MB\)/.test(waited) && Date.now() - started < 10_000, waited)
+      } finally {
+        ;(AgentBrowser as any).FILE_MS = patience
+      }
+      expect(!readdirSync(waiting).length, `quedaron ${readdirSync(waiting)}`)
+      expect(!/descarg(ó|ando)/.test(await snap()), 'lo dijo otra vez')
+    })
+    await scenario('descargas: ni de un gestor de contraseñas, ni en una conversación de incógnito, ni uno que lleva dentro un dato del Cofre; una dirección que es un archivo deja la página donde estaba', async () => {
+      await openPage(`${S}/descargas`)
+      const direct = await open(`${S}/archivo?nombre=manual.pdf`)
+      expect(direct.url === `${S}/descargas` && direct.downloads?.[0]?.state === 'whole', JSON.stringify(direct))
+      const vault = await open(`https://pass.proton.me:${site.https}/archivo?nombre=claves.csv`)
+      expect(vault.downloads?.[0]?.state === 'failed' && /gestor de contraseñas/.test(vault.downloads[0].why), JSON.stringify(vault))
+      const incognito = await bridge.call<any>('open', { sessionKey: 'cnv_descarga_incognito', url: `${H}/archivo?nombre=extracto.csv`, agentId: 'harness-incognito', legacy: false, incognito: true }, 45_000)
+      expect(incognito.downloads?.[0]?.state === 'failed' && /incógnito/.test(incognito.downloads[0].why), JSON.stringify(incognito))
+      await bridge.call('forgetIncognito', { keep: [] })
+      await open(`${S}/app-login`)
+      expect((await call('fill', { ref: ref(await snap(), /Contraseña/), value: 'S3creta!x', expectedDomain: 'shop.faro.test', kind: 'login' })).ok, 'contraseña')
+      await front().webContents.executeJavaScript(`document.body.insertAdjacentHTML('beforeend', '<a href="/archivo?nombre=datos.csv&dice=clave;S3creta!x">Mis datos</a>')`)
+      const secret = await tool('browser_click', { ref: ref(await snap(), /link "Mis datos"/), efecto: 'navegar', para_que: 'Bajar mis datos' })
+      expect(/No se guardó «datos\.csv»: lleva dentro un dato del Cofre\./.test(secret), secret)
+      await front().webContents.executeJavaScript(`document.body.insertAdjacentHTML('beforeend', '<iframe src="/archivo?nombre=manual.pdf" width="600" height="400"></iframe>')`)
+      let shown = ''
+      await until(async () => (shown = await snap()).includes('PDF que muestra la página'), 'no dijo que la página enseña un PDF')
+      expect(shown.includes(`${S}/archivo?nombre=manual.pdf`), shown)
     })
     await scenario('subir a una página que no tiene campo de archivo hasta que se pulsa su botón', async () => {
       await open(`${H}/subir`)
