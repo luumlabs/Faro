@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 /*
@@ -30,6 +31,16 @@ export async function staysFalse(cond: () => boolean | Promise<boolean>, ms = 15
     if (await cond()) throw new Error(`${what} became true within ${ms} ms, it should not have`)
     await sleep(10)
   }
+}
+
+/**
+ * A model asked again because its provider did not answer waits 1, 2 and 4 s first, with up to half a second more
+ * (providers/http.ts retryWait; the turn's own, 1.5 and 4 s). Here those waits pass at once; every other timer runs.
+ */
+export function quickRetries(t: TestContext): void {
+  const { setTimeout: timer } = globalThis
+  const waits = (ms: number) => [1000, 2000, 4000].some((from) => ms >= from && ms <= from + 500)
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0, ...args: unknown[]) => timer(run, waits(ms) ? 0 : ms, ...args)) as typeof setTimeout)
 }
 
 const used = () => {
