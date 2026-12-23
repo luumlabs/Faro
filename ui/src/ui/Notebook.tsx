@@ -9,12 +9,12 @@ import type { Hand } from '../api/today.ts'
 import { AnswerArt } from '../art/AnswerArt.tsx'
 import { ControlArt } from '../art/ControlArt.tsx'
 import { ViewActiveContext } from '../art/sky-motion.ts'
+import { useCopy } from '../chat/copy.ts'
 import { Prose } from '../chat/Prose.tsx'
 import { SiteIcon } from '../chat/SiteIcon.tsx'
 import { plainStep, siteName } from '../components/chat/steps.ts'
 import { dueWords, TURN_WORDS } from '../components/hands.ts'
 import { folderName, noteDays, whenWords } from '../components/own.ts'
-import { copyText } from '../components/take.ts'
 import { clock } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from './Icon.tsx'
@@ -58,12 +58,12 @@ function useNotebook(ref: string) {
 
 /** What Faro left done, whole, on a slip of its own to be taken away. */
 function Ready({ text }: { text: string }) {
-  const [copied, setCopied] = useState<boolean | null>(null)
+  const [copied, copy] = useCopy()
   const says = copied === null ? t('chat.copiar') : t(copied ? 'chat.copiado' : 'chat.noPudeCopiar')
   return (
     <div className="nb-ready">
       <Prose text={text} />
-      <button type="button" className="nb-copy" onClick={() => void copyText(text).then(setCopied)}>
+      <button type="button" className="nb-copy" onClick={() => copy(text)}>
         <AnswerArt act={copied ? 'copied' : 'copy'} />
         <span aria-live="polite">{says}</span>
       </button>

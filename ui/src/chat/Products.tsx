@@ -13,6 +13,7 @@ import { dayShort, daysAgo, num, pct, shopPriceParts } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { Leaf } from '../ui/Leaf.tsx'
 import { CardTitle, Ring, useCard, type CardPlace, type CardWays } from './Card.tsx'
+import { useToday } from './clock.ts'
 import { useMedia } from './hooks.ts'
 import { useGround, useNear } from './print.ts'
 import { Shelf } from './Shelf.tsx'
@@ -134,9 +135,9 @@ const Best = ({ id }: { id?: string }) => (
 )
 
 /** The day a thing's price was read; nothing to say (an empty word) when it was today, undefined when none was read. */
-function dayRead(item: LinkCard): string | undefined {
+function dayRead(item: LinkCard, today: Date): string | undefined {
   const at = item.offerReadAt && (item.price || item.availability) ? new Date(item.offerReadAt) : undefined
-  return at && Number.isFinite(at.getTime()) ? (daysAgo(at) === 0 ? '' : dayShort(at)) : undefined
+  return at && Number.isFinite(at.getTime()) ? (daysAgo(at, today) === 0 ? '' : dayShort(at, today)) : undefined
 }
 
 /**
@@ -145,10 +146,11 @@ function dayRead(item: LinkCard): string | undefined {
  */
 function Offer({ item, id, dated = false }: { item: LinkCard; id?: string; dated?: boolean }) {
   const expired = useExpired(item.priceValidUntil)
+  const today = useToday()
   const less = expired ? undefined : discount(item)
   const read = !!item.offerReadAt
   const state = expired ? t('articulos.ofertaCaducada') : item.availability && item.availability !== 'InStock' ? t(`articulos.${item.availability}`) : undefined
-  const day = dated ? undefined : dayRead(item)
+  const day = dated ? undefined : dayRead(item, today)
   const brand = brandOfAddress(item.url)
   // A shop that sells its own things is named once: «amazon.es», not «Amazon · amazon.es».
   const seller = item.seller && !item.site.startsWith(item.seller.toLowerCase().replace(/[^a-z0-9]+/g, '') || item.site) ? item.seller : undefined
@@ -330,7 +332,8 @@ function Thing({ item, place, n, dated }: { item: LinkCard; place: CardPlace; n:
 
 /** The things of an answer. `place` says where each one is among everything the answer shows. */
 export function Products({ things, label, hidden, place }: { things: Placed[]; label: string; hidden: boolean; place: (p: Placed, i: number) => CardPlace }) {
-  const days = new Set(things.map((p) => dayRead(p.item)).filter((d) => d !== undefined))
+  const today = useToday()
+  const days = new Set(things.map((p) => dayRead(p.item, today)).filter((d) => d !== undefined))
   const day = things.length > 1 && days.size === 1 ? [...days][0] : undefined
   return (
     <>

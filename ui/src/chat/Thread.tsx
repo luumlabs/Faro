@@ -18,6 +18,8 @@ import { SafePermission } from '../ui/SafePermission.tsx'
 import { Safe } from '../ui/Safe.tsx'
 import { Handoff } from './Handoff.tsx'
 import { QueueSteering, queuedActionLabel } from './QueueSteering.tsx'
+import { useToday } from './clock.ts'
+import { useCopy } from './copy.ts'
 import { useConnectorNames } from './hooks.ts'
 import { Album } from './Album.tsx'
 import { Docs } from './Files.tsx'
@@ -26,7 +28,7 @@ import { AccountRequests, ChatLogin, ProtonKey, ProviderKey, TakenWhole } from '
 import { VisualContext, WindowPlace, type VisualMessage } from './context.ts'
 import { Prose } from './Prose.tsx'
 import { RefChips } from './RefChips.tsx'
-import { canShare, copyText, plainAnswer, shareText } from '../components/take.ts'
+import { canShare, plainAnswer, shareText } from '../components/take.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { useReader } from './Reader.tsx'
 import { Visual } from './Visual.tsx'
@@ -136,12 +138,7 @@ function Listen({ text, id, conversationId }: { text: string; id: string; conver
   const [playing, setPlaying] = useState(false)
   const [asking, setAsking] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [copied, setCopied] = useState<boolean | null>(null)
-  useEffect(() => {
-    if (copied === null) return
-    const back = window.setTimeout(() => setCopied(null), 1600)
-    return () => clearTimeout(back)
-  }, [copied])
+  const [copied, copy] = useCopy()
   // Another answer started speaking: this one's request, if it was still on its way, will never play.
   useEffect(() => onSpeaking((key) => (setPlaying(key === id), key && key !== id && setAsking(false))), [id])
   const toggle = async () => {
@@ -163,7 +160,7 @@ function Listen({ text, id, conversationId }: { text: string; id: string; conver
   const listenName = playing || asking ? t('chat.parar') : t('chat.escuchar')
   return (
     <p className={`listen${playing || asking || failed || copied !== null ? ' on' : ''}`}>
-      <button type="button" className={`answer-act${copied ? ' confirmed' : ''}`} aria-label={copyName} title={copyName} onClick={() => void copyText(plainAnswer(text)).then(setCopied)}>
+      <button type="button" className={`answer-act${copied ? ' confirmed' : ''}`} aria-label={copyName} title={copyName} onClick={() => copy(plainAnswer(text))}>
         <ChatIcon name={copied ? 'check' : 'copy'} />
       </button>
       {canShare() && (
@@ -470,7 +467,7 @@ export function Thread({
   const waiting = approvals.length > 0
   const lastAgentIndex = view.rows.findLastIndex((r) => r.kind === 'agent')
   const foundAt = target ? view.rows.findIndex((r) => rowHas(r, target)) : -1
-  const days = dayMarks(view.rows, lit === 'found' ? foundAt : -1)
+  const days = dayMarks(view.rows, lit === 'found' ? foundAt : -1, useToday())
   const arrived = useArrived(view.rows, messages !== undefined, !!past)
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id
   const draw = (r: Row, index: number, there: There) => {

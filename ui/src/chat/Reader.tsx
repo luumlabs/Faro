@@ -17,10 +17,11 @@ import type { LinkCard } from '../components/chat/visual/types.ts'
 import { stillNow } from '../components/explore/motion.ts'
 import { holdInertOutside, topModal } from '../components/inert.ts'
 import { linkText, safeHref } from '../components/markdown.ts'
-import { canShare, copyText, shareText } from '../components/take.ts'
+import { canShare, shareText } from '../components/take.ts'
 import { brandOfAddress } from '../art/marks.ts'
 import { t } from '../i18n/index.ts'
 import type { ReaderBlock, ReaderView, Run } from '../../../shared/articles.ts'
+import { useCopy } from './copy.ts'
 import { useMedia } from './hooks.ts'
 import type { PictureRef } from './Picture.tsx'
 import { PictureViewer } from './Viewer.tsx'
@@ -232,7 +233,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
   }, [suspended, toolbarPanel])
   const [said, setSaid] = useState('')
   const [left, setLeft] = useState<number | undefined>()
-  const [copied, setCopied] = useState<boolean | null>(null)
+  const [copied, copy] = useCopy()
   const [viewing, setViewing] = useState<number | null>(null)
   const done = useRef(onClose)
   done.current = onClose
@@ -302,13 +303,6 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
       release?.()
     }
   }, [modal, suspended])
-
-  // The tick of «copied» lasts a moment; that it could not, a little longer.
-  useEffect(() => {
-    if (copied === null) return
-    const back = window.setTimeout(() => setCopied(null), copied ? 1600 : 4000)
-    return () => clearTimeout(back)
-  }, [copied])
 
   // How far she has read: one CSS variable per frame for the thread of ink, and the minutes left when they change.
   const minutes = view?.minutes ?? view?.readMinutes ?? readMinutesOf(req.card)
@@ -475,7 +469,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
     setSlow(false)
     setAnswer(undefined)
   }
-  const copyUrl = () => void copyText(url).then(setCopied)
+  const copyUrl = () => copy(url)
   const copyTold = copied === null ? '' : t(copied ? 'chat.copiado' : 'chat.noPudeCopiar')
   const askArticle = () => {
     if (!canAsk) return

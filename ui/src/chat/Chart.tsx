@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { calendarHits, diagramHits, dotHits, flowHits, gridHits, lyingHits, quadrantHits, ringHits, splitHits, treeHits, uprightHits, webHits, type ChartFrame } from '../components/chat/visual/chart-hits.ts'
-import { layoutCalendar } from '../components/chat/visual/calendar.ts'
+import { layoutCalendar, localIso } from '../components/chat/visual/calendar.ts'
 import { layoutDiagram } from '../components/chat/visual/diagram.ts'
 import { temporalCategories } from '../components/chat/visual/format.ts'
 import { textWidth } from '../components/chat/visual/geometry.ts'
@@ -18,6 +18,7 @@ import { Explore } from '../explore/Explore.tsx'
 import { useWidth } from '../explore/useWidth.ts'
 import { t } from '../i18n/index.ts'
 import '../styles/plot.css'
+import { useToday } from './clock.ts'
 import { CalendarLight, CalendarPlot } from './plot/Calendar.tsx'
 import { usePlotEnv } from './plot/context.ts'
 import { DiagramLight, DiagramPlot } from './plot/Diagram.tsx'
@@ -88,6 +89,8 @@ interface Plan {
   plot?: 'flow' | 'grid' | 'web' | 'sheet' | 'nodes'
   /** One picked at a time (a flow: a name already shows all its flows). */
   maxPicked?: 1 | 2
+  /** How much it writes under its drawing (a calendar, the days outside its sheet). */
+  below?: number
   /** More than 24 categories: it can be zoomed, and zoomed it has its ruler. */
   zoom?: { m: Upright; left: number; width: number }
 }
@@ -131,6 +134,8 @@ interface Look {
   left?: number
   /** The height it is given, in its own pixels, where its place has one (a wide sheet, the window it is seen large in). */
   room?: number
+  /** The day it is, for a calendar's light. */
+  today: string
 }
 
 /** What a legend takes over a drawing, in its own px: a line for the names that fit in one, and the next. */
@@ -155,7 +160,7 @@ function readsDown(c: Extract<Chart, { type: 'bar' }>, m: Upright, L: UprightLay
   return L.names.length < n || L.names.some((name) => name.text.endsWith('…')) || (L.ticks.length > 0 && W / n < NARROW)
 }
 
-function plan(c: Chart, locale: string, W: number, label: string, { focus, seed, fresh, window, left, room }: Look): Plan {
+function plan(c: Chart, locale: string, W: number, label: string, { focus, seed, fresh, window, left, room, today }: Look): Plan {
   const none: Plan = { picture: null, ficha: 'float', legend: [], solos: false }
   if (c.type === 'kpi') return { ...none, picture: <Kpis c={c} locale={locale} /> }
   if (W < 120) return none
@@ -265,8 +270,9 @@ function plan(c: Chart, locale: string, W: number, label: string, { focus, seed,
       return { ...none, picture: <TreePlot L={L} label={label} seed={seed} fresh={fresh} />, frame: treeHits(L), over: (s) => <TreeLight L={L} seen={s} seed={seed} />, plot: 'nodes', maxPicked: 1 }
     }
     case 'calendar': {
-      const L = layoutCalendar(c, W, locale)
-      return { ...none, picture: <CalendarPlot L={L} label={label} fresh={fresh} />, frame: calendarHits(L), ficha: 'none', over: (s) => <CalendarLight L={L} seen={s} />, plot: 'sheet', maxPicked: 1 }
+      const L = layoutCalendar(c, W, locale, today)
+      const below = L.kind === 'month' ? (L.list ?? L.aside) : L.kind === 'week' ? L.aside : undefined
+      return { ...none, picture: <CalendarPlot L={L} label={label} fresh={fresh} />, frame: calendarHits(L), ficha: 'none', over: (s) => <CalendarLight L={L} seen={s} />, plot: 'sheet', maxPicked: 1, below: below && below.H + 14 }
     }
     case 'quadrant': {
       const L = layoutQuadrant(c, W, room)
@@ -288,16 +294,16 @@ const TAKES = new Set<Chart['type']>(['bar', 'line', 'area', 'combo', 'histogram
  * How a chart is drawn in a place that has a height of its own (a wide sheet): with its letter as large as lets the
  * whole of it in, its legend too. `scale` is the sheet's letter.
  */
-function toFit(c: Chart, locale: string, width: number, height: number, scale: number): { k: number; room?: number } {
+function toFit(c: Chart, locale: string, width: number, height: number, scale: number, today: string): { k: number; room?: number } {
   const takes = TAKES.has(c.type) && !(c.type === 'bar' && c.horizontal)
   const letters = takes ? [1.15, 1, 0.88, 0.76] : [1.25, 1.15, 1.08, 1, 0.92, 0.84, 0.76, 0.7]
   for (const letter of letters) {
     const k = letter * scale
     const [W, H] = [Math.floor(width / k), Math.floor(height / k)]
     const room = takes ? H : undefined
-    const { frame, legend, parts, zoom } = plan(c, locale, W, '', { seed: 0, fresh: false, room })
+    const { frame, legend, parts, zoom, below = 0 } = plan(c, locale, W, '', { seed: 0, fresh: false, room, today })
     const list = legend.length * 25
-    const tall = !frame ? 0 : parts !== 'ring' ? frame.size.H + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list
+    const tall = !frame ? 0 : parts !== 'ring' ? frame.size.H + below + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list
     if (tall <= H || letter === letters.at(-1)) return { k, room }
   }
   return { k: scale }
@@ -323,6 +329,7 @@ function SeriesDots({ at, size, by }: { at: { x: number; y: number; tone: number
  */
 export function Plot({ chart: c, locale, width, scopedByParent = false }: { chart: Chart; locale: string; width?: number; scopedByParent?: boolean }) {
   const env = usePlotEnv()
+  const today = localIso(useToday())
   const [ref, measured, height] = useWidth(env.fill)
   // Seen large, the chart's letter and ink grow with it: it is laid out narrower and drawn larger, so a large chart is
   // not a small one with more room. On a phone the same, in the conversation and on a slide alike, by as much as it
@@ -332,10 +339,10 @@ export function Plot({ chart: c, locale, width, scopedByParent = false }: { char
   const view = useRoom(env.where === 'large')
   const across = width ?? measured
   const { k, room } = useMemo(() => {
-    if (env.where !== 'large') return env.fill && across && height ? toFit(c, locale, across, height, env.scale) : { k: Math.max(phone ? ON_PHONE : 1, env.scale), room: undefined }
+    if (env.where !== 'large') return env.fill && across && height ? toFit(c, locale, across, height, env.scale, today) : { k: Math.max(phone ? ON_PHONE : 1, env.scale), room: undefined }
     const large = largeScale(across)
     return { k: large, room: view === undefined ? undefined : Math.round(view / large) }
-  }, [c, locale, across, height, env, phone, view])
+  }, [c, locale, across, height, env, phone, view, today])
   const W = Math.floor(across / k)
   // The series in front: chosen from the legend, or shown for a moment by a cursor over its name.
   const [solo, setSolo] = useState<number>()
@@ -357,7 +364,7 @@ export function Plot({ chart: c, locale, width, scopedByParent = false }: { char
     const m = span ? zoomed(c, locale) : undefined
     return m ? axisRoom(m, W, locale, span) : undefined
   }, [c, locale, W, span])
-  const p = useMemo(() => plan(c, locale, W, label, { focus, seed, fresh, window: wf === undefined || wt === undefined ? undefined : { from: wf, to: wt }, left, room }), [c, locale, W, label, focus, seed, fresh, wf, wt, left, room])
+  const p = useMemo(() => plan(c, locale, W, label, { focus, seed, fresh, window: wf === undefined || wt === undefined ? undefined : { from: wf, to: wt }, left, room, today }), [c, locale, W, label, focus, seed, fresh, wf, wt, left, room, today])
   const stage = useRef<HTMLDivElement>(null)
   const read = useCallback((s: Exploring) => readout(c, s, locale, { solo: focus }), [c, locale, focus])
   const onChange = useCallback((s: Exploring) => {

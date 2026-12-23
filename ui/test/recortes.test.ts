@@ -22,6 +22,7 @@ const { LinkCards } = await load<{ LinkCards: (p: { items: LinkCard[]; label: st
     export const getState = () => ({ connectionEpoch: 0 })
     export const useStore = (pick) => pick ? pick({ connectionEpoch: 0, conn: 'online', versions: {} }) : {}
     export const store = { get: () => ({}), set: () => {}, subscribe: () => () => {} }
+    export const toast = () => {}
   `,
 })
 delete g.window

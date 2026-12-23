@@ -5,6 +5,8 @@
  * place's own view.
  */
 
+import { stillNow } from '../components/explore/motion.ts'
+
 /** The pane the tap scrolls: Ajustes' if it is open, else the visible place's thread or view. */
 export function statusTapTarget(root: ParentNode = document): HTMLElement | null {
   return root.querySelector<HTMLElement>('.aj-scroll') ?? root.querySelector<HTMLElement>('.view:not([inert]) .thread') ?? root.querySelector<HTMLElement>('.view:not([inert])')
@@ -12,7 +14,7 @@ export function statusTapTarget(root: ParentNode = document): HTMLElement | null
 
 /** Listens for the native shell's tap on the status bar; returns what stops it. */
 export function startStatusTap(): () => void {
-  const on = () => statusTapTarget()?.scrollTo({ top: 0, behavior: 'smooth' })
+  const on = () => statusTapTarget()?.scrollTo({ top: 0, behavior: stillNow() ? 'auto' : 'smooth' })
   window.addEventListener('faro:statusTap', on)
   return () => window.removeEventListener('faro:statusTap', on)
 }

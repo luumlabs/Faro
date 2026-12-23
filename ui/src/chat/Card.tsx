@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { articleDates } from '../../../shared/article-dates.ts'
 import { haptic, openExternal } from '../api/platform.ts'
+import { toast } from '../api/store.ts'
 import { ControlArt } from '../art/ControlArt.tsx'
 import { nextInShelf } from '../components/chat/articles.ts'
 import { refsFrom } from '../components/chat/refs.ts'
@@ -135,7 +136,7 @@ export function useCard(item: LinkCard, { at, of, message, onRange }: CardPlace,
       else if (id === 'm-pick') toggle()
       else if (id === 'm-ask') ask?.()
       else if (id === 'm-out') openExternal(item.url)
-      else if (id === 'm-copy') void copyText(item.url)
+      else if (id === 'm-copy') void copyText(item.url).then((went) => went || toast(t('chat.noPudeCopiar')))
     })
   }
   return {

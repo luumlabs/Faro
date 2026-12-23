@@ -24,7 +24,7 @@ test('what is copied reads as the answer does, not as its Markdown', () => {
 test('under an answer, three drawings whose names are the words; «Compartir» only where the device shares', () => {
   const thread = read('chat/Thread.tsx')
   // The controls keep their accessible names when an icon changes state.
-  assert.match(thread, /aria-label=\{copyName\} title=\{copyName\} onClick=\{\(\) => void copyText\(plainAnswer\(text\)\)\.then\(setCopied\)\}>\n\s+<ChatIcon name=\{copied \? 'check' : 'copy'\} \/>/)
+  assert.match(thread, /aria-label=\{copyName\} title=\{copyName\} onClick=\{\(\) => copy\(plainAnswer\(text\)\)\}>\n\s+<ChatIcon name=\{copied \? 'check' : 'copy'\} \/>/)
   assert.match(thread, /\{canShare\(\) && \(\n\s+<button type="button" className="answer-act" aria-label=\{t\('chat\.compartir'\)\} title=\{t\('chat\.compartir'\)\} onClick=\{\(\) => void shareText\(plainAnswer\(text\)\)\}>\n\s+<ChatIcon name="share" \/>/)
   assert.match(thread, /aria-label=\{listenName\} title=\{listenName\} onClick=\{\(\) => void toggle\(\)\} aria-pressed=\{playing\}>\n\s+<ChatIcon name=\{playing \|\| asking \? 'stop' : 'listen'\} \/>/)
   // «Copiado» is still said, to VoiceOver, while the tick shows; no word of the three is written on the line.

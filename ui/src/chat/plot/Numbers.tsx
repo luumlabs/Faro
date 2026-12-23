@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AnswerArt } from '../../art/AnswerArt.tsx'
 import { ControlArt } from '../../art/ControlArt.tsx'
 import { firstColumnNamesRows } from '../../components/chat/table-heading.ts'
 import type { DataTable } from '../../components/chat/visual/data.ts'
 import { columnKind, sortOrder, tsv, type ColumnKind, type SortDir } from '../../components/chat/visual/sort.ts'
 import type { Chart } from '../../components/chat/visual/types.ts'
-import { copyText } from '../../components/take.ts'
 import { t } from '../../i18n/index.ts'
+import { useCopy } from '../copy.ts'
 import { usePlotEnv } from './context.ts'
 
 /*
@@ -30,11 +30,9 @@ const SORTS: (SortDir | undefined)[] = [undefined, 'ascending', 'descending']
 
 export function Numbers({ chart, table, locale, id, open }: { chart: Chart; table: DataTable; locale: string; id?: string; open: boolean }) {
   const [sort, setSort] = useState<{ col: number; dir: SortDir }>()
-  const [copied, setCopied] = useState(false)
+  const [copied, take] = useCopy()
   // A slide is to be read: its table has nothing around it to press.
   const onSlide = usePlotEnv().where === 'deck'
-  const done = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(done.current), [])
   // A table's total row is its last one, and it never moves.
   const total = chart.type === 'table' && !!chart.total && table.rows.length > 1
   const body = total ? table.rows.length - 1 : table.rows.length
@@ -53,13 +51,6 @@ export function Numbers({ chart, table, locale, id, open }: { chart: Chart; tabl
     const next = SORTS[(SORTS.indexOf(now) + 1) % SORTS.length]
     setSort(next ? { col, dir: next } : undefined)
   }
-  const copy = () =>
-    void copyText(tsv(table.columns, table.raw, order)).then((ok) => {
-      if (!ok) return
-      setCopied(true)
-      clearTimeout(done.current)
-      done.current = setTimeout(() => setCopied(false), 1800)
-    })
   const copyName = copied ? t('visual.tablaCopiada') : t('visual.copiarTabla')
   return (
     <div id={id} className={open ? 'pl-numbers' : 'pl-numbers sr'}>
@@ -107,9 +98,14 @@ export function Numbers({ chart, table, locale, id, open }: { chart: Chart; tabl
         </table>
       </div>
       {open && !onSlide && (
-        <button type="button" className="pl-copy" aria-label={copyName} title={copyName} onClick={copy}>
+        <button type="button" className="pl-copy" aria-label={copyName} title={copyName} onClick={() => take(tsv(table.columns, table.raw, order))}>
           <AnswerArt act={copied ? 'copied' : 'copy'} />
         </button>
+      )}
+      {copied === false && (
+        <p className="pl-uncopied" role="alert">
+          {t('chat.noPudeCopiar')}
+        </p>
       )}
     </div>
   )

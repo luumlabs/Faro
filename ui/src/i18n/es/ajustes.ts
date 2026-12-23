@@ -210,7 +210,6 @@ export default {
   caducaEn: { one: 'Caduca en un minuto.', other: 'Caduca en {n} minutos.' },
   caducaEnseguida: 'Caduca en menos de un minuto.',
   copiarCodigo: 'Copiar el código',
-  copiado: 'Copiado',
   unidoA: 'Este {device} está conectado con Faro en {mac}.',
   unido: 'Este {device} está conectado con Faro.',
   desconectarQue: 'Para volver a usarlo tendrás que conectarlo de nuevo.',

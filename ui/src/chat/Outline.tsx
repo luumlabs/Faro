@@ -6,6 +6,7 @@ import { trackItems, type TrackItem } from '../components/chat/visual/read.ts'
 import type { ComparisonChart, StepsChart, TimelineChart } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
 import '../styles/outline.css'
+import { useToday } from './clock.ts'
 import { usePlotEnv } from './plot/context.ts'
 
 /*
@@ -123,7 +124,8 @@ function lookOf(it: TrackItem, timeline: boolean, judged: boolean): OutlineName 
  */
 export function Track({ chart, locale, now, across = false }: { chart: StepsChart | TimelineChart; locale: string; now?: Date; across?: boolean }) {
   const { fresh } = usePlotEnv()
-  const items = trackItems(chart, locale, now)
+  const today = useToday()
+  const items = trackItems(chart, locale, now ?? today)
   const timeline = chart.type === 'timeline'
   const numbered = chart.type === 'steps' && chart.style !== 'checklist'
   const judged = items.some((it) => it.state)

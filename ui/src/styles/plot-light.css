@@ -463,6 +463,12 @@
   opacity: 1;
   background: var(--paper-sunk);
 }
+.pl-uncopied {
+  justify-self: end;
+  margin: 0;
+  font: var(--t-small);
+  color: var(--ink-soft);
+}
 /* Con el dedo: copiar y cada cabecera que ordena se tocan en 44 puntos sin verse más grandes. */
 @media (hover: none), (pointer: coarse) {
   .pl-copy {

@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { externalStyle } from '../src/api/device.ts'
+import { startStatusTap } from '../src/api/status-tap.ts'
+import { FakeEvent, installDom } from './support/dom.ts'
 
 /*
  * A page opened from the iPhone or iPad app (the Tailscale sign-in, a provider's, a link) comes up in the in-app
@@ -33,4 +35,18 @@ test('a tap on the iPhone\'s clock scrolls the place on screen to its top: the p
   const tap = readFileSync(new URL('../src/api/status-tap.ts', import.meta.url), 'utf8')
   assert.match(tap, new RegExp(`addEventListener\\('${event}'`))
   assert.match(readFileSync(new URL('../src/api/shell.ts', import.meta.url), 'utf8'), /startStatusTap\(\)/)
+})
+
+test('that tap glides to the top, and jumps there when her device asks for less motion', (t) => {
+  const { window, document, remove } = installDom()
+  const pane = document.body.appendChild(document.createElement('div'))
+  pane.setAttribute('class', 'aj-scroll')
+  const went: unknown[] = []
+  pane.scrollTo = (to: unknown) => void went.push(to)
+  const stop = startStatusTap()
+  t.after(() => (stop(), remove()))
+  window.dispatchEvent(new FakeEvent('faro:statusTap'))
+  document.documentElement.setAttribute('data-still', '')
+  window.dispatchEvent(new FakeEvent('faro:statusTap'))
+  assert.deepEqual(went, [{ top: 0, behavior: 'smooth' }, { top: 0, behavior: 'auto' }])
 })

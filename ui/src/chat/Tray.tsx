@@ -3,8 +3,8 @@ import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { Wash } from '../art/Wash.tsx'
 import { cardSeed } from '../components/chat/articles.ts'
 import { pointedFrom, quoteOf, refsFrom, selectionTarget, type Pointed, type Target, type Zone } from '../components/chat/refs.ts'
-import { copyText } from '../components/take.ts'
 import { t } from '../i18n/index.ts'
+import { useCopy } from './copy.ts'
 import { useMedia } from './hooks.ts'
 import { clearPicks, PICK_MAX, usePicks, type Pick } from './picks.ts'
 import { ReaderShown, useReader } from './Reader.tsx'
@@ -89,7 +89,7 @@ export function Tray({ inReader = false }: { inReader?: boolean }) {
   const shown = useContext(ReaderShown)
   const picks = usePicks()
   const [selected, setSelected] = useState<Selected | undefined>()
-  const [copied, setCopied] = useState<boolean | null>(null)
+  const [copied, copy] = useCopy()
   const [full, setFull] = useState(false)
   /** Always in the page: where the tray is says where its words can be selected (the chat, or the reader's sheet). */
   const anchor = useRef<HTMLSpanElement>(null)
@@ -132,12 +132,6 @@ export function Tray({ inReader = false }: { inReader?: boolean }) {
     return () => clearTimeout(back)
   }, [picks.refused])
 
-  useEffect(() => {
-    if (copied === null) return
-    const back = window.setTimeout(() => setCopied(null), 1600)
-    return () => clearTimeout(back)
-  }, [copied])
-
   const cards = inReader ? [] : picks.list
   // Esc lets go of what she picked, after the reader (which closes first) and never while she writes; an Esc a chart
   // already used to let go of what it lit is not this one. On the document, as the reader: spent before a request
@@ -178,7 +172,7 @@ export function Tray({ inReader = false }: { inReader?: boolean }) {
         { id: 'm-copy', label: t('chat.copiar') },
         { id: 'm-ask', label: t('articulos.preguntarSobreEsto') },
       ]).then((id) => {
-        if (id === 'm-copy') void copyText(s.quote)
+        if (id === 'm-copy') copy(s.quote)
         else if (id === 'm-ask') askWords(s)
       })
     }
@@ -205,11 +199,11 @@ export function Tray({ inReader = false }: { inReader?: boolean }) {
   if (words)
     face = (
       <div className="tr" role="toolbar" aria-label={t('articulos.loSeleccionado')} onPointerDown={hold} onMouseDown={(e) => e.preventDefault()}>
-        <p className="tr-quote">{`«${words.quote}»`}</p>
+        <p className="tr-quote">{copied === false ? t('chat.noPudeCopiar') : `«${words.quote}»`}</p>
         <button type="button" className="tr-act tr-main" aria-label={t('articulos.preguntar')} title={t('articulos.preguntar')} onClick={() => askWords(words)}>
           <ChatIcon name="ask" />
         </button>
-        <button type="button" className="tr-act" aria-label={copied ? t('chat.copiado') : t('chat.copiar')} title={t('chat.copiar')} onClick={() => void copyText(words.quote).then(setCopied)}>
+        <button type="button" className="tr-act" aria-label={copied ? t('chat.copiado') : t('chat.copiar')} title={t('chat.copiar')} onClick={() => copy(words.quote)}>
           <ChatIcon name={copied ? 'check' : 'copy'} />
         </button>
         <button type="button" className="tr-act" aria-label={t('chat.cerrar')} title={t('chat.cerrar')} onClick={letGoOfWords}>
@@ -253,7 +247,7 @@ export function Tray({ inReader = false }: { inReader?: boolean }) {
       {face}
       {/* Always in the page, so what changes in it is heard: how many she has picked, or that it was copied. */}
       <span ref={anchor} className="sr" role="status" aria-live="polite">
-        {copied ? t('chat.copiado') : n ? t('articulos.elegidosVivo', { n }) : ''}
+        {copied !== null ? t(copied ? 'chat.copiado' : 'chat.noPudeCopiar') : n ? t('articulos.elegidosVivo', { n }) : ''}
       </span>
     </>
   )

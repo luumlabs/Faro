@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { linkCards, typeset } from '../src/components/chat/visual/read.ts'
 import type { LinkCard } from '../src/components/chat/visual/types.ts'
+import es from '../src/i18n/es/index.ts'
 import { FakeEvent, installDom, settle, type FakeElement } from './support/dom.ts'
 import { load } from './support/render.ts'
 
@@ -19,7 +20,9 @@ g.window = {}
 g.location = { search: '', hash: '', href: 'http://127.0.0.1/' }
 const opened: string[] = []
 const attached: unknown[] = []
+const told: string[] = []
 g.__opened = opened
+g.__told = told
 type Picked = { message: string; ref: number }
 const { LinkCards, grounds, VisualContext, TrayContext, clearPicks, picksNow } = await load<{
   LinkCards: (p: { items: LinkCard[]; label: string }) => unknown
@@ -34,6 +37,7 @@ const { LinkCards, grounds, VisualContext, TrayContext, clearPicks, picksNow } =
     export const getState = () => ({ connectionEpoch: 0 })
     export const useStore = (pick) => pick ? pick({ connectionEpoch: 0, conn: 'online', versions: {} }) : {}
     export const store = { get: () => ({}), set: () => {}, subscribe: () => () => {} }
+    export const toast = (title) => { globalThis.__told.push(title) }
   `,
   'api/platform.ts': `
     export const platform = 'web'
@@ -285,6 +289,19 @@ test('the ring picks a thing, and once one is picked a touch picks', async (t) =
   assert.deepEqual(picksNow().list.map((p) => p.ref), [2, 3])
   await click(cards[1]!.querySelector('.pr-photo img')!)
   assert.deepEqual([picksNow().list.map((p) => p.ref), sheet() === null, opened.length], [[3], true, 0])
+})
+
+test('the Mac\'s menu copies the address of a thing, and says so when it could not', async (t) => {
+  const page = await draw(t, [thing(1), thing(2)], true)
+  const chosen: string[][] = []
+  const window = dom.window as unknown as { faroDesktop?: unknown }
+  window.faroDesktop = { menu: async (items: { id?: string }[]) => (chosen.push(items.flatMap((i) => i.id ?? [])), 'm-copy') }
+  t.after(() => void delete window.faroDesktop)
+  flushSync(() => void page.querySelector('.ac-item article')!.dispatchEvent(new FakeEvent('contextmenu', { bubbles: true, cancelable: true })))
+  await settle()
+  assert.ok(chosen[0]?.includes('m-copy'), 'the menu of the card')
+  // No clipboard here: she is told, instead of pasting whatever was there before.
+  assert.deepEqual(told.splice(0), [es.chat.noPudeCopiar])
 })
 
 test('the arrows go from one thing to the next, also when another kind of card is put away', async (t) => {

@@ -3,6 +3,7 @@ import { useReturn } from '../api/front.ts'
 import { forgetPairing, mobileOS, openExternal, platform, savedPairing } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { checkLockScreenNow, lockScreenHealth } from '../api/notices/iphone.ts'
+import { useCopy } from '../chat/copy.ts'
 import { t } from '../i18n/index.ts'
 import { encodePairingCode, macPairingPayload, pairingHost, pairingMode } from '../pairing/code.ts'
 import { qrPath } from '../pairing/qr.ts'
@@ -158,7 +159,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
   const server = useStore((s) => s.host === 'server')
   const [code, setCode] = useState<Code | null>(null)
   const [left, setLeft] = useState(0)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, copy] = useCopy()
   const { busy, failed, run } = useAct()
   // Recheck when the code becomes visible, on reconnect and on device events.
   // A first scan can finish before the initial list of devices ever arrives.
@@ -178,7 +179,6 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
       const expiresAt = Date.parse(r.expiresAt)
       setLeft(expiresAt - Date.now())
       setCode({ text, receipt: r.receipt, path: qrPath(qr.modules.size, qr.modules.data), size: qr.modules.size, expiresAt })
-      setCopied(null)
     })
 
   // Al cambiar el destino se monta otra pantalla y se descarta el código que aún se esté generando.
@@ -234,10 +234,10 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
             <Word
               onClick={() => {
                 if (Date.now() >= code.expiresAt) return setLeft(0)
-                void navigator.clipboard?.writeText(code.text).then(() => setCopied(code.receipt)).catch(() => undefined)
+                copy(code.text)
               }}
             >
-              {copied === code.receipt ? t('ajustes.copiado') : t('ajustes.copiarCodigo')}
+              {copied === null ? t('ajustes.copiarCodigo') : t(copied ? 'chat.copiado' : 'chat.noPudeCopiar')}
             </Word>
           </div>
           {mode === 'direct' ? <Faint>{t('ajustes.codigoSimulador')}</Faint> : null}
