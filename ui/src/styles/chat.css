@@ -2130,6 +2130,20 @@ button.work-line:focus-visible,
   background: var(--paper-sunk);
   border-radius: 11px;
 }
+/* Mientras se lee, su nombre espera en tinta tenue y la hoja tiene la luz encendida. */
+.attached-doc .doc :is(svg, .doc-name) {
+  transition: color var(--calm) var(--ease);
+}
+.attached-doc[aria-busy] .doc-name {
+  color: var(--ink-faint);
+}
+.attached-doc[aria-busy] .doc svg {
+  color: var(--lamp);
+  animation: breathe 2.6s steps(8, end) infinite;
+}
+:root[data-away] .attached-doc[aria-busy] .doc svg {
+  animation-play-state: paused;
+}
 @media (pointer: coarse) {
   .attached li:not(.rf) > button {
     inset: 0 0 auto auto;
