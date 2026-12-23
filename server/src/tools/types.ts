@@ -41,8 +41,6 @@ export interface ToolContext {
   workMessageId?: string
   /** Which live chat owns public research. Never conveys authority for actions or payments. */
   researchHumanId?: string
-  /** Exact hosted search result for one helper fetch. Never sourced from model arguments. */
-  researchIndexedUrl?: string
   /** Shared only by this supervisor and its temporary readers, after policy checks. */
   researchReads?: import('./research-reads.ts').ResearchReads
   /** Stable original instruction/task occurrence, including continuations; prevents a second uncertain charge. */

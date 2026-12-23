@@ -20,7 +20,14 @@ const FRESH_MS = 15 * 60_000
 export class ResearchReads {
   /** The last thing searched for in the turn: what a long page is being read for, unless its reader says. */
   asked?: string
-  private readonly entries = new Map<string, Reading>()
+  private entries = new Map<string, Reading>()
+
+  /** The same readings, for a helper that looks for something else. */
+  fork(): ResearchReads {
+    const own = new ResearchReads()
+    own.entries = this.entries
+    return own
+  }
 
   /** `keeps` says whether a result is worth keeping: a page that did not come is asked again. */
   async share<T>(key: string, signal: AbortSignal, load: (signal: AbortSignal) => Promise<T>, keeps: (result: T) => boolean, refresh = false): Promise<T> {

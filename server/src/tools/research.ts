@@ -112,9 +112,15 @@ function redditLine(asked: readonly Found[], threads: number, talks: readonly (P
   return why ? say('web.redditSilent', { why }) : say('web.redditNone')
 }
 
-/** The key of a page among the readings of a turn, and whether one is good for whoever wants it next. */
-export const pageKey = (url: string, full = false) => JSON.stringify([threadKey(url) ?? url, full])
-export const worthKeeping = (page: PageReading) => !page.gap && !page.partial
+/** Opens a page or a thread once in a turn, whichever address it is asked for by: where it was found or where it is. */
+export async function openOnce(reads: ResearchReads, url: string, signal: AbortSignal, load: (signal: AbortSignal) => Promise<PageReading>, full = false): Promise<PageReading> {
+  const key = (url: string) => JSON.stringify([threadKey(url) ?? url, full])
+  // One that did not come, or not whole, is asked for again.
+  const keeps = (page: PageReading) => !page.gap && !page.partial
+  const page = await reads.share(key(url), signal, load, keeps, full)
+  if (keeps(page) && key(page.url) !== key(url)) await reads.share(key(page.url), signal, async () => page, keeps)
+  return page
+}
 
 /** A page without a title of its own has the name of its site. The index had a better one. */
 const titleOf = (page: PageReading, { title }: Candidate) => page.title === URL.parse(page.url)?.hostname ? title : page.title
@@ -129,12 +135,11 @@ async function openPages(candidates: readonly Candidate[], shut: readonly unknow
   const others: Promise<unknown>[] = []
   const read = await together(candidates, { atOnce: 32, enoughMs: 4000, stopMs: 5500, signal: o.signal }, async ({ url }, turn, index) => {
     if (shut[index]) return
-    const page = await o.reads.share(pageKey(url), turn.signal,
-      signal => readPage(url, { signal, enough: turn.enough, maxBytes: 800_000, fetch: openWeb.fetch }), worthKeeping)
+    const page = await openOnce(o.reads, url, turn.signal, signal => readPage(url, { signal, enough: turn.enough, maxBytes: 800_000, fetch: openWeb.fetch }))
     if (!o.alone && index < first && others.length < 4 && canFill(page)) {
       const late = AbortSignal.timeout(6000)
-      others.push(o.reads.share(pageKey(url), o.signal ? AbortSignal.any([o.signal, late]) : late,
-        async signal => await readThroughJina(url, { signal, timeoutMs: 6000 }) ?? page, worthKeeping).then(better => drawn.set(index, better), () => undefined))
+      others.push(openOnce(o.reads, url, o.signal ? AbortSignal.any([o.signal, late]) : late,
+        async signal => await readThroughJina(url, { signal, timeoutMs: 6000 }) ?? page).then(better => drawn.set(index, better), () => undefined))
     }
     return page
   })
@@ -155,8 +160,7 @@ async function openThreads(threads: readonly Candidate[], enough: number, o: Sco
     while (next < open.length && !turn.enough.aborted) {
       const index = next++, { url } = open[index]!
       if (shutBy(url, o.allow)) continue
-      const page = read[index] = await o.reads.share(pageKey(url), turn.signal,
-        signal => readThread(url, { signal, alone: o.alone, fetch: openWeb.fetch }), worthKeeping)
+      const page = read[index] = await openOnce(o.reads, url, turn.signal, signal => readThread(url, { signal, alone: o.alone, fetch: openWeb.fetch }))
       if (!page.gap) return
     }
   })
@@ -225,7 +229,6 @@ export async function research(question: Question, o: Scope): Promise<Research> 
   const phrasings = [query, ...also]
   const places = question.limit ?? (also.length ? 8 : 5)
   o.check()
-  o.reads.asked = query
   const found = await o.ask(asksOf(question))
   o.check()
   const rows = (channel: Ask['channel']) => found.filter(one => one.channel === channel && one.items.length).map(one => one.items)

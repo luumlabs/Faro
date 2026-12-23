@@ -5,7 +5,7 @@ import { bool, defineTool, num, obj, str, ToolError, type ToolContext, type Tool
 import { currentSearchCommand, type SearchCommand } from './search-command.ts'
 import { searxngBaseUrl } from './private-index.ts'
 import { runAgentReach } from './agent-reach.ts'
-import { asksOf, onReddit, pageKey, research, researchText, worthKeeping, type Question } from './research.ts'
+import { asksOf, onReddit, openOnce, research, researchText, type Question } from './research.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
 import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
@@ -123,23 +123,31 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
   const hosted = index === 'agent-reach'
   const plan = hosted ? backupPlan(ctx, args) : undefined
   // Whoever is asking may turn to a private search, or the approval may be from before: look again before anything leaves.
-  const check = () => {
-    ctx.signal?.throwIfAborted()
+  const allowed = () => {
     if (index === 'searxng' ? !currentSearchCommand(ctx, 'searxng', query) || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)
       : ctx.app.storeWeb || scopeOf(ctx) !== index) throw new ToolError(say('web.scopeChanged'))
     for (const words of [query, ...also]) checkSearchQuery(ctx, words)
   }
-  const { signal } = ctx
-  const ask = (asks: Ask[]) => index === 'private' ? askInOrder(asks, { signal, check, ask: one => askDuck(one, check, signal) })
-    : index === 'searxng' ? askInOrder(asks, { signal, check, ask: one => askSearxng(ctx.app, one, signal) })
-    : askOnline(asks, { signal, check, others: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async (one, turn) => {
-      if (backupPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
-      return backupSearch(one, { check, signal: turn, instance: plan.instance, products })
-    } : undefined })
-  const found = await research({ query, also, source, limit }, {
-    signal, check, ask, alone: !hosted, reads: ctx.researchReads ?? new ResearchReads(),
-    allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true, [], ctx.task?.chain ?? []).effect === 'allow',
-  })
+  const reads = ctx.researchReads ?? new ResearchReads()
+  // Two who look for the same thing at once, a chat and its helpers, are one search.
+  const found = await reads.share(JSON.stringify([index, args]), ctx.signal, signal => {
+    const check = () => {
+      signal.throwIfAborted()
+      allowed()
+    }
+    const ask = (asks: Ask[]) => index === 'private' ? askInOrder(asks, { signal, check, ask: one => askDuck(one, check, signal) })
+      : index === 'searxng' ? askInOrder(asks, { signal, check, ask: one => askSearxng(ctx.app, one, signal) })
+      : askOnline(asks, { signal, check, others: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async (one, turn) => {
+        if (backupPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
+        return backupSearch(one, { check, signal: turn, instance: plan.instance, products })
+      } : undefined })
+    return research({ query, also, source, limit }, {
+      signal, check, ask, alone: !hosted, reads,
+      allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true, [], ctx.task?.chain ?? []).effect === 'allow',
+    })
+  }, result => !result.incomplete)
+  allowed()
+  reads.asked = query
   const sources = [...found.pages, ...found.threads, ...found.forums]
   const comments = found.threads.flatMap(one => citedComments(one.page, one.comments))
   keepForReader(ctx, sources.map(one => one.page))
@@ -269,7 +277,7 @@ function publicReading(url: string, ctx: ToolContext, mode: WebFetchArgs['mode']
   if (youtube && /^[\w-]{11}$/.test(youtube)) return 'youtube'
   // A thread is asked for by its public number, wherever its link came from.
   if (threadKey(url)) return 'reddit'
-  return ctx.researchIndexedUrl === url || indexedInChat(ctx, url) ? 'web' : undefined
+  return indexedInChat(ctx, url) ? 'web' : undefined
 }
 
 const readersOf = (url: string, channel: Channel | undefined) =>
@@ -332,12 +340,12 @@ const webFetch = defineTool<WebFetchArgs>({
         checkOutboundUrl(ctx, url, 'web_fetch')
         const channel = hosted ? publicReading(url, ctx, a.mode) : undefined
         if (!channel || channel === 'web') rememberOpened(ctx, url, !ctx.tainted || urlOrigin(ctx, url) === 'person')
-        return await reads.share(pageKey(url, full), ctx.signal, async signal => {
+        return await openOnce(reads, url, ctx.signal, async signal => {
           if (channel === 'youtube') return readVideo(url, ctx, signal)
           if (threadKey(url)) return readThread(url, { signal, alone: channel !== 'reddit' })
           const page = await readPage(url, { signal, full, allow: target => !ctx.app.storeWeb || !directLinkOnly(target) })
           return channel && canFill(page) ? await readThroughJina(url, { signal }) ?? page : page
-        }, worthKeeping, full)
+        }, full)
       } catch (error) {
         ctx.signal.throwIfAborted()
         return missed(String(error instanceof Error ? error.message : error).slice(0, 250))

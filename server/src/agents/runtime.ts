@@ -69,7 +69,7 @@ import { openJar, withPageNow } from '../tools/browser.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
-import { TurnHelpers } from './turn-helpers.ts'
+import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, bankCeiling, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
@@ -2363,7 +2363,7 @@ export class Runtime {
     // A burst is one assignment. Retain its exact constituents so an edit or
     // withdrawal can invalidate the brief before a helper reads it.
     const offerHelpers = (messages: Message[], correction = false) => {
-      if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || opts.round || ctx.incognito ||
+      if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || ctx.incognito ||
           !messages.every(m => directHuman(m) && !m.meta?.verificationReply && !m.meta?.queued &&
             !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
           bankCarried(app.db, conversationId)) return
@@ -2384,7 +2384,12 @@ export class Runtime {
         return helpers.command(command)
       }
     }
-    if (!opts.instructionRevoked) offerHelpers(openedList)
+    // What goes on by itself (a ceiling, a restart, an approved step) is still the person's order, with all that was written in that turn.
+    const order = opened.hidden ? app.conversations.message(ctx.humanMessageId ?? ctx.workMessageId ?? '') : undefined
+    const began = opts.instructionRevoked ? undefined : order?.meta?.turnOf
+    const words = typeof began === 'number' ? app.db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND seq BETWEEN ? AND ? ORDER BY seq", conversationId, began, order!.seq)
+      .map((m) => app.conversations.message(m.id)!).filter(directHuman) : order ? [order] : openedList
+    if (order || !opts.instructionRevoked) offerHelpers(words, !!opts.instructionRevoked)
     // What a pause of this turn ends for (tools/core.ts wait): her words that it reads at its next step, and, while
     // it may go on in a turn of its own, whatever else waits in this conversation's queue: her words in a routine's
     // run, which that run cannot read itself, another task whose hour came, a step she approved. For those its round
@@ -4810,6 +4815,7 @@ export class Runtime {
         const saved = interruptedResearch && !r.opts.incognito && !r.opts.instructionRevoked
           ? readResearchCheckpoint(app.db, r.conversationId, owner.messageSeq, owner.callId) : undefined
         const pendingResearch = saved && !saved.resumed ? owner : undefined
+        stopLostHelpers(app, r.conversationId)
         const line = this.closeCut(r.conversationId, 'restart', r.acting ? { title: r.acting, tier: 1 } : undefined, undefined, r.acted || delegated, !tracksUserProgress({ kind: 'chat' }, r.kind, r.opts, undefined), pendingResearch)
         // Nothing of its own outside Faro can be half done (H12): it had only read, looked, filled without sending or
         // delegated, or what it did change was done, each step with its result. So it simply goes on where it was,

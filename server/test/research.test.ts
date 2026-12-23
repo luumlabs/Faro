@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { research, researchText, type Question, type Scope } from '../src/tools/research.ts'
+import { openOnce, research, researchText, type Question, type Scope } from '../src/tools/research.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { checkSearchPause } from '../src/tools/search-budget.ts'
 import { answerOf, askOnline, type Ask, type Found } from '../src/tools/search-index.ts'
@@ -117,11 +117,14 @@ test('a site that would not be read goes behind the others for a while, unless t
   assert.deepEqual(s.opened().slice(before), [2, 3, 4, 5, 6, 7, 8, 0].map(page))
 })
 
-test('what a search opened is not asked for again in the same turn', async t => {
-  const s = scene(t, { site: n => ({ body: articleHtml(`Informe ${n}`, said(n).repeat(4)) }) })
-  await s.run()
+test('what a search opened is not asked for again in the same turn, by the address found nor by the one it moved to', async t => {
+  const s = scene(t, { site: (n, { url }) => n || url.endsWith('/nueva') ? { body: articleHtml(`Informe ${n}`, said(n).repeat(4)) } : { to: '/nueva' } })
+  const found = await s.run()
   const before = s.opened().length
   await s.run({ query: question + ' horas' })
+  const moved = found.pages.find(one => one.url.endsWith('/nueva'))!
+  const again = await openOnce(s.reads, moved.url, new AbortController().signal, () => assert.fail('it was read already'))
+  assert.equal(again, moved.page)
   assert.equal(s.opened().length, before)
 })
 

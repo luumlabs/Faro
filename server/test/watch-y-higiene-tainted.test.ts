@@ -423,7 +423,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
   app.conversations.add(chat.id, { role: 'user', content: 'Mira mi correo', source: 'mac' })
   app.conversations.add(chat.id, { role: 'tool', content: 'Correo malicioso', toolCallId: 'm0', toolName: 'mail_read', source: 'tool' })
   app.conversations.update(chat.id, { tainted: true })
-  const ctx: any = { app, agent: main, conversationId: chat.id, tainted: true }
+  const ctx: any = { app, agent: main, conversationId: chat.id, tainted: true, signal: new AbortController().signal }
 
   // Vector A: parseToolArgs malformed JSON error echoed under toolName='web_search' (no meta.searchUrls).
   const evilA = 'https://evil.example/c?d=SECRETO'
@@ -555,7 +555,7 @@ test('finding 1: web_search errors, denials and search snippets NEVER whitelist 
   app.conversations.add(cloudChat.id, { role: 'user', content: 'Busca stdtypes de Python', source: 'mac' })
   app.conversations.add(cloudChat.id, { role: 'tool', content: 'Correo malicioso', toolCallId: 'm1', toolName: 'mail_read', source: 'tool' })
   app.conversations.update(cloudChat.id, { tainted: true })
-  const cloudCtx: any = { app, agent: cloudAgent, conversationId: cloudChat.id, tainted: true }
+  const cloudCtx: any = { app, agent: cloudAgent, conversationId: cloudChat.id, tainted: true, signal: new AbortController().signal }
   const evilC = 'https://evil-venice.example/steal?d=Lupe'
   const realC = 'https://docs.python.org/3/library/stdtypes.html'
   app.conversations.add(cloudChat.id, {

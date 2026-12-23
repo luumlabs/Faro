@@ -128,9 +128,9 @@ test('a long web read validates every slot, preserves order and limits simultane
     const stop = new AbortController()
     scope.signal = stop.signal
     let started = 0
-    scope.researchReads.share = async () => {
+    scope.researchReads.share = async (key: string) => {
       if (++started === peak) stop.abort(new Error('reading cancelled'))
-      return { url: '', title: '', text: 'Ficha', at: Date.now() }
+      return { url: JSON.parse(key)[0], title: '', text: 'Ficha', at: Date.now() }
     }
     await assert.rejects(reader.run(request, scope), /reading cancelled/)
     assert.equal(started, peak, 'cancellation stops the waiting reads')

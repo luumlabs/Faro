@@ -12,6 +12,7 @@ import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
 import { duck, reach, webTools } from '../src/tools/web.ts'
+import { ResearchReads } from '../src/tools/research-reads.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
 import type { SourceStatus } from '../src/tools/public-rows.ts'
 import { checkSearchPause, searchRetryAt } from '../src/tools/search-budget.ts'
@@ -259,6 +260,20 @@ test('other ways of asking leave together, and one that may not leave does not s
   })
   await w.turn('¿Qué se sabe sobre Alto Glacier?')
   assert.deepEqual(asked, ['Alto Glacier', 'glaciar Alto', 'ice survey'])
+})
+
+test('who joins a search that another one made reads its pages for the same question', async t => {
+  const w = chatWorld(t)
+  w.app.conversations.add(w.chat.id, { role: 'user', content: '¿Qué glaciar visito?', source: 'mac' })
+  const index = publicIndex(t, ({ channel }) => channel === 'web' ? [listing(glacier)] : [])
+  const search = webTools.find(tool => tool.name === 'web_search')!
+  const chat = new ResearchReads(), helper = chat.fork(), later = chat.fork()
+  const ask = (researchReads: ResearchReads) => search.run({ query: 'Alto Glacier' }, { app: w.app, agent: w.agent, conversationId: w.chat.id, runId: 'run', tainted: false, signal: new AbortController().signal,
+    depth: 0, humanMessageId: w.app.conversations.lastDirectHumanId(w.chat.id), researchReads } as any)
+  await Promise.all([ask(chat), ask(helper)])
+  await ask(later)
+  assert.equal(index.mock.callCount(), 3)
+  assert.deepEqual([chat, helper, later].map(reads => reads.asked), Array(3).fill('Alto Glacier'))
 })
 
 test('a rule about a site holds for the pages that a search opens by itself', async t => {

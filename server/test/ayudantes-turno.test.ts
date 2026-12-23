@@ -8,7 +8,7 @@ import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
 import { publicIndex, silentIndex } from './support/public-index.ts'
-import { publicWeb, threadReply } from './support/public-web.ts'
+import { articleHtml, publicWeb, threadReply } from './support/public-web.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
 afterEach(cleanupVisualApps)
@@ -179,7 +179,7 @@ test('the person can steer the supervisor before the helpers finish, and Stop in
   assert.equal(publicMessage(receipt).content, '')
 })
 
-test('a short answer runs alone, duplicate jobs are rejected and private sessions omit the tool', async t => {
+test('a short answer runs alone, a repeated job starts once and private sessions omit the tool', async t => {
   let workers = 0
   const advertised: boolean[] = []
   const { app, agent, chat } = await scenario(t, async function* (req) {
@@ -187,7 +187,7 @@ test('a short answer runs alone, duplicate jobs are rejected and private session
     if (req.tools.length) {
       advertised.push(req.tools.some(t => t.name === 'parallel_work'))
       if (advertised.length === 2) {
-        yield call('bad', { action: 'start', jobs: [jobs[0], jobs[0]] })
+        yield call('start', { action: 'start', jobs: [jobs[0], jobs[0]] })
         return
       }
     }
@@ -197,9 +197,10 @@ test('a short answer runs alone, duplicate jobs are rejected and private session
   await app.runtime.turn(chat.id, { text: 'Hola', source: 'mac' }, { depth: 0 })
   await app.runtime.turn(chat.id, input, { depth: 0 })
   await app.runtime.turn(priv.id, input, { depth: 0 })
-  assert.equal(workers, 0)
-  assert.deepEqual(advertised, [true, true, true, false])
-  assert(!app.conversations.messages(chat.id).some(m => m.meta?.helpers))
+  assert.equal(workers, 1)
+  assert.deepEqual([advertised[0], advertised.at(-1)], [true, false])
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
+  assert.match(receipt.content, /no empezaron, por su orden: 2 \(repite otro encargo\)/)
 })
 
 test('an unread page is never a verified source and an attempted helper action is discarded', async t => {
@@ -383,27 +384,31 @@ for (const group of [true, false]) {
   })
 }
 
-test('two helpers share one public index lookup and both review their own evidence', async t => {
-  let step = 0, lookups = 0
-  const { app, chat } = await scenario(t, async function* (req) {
-    if (req.auxiliaryRead) yield done('Resultado.')
-    else if (req.tools.length && !step++) yield call('start', {
+test('two helpers who look for the same thing are one search, and both review its pages', async t => {
+  let step = 0
+  const material: string[] = []
+  const { app, agent } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) {
+      material.push(JSON.parse(req.messages[0]!.content).material.join('\n'))
+      yield done('Resultado.')
+    } else if (req.tools.length && !step++) yield call('start', {
       action: 'start', jobs: jobs.map(job => ({ ...job, query: 'Trenes Valencia horarios' })),
     })
     else yield done('Informe.')
   })
   const url = 'https://example.org/trenes'
-  const researchSources = [{ url, title: 'Trenes' }]
-  t.mock.method(webTools.find(s => s.name === 'web_search')!, 'run', async () => {
-    lookups++
+  const found = publicIndex(t, async ({ channel }) => {
     await delay(30)
-    return { content: 'Listado', searchUrls: [url], researchSources }
+    return channel === 'web' ? [{ url, title: 'Trenes', text: 'Índice' }] : []
   })
-  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Lectura', researchSources }))
-  await app.runtime.turn(chat.id, input, { depth: 0 })
-  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
-  assert.equal(lookups, 1)
+  const web = publicWeb(t, () => ({ body: articleHtml('Trenes de Valencia') }))
+  const main = app.conversations.current(agent.id)
+  await app.runtime.turn(main.id, input, { depth: 0 })
+  const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
+  assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), ['web', 'people', 'reddit'])
+  assert.deepEqual(web.urls(), [url])
   assert.deepEqual(publicMessage(receipt).helpers?.map(h => h.sources), [1, 1])
+  assert(material.length === 2 && material.every(text => text.startsWith('[1] ' + url) && text.includes('operating conditions')))
 })
 
 test('a helper compares several supplied pages and publishes only pages actually read', async t => {
@@ -459,6 +464,10 @@ test('a shared page survives one reader stopping, releases the last reader, and 
   ready.resolve()
   assert.equal(await b, result)
   assert.equal(await read('page', second.signal, load), result)
+  const helper = pages.fork()
+  helper.asked = 'otra cosa'
+  assert.equal(await helper.share('page', second.signal, load, () => true), result)
+  assert.equal(pages.asked, undefined, 'a helper looks for something else in the same pages')
   assert.equal(calls, 1)
   await read('retry', second.signal, async () => ({ content: 'Sin datos', researchSources: [] }))
   assert.equal(await read('retry', second.signal, load), result)
@@ -589,12 +598,13 @@ test('one multi-page fetch admits a follow-up after the first batch and reports 
   }
 })
 
-test('a short page leaves room for evidence later in a long one without raising the group budget', async t => {
+test('a short page leaves its room to the long ones, of which the analyst gets the part about its question', async t => {
   const urls = ['https://example.org/rutas', 'https://example.org/obras', 'https://example.org/estaciones']
+  const filler = 'Texto sobre otros asuntos de la comarca. '
   const bodies = [
-    'a'.repeat(8700) + 'Horario del domingo.' + 'a'.repeat(3093) + '🌅'.repeat(1500),
+    '# Rutas\nhttps://example.org/rutas\n\n' + filler.repeat(420) + 'Las rutas en tren salen el domingo a las ocho. ' + filler.repeat(40),
     'Obras en la línea.',
-    'b'.repeat(9200) + 'Abre el andén.' + 'b'.repeat(5200),
+    '# Estaciones\nhttps://example.org/estaciones\n\n' + '🌅'.repeat(9000) + ' Compara las rutas: el tren abre el andén a las siete. ' + '🌅'.repeat(3000),
   ]
   let material: string[] = [], step = 0
   const { app, chat } = await scenario(t, async function* (req) {
@@ -604,18 +614,22 @@ test('a short page leaves room for evidence later in a long one without raising 
     } else if (req.tools.length && !step++) yield call('start', { action: 'start', jobs: [{ ...jobs[1], urls }] })
     else yield done('Informe.')
   })
-  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async ({ url }: { url: string }) =>
-    ({ content: bodies[urls.indexOf(url)], researchSources: [{ url, title: 'Ruta' }] }))
+  const asked: string[] = []
+  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async ({ url, find }: { url: string; find: string }) => {
+    asked.push(find)
+    return { content: bodies[urls.indexOf(url)], researchSources: [{ url, title: 'Ruta' }] }
+  })
   await app.runtime.turn(chat.id, { ...input, text: input.text + ' ' + urls.join(' ') }, { depth: 0 })
+  assert.deepEqual(asked, urls.map(() => jobs[1]!.brief), 'a page is read for what the job asks')
   assert.equal(material.length, urls.length)
   const parts = material.map((s, i) => {
     assert(s.startsWith('[' + (i + 1) + '] ' + urls[i] + '\n'))
     return s.slice(s.indexOf('\n') + 1)
   })
-  assert.match(parts[0]!, /Horario del domingo/)
+  assert.match(parts[0]!, /^# Rutas\n[\s\S]*salen el domingo a las ocho/)
   assert.equal(parts[1], bodies[1])
-  assert.match(parts[2]!, /Abre el andén/)
-  assert(parts[0]!.endsWith('…') && parts[2]!.endsWith('…'))
+  assert.match(parts[2]!, /^# Estaciones\n[\s\S]*abre el andén a las siete/)
+  assert(parts[0]!.length > 10_000 && parts[2]!.length > 10_000)
   assert(parts.join('').length <= 24_000)
   assert(!parts.some(s => /[\uD800-\uDFFF]/u.test(s)))
 })
@@ -689,22 +703,22 @@ test('one assignment can keep the six related sources that used to cancel a whol
   assert.deepEqual(visible.researchSources?.map(s => s.url), urls)
 })
 
-test('a group with larger reading lists still shares the previous budget across all helpers', async t => {
+test('the jobs that fit in what the group may read start, and the others are told what is left', async t => {
   const urls = Array.from({ length: 10 }, (_, i) => 'https://example.org/plan/' + i)
-  const group = Array.from({ length: 9 }, (_, i) => ({ title: 'Ruta ' + i, brief: 'Evalúa la ruta ' + i, urls }))
+  const group = Array.from({ length: 18 }, (_, i) => ({ title: 'Ruta ' + i, brief: 'Evalúa la ruta ' + i, ...(i < 9 ? { urls } : {}) }))
   let workers = 0, turns = 0
   const { app, chat } = await scenario(t, async function* (req) {
     if (req.auxiliaryRead) workers++
-    if (req.tools.length && !turns++) yield call('oversized', { action: 'start', jobs: group })
+    if (req.tools.length && !turns++) yield call('large', { action: 'start', jobs: group })
     else yield done('Otro plan.')
   })
-  const fetch = t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Ficha' }))
+  const fetch = t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async ({ url }: { url: string }) => ({ content: 'Ficha', researchSources: [{ url, title: 'Plan' }] }))
   await app.runtime.turn(chat.id, { ...input, text: input.text + ' ' + urls.join(' ') }, { depth: 0 })
-  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'oversized')!
-  assert(receipt)
-  assert.equal(publicMessage(receipt).helpers, undefined)
-  assert.equal(fetch.mock.callCount(), 0)
-  assert.equal(workers, 0)
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'large')!
+  assert.equal(publicMessage(receipt).helpers?.filter(h => h.phase === 'done').length, 16)
+  assert.equal(fetch.mock.callCount(), 80)
+  assert.equal(workers, 16)
+  assert.match(receipt.content, /9 \(pide 10 páginas y al grupo le quedan 0\), 18 \(ya no caben más de 16 en este turno\)/)
 })
 
 test('two live helpers keep reading after Exa returns 429 and only the pages read are cited', async t => {
@@ -783,35 +797,23 @@ test('the same question reaches independent indexes and only exact listings go t
   assert.deepEqual(receipt.researchSources?.map(s => s.url), [forum, video])
 })
 
-test('a channel can be researched from a brief and generated queries must pass the usual checks', async t => {
-  const terms: string[] = []
-  const lookups: string[] = []
-  const planners: ChatRequest[] = []
-  let step = 0
-  const { app, agent, chat } = await scenario(t, async function* (req) {
-    if (req.auxiliaryRead) {
-      const payload = JSON.parse(req.messages[0]!.content)
-      if (!payload.material) {
-        planners.push(req)
-        terms.push(payload.assignment)
-        yield done(payload.source === 'youtube' ? 'Valencia tren horarios' : 'Mi contraseña es FakeOnly123!')
-      } else yield done('Pendiente de comprobación.')
-    } else if (req.tools.length && !step++) yield call('start', {
-      action: 'start', jobs: [{ ...jobs[0], source: 'youtube' }, { ...jobs[1], source: 'reddit' }],
-    })
+test('a job that cannot start says why, and one with private words never reaches an index', async t => {
+  let step = 0, workers = 0
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) workers++
+    if (req.tools.length && !step++) yield call('start', { action: 'start', jobs: [
+      { ...jobs[0], source: 'youtube' }, { ...jobs[1], query: 'mi contraseña es Fake0nly123!' }, { title: 'Sin instrucciones' }, jobs[1],
+    ] })
     else yield done('Fin.')
   })
-  t.mock.method(webTools.find(s => s.name === 'web_search')!, 'run', async (a: { query: string; source: string }) => {
-    lookups.push(a.source + ' ' + a.query)
-    return { content: 'Sin resultados', researchSources: [] }
-  })
+  const search = t.mock.method(webTools.find(s => s.name === 'web_search')!, 'run', async () => ({ content: '' }))
   await app.runtime.turn(chat.id, input, { depth: 0 })
-  assert.equal(terms.length, 2)
-  assert(planners.every(req => req.agentId === agent.id && req.reasoning === 'high' && (req.maxTokens ?? 0) >= 8192))
-  assert.deepEqual(lookups, ['youtube Valencia tren horarios'])
-  const saved = app.conversations.messages(chat.id)
-  assert.doesNotMatch(JSON.stringify(saved), /FakeOnly123/)
-  assert.deepEqual(publicMessage(saved.find(m => m.toolCallId === 'start')!).helpers?.map(h => h.phase), ['partial', 'partial'])
+  assert.equal(search.mock.callCount(), 0)
+  assert.equal(workers, 1)
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
+  assert.match(receipt.content, /1 \(falta query\), 2 \(lleva datos que no pueden salir de este chat\), 3 \(necesita un title corto/)
+  assert.doesNotMatch(receipt.content, /Fake0nly/)
+  assert.deepEqual(publicMessage(receipt).helpers?.map(h => [h.id, h.phase]), [[1, 'done']])
 })
 
 test('an invalid assignment cannot erase peers or pass its URL to another reader', async t => {
@@ -837,9 +839,9 @@ test('an invalid assignment cannot erase peers or pass its URL to another reader
   })
   await app.runtime.turn(chat.id, { ...input, text: input.text + ' ' + urls.join(' ') }, { depth: 0 })
   const saved = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
-  assert.equal(peak, 2)
+  assert.equal(peak, urls.length)
   assert.deepEqual(read, urls)
-  assert.match(saved.content, /posiciones 1/)
+  assert.match(saved.content, /1 \(una dirección no es exactamente una de tu persona o de lo ya leído\)/)
   assert.doesNotMatch(saved.content, /inventado/)
   assert.equal(material.length, 3)
   assert(material.every((text, i) => text.startsWith('[' + (i + 1) + '] ' + urls[i ? i + 1 : 0])))
@@ -880,15 +882,15 @@ test('review collects a result that arrived during generation without waiting fo
   } finally { clearTimeout(fallback) }
 })
 
-test('a stopped helper withdraws both queued pages and its peers keep all shared reading slots', { timeout: 8000 }, async t => {
+test('a stopped helper drops the pages it was reading and its peers go on with theirs', { timeout: 8000 }, async t => {
   const urls = Array.from({ length: 8 }, (_, i) => 'https://example.org/lectura/' + i)
   const group = Array.from({ length: 4 }, (_, i) => ({
     title: 'Etapa ' + i, brief: 'Compara las dos alternativas.', urls: urls.slice(i * 2, i * 2 + 2),
   }))
   const busy = Promise.withResolvers<void>()
   const finish = Promise.withResolvers<void>()
-  const requests: string[] = []
-  let step = 0, active = 0, peak = 0
+  const signals = new Map<string, AbortSignal>()
+  let step = 0, dropped: string[] = []
   const { app, chat } = await scenario(t, async function* (req) {
     if (req.auxiliaryRead) yield done('Leído.')
     else if (req.tools.length && ++step === 1) yield call('start', { action: 'start', jobs: group })
@@ -896,34 +898,33 @@ test('a stopped helper withdraws both queued pages and its peers keep all shared
       await busy.promise
       yield call('cancel', { action: 'stop', id: 4 })
     } else {
+      if (step === 3) dropped = urls.filter(url => signals.get(url)!.aborted)
       finish.resolve()
       yield done('Fin.')
     }
   })
-  t.mock.method(app.providers, 'readingCapacity', () => 4)
-  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async ({ url }: { url: string }) => {
-    requests.push(url)
-    peak = Math.max(peak, ++active)
-    if (requests.length === 5) busy.resolve()
+  // The model has one place: looking for something does not take it.
+  t.mock.method(app.providers, 'readingCapacity', () => 1)
+  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async ({ url }: { url: string }, { signal }: { signal: AbortSignal }) => {
+    signals.set(url, signal)
+    if (signals.size === urls.length) busy.resolve()
     await finish.promise
-    active--
     return { content: 'Lectura', researchSources: [{ url, title: 'Ficha' }] }
   })
   const fallback = setTimeout(() => { busy.resolve(); finish.resolve() }, 4000)
   try {
     await app.runtime.turn(chat.id, { ...input, text: input.text + ' ' + urls.join(' ') }, { depth: 0 })
-    assert.equal(peak, 5)
-    assert.deepEqual(requests.sort(), urls.slice(0, 6))
+    assert.deepEqual([...signals.keys()].sort(), urls, 'all were being read at once')
+    assert.deepEqual(dropped, urls.slice(6))
     const receipt = publicMessage(app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!)
     assert.deepEqual(receipt.helpers?.map(h => h.phase), ['done', 'done', 'done', 'stopped'])
   } finally { clearTimeout(fallback) }
 })
 
-test('redirecting a helper waiting on a different query immediately frees its slot', { timeout: 8000 }, async t => {
-  const started = Promise.withResolvers<void>()
+test('a search takes neither the turn of another one nor a place with the model', { timeout: 8000 }, async t => {
   const release = Promise.withResolvers<void>()
   const searches: string[] = []
-  let step = 0, timedOut = false
+  let step = 0, late = false
   const { app, chat } = await scenario(t, async function* (req) {
     if (req.auxiliaryRead) {
       if (req.messages[0]!.content.includes('Equipaje')) release.resolve()
@@ -931,34 +932,31 @@ test('redirecting a helper waiting on a different query immediately frees its sl
     } else if (req.tools.length && ++step === 1) {
       yield call('start', { action: 'start', jobs: jobs.map((job, i) => ({ ...job, query: i ? 'Horario de tren' : 'Precio del tren' })) })
     } else if (req.tools.length && step === 2) {
-      await started.promise
       yield call('redirect', { action: 'redirect', id: 2, jobs: [{ title: 'Maletas', brief: 'Equipaje que conviene llevar.' }] })
     } else yield done('Informe.')
   })
-  t.mock.method(app.providers, 'readingCapacity', () => 2)
+  t.mock.method(app.providers, 'readingCapacity', () => 1)
   t.mock.method(webTools.find(s => s.name === 'web_search')!, 'run', async ({ query }: { query: string }) => {
     searches.push(query)
-    started.resolve()
     await release.promise
     return { content: 'Sin datos', researchSources: [] }
   })
-  const fallback = setTimeout(() => { timedOut = true; release.resolve() }, 3500)
+  const fallback = setTimeout(() => { late = true; release.resolve() }, 3500)
   try {
     await app.runtime.turn(chat.id, input, { depth: 0 })
-    assert.equal(timedOut, false, 'the replacement was stuck behind the unrelated search')
-    assert.deepEqual(searches, ['Precio del tren'])
+    assert.equal(late, false, 'the replacement was stuck behind the search of another')
+    assert.deepEqual(searches, ['Precio del tren', 'Horario de tren'])
     const receipt = publicMessage(app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!)
     assert.deepEqual(receipt.helpers?.map(h => [h.phase, h.revision]), [['partial', 0], ['done', 1]])
   } finally { clearTimeout(fallback); release.resolve() }
 })
 
-test('stopping the first of two analysts keeps their single in-flight query alive', { timeout: 8000 }, async t => {
+test('stopping the first of two who share a search leaves it to the other', { timeout: 8000 }, async t => {
   const started = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const url = 'https://example.org/horarios'
-  const researchSources = [{ url, title: 'Horarios' }]
-  let step = 0, searches = 0, cancelled = false
-  const { app, chat } = await scenario(t, async function* (req) {
+  let step = 0
+  const { app, agent } = await scenario(t, async function* (req) {
     if (req.auxiliaryRead) yield done('Leído.')
     else if (req.tools.length && ++step === 1) {
       yield call('start', { action: 'start', jobs: jobs.map(job => ({ ...job, query: 'Horario de tren' })) })
@@ -970,23 +968,120 @@ test('stopping the first of two analysts keeps their single in-flight query aliv
       yield done('Resumen.')
     }
   })
-  t.mock.method(app.providers, 'readingCapacity', () => 2)
-  t.mock.method(webTools.find(s => s.name === 'web_search')!, 'run', async (_args: unknown, { signal }: { signal: AbortSignal }) => {
-    searches++
+  const found = publicIndex(t, async ({ channel }) => {
     started.resolve()
     await release.promise
-    cancelled ||= signal.aborted
-    signal.throwIfAborted()
-    return { content: 'Listado', searchUrls: [url], researchSources }
+    return channel === 'web' ? [{ url, title: 'Horarios', text: 'Índice' }] : []
   })
-  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Lectura', researchSources }))
+  publicWeb(t, () => ({ body: articleHtml('Horarios de tren') }))
+  const main = app.conversations.current(agent.id)
   try {
-    await app.runtime.turn(chat.id, input, { depth: 0 })
-    assert.equal(searches, 1)
-    assert.equal(cancelled, false)
-    const receipt = publicMessage(app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!)
+    await app.runtime.turn(main.id, input, { depth: 0 })
+    assert.equal(found.mock.callCount(), 3)
+    const receipt = publicMessage(app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!)
     assert.deepEqual(receipt.helpers?.map(h => [h.phase, h.sources]), [['stopped', 0], ['done', 1]])
   } finally { release.resolve() }
+})
+
+test('a helper that spends its room thinking gets a second try and, failing that, says so', async t => {
+  const caps: (number | undefined)[] = []
+  let step = 0
+  const cut = (content: string): StreamEvent => ({ ...done(content), finishReason: 'length' } as StreamEvent)
+  const { app, agent, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) {
+      caps.push(req.maxTokens)
+      const { assignment, output } = JSON.parse(req.messages[0]!.content)
+      if (assignment === 'Redacta la guía.') yield cut('Primera parte de la guía')
+      else if (assignment === jobs[1]!.brief) yield cut('')
+      else yield output.startsWith('Two') ? done('Unos 60 kWh.') : cut('Se necesit')
+    } else if (req.tools.length && step++ % 2 === 0) yield call('start' + step, { action: 'start', jobs: [...jobs, { title: 'Guía', brief: 'Redacta la guía.', deliverable: true }] })
+    else yield done('Informe.')
+  })
+  await app.runtime.turn(chat.id, input, { depth: 0 })
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start1')!
+  assert.deepEqual(publicMessage(receipt).helpers?.map(h => h.phase), ['done', 'failed', 'partial'])
+  assert.deepEqual(caps, Array(5).fill(8192), 'two tries for each note, and one for the work that did arrive')
+  assert.match(receipt.content, /Unos 60 kWh/)
+  assert.match(receipt.content, /\(failed\)\nAgotó su espacio sin terminar de escribir\./)
+  assert.match(receipt.content, /Entrega incompleta por extensión\.\nEntrega para tu revisión:\nPrimera parte de la guía…/)
+  caps.length = 0
+  app.agents.update(agent.id, { reasoning: 'off' })
+  await app.runtime.turn(chat.id, input, { depth: 0 })
+  assert.deepEqual([...new Set(caps)].sort(), [8192, 900], 'without thinking, a note needs little')
+})
+
+test('a long order keeps its helpers in its later rounds, with every page that its person gave', async t => {
+  const url = 'https://example.org/plano'
+  const offered: boolean[] = []
+  let request = ''
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) {
+      request = JSON.parse(req.messages[0]!.content).request
+      yield done('Plano leído.')
+    } else if (req.tools.length) {
+      const n = offered.push(req.tools.some(t => t.name === 'parallel_work'))
+      // The first round reaches its ceiling with work to do.
+      if (n <= 4) yield done('', [{ id: 'note' + n, name: 'tasks_list', arguments: '{}' }])
+      else if (n === 5) yield call('later', { action: 'start', jobs: [{ ...jobs[1], url }] })
+      else yield done('Terminado.')
+    } else yield done('')
+  })
+  app.db.setSetting('turn.maxSteps', 4)
+  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Plano', researchSources: [{ url, title: 'Plano' }] }))
+  const first = { ...input, text: 'Prepara el viaje con el plano de ' + url }, last = { ...input, text: 'Con todos los trenes.' }
+  app.runtime.send(chat.id, { ...last, coalesced: [first, last] })
+  for (let i = 0; i < 500 && (app.runtime.isRunning(chat.id) || offered.length < 6); i++) await delay(10)
+  assert(offered.length >= 6 && offered.every(Boolean))
+  assert.equal(request, first.text + '\n\n' + last.text)
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'later')!
+  assert.deepEqual(publicMessage(receipt).helpers?.map(h => [h.phase, h.sources]), [['done', 1]])
+})
+
+test('after a crash the receipt says that its helpers stopped, and the turn that goes on can open others', async t => {
+  let step = 0, before = ''
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) yield done('Horario encontrado.')
+    else if (req.tools.length && !step++) {
+      before = req.messages.find(m => m.toolCallId === 'start')!.content
+      yield call('again', { action: 'start', jobs: [jobs[1]] })
+    } else yield done('Informe.')
+  })
+  const order = app.conversations.add(chat.id, { role: 'user', content: input.text, source: 'mac' })
+  app.conversations.add(chat.id, { role: 'assistant', content: '', toolCalls: [{ id: 'start', name: 'parallel_work', arguments: '{}' }] })
+  const receipt = app.conversations.add(chat.id, { role: 'tool', toolName: 'parallel_work', toolCallId: 'start',
+    content: 'Notas de trabajo.\n\n#1 Energía (done)\nUnos 60 kWh.\n\n#2 Tiempos (reading)\n\nSiguen en marcha. Avanza por tu cuenta o usa parallel_work con review para recoger novedades.',
+    meta: { helpers: [{ id: 1, title: 'Energía', phase: 'done', sources: 0, revision: 0 }, { id: 2, title: 'Tiempos', phase: 'reading', sources: 0, revision: 0 }] } })
+  const at = new Date(Date.now() - 5000).toISOString()
+  app.db.insert('run_queue', { id: 'rq_cut', conversation_id: chat.id, kind: 'person', input: JSON.stringify({ text: input.text, source: 'mac', messageId: order.id }),
+    opts: JSON.stringify({ depth: 0, humanMessageId: order.id }), state: 'running', started_at: at, created_at: at })
+  app.runtime.recover()
+  for (let i = 0; i < 500 && (app.runtime.isRunning(chat.id) || step < 2); i++) await delay(10)
+  assert.match(before, /#1 Energía \(done\)\nUnos 60 kWh\.\n\n#2 Tiempos \(stopped\)/)
+  assert.doesNotMatch(before, /Siguen en marcha|review/)
+  assert.deepEqual(publicMessage(app.conversations.message(receipt.id)!).helpers?.map(h => h.phase), ['done', 'stopped'])
+  const next = app.conversations.messages(chat.id).find(m => m.toolCallId === 'again')!
+  assert.deepEqual(publicMessage(next).helpers?.map(h => h.phase), ['done'])
+})
+
+test('a finished work keeps the comment it cites, and that comment opens as it was read', async t => {
+  const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/'
+  const comment = thread + 'def456/', invented = thread + 'zzz999/'
+  let steps = 0
+  const { app, agent } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) yield done(`Según [u/orilla](${comment}), aguanta el frío. Otro dice que no (${invented}).`)
+    else if (req.tools.length && !steps++) yield call('start', { action: 'start', jobs: [
+      { title: 'Opiniones', brief: 'Redacta qué dice la gente del telescopio.', query: 'telescopio frío', source: 'reddit', deliverable: true },
+    ] })
+    else yield done('Listo.')
+  })
+  publicIndex(t, ({ channel }) => channel === 'reddit' ? [{ url: thread, title: 'Vega en el balcón', text: 'Índice' }] : [])
+  publicWeb(t, ({ host }) => host === 'www.reddit.com' ? threadReply('abc123', [{ id: 'def456', text: 'El telescopio aguanta el frío sin problema.', votes: 41 }]) : undefined)
+  const main = app.conversations.current(agent.id)
+  await app.runtime.turn(main.id, input, { depth: 0 })
+  const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
+  assert(receipt.content.includes(comment) && !receipt.content.includes(invented))
+  assert.deepEqual(publicMessage(receipt).sourceComments, [{ url: comment, author: 'orilla' }])
+  assert.deepEqual((receipt.meta!.redditComments as { body: string; votes: number }[]).map(c => [c.body, c.votes]), [['El telescopio aguanta el frío sin problema.', 41]])
 })
 
 test('Faro can hand off a complete deliverable while preparing a different part itself', async t => {
