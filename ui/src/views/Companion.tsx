@@ -80,6 +80,8 @@ function useTurn(chat: string, floor: number) {
     return h && `${h.where} ${h.reason ?? ''}`
   })
   const names = useConnectorNames()
+  // Nothing has come for a while: it says that it is still at it.
+  const long = useLater(running ? 20_000 : undefined, draft?.at)
   return useMemo(() => {
     const mine = messages?.filter(m => m.role === 'user' && m.seq > floor && m.steering !== 'incorporated' && !m.queued)
     const latest = mine?.at(-1), approval = approvals.find(a => a.conversationId === chat)
@@ -87,7 +89,7 @@ function useTurn(chat: string, floor: number) {
     const ask = latest && asksInTurn(open, chat, Date.parse(latest.createdAt)) ? open.findLast(a => a.conversationId === chat) : undefined
     const turn = latest && quickTurn({
       conversationId: chat, messages: messages!, after: latest.seq - 1, requestId: latest.requestId ?? undefined, running, draft, error,
-      approvals: approval && [approval.tool], asks: ask && 1, handoff: hand !== undefined, names,
+      approvals: approval && [approval.tool], asks: ask && 1, handoff: hand !== undefined, long, names,
     })
     const need: Extract<Glass['kind'], 'permission' | 'question' | 'handoff'> | undefined = approval ? 'permission' : ask ? 'question' : hand !== undefined ? 'handoff' : undefined
     return {
@@ -96,7 +98,7 @@ function useTurn(chat: string, floor: number) {
       /** What she asked for herself: a guide goes on by itself after it. */
       asked: mine?.findLast(m => !m.hidden)?.requestId,
     }
-  }, [chat, floor, messages, running, draft, error, approvals, asks, hand, names])
+  }, [chat, floor, messages, running, draft, error, approvals, asks, hand, long, names])
 }
 
 /**
