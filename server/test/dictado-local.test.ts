@@ -39,7 +39,8 @@ const { faroConfigure, faroStatus } = await import('../src/tools/self.ts')
 
 import type { App as AppType } from '../src/app.ts'
 import type { FaroEvent } from '../src/bus.ts'
-import type { LocalSttOptions, LocalSttStatus, ModelFile } from '../src/services/local-stt.ts'
+import type { LocalSttOptions, LocalSttStatus } from '../src/services/local-stt.ts'
+import type { ModelFile } from '../src/services/model-file.ts'
 import type { ToolContext } from '../src/tools/types.ts'
 
 const dirs: string[] = []
@@ -306,6 +307,21 @@ test('one install at a time; cancelling stops the download, leaves nothing behin
   assert.equal(again.status().installed, true)
   assert.deepEqual(again.remove(), { supported: true, installed: false })
   assert.equal(existsSync(dir), false)
+})
+
+test('a download that stops coming is not waited for: it says so, leaves nothing, and can be tried again', async () => {
+  const dataDir = folder('stalled')
+  let slow = true
+  const net = network({ 'model.int8.onnx': (init) => (slow ? stalled(init, FILES[2]!.url) : answer(new Uint8Array(CONTENT['model.int8.onnx']!), FILES[2]!.url)) })
+  const stt = new LocalStt(dataDir, { files: FILES, fetch: net.fetch, supported: true, stallMs: 30 })
+  stt.install()
+  await until(() => stt.status().error)
+  assert.deepEqual(stt.status(), { supported: true, installed: false, error: say('media.dictadoLocalDescarga') })
+  assert.equal(existsSync(join(dataDir, 'models', 'sensevoice')), false)
+  slow = false
+  stt.install()
+  await until(() => stt.status().installed)
+  assert.equal(stt.status().error, undefined)
 })
 
 test('a Mac that cannot run it: nothing is installed, and it is not a choice', () => {

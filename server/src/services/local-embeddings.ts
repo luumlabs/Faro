@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -14,7 +13,7 @@ import type { EmbedOptions, Embedder, MacEmbedding } from '../memory/embeddings.
 import { AppSwapped } from '../tools/app-launch.ts'
 import { sandboxed } from '../tools/seatbelt.ts'
 import { log, UserError } from '../util.ts'
-import type { ModelFile } from './local-stt.ts'
+import { downloadModelFile, type ModelFile } from './model-file.ts'
 
 /*
  * Search by meaning on this Mac: when none of her models can embed (her ChatGPT plan, Anthropic, a model on the Mac
@@ -119,12 +118,8 @@ interface Hooks {
 interface Job {
   abort: AbortController
   received: number
-  /** Aborted because nothing came for a minute, not by her. */
-  stalled?: boolean
 }
 
-/** With no byte for this long, a download has stalled. */
-const STALL_MS = 60_000
 /** A download that failed on its way (the network, the site) is tried again this much later, this many times. */
 const RETRY_MS = 15 * 60_000
 const RETRIES = 4
@@ -381,12 +376,11 @@ export class LocalEmbeddings {
   private startMs: number
   private requestMs: number
   private idleMs: number
-  private stallMs: number
+  private stallMs?: number
   private retryMs: number
   private hooks: Hooks
   private job: Job | null = null
   private settling: Promise<unknown> = Promise.resolve()
-  private jobs = 0
   private error: string | undefined
   private published = 0
   /** The file as it was (inode, size, times) when its SHA-256 was last found right: hashed again only when that changed. */
@@ -414,7 +408,7 @@ export class LocalEmbeddings {
     this.startMs = opts.startMs ?? START_MS
     this.requestMs = opts.requestMs ?? REQUEST_MS
     this.idleMs = opts.idleMs ?? IDLE_MS
-    this.stallMs = opts.stallMs ?? STALL_MS
+    this.stallMs = opts.stallMs
     this.retryMs = opts.retryMs ?? RETRY_MS
     this.hooks = hooks
   }
@@ -532,7 +526,6 @@ export class LocalEmbeddings {
     if (this.job?.abort.signal.aborted) this.job = null
     if (!this.job && !this.present()) {
       const job: Job = { abort: new AbortController(), received: 0 }
-      const id = ++this.jobs
       const prev = this.settling
       this.job = job
       this.error = undefined
@@ -543,13 +536,12 @@ export class LocalEmbeddings {
         .catch(() => undefined)
         .then(async () => {
           if (job.abort.signal.aborted) return
-          await this.download(job, id)
+          await this.download(job)
           if (this.job === job) this.hooks.ready?.()
         })
         .catch((e) => {
-          // Whatever went wrong, nothing half-downloaded stays; stopped by her is not an error, and a minute without a
-          // byte is (the network went, or the site did).
-          if ((!job.abort.signal.aborted || job.stalled) && this.job === job) {
+          // Whatever went wrong, nothing half-downloaded stays; stopped by her is not an error.
+          if (!job.abort.signal.aborted && this.job === job) {
             this.error = e instanceof UserError ? e.message : say('memory.busquedaLocalDescarga')
             log.warn('search by meaning on the Mac: the download failed:', e?.message ?? e)
             // What came is not the model: trying again would bring the same.
@@ -590,49 +582,16 @@ export class LocalEmbeddings {
     if (this.supported && this.hooks.on() && !this.present() && !this.job) this.install()
   }
 
-  /** The one file, to a temporary name in a folder that starts empty; it takes its name only with the pinned size and SHA-256. */
-  private async download(job: Job, id: number) {
+  /** The one file, into a folder that starts empty. */
+  private async download(job: Job) {
     rmSync(this.dir, { recursive: true, force: true })
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-    const file = this.file
-    const res = await this.fetch(file.url, { redirect: 'follow', signal: job.abort.signal })
-    // Hugging Face answers with a redirect to its storage: wherever that ends, it is still https.
-    if (!res.ok || !res.body || !res.url.startsWith('https://')) throw new Error(`${file.name}: HTTP ${res.status}`)
-    const part = `${this.path}.${id}.part`
+    const onBytes = (bytes: number) => {
+      job.received += bytes
+      this.publish(false)
+    }
     const wrong = () => new UserError(say('memory.busquedaLocalNoCuadra'), 502)
-    const hash = createHash('sha256')
-    let bytes = 0
-    const out = await open(part, 'w', 0o600)
-    let stallTimer: ReturnType<typeof setTimeout> | undefined
-    const armStall = () => {
-      if (stallTimer) clearTimeout(stallTimer)
-      stallTimer = setTimeout(() => ((job.stalled = true), job.abort.abort(new Error('download stalled'))), this.stallMs)
-      stallTimer.unref?.()
-    }
-    armStall()
-    try {
-      // (Stopping the download stops the body too: it is the same signal.)
-      for await (const chunk of res.body) {
-        armStall()
-        bytes += chunk.length
-        // More than the file is: not the file. Nothing past its size is written.
-        if (bytes > file.bytes) throw wrong()
-        hash.update(chunk)
-        await out.write(chunk)
-        job.received += chunk.length
-        this.publish(false)
-      }
-    } finally {
-      if (stallTimer) clearTimeout(stallTimer)
-      // Closed before anything else looks at the folder, whichever way this ended.
-      await out.close()
-    }
-    if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw wrong()
-    if (job.abort.signal.aborted) {
-      rmSync(part, { force: true })
-      throw new Error('stopped')
-    }
-    renameSync(part, this.path)
+    await downloadModelFile(this.file, this.path, { fetch: this.fetch, signal: job.abort.signal, onBytes, wrong, stallMs: this.stallMs })
     // Hashed as it came down: whole and right as it stands now.
     this.checked = stamp(this.path)
     this.retries = 0

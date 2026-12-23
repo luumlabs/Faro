@@ -48,7 +48,7 @@ import type { App as AppType } from '../src/app.ts'
 import type { FaroEvent } from '../src/bus.ts'
 import type { Embedder } from '../src/memory/embeddings.ts'
 import type { LocalEmbeddingsOptions, LocalEmbeddingsStatus } from '../src/services/local-embeddings.ts'
-import type { ModelFile } from '../src/services/local-stt.ts'
+import type { ModelFile } from '../src/services/model-file.ts'
 
 const dirs: string[] = []
 after(() => {

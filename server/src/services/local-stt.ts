@@ -1,7 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +11,7 @@ import { say } from '../i18n/index.ts'
 import { checkLocalSandbox, localSandboxAvailable, sandboxed } from '../tools/seatbelt.ts'
 import { AppSwapped } from '../tools/app-launch.ts'
 import { log, UserError } from '../util.ts'
+import { downloadModelFile, type ModelFile } from './model-file.ts'
 
 /*
  * Dictation on the base with sherpa-onnx. The Mac app prefers an installed Parakeet automatically.
@@ -32,13 +32,6 @@ import { log, UserError } from '../util.ts'
  * Only the model folder is visible from Faro's data. The worker has no network access and processes
  * live PCM in memory.
  */
-
-export interface ModelFile {
-  name: string
-  url: string
-  bytes: number
-  sha256: string
-}
 
 const SENSEVOICE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
 
@@ -107,6 +100,7 @@ export interface LocalSttOptions {
   worker?: string
   supported?: boolean
   timeoutMs?: number
+  stallMs?: number
 }
 
 /** A download under way: what stops it, and the bytes that have arrived. */
@@ -143,6 +137,7 @@ export class LocalStt {
   private worker: string
   private supported: () => boolean
   private timeoutMs: number
+  private stallMs?: number
   private job: Job | null = null
   private error: string | undefined
   private published = 0
@@ -166,6 +161,7 @@ export class LocalStt {
     this.dir = join(dataDir, 'models', this.model.id)
     this.files = opts.files ?? this.model.files
     this.fetch = opts.fetch ?? fetch
+    this.stallMs = opts.stallMs
     this.worker = opts.worker ?? WORKER
     // A missing sandbox may recover after startup. Recheck availability without ever falling back to an unboxed worker.
     const runtime = opts.supported ?? canRun(this.worker, this.model.id)
@@ -243,36 +239,12 @@ export class LocalStt {
   private async download(job: Job) {
     rmSync(this.dir, { recursive: true, force: true })
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-    for (const file of this.files) await this.fetchFile(file, job)
-  }
-
-  /** One file to a temporary name; it takes its own only with exactly the bytes and the SHA-256 that are pinned. */
-  private async fetchFile(file: ModelFile, job: Job) {
-    const res = await this.fetch(file.url, { redirect: 'follow', signal: job.abort.signal })
-    // Hugging Face answers with a redirect to its storage: wherever that ends, it is still https.
-    if (!res.ok || !res.body || !res.url.startsWith('https://')) throw new Error(`${file.name}: HTTP ${res.status}`)
-    const part = join(this.dir, `${file.name}.part`)
-    const wrong = () => new UserError(say('media.dictadoLocalNoCuadra'), 502)
-    const hash = createHash('sha256')
-    let bytes = 0
-    const out = await open(part, 'w', 0o600)
-    try {
-      // (Stopping the install stops the body too: it is the same signal.)
-      for await (const chunk of res.body) {
-        bytes += chunk.length
-        // More than the file is: not the file. Nothing past its size is written.
-        if (bytes > file.bytes) throw wrong()
-        hash.update(chunk)
-        await out.write(chunk)
-        job.received += chunk.length
-        this.publish(false)
-      }
-    } finally {
-      // Closed before anything else looks at the folder, whichever way this ended.
-      await out.close()
+    const onBytes = (bytes: number) => {
+      job.received += bytes
+      this.publish(false)
     }
-    if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw wrong()
-    renameSync(part, join(this.dir, file.name))
+    const wrong = () => new UserError(say('media.dictadoLocalNoCuadra'), 502)
+    for (const file of this.files) await downloadModelFile(file, join(this.dir, file.name), { fetch: this.fetch, signal: job.abort.signal, onBytes, wrong, stallMs: this.stallMs })
   }
 
   cancel(): LocalSttStatus {
