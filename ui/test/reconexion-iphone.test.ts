@@ -327,7 +327,6 @@ const keychain = new Map([['deviceToken', 'tok_synthetic'], ['pairing', stored.g
       return { localPort: currentForwarderPort, secret: 'sec_synthetic' }
     },
     status: async () => ({ state: 'running', ips: ['100.64.0.2'] }),
-    stop: async () => {},
     addListener: async (ev: string, cb: (s: any) => void) => {
       const list = tailscaleListeners.get(ev) ?? []
       list.push(cb)
@@ -511,6 +510,7 @@ test('iPhone foreground resume: stable link skips unnecessary wait; dead/switche
   assert.equal(heard(), '', 'the live region is in the page from the start, empty')
 
   assert.equal(host.querySelector('.base-link')?.textContent, 'En línea')
+  assert.equal(mac.log.filter((l) => l === 'GET /api/asks').length, 1, 'opening asks for her open questions once')
   const faroTab = host.querySelectorAll('button.place').find((b) => (b.textContent ?? '').includes('Faro'))!
   faroTab.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
   await waitUntil(() => !!host.querySelector('textarea'))

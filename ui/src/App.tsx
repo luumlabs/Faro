@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useBoot } from './api/boot.ts'
 import { setConversationBehind } from './api/front.ts'
-import { loadAsks, pendingNow } from './api/asks.ts'
+import { pendingNow } from './api/asks.ts'
 import { LinkContext, nothingTold, tell, useLinkClock, type LinkWays } from './api/link.ts'
 import { openExternal, platform, haptic } from './api/platform.ts'
 import { forgetTap, setOpener, useNotices } from './api/notifications.ts'
@@ -247,9 +247,6 @@ export function App() {
   const views = useRef<Partial<Record<Place, HTMLDivElement | null>>>({})
   const needsWelcome = useStore((s) => platform !== 'mobile' && (s.settings?.onboarding === 'started' || !s.providers.some((p) => p.configured && p.enabled)))
 
-  useEffect(() => {
-    if (ready) void loadAsks()
-  }, [ready])
   useShell(place, setPlace, openSettingsAt)
   // Los avisos: qué está a la vista (para no repetirlo), y lo que llega mientras no mira.
   useNotices(place, settings)
