@@ -50,7 +50,7 @@ import { baseGroups, toolsFor } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
-import { detectLocal, firstLook, savePerson } from '../services/onboarding.ts'
+import { firstLook, savePerson } from '../services/onboarding.ts'
 import { hostModelCatalog, selectHostModel } from '../services/host-models.ts'
 import { TOOL_GROUPS } from '../agents/agents.ts'
 import { OPENROUTER_FREE } from '../../../shared/model-policy.ts'
@@ -367,9 +367,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return ask
   })
 
-  // ── First run on the Mac: who you are, a model already here, and the first look at your day ──
+  // ── First run on the Mac: who you are and the first look at your day ──
   on('POST', '/api/onboarding/person', ({ body }) => savePerson(app, body))
-  on('GET', '/api/onboarding/local', () => detectLocal(), { desktopOnly: true })
   on('POST', '/api/onboarding/first-look', ({ body }) => firstLook(app, { calendar: body.calendar !== false }), { desktopOnly: true })
 
   // ── Voice & images ──
