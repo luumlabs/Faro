@@ -563,7 +563,11 @@ const known = (): Known => {
 
 /** There, now: the chat on that conversation, the Bitácora at that card (the phone opens its section), or Ajustes. */
 function arrive(d: Destination) {
-  if (d.kind === 'settings') return void window.dispatchEvent(new CustomEvent('faro:open-settings', d.level ? { detail: { level: d.level } } : undefined))
+  if (d.kind === 'settings') {
+    // On a phone that page is its own connection: the devices are seen, and taken out, where Faro runs.
+    const level = platform === 'mobile' && d.level === 'iphone' ? undefined : d.level
+    return void window.dispatchEvent(new CustomEvent('faro:open-settings', { detail: { level } }))
+  }
   if (d.kind === 'conversation') requestConversation(d.agentId, d.conversationId ?? '', d.card, d.moment)
   else requestBook(d.spot)
   opener?.(d.kind === 'conversation' ? 'faro' : 'bitacora')

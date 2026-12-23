@@ -21,6 +21,7 @@ import { isOneTimeCodeText, isVaultSecretText } from '../../../shared/vault-chat
 import { DICTATION_MS } from '../../../shared/dictation.ts'
 import { PICTURE_SIDES } from '../../../shared/picture-sides.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
+import { deviceThread } from '../../../shared/notice-target.ts'
 import { vaultApplies } from '../../../shared/vault-edit-review.ts'
 import { saveChatLogin, saveChatLoginText } from '../services/vault-chat.ts'
 import { REFUSAL_TEXT, hostAllowed, Auth, type Principal } from './auth.ts'
@@ -1287,6 +1288,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     app.notifications.send({
       agentId: null,
       kind: 'connector',
+      thread: deviceThread(d.id),
       // Always rings: a device she did not pair is the one notice that must not wait for the day's budget.
       urgency: 'high',
       title: say('http.nuevoDispositivoName', { name: d.name }),
@@ -1451,7 +1453,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return undefined
   }
 
-  auth.onNotice = (title, body) => void app.notifications.send({ agentId: null, kind: 'connector', urgency: 'high', title, body })
+  auth.onNotice = (deviceId, title, body) => void app.notifications.send({ agentId: null, kind: 'connector', thread: deviceThread(deviceId), urgency: 'high', title, body })
 
   /**
    * Writes JSON text as it is produced, waiting for the client to take what was sent. When the text fails half way the

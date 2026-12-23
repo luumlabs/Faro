@@ -76,9 +76,9 @@ test('what did not ring, was read, or this device already said is not said (agai
 })
 
 test('a new device paired is said wherever she is: no place shows it by itself', () => {
-  const paired = notice({ agentId: null, conversationId: null, kind: 'connector', title: 'Nuevo dispositivo: iPhone', body: 'Si no fuiste tú, revócalo en Ajustes.' })
+  const paired = notice({ agentId: null, conversationId: null, kind: 'connector', thread: 'device:dev_1', title: 'Nuevo dispositivo: iPhone', body: 'Si no fuiste tú, revócalo en Ajustes.' })
   for (const screen of [at('bitacora'), at('faro', chat1), elsewhere, at('bitacora', null, true)]) assert.equal(saysNotice(paired, moment({ screen })), 'line')
-  assert.deepEqual(targetOf(paired), { kind: 'settings' })
+  assert.deepEqual(targetOf(paired), { kind: 'settings', level: 'iphone' })
   assert.equal(placeOf(targetOf(paired)), 'ajustes')
 })
 
@@ -308,7 +308,7 @@ test('every target is one of the two places, or Ajustes', () => {
   assert.deepEqual(targetOf(notice({ conversationId: null })), { kind: 'conversation', agentId: 'faro' })
   assert.deepEqual(targetOf(notice({ thread: 'browser:cnv_1' })), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', live: true })
   for (const kind of ['brief', 'digest']) assert.equal(placeOf(targetOf(notice({ kind }))), 'bitacora')
-  for (const kind of ['connector', 'test']) assert.equal(placeOf(targetOf(notice({ kind }))), 'ajustes')
+  assert.equal(placeOf(targetOf(notice({ kind: 'connector' }))), 'ajustes')
   assert.equal(placeOf(targetOf(notice({ agentId: null, conversationId: null }))), 'bitacora')
 })
 

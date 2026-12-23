@@ -4,8 +4,6 @@ import { load } from './support/isolated.ts'
 import * as live from '../src/components/chat/live.ts'
 import * as browser from '../src/api/browser-control.ts'
 import { readTarget, targetOf } from '../src/api/notices/rules.ts'
-import { targetOf as pushTarget } from '../../server/src/services/push.ts'
-import { targetOf as desktopTarget } from '../../desktop/src/notifications-core.ts'
 
 // Real TSX handlers + real useMacSession/NativeSession. Only React's rendering, the transport and the screen are
 // synthetic. No native app, network, personal data or password is involved.
@@ -247,9 +245,7 @@ test('Mac handoff notices open their conversation/card on every device, never th
   const n = { kind: 'notice', agentId: 'agent', conversationId: 'chat', thread: 'computer:chat' }
   const target = { kind: 'conversation', agentId: 'agent', conversationId: 'chat' }
   assert.deepEqual(targetOf(n as any), target)
-  assert.deepEqual(pushTarget(n as any), target)
-  assert.deepEqual(desktopTarget(n as any), target)
-  assert.deepEqual(readTarget(pushTarget(n as any)), target)
+  assert.deepEqual(readTarget(targetOf(n as any)), target)
   assert.equal(targetOf({ ...n, thread: 'browser:chat' } as any).kind, 'conversation')
   assert.equal((targetOf({ ...n, thread: 'browser:chat' } as any) as any).live, true, 'browser notices keep their existing route')
 })

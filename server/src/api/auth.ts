@@ -177,8 +177,8 @@ export class Auth {
   private proxyKey: string | undefined
   /** Signs the addresses of videos and sounds (mediaToken): in this process's memory only, new at every start. */
   private mediaKey = randomBytes(32)
-  /** A notice for the person (set by the API: «Nuevo dispositivo», a phone seen from another node). */
-  onNotice?: (title: string, body: string) => void
+  /** A notice for the person about one of their devices (set by the API: a phone seen from another node). */
+  onNotice?: (deviceId: string, title: string, body: string) => void
 
   /** `proxy` is the key shared with faro-tsnet; without one (standalone server) nothing counts as the tailnet. */
   constructor(db: Db, tokens: { admin: string; strong: string; bridge: string; proxy?: string }) {
@@ -261,7 +261,7 @@ export class Auth {
       this.db.run("UPDATE devices SET last_seen_at = ?, tailnet_node = ?, tailnet_user = ?, paired_via = COALESCE(paired_via, 'tailnet') WHERE id = ?", seen, via.peer.node, via.peer.user || null, r.id)
       // The first node is just remembered; a different one later means the app was reinstalled (or the token
       // travelled): the person hears about it, and the phone keeps working.
-      if (r.tailnet_node) this.onNotice?.(`${r.name} se conectó desde otro equipo`, say('http.vSiNoFuisteTuRevocaloEn', { v: `Ahora llega desde ${via.peer.node}.` }))
+      if (r.tailnet_node) this.onNotice?.(r.id, `${r.name} se conectó desde otro equipo`, say('http.vSiNoFuisteTuRevocaloEn', { v: `Ahora llega desde ${via.peer.node}.` }))
       bus.publish({ type: 'devices.updated' })
     } else if (!r.paired_via) this.db.run('UPDATE devices SET last_seen_at = ?, paired_via = ? WHERE id = ?', seen, via.kind === 'tailnet' ? 'tailnet' : 'local', r.id)
     else this.db.run('UPDATE devices SET last_seen_at = ? WHERE id = ?', seen, r.id)

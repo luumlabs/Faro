@@ -164,7 +164,11 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
 function watch(w: Way = way) {
   const places: string[] = []
   const events: string[] = []
-  const hear = (e: Event) => void events.push(e.type)
+  const levels: (string | undefined)[] = []
+  const hear = (e: Event) => {
+    events.push(e.type)
+    if (e.type === 'faro:open-settings') levels.push((e as CustomEvent<{ level?: string }>).detail.level)
+  }
   w.setOpener((p) => void places.push(p))
   page.addEventListener('faro:open-conversation', hear)
   page.addEventListener('faro:open-book', hear)
@@ -172,6 +176,7 @@ function watch(w: Way = way) {
   return {
     places,
     events,
+    levels,
     stop() {
       w.setOpener(undefined)
       page.removeEventListener('faro:open-conversation', hear)
@@ -254,8 +259,6 @@ test('what a notification carries is read as data: an unknown place, level or id
   assert.deepEqual(readTarget({ kind: 'settings', section: 'connections' }), { kind: 'settings' })
   assert.deepEqual(readTarget({ kind: 'calendar' }), today)
   assert.deepEqual(readTap({ approvalId: 42, askId: '', noticeId: null, target: { kind: 'conversation' } }), { target: today })
-  // A connection to sign in to again and a new device share their kind: both are undone in Ajustes.
-  assert.deepEqual(targetOf({ kind: 'connector', agentId: null, conversationId: null, thread: null }), { kind: 'settings' })
 })
 
 // ── Getting there ───────────────────────────────────────────────────────────────────────────────────────
@@ -327,6 +330,24 @@ test('the last tap wins; choosing a place herself drops a tap still waiting; a t
     assert.deepEqual(seen.places, [], 'that late, it would only move her from what she is doing now')
   } finally {
     seen.stop()
+  }
+})
+
+test('a connection to sign in to again and a new device lead to their own pages of Ajustes', async () => {
+  const connection = { kind: 'connector', agentId: null, conversationId: null, thread: null }
+  const device = { ...connection, thread: 'device:dev_nuevo' }
+  for (const [w, page] of [[way, 'iphone'], [phone, undefined]] as const) {
+    fresh(w)
+    await linkUp(w)
+    const seen = watch(w)
+    try {
+      w.goTo(readTap({ target: targetOf(connection) }))
+      w.goTo(readTap({ target: targetOf(device) }))
+      // The page a phone has of that name is its own connection, with nothing about the others.
+      assert.deepEqual(seen.levels, ['conexiones', page])
+    } finally {
+      seen.stop()
+    }
   }
 })
 

@@ -12,7 +12,6 @@ import {
   parseShown,
   permissionFrom,
   rememberShown,
-  safeTap,
   tapOf,
   type Content,
   type MacSettings,
@@ -20,8 +19,8 @@ import {
   type NoticeStatus,
   type PageContext,
   type Shown,
-  type Tap,
 } from './notifications-core'
+import { readTap, type Tap } from '../../shared/notice-target.ts'
 import { t as tx } from './i18n/index.ts'
 import { readPlainFile, writeFileReplacing } from './safe-write.ts'
 import { ServerRefusal } from './server-answer.ts'
@@ -306,7 +305,7 @@ export class MacNotices {
     const verdict = decide(notice, this.windowState())
     if (verdict !== 'system') return
     const id = `apr:${a.id}`
-    this.post(id, approvalContent(a, this.agents.get(a.agentId) ?? 'Faro', this.d.proof()), { approvalId: a.id, target: { kind: 'today', approvalId: a.id } })
+    this.post(id, approvalContent(a, this.agents.get(a.agentId) ?? 'Faro', this.d.proof()), { approvalId: a.id, target: { kind: 'today' } })
     void this.claim([id], true)
   }
 
@@ -344,7 +343,7 @@ export class MacNotices {
   /** From the page (an update, «Tu respuesta va en camino», the first notice): shown as it asks. */
   show(title: string, body: string, opts: any) {
     const id = typeof opts?.id === 'string' ? opts.id.slice(0, 120) : `faro-${Date.now()}`
-    const tap = safeTap(opts?.tap)
+    const tap = readTap(opts?.tap)
     const actions = tap.askId && Array.isArray(opts?.actions) ? opts.actions.slice(0, 5).map((t: unknown) => String(t ?? '').slice(0, 40)).filter(Boolean) : undefined
     // Preserve the IDs paired with the labels shown by this renderer, not IDs fetched after a later click.
     const rawIds = Array.isArray(opts?.tap?.askOptionIds) ? opts.tap.askOptionIds.slice(0, 5) : undefined

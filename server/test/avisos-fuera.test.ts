@@ -135,7 +135,7 @@ test('background refresh: a notice once, lock-screen text only; then cleared onc
   assert.deepEqual(first.json.notices.map((x: any) => x.id), [n.id], 'what did not ring (resumen) never reaches the lock screen')
   const item = first.json.notices[0]
   assert.equal(item.body.includes('482913'), false, 'no codes on the lock screen')
-  assert.deepEqual(item.tap, { noticeId: n.id, target: { kind: 'conversation', agentId: agent.id, conversationId: null } })
+  assert.deepEqual(item.tap, { noticeId: n.id, target: { kind: 'conversation', agentId: agent.id } })
   assert.deepEqual((await fetch()).json.notices, [], 'never twice')
   // The app behind (its few seconds) cannot post it again either, and when it opens it knows the lock screen had it.
   assert.deepEqual((await p.as('POST', '/api/push/claim', { ids: [n.id] })).json.ids, [])

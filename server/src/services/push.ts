@@ -16,6 +16,7 @@ import { notePresence, wakeDigestKey } from './vigia.ts'
 import { herIdleNow } from './activity-signal.ts'
 import { log, parseJson, sha256, token, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
+import { targetOf, type Tap } from '../../../shared/notice-target.ts'
 
 /*
  * Notices outside the app, one source of truth for every device (docs: the lead's «avisos fuera de la app»).
@@ -83,9 +84,6 @@ const AAD = Buffer.from('faro.push.v1')
 export type Via = 'live' | 'fetch' | 'apns' | 'push' | 'mac' | 'elsewhere'
 export type Level = 'passive' | 'active' | 'timeSensitive'
 
-/** Where a tap goes (ui/src/api/notifications.ts Target). */
-export type Target = { kind: 'today'; approvalId?: string } | { kind: 'settings'; section: string } | { kind: 'conversation'; agentId: string; conversationId: string | null; live?: boolean }
-
 /**
  * The words of a question's own buttons, in Faro's language (ui.language), as the web view registers them: the native
  * code that posts the question while the app is closed (background refresh, push) has no other way to know it.
@@ -101,7 +99,7 @@ export interface LockItem {
   body: string
   level: Level
   thread: string
-  tap: { noticeId?: string; approvalId?: string; askId?: string; target: Target }
+  tap: Tap
   ask?: { id: string; replyPolicy?: 'text_or_choice' | 'choice_only'; options: { id: string; label: string }[]; words?: AskWords }
   at: string
 }
@@ -386,16 +384,6 @@ interface ApnsSettings {
 
 const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const ID = /^[\w:-]{1,100}$/
-
-/** The target of a notice: the same rules as the apps' (ui/src/api/notifications.ts targetOf). */
-export function targetOf(n: Pick<Notification, 'kind' | 'agentId' | 'conversationId' | 'thread'>): Target {
-  if (n.kind === 'brief' || n.kind === 'digest') return { kind: 'today' }
-  if (n.kind === 'connector') return { kind: 'settings', section: 'connections' }
-  if (n.kind === 'test') return { kind: 'settings', section: 'general' }
-  if (n.agentId && n.conversationId && n.thread?.startsWith('browser:')) return { kind: 'conversation', agentId: n.agentId, conversationId: n.conversationId, live: true }
-  if (n.agentId) return { kind: 'conversation', agentId: n.agentId, conversationId: n.conversationId }
-  return { kind: 'today' }
-}
 
 function money(cents?: number, currency?: string): string {
   if (typeof cents !== 'number' || !Number.isFinite(cents)) return ''
@@ -858,7 +846,7 @@ export class PushService {
       // Approvals wait for her at night without waking her: on the lock screen, silently.
       level: approvalLevel(this.app, a, new Date(this.clock())),
       thread: 'faro',
-      tap: { approvalId: a.id, target: { kind: 'today', approvalId: a.id } },
+      tap: { approvalId: a.id, target: { kind: 'today' } },
       at: a.createdAt,
     }
   }

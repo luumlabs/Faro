@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import { approvalContent, catchUp, decide, lookingAt, macActive, noticeAnswer, noticeContent, parseShown, permissionFrom, rememberShown, safeTap, tapOf, targetOf, type Notice, type PageContext } from '../src/notifications-core.ts'
+import { approvalContent, catchUp, decide, lookingAt, macActive, noticeAnswer, noticeContent, parseShown, permissionFrom, rememberShown, tapOf, type Notice, type PageContext } from '../src/notifications-core.ts'
+import { deviceThread, readTap } from '../../shared/notice-target.ts'
 
 /*
  * The Mac's notices outside the window (src/notifications-core.ts): which notice becomes a macOS notification, what
@@ -31,12 +32,14 @@ test('a notice becomes a macOS notification unless the page shows it or she is r
 })
 
 test('a click goes only to Hoy, a conversation or Ajustes', () => {
-  assert.deepEqual(safeTap({ noticeId: 'ntf_1', target: { kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_1' } }), { noticeId: 'ntf_1', target: { kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_1' } })
-  assert.deepEqual(safeTap({ target: { kind: 'settings', section: '../../etc' } }), { target: { kind: 'today' } })
-  assert.deepEqual(safeTap({ noticeId: 'javascript:alert(1)', target: { kind: 'url', href: 'https://x' } }), { target: { kind: 'today' } })
-  assert.deepEqual(targetOf({ kind: 'digest', agentId: 'a', conversationId: 'c', thread: null }), { kind: 'today' })
-  assert.deepEqual(targetOf({ kind: 'connector', agentId: null, conversationId: null, thread: null }), { kind: 'settings', section: 'connections' })
-  assert.deepEqual(targetOf({ kind: 'notice', agentId: 'a', conversationId: 'c', thread: 'browser:x' }), { kind: 'conversation', agentId: 'a', conversationId: 'c', live: true })
+  assert.deepEqual(readTap({ noticeId: 'ntf_1', target: { kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_1' } }), { noticeId: 'ntf_1', target: { kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_1' } })
+  assert.deepEqual(readTap({ target: { kind: 'settings', level: '../../etc' } }), { target: { kind: 'settings' } })
+  assert.deepEqual(readTap({ noticeId: 'javascript:alert(1)', target: { kind: 'url', href: 'https://x' } }), { target: { kind: 'today' } })
+  const leads = (over: Partial<Notice>) => tapOf(notice({ agentId: 'a', conversationId: 'c', ...over })).target
+  assert.deepEqual(leads({ kind: 'digest' }), { kind: 'today' })
+  assert.deepEqual(leads({ kind: 'connector', agentId: null, conversationId: null }), { kind: 'settings', level: 'conexiones' })
+  assert.deepEqual(leads({ kind: 'connector', agentId: null, conversationId: null, thread: deviceThread('dev_1') }), { kind: 'settings', level: 'iphone' })
+  assert.deepEqual(leads({ thread: 'browser:x' }), { kind: 'conversation', agentId: 'a', conversationId: 'c', live: true })
 })
 
 test('what it says: the lock-screen preview; a question gets its options, «Más tarde» and a reply field', () => {

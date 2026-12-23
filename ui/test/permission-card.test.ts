@@ -55,7 +55,7 @@ test('a payment with no card is never approved, with or without a way to add one
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Ninguna tarjeta guardada' } }), true)
   assert.equal(needsCard({ ...base, details: { Tarjeta: 'Visa ·· 4242' } }), false)
   // The card stops before deciding, and so does the function that decides.
-  assert.match(card, /if \(decision !== 'deny' && noCard\) return void window\.dispatchEvent\(new Event\('faro:open-settings'\)\)/)
+  assert.match(card, /if \(decision !== 'deny' && noCard\) return void window\.dispatchEvent\(new CustomEvent\('faro:open-settings', \{ detail: \{ level: 'cofre' \} \}\)\)/)
   // And waits, greyed, for a confirmed link (api/link.ts) when it would answer; «Añadir tarjeta» only opens Ajustes.
   assert.match(card, /disabled=\{!!busy \|\| \(!noCard && !live\)\}/)
   assert.match(decide, /if \(decision !== 'deny' && needsCard\(a\)\) throw/)

@@ -26,6 +26,7 @@ const { createApi } = await import('../src/api/http.ts')
 const { attachSockets } = await import('../src/api/ws.ts')
 const { bus } = await import('../src/bus.ts')
 const { MIGRATIONS } = await import('../src/db.ts')
+const { targetOf } = await import('../../shared/notice-target.ts')
 
 const ADMIN = 'a'.repeat(32)
 const KEY = 'k'.repeat(43)
@@ -268,7 +269,7 @@ test('pairing: a tailscale code works only through faro-tsnet; the Mac hears abo
   assert.equal(phone.json.device.node, 'faro-iphone.tail1234.ts.net')
   const notice = app.notifications.list(5).find((n) => n.title === 'Nuevo dispositivo: iPhone de Lupe')
   assert.ok(notice, 'a notice on the Mac')
-  assert.equal(notice!.kind, 'connector') // its tap opens Ajustes › Conexiones, where «Revocar» is
+  assert.deepEqual(targetOf(notice!), { kind: 'settings', level: 'iphone' }, 'its tap opens the page where it is removed')
   assert.match(notice!.body, /faro-iphone\.tail1234\.ts\.net/)
 
   // A phone paired through the tailnet is useless from the Mac itself.
@@ -344,7 +345,7 @@ test('migration: a phone paired before the update keeps its token, through the t
   assert.equal((await call('GET', '/api/state', { token })).json.code, 'unknown')
   // Seen from another node later (reinstalled): still works, and the Mac says so.
   assert.equal((await call('GET', '/api/state', { token, headers: viaTsnet('faro-iphone-1.tail1234.ts.net', '100.64.0.9') })).status, 200)
-  assert.equal(app.notifications.list(10).filter((n) => n.title.includes('otro equipo')).length, 1)
+  assert.deepEqual(app.notifications.list(10).filter((n) => n.title.includes('otro equipo')).map(targetOf), [{ kind: 'settings', level: 'iphone' }])
   assert.equal((await call('GET', '/api/state', { token: direct })).status, 200)
   assert.equal((await call('GET', '/api/state', { token: direct })).status, 200)
   cleanup()

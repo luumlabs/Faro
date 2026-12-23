@@ -91,7 +91,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   }
   const decide = async (decision: Decision, rule?: AlwaysRule) => {
     if (busy) return
-    if (decision !== 'deny' && noCard) return void window.dispatchEvent(new Event('faro:open-settings'))
+    if (decision !== 'deny' && noCard) return void window.dispatchEvent(new CustomEvent('faro:open-settings', { detail: { level: 'cofre' } }))
     if (decision === 'always' && !offered) return
     if (!live) return
     setBusy(decision)
