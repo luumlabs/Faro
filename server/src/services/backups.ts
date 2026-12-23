@@ -506,6 +506,8 @@ export class Backups {
   private running?: Promise<string | undefined>
   /** What was deleted is being taken out of the copies: no copy is made meanwhile. */
   private clearing?: Promise<BackupFile[]>
+  /** The copies are being put right, or wait their turn: two at once would write in the same file. */
+  private refreshing?: Promise<void>
   private refreshTimer?: NodeJS.Timeout
   private stopped = false
   /** Bumped by «Borrar todo»: a copy that was being made of what was just erased is thrown away. */
@@ -690,9 +692,19 @@ export class Backups {
     this.refreshTimer.unref?.()
   }
 
-  async refresh(): Promise<void> {
+  /** The copies are put right with what is owed to them, one time after the other: what is deleted meanwhile, in the next. */
+  refresh(): Promise<void> {
     clearTimeout(this.refreshTimer)
     this.refreshTimer = undefined
+    const settle = () => this.settleOwed()
+    const turn = this.refreshing ? this.refreshing.then(settle, settle) : settle()
+    this.refreshing = turn
+    return turn.finally(() => {
+      if (this.refreshing === turn) this.refreshing = undefined
+    })
+  }
+
+  private async settleOwed(): Promise<void> {
     await this.running?.catch(() => undefined)
     const owed = this.owed()
     const erased = this.toErase()

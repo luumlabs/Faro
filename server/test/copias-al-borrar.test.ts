@@ -186,3 +186,20 @@ test('disconnecting Proton Pass takes its accounts out of the copies', async t =
   await f.kept(() => setup.disconnect())
   assert.equal(f.holding('SELECT id FROM vault_items WHERE id = ?', item.id), 0)
 })
+
+test('two things deleted while the copies are being put right leave them one after the other, never both in the same file', async (t) => {
+  const f = fixture(t)
+  const { app } = f
+  const first = app.conversations.create(f.main.id)
+  const second = app.conversations.create(f.main.id)
+  await f.copy(2)
+  await f.copy(0.5)
+  await f.kept(async () => {
+    app.conversations.delete(first.id)
+    const one = app.backups.refresh()
+    app.conversations.delete(second.id)
+    // The hourly look and the wait of the second deletion can both come due before the first is done.
+    await Promise.all([one, app.backups.refresh(), app.backups.maybeDaily()])
+  })
+  for (const room of [first, second]) assert.equal(f.holding('SELECT 1 FROM conversations WHERE id = ?', room.id), 0)
+})
