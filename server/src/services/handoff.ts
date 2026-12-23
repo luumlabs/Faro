@@ -29,6 +29,8 @@ export { listActiveHandoffs }
 
 /** The notices of a handoff carry this thread: the phone opens the live view from them (api/notifications.ts). */
 export const handoffThread = (conversationId: string) => `browser:${conversationId}`
+/** What a conversation handed over, a page or the Mac, carries one of these. */
+export const handoffThreads = (conversationId: string) => [handoffThread(conversationId), `computer:${conversationId}`]
 
 export const RESUME_NOTE = '[Tu persona terminó en el navegador y pulsó «Listo, sigue». Sigue donde lo dejaste: lee la página con browser_snapshot antes de actuar.]'
 /** The same continuation when nobody pressed anything: said as it happened. */
