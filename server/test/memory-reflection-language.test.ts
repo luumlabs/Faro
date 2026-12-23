@@ -26,7 +26,7 @@ test('reflection learns short English preferences as it learns Spanish ones, but
     // Only the model completion is fake. The production trigger, plan, persistence and cursor all run.
     ;(app.reflection as unknown as { complete: () => Promise<string> }).complete = async () => {
       calls++
-      return JSON.stringify({ facts: [{ op: 'add', content: example.fact, kind: 'preference', evidence: example.text, scope: 'todos' }], episode: null, agent_notes: [], used_memories: [] })
+      return JSON.stringify({ facts: [{ op: 'add', content: example.fact, kind: 'preference', evidence: example.text, scope: 'todos' }], agent_notes: [], })
     }
     const c = app.conversations.create(agent.id)
     const message = app.conversations.add(c.id, { role: 'user', source: 'mac', content: example.text })

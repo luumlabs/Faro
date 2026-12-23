@@ -249,14 +249,14 @@ test('a known exact host survives a restart without trusting a sibling host',t=>
   assert.equal(knownSite(e.ctx,'phishing.shop.example'),false)
 })
 
-for (const unavailable of ['other-agent','incognito','forgotten-episode','tombstone','deleted'] as const) test(`historical credential source is unavailable when ${unavailable}`,async t=>{
+for (const unavailable of ['other-agent','incognito','forgotten-stretch','tombstone','deleted'] as const) test(`historical credential source is unavailable when ${unavailable}`,async t=>{
   const e=fixture(t),path=join(e.dir,'account.md');writeFileSync(path,'sitio: shop.example\nusuario: owner@example.test\ncontraseña: FAKE-private')
   const source=e.say(`Importa ${path}`)
   const current=e.app.conversations.create('a');e.ctx.conversationId=current.id
   const human=e.app.conversations.add(current.id,{role:'user',source:'iphone',content:'Intenta de Nuevo'});e.ctx.humanMessageId=human.id
   if(unavailable==='other-agent') e.db.update('conversations',e.c.id,{agent_id:'b'})
   if(unavailable==='incognito') e.db.update('conversations',e.c.id,{incognito:1})
-  if(unavailable==='forgotten-episode') e.db.setSetting(`memory.continuity.skip:${e.c.id}`,source.seq)
+  if(unavailable==='forgotten-stretch') e.db.update('conversations',e.c.id,{skill_blocked_seq:source.seq})
   if(unavailable==='tombstone') e.app.memory={tombstoned:(text:string)=>text===source.content}
   if(unavailable==='deleted') e.db.run('DELETE FROM messages WHERE id = ?',source.id)
   await assert.rejects(e.importFile(path));assert.equal(e.model.length,0);assert.equal(e.vault.list().length,0)
@@ -340,17 +340,17 @@ test('resuming account access excludes sensitive history from the provider under
   e.say(`Importa ${path} para continuar el curso`)
   const current=e.app.conversations.create('a');e.ctx.conversationId=current.id;e.ctx.tainted=true
   const human=e.app.conversations.add(current.id,{role:'user',source:'iphone',content:'Retoma mi curso de la sesión anterior'});e.ctx.humanMessageId=human.id
-  e.app.memory={tombstoned:()=>false,mayKnowEpisode:(_agent:string,episode:any,clean:boolean)=>!episode.sensitive||clean}
+  e.app.memory={tombstoned:()=>false,mayKnowTalk:(_agent:string,said:any,clean:boolean)=>!said.sensitive||clean}
   await e.importFile(path)
   assert.equal(e.vault.list().length,1);assert.doesNotMatch(JSON.stringify(e.model),/diabetes|insulina|dato médico|FAKE-private/)
 })
 
-test('forgetting a revocation episode does not restore older file authority or reveal forgotten text',async t=>{
+test('forgetting a revocation does not restore older file authority or reveal forgotten text',async t=>{
   const e=fixture(t),path=join(e.dir,'account.md');writeFileSync(path,'sitio: shop.example\nusuario: owner@example.test\ncontraseña: FAKE-private')
   e.say(`Importa ${path}`)
   const refusal=e.app.conversations.create('a')
   const revoke=e.app.conversations.add(refusal.id,{role:'user',source:'iphone',content:`No importes ${path}`})
-  e.db.setSetting(`memory.continuity.skip:${refusal.id}`,revoke.seq)
+  e.db.update('conversations',refusal.id,{skill_blocked_seq:revoke.seq})
   const current=e.app.conversations.create('a');e.ctx.conversationId=current.id
   const human=e.app.conversations.add(current.id,{role:'user',source:'iphone',content:'Intenta de nuevo'});e.ctx.humanMessageId=human.id
   await assert.rejects(e.importFile(path));assert.equal(e.model.length,0);assert.equal(e.vault.list().length,0)

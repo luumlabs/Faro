@@ -1,5 +1,15 @@
 export default {
   continuityTitle: 'Recuperar el hilo de otros chats',
+  buscarEnLoQueComparte: 'Buscar en lo que comparte {name}: {q}',
+  buscar: 'Buscar en la memoria: {q}',
+  recordar: 'Recordar de qué se habló',
+  deDondeSale: 'Mirar de dónde sale {memory}',
+  darPorVencido: 'Dar por vencido {memory}',
+  corregir: 'Corregir {memory}',
+  quedaAsi: 'Queda así',
+  asuntoAlDia: 'Poner al día «{title}»',
+  asuntoHecho: 'Dar por hecho «{title}»',
+  asuntoFuera: 'No guardar «{title}»',
   attachmentTitle: 'Leer «{name}»',
   attachmentSaveTitle: 'Copiar «{name}» a su carpeta de trabajo',
   // Search by meaning on this Mac (services/local-embeddings.ts): Ajustes › Modelo de IA, the Bitácora and the health board.

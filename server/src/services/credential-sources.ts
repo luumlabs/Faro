@@ -73,8 +73,8 @@ export function credentialInstructions(ctx: ToolContext, current: Message, real:
   let currentRevoked = false
   const currentMismatch = explicitLocation(current.content) && !refersToCredentialLocation(current.content, real, requested)
   for (const id of [ctx.conversationId, ...rows.map(r => r.id)]) {
-    const floor = Math.max(ctx.app.db.get<{ skill_blocked_seq: number }>('SELECT skill_blocked_seq FROM conversations WHERE id = ?', id)?.skill_blocked_seq ?? 0, ctx.app.db.setting(`memory.continuity.skip:${id}`, 0))
-    // Forgetting an episode suppresses its content and positive authority, never a stored refusal's effect.
+    const floor = ctx.app.db.get<{ skill_blocked_seq: number }>('SELECT skill_blocked_seq FROM conversations WHERE id = ?', id)?.skill_blocked_seq ?? 0
+    // Forgetting a stretch suppresses its content and positive authority, never a stored refusal's effect.
     const ids = ctx.app.db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone') ORDER BY seq", id)
     const humans = ids.map(r => ctx.app.conversations.message(r.id)!).filter(m => m && directHuman(m))
     const cancelledAt = humans.findLastIndex(m => revokesFile(m.content,real,requested))
@@ -85,7 +85,7 @@ export function credentialInstructions(ctx: ToolContext, current: Message, real:
     const secret = (m: Message) => !!detectSecret(m.content) || isVaultSecretText(m.content, KEY_SHAPE, { gate: false })
     const readable = (m: Message) => {
       const category = sensitiveCategory(m.content)
-      return !forgotten(m) && !secret(m) && (m.id === current.id || ctx.app.memory?.mayKnowEpisode?.(ctx.agent.id, { agentId:currentChat.agentId, conversationId:id, sensitive:!!category, sensitiveCategory:category ?? null }, !ctx.tainted) !== false)
+      return !forgotten(m) && !secret(m) && (m.id === current.id || ctx.app.memory?.mayKnowTalk?.(ctx.agent.id, { agentId:currentChat.agentId, conversationId:id, sensitive:!!category, sensitiveCategory:category ?? null }, !ctx.tainted) !== false)
     }
     const available = humans.slice(cancelledAt + 1).filter(m => m.seq <= current.seq && readable(m))
     const matches = available.filter(m => refersToCredentialLocation(m.content, real, requested))

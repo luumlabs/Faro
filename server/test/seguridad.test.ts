@@ -178,7 +178,7 @@ test('erase: what was deleted is not left in the database file or its search ind
   const marker = 'Zanahoriamorada9137'
   db.insert('memories', { id: 'mem_1', kind: 'fact', content: `Su clave del portal es ${marker}`, created_at: ts, updated_at: ts })
   db.insert('conversations', { id: 'cnv_1', agent_id: 'agt_1', kind: 'chat', title: marker, created_at: ts, updated_at: ts })
-  db.insert('episodes', { id: 'epi_1', conversation_id: 'cnv_1', agent_id: 'agt_1', title: marker, summary: marker, from_seq: 1, to_seq: 1, started_at: ts, ended_at: ts, created_at: ts })
+  db.insert('matters', { id: 'mat_1', conversation_id: 'cnv_1', agent_id: 'agt_1', seq: 1, rooms: '["cnv_1"]', title: marker, state: marker, turn: 'person', evidence: marker, status: 'open', created_at: ts, news_at: ts })
   db.raw.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   eraseData(db, dir)
   assert.equal(db.all("SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'Zanahoriamorada9137'").length, 0)

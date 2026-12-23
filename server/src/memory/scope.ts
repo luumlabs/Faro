@@ -175,29 +175,23 @@ export function migrateMemoryScopes(app: App) {
 }
 
 /**
- * Once, after the scopes were rebuilt in depth (docs/profundidad/03): existing episodes get the delicate topic their
- * words carry; a delicate memory that was kept as an agent's own (where nobody, not even that agent, could ever know
+ * Once, after the scopes were rebuilt in depth (docs/profundidad/03): a delicate memory that was kept as an agent's own (where nobody, not even that agent, could ever know
  * it) becomes hers, kept back by topic; and the profile every agent reads loses the lines that say something no
  * longer shared with all of them, to be rebuilt at the next consolidation. Nothing is deleted.
  */
 function migrateScopesV2(app: App) {
   if (app.db.setting('upgrade.memoryScopes.v2', false)) return
   try {
-    let episodes = 0
     let mine = 0
     let left = 0
     app.db.tx(() => {
-      for (const e of app.db.all<{ id: string; title: string; summary: string; open_loops: string }>("SELECT id, title, summary, open_loops FROM episodes WHERE sensitivity != 'sensitive'")) {
-        const topic = sensitiveCategory(`${e.title}\n${e.summary}\n${parseJson<string[]>(e.open_loops, []).join('\n')}`)
-        if (topic) (app.db.run("UPDATE episodes SET sensitivity = 'sensitive', sensitive_category = ? WHERE id = ?", topic, e.id), episodes++)
-      }
       mine = Number(
         app.db.run("UPDATE memories SET learned_by = COALESCE(learned_by, agent_id), agent_id = NULL, audience = NULL, visibility = NULL, share_with = '[]' WHERE agent_id IS NOT NULL AND sensitivity = 'sensitive'").changes ?? 0,
       )
     })
     // leaveShared marks the profile for a rebuild when it removed a line from it.
     for (const m of app.memory.list({ limit: 5000 }).filter((x) => x.agentId || x.audience || x.sensitive)) left += app.memory.leaveShared(m) ? 1 : 0
-    if (episodes || mine || left) log.info(`memory scopes v2: ${episodes} episode(s) marked sensitive, ${mine} delicate memory(ies) made hers, ${left} left what every agent reads`)
+    if (mine || left) log.info(`memory scopes v2: ${mine} delicate memory(ies) made hers, ${left} left what every agent reads`)
   } catch (e: any) {
     log.warn('memory scopes v2:', e.message)
     return

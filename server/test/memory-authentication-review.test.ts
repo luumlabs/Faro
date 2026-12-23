@@ -10,7 +10,8 @@ const { memorySection, freezeMemory, readSnapshot, skillsSection } = await impor
 const { recollect } = await import('../src/memory/recollect.ts')
 const { open } = await import('../src/memory/reread.ts')
 const { embedSaid } = await import('../src/memory/said.ts')
-const { chunkTranscript, cleanEpisode, planReflection } = await import('../src/memory/reflect.ts')
+const { chunkTranscript, planReflection } = await import('../src/memory/reflect.ts')
+const { planMatters } = await import('../src/memory/matters.ts')
 const { compactionTranscript } = await import('../src/memory/results.ts')
 const { applyOperations } = await import('../src/skills/manage.ts')
 const { viewSkill, listText, skillTools } = await import('../src/skills/tools.ts')
@@ -95,7 +96,7 @@ for (const sample of secrets) {
         result = chunkTranscript(app.conversations.messages(conversation.id), agent).map(x => x.text)
       } else if (surface === 'reflection-output') {
         const plan = planReflection({ facts: [{ op: 'add', content: sample.text, kind: 'fact', evidence: sample.text }], agent_notes: [sample.text] }, { conversationId: conversation.id, kind: 'chat', tainted: false, personTexts: [sample.text], existing: new Map(), taskTitles: [] })
-        result = { facts: plan.facts, notes: plan.notes, episode: cleanEpisode({ title: 'Fixture', summary: sample.text, open_loops: [sample.text] }) }
+        result = { facts: plan.facts, notes: plan.notes, matters: planMatters([{ title: 'Fixture', state: sample.text, evidence: 'Falta la tabla' }, { title: sample.text, state: '', evidence: 'Falta la tabla' }], { hers: [{ seq: 1, content: `Falta la tabla. ${sample.text}`, createdAt: new Date().toISOString() }], his: [], tainted: false, shown: new Map(), kept: [] }).news }
       } else if (surface === 'compaction-input') {
         result = compactionTranscript(app.conversations.messages(conversation.id), m => m.role)
       } else if (surface === 'compaction-output') {

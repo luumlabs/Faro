@@ -18,8 +18,8 @@ import type { StoredRef } from '../../../shared/articles.ts'
 import type { ChatMessage, ImagePart, ModelInfo, ProviderConfig, ReasoningLevel, ToolCall, Usage } from '../providers/types.ts'
 import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types.ts'
 import { toolResultMessage } from '../tools/types.ts'
-import { recollect } from '../memory/recollect.ts'
-import { recollectionBlock, type Told } from '../memory/told.ts'
+import { handsFor, recollect } from '../memory/recollect.ts'
+import { handsBlock, recollectionBlock, type Told } from '../memory/told.ts'
 import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
 import { toolsFor, specs, isCommsTool, missingToolNote, switchedOffNote } from '../tools/registry.ts'
 import { isSkillTool } from '../skills/tools.ts'
@@ -2084,8 +2084,13 @@ export class Runtime {
     // with its <contexto> (conversations.ts), so writing it again only repeats it. A summary leaves it out, and then it
     // is told again.
     const toldHere = (text: string) => !!app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND id != ? AND instr(context, ?) > 0 LIMIT 1', conversationId, conversation.summaryUntil, opened.id, text)
-    const toldBefore = remembered.filter((t) => toldHere(`[${t.ref}]`))
-    const past = recollectionBlock(remembered.filter((t) => !toldBefore.includes(t)))
+    const toldBefore = remembered.filter((t) => toldHere(t.mark))
+    // What the two have in hand, as anyone who works with her would have it in mind (memory/recollect.ts handsFor). Of
+    // what the window already tells, only what has changed since.
+    const hands = hers && !companion && !input.hidden
+      ? handsFor(app, { agentId: agent.id, conversationId, text: recallQuery, seq: openedList[0]!.seq, clean: cleanChat, tainted: conversation.tainted || !!opts.tainted, bank: ceiling }).filter((t) => !remembered.some((r) => r.ref === t.ref) && !toldHere(t.mark))
+      : []
+    const past = [recollectionBlock(remembered.filter((t) => !toldBefore.includes(t))), handsBlock(hands)].filter(Boolean).join('\n')
     // Those left out live in an earlier message of the window. A compaction during the turn (on the budget, one in
     // the background, or after a refusal as too long) can fold that message into the summary, which keeps only what was
     // said: before the model reads the history again, what it carried is written into this turn's <contexto>, each
@@ -2098,7 +2103,7 @@ export class Runtime {
       const stored = app.conversations.message(opened.id)?.context
       const end = stored?.lastIndexOf('</contexto>') ?? -1
       if (!stored || end < 0) return
-      const block = recollectionBlock(toldBefore.filter((t) => !stored.includes(`[${t.ref}]`) && !toldHere(`[${t.ref}]`)))
+      const block = recollectionBlock(toldBefore.filter((t) => !stored.includes(t.mark) && !toldHere(t.mark)))
       if (block) app.conversations.updateMessage(opened.id, { context: `${stored.slice(0, end)}${block}\n${stored.slice(end)}` })
     }
     // Re-read after forgetAsked / keep / taint updates so existingProgress never carries stale pre-forget data (F2).

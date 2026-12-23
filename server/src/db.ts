@@ -228,6 +228,27 @@ export const SIDE_TABLES = `
     embedding BLOB
   );
   CREATE INDEX IF NOT EXISTS said_vectors_room ON said_vectors(conversation_id, seq);
+  -- What she and Faro have in hand (memory/matters.ts): how each thing stands, whose move it is and by when.
+  CREATE TABLE IF NOT EXISTS matters (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    rooms TEXT NOT NULL CHECK(json_valid(rooms)),
+    title TEXT NOT NULL,
+    state TEXT NOT NULL,
+    turn TEXT NOT NULL CHECK(turn IN ('person', 'faro', 'other')),
+    due_at TEXT,
+    evidence TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('open', 'done', 'dropped')),
+    tainted INTEGER NOT NULL DEFAULT 0,
+    bank INTEGER NOT NULL DEFAULT 0,
+    category TEXT,
+    created_at TEXT NOT NULL,
+    news_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS matters_agent ON matters(agent_id, status, news_at);
+  CREATE INDEX IF NOT EXISTS matters_room ON matters(conversation_id);
   CREATE TRIGGER IF NOT EXISTS said_ai AFTER INSERT ON messages WHEN ${saidRow('new')} BEGIN
     INSERT INTO said_fts(rowid, content) VALUES (new.seq, new.content);
   END;
@@ -1412,6 +1433,27 @@ export const MIGRATIONS: string[] = [
   `DROP TABLE agent_suggestions;
    ALTER TABLE asks DROP COLUMN agent_suggestion;
    DELETE FROM settings WHERE key LIKE 'agentSuggest.%';`,
+  // The summaries of each conversation: what was said is found where it was said (said_fts), and what is in hand is
+  // kept as matters (memory/matters.ts), read the first time from the chats of the last days. Where a conversation was
+  // told of another's summary the line goes, for nothing says any more which one it came from. And one mark, not two,
+  // for the stretch of a chat that is not to be remembered.
+  `UPDATE conversations SET skill_blocked_seq = MAX(skill_blocked_seq, (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'memory.continuity.skip:' || conversations.id))
+     WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'memory.continuity.skip:' || conversations.id);
+   DELETE FROM settings WHERE key LIKE 'memory.continuity.skip:%' OR key = 'skills.curator.pendingEpisodeReview';
+   UPDATE messages SET context = (
+     WITH cut(before, rest) AS (SELECT substr(context, 1, instr(context, 'Conversación relacionada (') - 1), substr(context, instr(context, 'Conversación relacionada (')))
+     SELECT rtrim(before || CASE instr(rest, char(10)) WHEN 0 THEN '' ELSE substr(rest, instr(rest, char(10)) + 1) END, char(10)) FROM cut
+   ) WHERE context LIKE 'Conversación relacionada (%' OR context LIKE '%' || char(10) || 'Conversación relacionada (%';
+   UPDATE messages SET content = '(Era un resumen de otra conversación; ya no se guardan. memory_search busca en lo que se dijo.)'
+     WHERE tool_name = 'memory_search' AND content LIKE '[%' AND content NOT LIKE '[mem%';
+   UPDATE messages SET content = COALESCE(NULLIF(rtrim(substr(content, 1, instr(content, 'Conversaciones:' || char(10) || '- ') - 1), char(10)), ''), '(Sus conversaciones se buscan con memory_search.)')
+     WHERE tool_name = 'memory_about' AND content LIKE '%Conversaciones:' || char(10) || '- %';
+   DROP TRIGGER episode_skill_source_erased;
+   DROP TRIGGER episode_skill_source_changed;
+   DROP TABLE episodes;
+   INSERT INTO settings (key, value) SELECT 'matters.unread', json_group_array(id) FROM (
+     SELECT id FROM conversations WHERE kind = 'chat' AND incognito = 0 AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 days') ORDER BY updated_at DESC LIMIT 8
+   ) HAVING COUNT(*) > 0;`,
 ]
 
 /**

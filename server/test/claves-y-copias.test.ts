@@ -14,7 +14,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { detectSecret, detectStoredSecret, MemoryService } = await import('../src/memory/memory.ts')
 const { Db } = await import('../src/db.ts')
-const { cleanEpisode, planReflection } = await import('../src/memory/reflect.ts')
+const { planReflection } = await import('../src/memory/reflect.ts')
+const { planMatters } = await import('../src/memory/matters.ts')
 const { providerKeyIn, maskProviderKeys, KEY_SHAPE, accessKeyShapeIn } = await import('../../shared/provider-key.ts')
 const { isVaultSecretText } = await import('../../shared/vault-chat.ts')
 const { credentialIn } = await import('../src/skills/guard.ts')
@@ -47,8 +48,9 @@ test('B001: what is kept never holds a key of a shape nobody listed (Gemini, Str
   for (const [name, text] of Object.entries(FAKE_KEYS)) {
     assert.equal(detectStoredSecret(text), 'una clave de acceso', name)
     assert.throws(() => m.remember({ content: text }), /secretos/, `${name}: memory_remember`)
-    assert.equal(cleanEpisode({ title: 'Pagos', summary: ['Proyecto Faro', text], open_loops: [text, 'Revisar la interfaz'] })!.summary, 'Proyecto Faro', `${name}: an episode keeps none`)
-    assert.equal(cleanEpisode({ title: text, summary: ['Proyecto Faro'], open_loops: [] })!.title, 'Conversación', name)
+    const said = { seq: 1, content: `Falta poner la clave de pagos: ${text}`, createdAt: new Date().toISOString() }
+    for (const matter of [{ title: 'Clave de pagos', state: `Es ${text}`, evidence: 'Falta poner la clave' }, { title: text, state: '', evidence: 'Falta poner la clave' }, { title: 'Clave de pagos', state: '', evidence: said.content }])
+      assert.deepEqual(planMatters([matter], { hers: [said], his: [], tainted: false, shown: new Map(), kept: [] }).news, [], `${name}: nothing in hand keeps it`)
     const plan = planReflection({ facts: [{ op: 'add', content: `Usa ${text}`, evidence: text }], agent_notes: [text, 'Respuestas cortas'] }, { conversationId: 'cnv_x', kind: 'chat', tainted: false, personTexts: [text], existing: new Map(), taskTitles: [] })
     assert.deepEqual(plan.facts, [], `${name}: reflection does not keep it as a fact`)
     assert.deepEqual(plan.notes, ['Respuestas cortas'], `${name}: nor as a note`)

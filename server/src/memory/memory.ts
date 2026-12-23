@@ -4,8 +4,8 @@ import { id, now, parseJson, sha256, UserError, log } from '../util.ts'
 import { cosine, fromBlob, toBlob, type Embedder } from './embeddings.ts'
 import { beginnings, gist, normalize, restates, sentencesOf, stem } from './roots.ts'
 import { embedPause } from '../providers/embed-pause.ts'
-import { asksToForget, CATEGORY_LABEL, identityKey, isCategory, relationsIn, sameWho, sensitiveCategory, sensitiveCues, sensitiveTopics, type SensitiveTopic } from './sensitive.ts'
-import { dropMetaReasoning, emptyReport, forgetEpisodeRows, forgetSummary, forgotNote, forgetTopic, mergeReports, sayer, scrubMemory, scrubTaskProgress, topicSayer, type ForgetReport, type ScrubHooks, type Topic } from './forget.ts'
+import { asksToForget, identityKey, isCategory, relationsIn, sameWho, sensitiveCategory, sensitiveCues, type SensitiveTopic } from './sensitive.ts'
+import { dropMetaReasoning, emptyReport, forgetSummary, forgotNote, forgetTopic, mergeReports, sayer, scrubMemory, scrubTaskProgress, topicSayer, type ForgetReport, type ScrubHooks, type Topic } from './forget.ts'
 import { isMemoryCategory, type MemoryCategory } from '../../../shared/memory-categories.ts'
 import { KEY_SHAPE, accessKeyShapeIn, accessTokenIn, providerKeyIn } from '../../../shared/provider-key.ts'
 import { entityKind, memoryClaimKey, organizedProfile } from './organization.ts'
@@ -82,25 +82,6 @@ export interface Reader {
   role?: string
   memoryAccess?: string | null
   sensitiveOk?: readonly string[]
-}
-
-export interface Episode {
-  id: string
-  conversationId: string
-  agentId: string
-  title: string
-  summary: string
-  openLoops: string[]
-  fromSeq: number
-  toSeq: number
-  startedAt: string
-  endedAt: string
-  createdAt: string
-  /** Like a memory: an episode that touches a delicate topic reaches only the agents that may know that topic. */
-  sensitive: boolean
-  sensitiveCategory: SensitiveTopic | null
-  /** The memories learned from its stretch: forgetting one rewrites the episode. */
-  memoryIds: string[]
 }
 
 export interface Entity {
@@ -260,25 +241,6 @@ function toMemory(r: any): Memory {
 function audienceOf(raw: unknown): string[] | null {
   const list = parseJson<unknown>(typeof raw === 'string' ? raw : null, null)
   return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : null
-}
-
-function toEpisode(r: any): Episode {
-  return {
-    id: r.id,
-    conversationId: r.conversation_id,
-    agentId: r.agent_id,
-    title: detectStoredSecret(r.title ?? '') ? 'Conversación' : r.title,
-    summary: withoutAuthenticationAnswers(String(r.summary ?? '')).split('\n').filter((line) => !detectStoredSecret(line)).join('\n'),
-    openLoops: parseJson<unknown[]>(r.open_loops, []).filter((line): line is string => typeof line === 'string' && !detectStoredSecret(line) && !sensitiveCategory(line)),
-    fromSeq: r.from_seq,
-    toSeq: r.to_seq,
-    startedAt: r.started_at,
-    endedAt: r.ended_at,
-    createdAt: r.created_at,
-    sensitive: r.sensitivity === 'sensitive',
-    sensitiveCategory: r.sensitivity === 'sensitive' ? (isCategory(r.sensitive_category) ? r.sensitive_category : 'otro') : null,
-    memoryIds: parseJson<string[]>(r.memory_ids, []),
-  }
 }
 
 function toEntity(r: any): Entity {
@@ -684,7 +646,7 @@ export class MemoryService {
 
   private chatKinds = new Map<string, boolean>()
 
-  /** Whether a memory (or an episode) came from a chat with her, not from a delegation or a routine. */
+  /** Whether a memory came from a chat with her, not from a delegation or a routine. */
   private learnedInChat(conversationId: string | null | undefined): boolean {
     if (!conversationId) return false
     const known = this.chatKinds.get(conversationId)
@@ -1507,7 +1469,7 @@ export class MemoryService {
   /**
    * Forgetting for real (docs/profundidad/03 A2): the row and its history go, and every place that repeats it is
    * cleaned — per-turn contexts, tool results and tool-call arguments, what agents passed each other (messages,
-   * delegated tasks, results, boards, the broker's audit), episodes, summaries, frozen prompts, notebooks, skills,
+   * delegated tasks, results, boards, the broker's audit), what is in hand, summaries, frozen prompts, notebooks, skills,
    * notices, questions, checks, proposals, approvals, the Bitácora, people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
    * cues) keeps a reflection already running from writing it back. Returns what was removed and what stays (her own
@@ -1673,7 +1635,7 @@ export class MemoryService {
    * She asks, in her chat, to forget something delicate she told («Olvida lo del tiroides y la medicación. No quiero
    * que quede guardado en ningún sitio»), whether or not it ever became a memory (docs/profundidad, second round):
    * handled here, in code, before the agent reads her message. Every memory that says it is forgotten (any owner: no
-   * agent needs to be asked), every derived place is cleaned (episodes and their rewordings, tool calls and results,
+   * agent needs to be asked), every derived place is cleaned (what is in hand, tool calls and results,
    * reasoning, chat titles Faro wrote, notices, checks…), a tombstone keeps a reflection from writing it back, and the
    * same is done again when this turn ends. Returns what the agent is told (forgotNote: the truthful summary, what not
    * to do), or undefined when her words are no such request about a delicate topic.
@@ -1702,11 +1664,9 @@ export class MemoryService {
     }
     const running = new Set([...(this.running?.() ?? []), conversationId])
     const target = { id: topic.id, content: topic.sentences.join('\n'), sensitive: true }
-    const hooks: ScrubHooks = { scrubMore: this.scrubMore, running: (c) => running.has(c), pending: this.pendingSteps, withdrew: this.noteWithdrawn, shown: this.noteShown, topic: { says: t.says, maybe: t.maybe, episodes: { conversations: topic.conversations, rewords: t.rewords } } }
+    const hooks: ScrubHooks = { scrubMore: this.scrubMore, running: (c) => running.has(c), pending: this.pendingSteps, withdrew: this.noteWithdrawn, shown: this.noteShown, topic: { says: t.says, maybe: t.maybe, rewords: t.rewords, conversations: topic.conversations } }
     const r = this.db.tx(() => {
       for (const sentence of topic.sentences) this.tombstone(sentence, !before)
-      // And its topic's stand-in («Habló de salud»): an episode a reflection is writing now does not keep even that.
-      if (!before) for (const c of new Set(topic.sentences.flatMap((x) => sensitiveTopics(x)))) this.tombstone(CATEGORY_LABEL[c], true)
       return scrubMemory(this.db, target, hooks)
     })
     report = mergeReports(report, { ...r, memories: 0 })
@@ -1949,7 +1909,7 @@ export class MemoryService {
 
   /**
    * An agent is let go (docs/profundidad/03 M7): what it learned of her is handed to the main agent (`pass`: its own
-   * memories become hers for the main agent only, and its conversations' episodes the main agent's) or forgotten
+   * memories become hers for the main agent only, and what it had in hand the main agent's) or forgotten
    * (`forget`). Either way nothing stays kept for an agent that no longer exists, and her memories kept for a set that
    * named it no longer name it. Returns how many memories it touched.
    */
@@ -1963,12 +1923,11 @@ export class MemoryService {
           n++
         } catch {}
       }
-      const episodes = this.db.all<{ id: string }>('SELECT id FROM episodes WHERE agent_id = ?', agentId).map((r) => r.id)
-      if (episodes.length) this.db.tx(() => forgetEpisodeRows(this.db, episodes))
+      this.db.run('DELETE FROM matters WHERE agent_id = ?', agentId)
     } else if (mainId) {
       this.db.tx(() => {
         n += Number(this.db.run("UPDATE memories SET agent_id = NULL, audience = ?, visibility = NULL, share_with = '[]', updated_at = ? WHERE agent_id = ?", JSON.stringify([mainId]), now(), agentId).changes ?? 0)
-        this.db.run('UPDATE episodes SET agent_id = ? WHERE agent_id = ?', mainId, agentId)
+        this.db.run('UPDATE matters SET agent_id = ? WHERE agent_id = ?', mainId, agentId)
       })
     }
     // Hers, kept for a set that named it: the set without it (the main agent when nobody else is left).
@@ -2021,73 +1980,10 @@ export class MemoryService {
       .map(toMemory).filter(safeStoredMemory)
   }
 
-  // ── Episodes: what happened in each stretch of conversation ──
-
-  /**
-   * An episode follows the rule of what it tells (docs/profundidad/03 A1): sensitive when a memory learned from its
-   * stretch is, or when its own words touch a delicate topic. Then only the agents that may know that topic, in a run
-   * that may know delicate things, ever read it.
-   */
-  addEpisode(input: {
-    conversationId: string
-    agentId: string
-    title: string
-    summary: string
-    openLoops?: string[]
-    fromSeq: number
-    toSeq: number
-    startedAt: string
-    endedAt: string
-    memoryIds?: string[]
-    plainSource?: boolean
-    sensitive?: boolean
-    sensitiveCategory?: string | null
-  }): Episode | undefined {
-    // What she asked to forget does not come back through an episode a reflection was already writing: its lines go
-    // (a stretch that began after the forget is hers to tell again).
-    const gone = (line: string) => this.tombstoned(line, { saidAt: input.startedAt })
-    const rawTitle = input.title?.trim().slice(0, 160)
-    const title = rawTitle && gone(rawTitle) ? 'Conversación' : rawTitle
-    const summary = input.summary
-      ?.split('\n')
-      .filter((l) => !l.trim() || !gone(l))
-      .join('\n')
-      .trim()
-      .slice(0, 2000)
-    if (!title || !summary || detectStoredSecret(`${title}\n${summary}`)) return undefined
-    const loops = (input.openLoops ?? []).filter((x) => typeof x === 'string' && x.trim() && !gone(x) && !detectStoredSecret(x) && !sensitiveCategory(x)).slice(0, 8)
-    const memoryIds = [...new Set((input.memoryIds ?? []).filter((x) => typeof x === 'string'))]
-    const fromFacts = memoryIds.length
-      ? this.db.get<{ c: string | null }>(`SELECT COALESCE(sensitive_category, 'otro') AS c FROM memories WHERE sensitivity = 'sensitive' AND id IN (${memoryIds.map(() => '?').join(',')}) LIMIT 1`, ...memoryIds)?.c
-      : undefined
-    const topic = sensitiveCategory(`${title}\n${summary}\n${loops.join('\n')}`)
-    const sensitive = !!input.sensitive || !!fromFacts || !!topic
-    const category = sensitive ? (isCategory(input.sensitiveCategory) ? input.sensitiveCategory : isCategory(fromFacts) ? fromFacts : (topic ?? 'otro')) : null
-    const episodeId = id('epi')
-    this.db.insert('episodes', {
-      id: episodeId,
-      conversation_id: input.conversationId,
-      agent_id: input.agentId,
-      title,
-      summary,
-      open_loops: JSON.stringify(loops),
-      from_seq: input.fromSeq,
-      to_seq: input.toSeq,
-      started_at: input.startedAt,
-      ended_at: input.endedAt,
-      created_at: now(),
-      sensitivity: sensitive ? 'sensitive' : 'normal',
-      sensitive_category: category,
-      memory_ids: JSON.stringify(memoryIds),
-      skill_summary_source: input.plainSource === undefined ? null : Number(input.plainSource),
-    })
-    return toEpisode(this.db.get('SELECT * FROM episodes WHERE id = ?', episodeId))
-  }
-
-  /** Whether an agent may read an episode: the same rule as a memory of hers learned by the agent of that conversation. */
-  mayKnowEpisode(agent: string | Reader, e: Pick<Episode, 'sensitive' | 'sensitiveCategory' | 'agentId' | 'conversationId'>, clean: boolean): boolean {
-    // What it tells carries what its conversation read of her bank data (services/bank-context.ts).
-    return this.mayKnowSensitive(agent, { sensitive: e.sensitive, sensitiveCategory: e.sensitiveCategory, audience: null, agentId: null, learnedBy: e.agentId, conversationId: e.conversationId, bank: bankCarried(this.db, e.conversationId) }, clean)
+  /** Whether an agent may be told of something said in a conversation: the same rule as a memory it learned there. */
+  mayKnowTalk(agent: string | Reader, said: { agentId: string; conversationId: string; sensitive: boolean; sensitiveCategory: SensitiveTopic | null }, clean: boolean): boolean {
+    // It carries what its conversation read of her bank data (services/bank-context.ts).
+    return this.mayKnowSensitive(agent, { sensitive: said.sensitive, sensitiveCategory: said.sensitiveCategory, audience: null, agentId: null, learnedBy: said.agentId, conversationId: said.conversationId, bank: bankCarried(this.db, said.conversationId) }, clean)
   }
 
   // ── People and places ──
@@ -2214,8 +2110,7 @@ export class MemoryService {
 
   stats() {
     const r = this.db.get(`SELECT COUNT(*) AS n FROM memories WHERE ${this.live()}`, now())
-    const e = this.db.get('SELECT COUNT(*) AS n FROM episodes')
-    return { memories: Number(r?.n ?? 0), episodes: Number(e?.n ?? 0), profileVersion: this.profile().version, spentToday: this.spentToday() }
+    return { memories: Number(r?.n ?? 0), profileVersion: this.profile().version, spentToday: this.spentToday() }
   }
 }
 

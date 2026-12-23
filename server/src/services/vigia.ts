@@ -34,7 +34,7 @@ import { BANK_NOT_HERE, bankCarried, carryBank } from './bank-context.ts'
  *    hours (a check the agent planned may still run then).
  *  - Both run in a background conversation of their own (kind 'task'), with a hidden input. A pass that answers
  *    «NADA» and did nothing (no notice, question, check, approval or action) is erased when it ends: no message,
- *    no episode, no activity. A pass that did something stays, so the next one knows what was already said.
+ *    no activity. A pass that did something stays, so the next one knows what was already said.
  *  - Waking up: the first heartbeat after her quiet hours (or her usual time + 30 min, as a net) delivers what waited
  *    all night in one free notice; with the morning brief in «al despertar» mode, the brief runs then and its own
  *    notice becomes that one.

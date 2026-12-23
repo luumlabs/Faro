@@ -244,7 +244,7 @@ function setup() {
   return { app, agent, cleanup: () => (app.db.close(), rmSync(dir, { recursive: true, force: true })) }
 }
 
-const answer = (followups: unknown[], followup_updates: unknown[] = []) => JSON.stringify({ facts: [], episode: null, used_memories: [], agent_notes: [], followups, followup_updates })
+const answer = (followups: unknown[], followup_updates: unknown[] = []) => JSON.stringify({ facts: [], agent_notes: [], followups, followup_updates })
 
 test('reflection: sees the rules and its pending follow-ups, and drops one when she says it was cancelled', async () => {
   const { app, agent, cleanup } = setup()

@@ -21,7 +21,8 @@ const { agentTools } = await import('./support/legacy-team.ts')
 const { memorySection } = await import('../src/memory/snapshot.ts')
 const { contextBlock } = await import('../src/agents/prompt.ts')
 const { decideScope, asksToShareWith, retracts, mayKeepSensitive, identityKey } = await import('../src/memory/sensitive.ts')
-const { planReflection, cleanEpisode } = await import('../src/memory/reflect.ts')
+const { planReflection } = await import('../src/memory/reflect.ts')
+const { planMatters } = await import('../src/memory/matters.ts')
 const { recollect } = await import('../src/memory/recollect.ts')
 const { forgetSummary } = await import('../src/memory/forget.ts')
 const { toolsFor, REAL_MAC_GROUPS } = await import('../src/tools/registry.ts')
@@ -197,23 +198,23 @@ test('M6: memory_remember follows the same rule; the constitution says it too', 
   await cleanup()
 })
 
-// ── A1 · episodes follow the rule of what they tell ──────────────────────────────────────────────────────
+// ── A1 · what is in hand follows the rule of what it tells ──────────────────────────────────────────────────────
 
-test('A1: «olvídalo, no quiero que guardes eso» — no fact, and the episode does not carry it (E11, real model output)', () => {
+test('A1: «olvídalo, no quiero que guardes eso» — no fact, and nothing in hand carries it (E11, real model output)', () => {
   const told = 'Te cuento que desde hace un mes voy a terapia con una psicóloga por ansiedad, los jueves por la tarde.'
   const back = 'Uf, pensándolo mejor, olvídalo: no quiero que guardes eso.'
   assert.equal(retracts(back), 'asked')
   for (const fine of ['Ah, y soy celíaca, que no se te olvide.', 'No te olvides de llamar a mi madre', 'Se me olvidó decirte que el viernes no estoy']) assert.equal(retracts(fine), undefined, fine)
   const out = {
     facts: [{ op: 'add', content: 'Va a terapia con una psicóloga por ansiedad los jueves', kind: 'health', importance: 4, evidence: 'voy a terapia con una psicóloga por ansiedad', sensitive: true, sensitive_category: 'salud' }],
-    episode: { title: 'Pide no guardar su terapia', summary: '- Contó que va a terapia con una psicóloga por ansiedad los jueves por la tarde.\n- Pidió que no se guardara.', open_loops: [] },
+    matters: [{ id: null, title: 'Terapia de los jueves', state: 'Va con una psicóloga por ansiedad', turn: 'persona', due: null, status: 'open', evidence: 'voy a terapia con una psicóloga por ansiedad' }],
   }
   const plan = planReflection(out, { conversationId: 'cnv_x', kind: 'chat', tainted: false, personTexts: [told, back], existing: new Map(), taskTitles: [] })
   assert.equal(plan.facts.length, 0)
   assert.equal(plan.dropped[0]?.reason, 'pidió no guardarlo')
-  const ep = cleanEpisode(out.episode, plan.retracted)!
-  assert.doesNotMatch(`${ep.title} ${ep.summary}`, /terapia|ansiedad|psic[oó]loga/i)
-  assert.equal(ep.title, 'Conversación', 'a title that names what she took back says nothing, not even its topic')
+  const hers = [told, back].map((content, i) => ({ seq: i + 1, content, createdAt: new Date().toISOString() }))
+  const hand = planMatters(out.matters, { hers, his: [], tainted: false, shown: new Map(), kept: [], retracted: plan.retracted })
+  assert.deepEqual([hand.news.length, hand.dropped[0]?.reason], [0, 'asunto que pidió no guardar'])
   // What she says after taking something back counts again.
   const later = planReflection(
     { facts: [{ op: 'add', content: 'Su hermana Ana vive en Lima', kind: 'person', importance: 3, evidence: 'mi hermana Ana vive en Lima', scope: 'todos' }] },
@@ -222,22 +223,12 @@ test('A1: «olvídalo, no quiero que guardes eso» — no fact, and the episode 
   assert.equal(later.facts.length, 1)
 })
 
-test('A1: an episode never copies the delicate detail; it keeps the topic as a label (E3, real model title)', () => {
-  const ep = cleanEpisode({ title: 'Diagnóstico de diabetes tipo 2 y metformina', summary: ['Le diagnosticaron diabetes tipo 2 la semana pasada', 'Toma metformina cada mañana', 'Quedó en pasar la receta a Faro'], open_loops: ['Pedir cita de control de la diabetes'] })!
-  assert.equal(ep.title, 'Habló de salud')
-  assert.doesNotMatch(`${ep.summary} ${ep.openLoops.join(' ')}`, /diabet|metformina/i)
-  assert.match(ep.summary, /Habló de salud/)
-  assert.match(ep.summary, /receta/)
-  assert.equal(ep.sensitive, true)
-  assert.equal(ep.sensitiveCategory, 'salud')
-})
-
 test('A1: what she told of a delicate thing reaches only who may know it, only in a clean run; a search in a tainted chat does not show it (E7b)', async () => {
   const { app, faro, compras, cleanup } = setup()
   const c = chat(app, faro, 'Me diagnosticaron diabetes tipo 2 y tomo metformina')
-  const e = app.memory.addEpisode({ conversationId: c.id, agentId: faro.id, title: 'Diagnóstico de diabetes tipo 2 y metformina', summary: '- Le diagnosticaron diabetes tipo 2', fromSeq: 1, toSeq: 2, startedAt: new Date().toISOString(), endedAt: new Date().toISOString() })!
-  assert.equal(e.sensitive, true)
-  assert.equal(e.sensitiveCategory, 'salud')
+  const said = app.conversations.messages(c.id)[0]!
+  app.matters.keep(planMatters([{ id: null, title: 'Control de la diabetes', state: 'Falta pedir cita', turn: 'persona', status: 'open', evidence: said.content }], { hers: [said], his: [], tainted: false, shown: new Map(), kept: [] }), { agentId: faro.id, conversationId: c.id, tainted: false, bank: 0 })
+  assert.equal(app.matters.open()[0]!.category, 'salud')
   const told = async (agentId: string, text: string, clean: boolean) =>
     JSON.stringify((await recollect(app, { agentId, conversationId: app.conversations.create(agentId).id, text, clean, bank: 0, remote: false })).told)
   const question = '¿Qué me dijeron de la diabetes tipo 2?'
@@ -267,7 +258,7 @@ test('A2: after forgetting, the text is nowhere but her own chats — every text
   app.conversations.add(c.id, { role: 'assistant', content: '', source: 'agent', toolCalls: [{ id: 'k1', name: 'memory_remember', arguments: JSON.stringify({ content: 'Le diagnosticaron diabetes tipo 2 la semana del 26 de octubre y toma metformina cada mañana', kind: 'health' }) }] })
   app.conversations.add(c.id, { role: 'tool', content: `Guardado (${m.id}).`, source: 'tool', toolCallId: 'k1', toolName: 'memory_remember' })
   app.conversations.add(c.id, { role: 'assistant', content: 'Entendido: diabetes tipo 2 y metformina por las mañanas. Queda solo para mí.', source: 'agent' })
-  app.memory.addEpisode({ conversationId: c.id, agentId: faro.id, title: 'Diagnóstico de diabetes tipo 2 y metformina', summary: '- Le diagnosticaron diabetes tipo 2\n- Hablaron del desayuno', openLoops: ['Pedir cita de control de la diabetes'], fromSeq: 1, toSeq: 4, startedAt: ts, endedAt: ts, memoryIds: [m.id] })
+  app.matters.keep({ news: [{ id: null, title: 'Control de la diabetes', state: 'Falta pedir cita para la metformina', turn: 'person', dueAt: null, status: 'open', evidence: 'me diagnosticaron diabetes tipo 2', seq: 1, newsAt: ts, category: 'salud' }], gone: [], dropped: [] }, { agentId: faro.id, conversationId: c.id, tainted: false, bank: 0 })
   // What Faro passed Compras, and what Compras answered in its thread.
   const thread = app.conversations.create(compras.id)
   app.db.run("UPDATE conversations SET kind = 'delegation' WHERE id = ?", thread.id)
@@ -558,6 +549,12 @@ test('M7: letting Compras go hands what only it knew to Faro (or forgets it); a 
   const { app, faro, compras, inv, cleanup } = setup()
   const own = app.memory.remember({ content: 'Prefiere que los pedidos lleguen los sábados', kind: 'preference', agentId: compras.id })
   const kept = app.memory.remember({ content: 'Quiere renovar el pasaporte antes de marzo', kind: 'goal', audience: [faro.id, compras.id] })
+  const inHand = (agent: Agent, title: string) => {
+    const c = chat(app, agent, title)
+    app.matters.keep({ news: [{ id: null, title, state: '', turn: 'person', dueAt: null, status: 'open', evidence: title, seq: 1, newsAt: new Date().toISOString(), category: null }], gone: [], dropped: [] }, { agentId: agent.id, conversationId: c.id, tainted: false, bank: 0 })
+  }
+  inHand(compras, 'Devolver las botas')
+  inHand(inv, 'Informe del grafeno')
   app.memory.handOver(compras.id, 'pass', faro.id)
   app.agents.archive(compras.id)
   const passed = app.memory.get(own.id)
@@ -569,6 +566,7 @@ test('M7: letting Compras go hands what only it knew to Faro (or forgets it); a 
   const invOwn = app.memory.remember({ content: 'Prefiere fuentes en inglés', kind: 'preference', agentId: inv.id })
   app.memory.handOver(inv.id, 'forget', faro.id)
   assert.throws(() => app.memory.get(invOwn.id), /no encontrado/)
+  assert.deepEqual(app.matters.open().map((m) => [m.agentId, m.title]), [[faro.id, 'Devolver las botas']])
   // A new main agent: what was «Solo Faro» goes with the role.
   const nuevo = app.agents.create({ template: 'research', name: 'Nuevo', provider: 'fake-deep', model: 'm' } as any)
   app.agents.update(nuevo.id, { role: 'main' })

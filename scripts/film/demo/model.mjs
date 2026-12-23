@@ -334,7 +334,7 @@ const server = createServer((req, res) => {
       return sse(res, words(TITLES.find(([re]) => re.test(all))?.[1] ?? '-'))
     }
     // Sin herramientas preguntan los de dentro (memoria, títulos): un JSON vacío y válido, o una palabra.
-    if (!(body.tools ?? []).length) return sys.includes('JSON') ? sse(res, [chunk({ role: 'assistant', content: JSON.stringify({ facts: [], episode: { title: L('Charla', 'Chat'), summary: '- ' + L('Conversación breve.', 'A short chat.'), open_loops: [] }, used_memories: [], agent_notes: [], followups: [] }) }), chunk({}, 'stop')]) : sse(res, words(SAY.done))
+    if (!(body.tools ?? []).length) return sys.includes('JSON') ? sse(res, [chunk({ role: 'assistant', content: JSON.stringify({ facts: [], matters: [], agent_notes: [], followups: [] }) }), chunk({}, 'stop')]) : sse(res, words(SAY.done))
     // la mesa del sábado: lo que ella tocó vuelve como un mensaje de su parte y Faro reserva con eso; antes, una frase
     // y la pregunta en su chat (después de preguntar, su turno termina sin más)
     if (/^\[respuesta a tu pregunta/.test(t) && t.includes(SAY.tableAsk.slice(0, 14).toLowerCase())) return sse(res, words(SAY.tableBooked(/\[tu persona eligió: «([^»]+)»/.exec(t)?.[1] ?? L('para cuatro', 'for four'))), 45)

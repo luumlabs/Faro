@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { boot, model, sent, turns } from './support/faro.ts'
 import { recollect } from '../src/memory/recollect.ts'
 import { answerAsk, createAsk } from '../src/services/attention.ts'
-import { forgetEpisodeRows } from '../src/memory/forget.ts'
 import { carryBank } from '../src/services/bank-context.ts'
 import { embedSaid, likeness, packed } from '../src/memory/said.ts'
 import type { Embedder } from '../src/memory/embeddings.ts'
@@ -110,12 +109,10 @@ test('never told: another agent\'s conversation, a private one, a secret, someth
   assert.match(await told(f, '¿Cómo se llamaba lo del hipotiroidismo que empiezo?'), /Eutirox/)
   assert.doesNotMatch(await told(f, '¿Cómo se llamaba lo del hipotiroidismo que empiezo?', { clean: false }), /Eutirox/)
 
-  // Forgotten: the stretch she asked to forget, and nothing before it.
+  // The stretch of a chat that is not to be remembered.
   const past = f.chat('Atlas', ['El proyecto Atlas se escribe en TypeScript', 'Apuntado.'])
   assert.match(await told(f, '¿En qué se escribía el proyecto Atlas?'), /TypeScript/)
-  const rows = f.app.conversations.messages(past)
-  const ep = f.app.memory.addEpisode({ conversationId: past, agentId: f.agent.id, title: 'Atlas', summary: 'El proyecto Atlas', fromSeq: rows[0]!.seq, toSeq: rows.at(-1)!.seq, startedAt: rows[0]!.createdAt, endedAt: rows.at(-1)!.createdAt })!
-  f.app.db.tx(() => forgetEpisodeRows(f.app.db, [ep.id]))
+  f.app.db.update('conversations', past, { skill_blocked_seq: f.app.conversations.messages(past).at(-1)!.seq })
   assert.equal(await told(f, '¿En qué se escribía el proyecto Atlas?'), '')
 })
 

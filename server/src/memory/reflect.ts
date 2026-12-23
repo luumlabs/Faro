@@ -1,4 +1,3 @@
-import { plainEpisodeSource } from './episode-source.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
@@ -8,8 +7,9 @@ import { declinedProposals, FOLLOWUP_RULES, FOLLOWUP_SHAPE, proposeFollowups } f
 import { applyFollowupUpdates, mentionsPending, proactivityMode, proactivitySection, proactivityVersion, reflectionFollowups } from '../services/proactivity.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
+import { MATTER_RULES, MATTER_SHAPE, mattersSection, planMatters } from './matters.ts'
 import { gist, normalize, sentencesOf } from './roots.ts'
-import { CATEGORY_LABEL, decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
+import { decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
 import { teaches } from '../skills/signals.ts'
 
 export { quotedFrom }
@@ -30,8 +30,8 @@ import { formatTaskProgressIndex } from '../../../shared/task-progress.ts'
 
 /*
  * "Dreaming". When a conversation goes quiet, a background pass reads what is new and turns it into memory:
- * facts that carry the person's own words as evidence, an episode (what happened, what is still open),
- * lessons for the agent's notebook, and proactive follow-ups. Proactivity follows DeepSeek's dsh-superagent
+ * facts that carry the person's own words as evidence, what the two have in hand and how it stands
+ * (memory/matters.ts), lessons for the agent's notebook, and proactive follow-ups. Proactivity follows DeepSeek's dsh-superagent
  * design (services/proactivity.ts, docs/jueces/16): a follow-up needs a rule the person keeps and her literal
  * words; in observe mode it is a question for her (DeepSeek's observe only records), in auto it is scheduled and
  * checked again before it runs. Pending follow-ups are shown to the next reflections, which drop or move them
@@ -75,6 +75,13 @@ Distingue petición, intento, efecto observado y resultado confirmado; no invent
 const TRANSCRIPT_CHARS = 120_000
 const TRANSCRIPT_CHARS_MAX = 240_000
 
+/** Only what is in hand, of a chat that was already read for the rest. */
+const HANDS_PROMPT = `Eres el módulo de memoria de Faro, un asistente personal. Lees una conversación y anotas lo que queda entre manos. PERSONA es la persona a la que Faro sirve; los demás son sus agentes.
+
+${MATTER_RULES}
+
+Devuelve SOLO este JSON: {${MATTER_SHAPE}}`
+
 const REFLECT_PROMPT = `Eres el módulo de memoria de Faro, un asistente personal. Lees un tramo nuevo de conversación y anotas lo que Faro debe saber de su persona a largo plazo.
 
 Quién habla:
@@ -105,13 +112,13 @@ Ejemplos:
 - FARO: «Tu Mac tiene 9 GB libres» → ningún hecho (estado del sistema, y no lo dijo la persona).
 
 Además:
-- episode: para encontrar este tramo después: title (≤ 8 palabras), summary (2–4 viñetas con decisiones, datos y nombres), open_loops (lo que quedó pendiente; [] si nada). El episodio nunca copia datos de salud, dinero, creencias, sexualidad, asuntos legales ni conflictos familiares: escribe «habló de un tema de salud» (o de dinero…), sin el dato. Lo que PERSONA pidió no guardar no aparece en el episodio.
+${MATTER_RULES}
 - used_memories: ids de recuerdos existentes que de verdad sirvieron en este tramo.
 - agent_notes: lecciones de estilo que valen para todo el trabajo del agente con esta persona (tono, extensión, formato general), solo si ella lo pidió o corrigió de forma general. Lo que es de un tipo de tarea concreto (sus pasos, cómo quiere ese resultado) no va aquí: el agente lo guarda en sus habilidades. [] si no.
 ${FOLLOWUP_RULES}
 
 Responde SOLO con un objeto JSON con esta forma exacta:
-{"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],"episode":{"title":"…","summary":"…","open_loops":[]},"used_memories":[],"agent_notes":[],${FOLLOWUP_SHAPE}}`
+{"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],${MATTER_SHAPE},"used_memories":[],"agent_notes":[],${FOLLOWUP_SHAPE}}`
 
 /** Models sometimes wrap JSON in prose or code fences; take the outermost object. */
 export function parseJsonLoose(text: string): any {
@@ -237,7 +244,7 @@ export interface ReflectionPlan {
   dropped: { content: string; reason: string }[]
   notes: string[]
   used: string[]
-  /** What she took back in this chunk («olvídalo», «no lo guardes»): nothing of it is kept, not even in the episode. */
+  /** What she took back in this chunk («olvídalo», «no lo guardes»): nothing of it is kept, no matter in hand either. */
   retracted: string[]
 }
 
@@ -401,6 +408,8 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
 export class Reflection {
   private timers = new Map<string, NodeJS.Timeout>()
   private busy = new Set<string>()
+  /** The first reading of what is in hand failed in this start (readBack). */
+  private failedBack = false
   private compacting = new Map<string, Promise<void>>()
   /** Reflections and consolidation run one at a time: no two writers race on the same profile or card. */
   private chain: Promise<unknown> = Promise.resolve()
@@ -558,12 +567,12 @@ export class Reflection {
   /**
    * Whether what is unread is worth reading now or can wait for more of it: every reading costs the same (the prompt,
    * the profile, the memories), so five errands with pauses between them are read together. What teaches, what names a
-   * time to come or something to keep to herself is read at once; the rest when there is enough of it, or when she has
+   * time to come, something to keep to herself or something in hand is read at once; the rest when there is enough of it, or when she has
    * been gone a while. Nothing is lost by waiting: it stays unread, and it is found by its words meanwhile.
    */
   private due(conversationId: string, at = Date.now()): boolean {
-    const unread = this.app.db.all<{ content: string; created_at: string }>(
-      "SELECT m.content, m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.id = ? AND m.seq > c.reflected_until AND m.role = 'user' AND m.hidden = 0 ORDER BY m.seq",
+    const unread = this.app.db.all<{ content: string; created_at: string; agent_id: string }>(
+      "SELECT m.content, m.created_at, c.agent_id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.id = ? AND m.seq > c.reflected_until AND m.role = 'user' AND m.hidden = 0 ORDER BY m.seq",
       conversationId,
     )
     if (!unread.length) return false
@@ -572,7 +581,8 @@ export class Reflection {
       texts.reduce((n, t) => n + t.length, 0) >= DUE_CHARS ||
       at - Date.parse(unread.at(-1)!.created_at) >= DUE_MS ||
       teaches(texts) ||
-      texts.some((t) => !!retracts(t) || TO_COME.test(normalize(t)))
+      texts.some((t) => !!retracts(t) || TO_COME.test(normalize(t))) ||
+      this.app.matters.touched(unread[0]!.agent_id, texts)
     )
   }
 
@@ -599,6 +609,64 @@ export class Reflection {
       now(),
     ).filter((r) => this.due(r.id)).slice(0, 10)
     for (const r of rows) if (!this.app.runtime.isRunning(r.id)) await this.reflect(r.id).catch((e) => log.warn('reflection failed:', e.message))
+    if (!rows.length) await this.serial(() => this.readBack())
+  }
+
+  /** What the two have in hand that a stretch may move on: what the model is shown of it, and what of its answer is kept. */
+  private hands(agentId: string, conversation: Conversation, chunk: Chunk, taskTitles: string[]) {
+    const { app } = this
+    const bank = bankCarried(app.db, conversation.id)
+    const hers = chunk.messages.filter(herWord)
+    const shown = app.matters.near({ agentId, clean: !conversation.tainted, bank, conversationId: conversation.id, texts: hers.map((m) => m.content) })
+    return {
+      section: mattersSection(shown, conversation.tainted),
+      keep: (raw: unknown, retracted: string[] = []) => {
+        const snapshot = app.memory.tombstoneSnapshot()
+        const plan = planMatters(raw, {
+          hers,
+          his: chunk.messages.filter((m) => m.role === 'assistant' && !m.hidden),
+          tainted: conversation.tainted,
+          shown: new Map(shown.map((m) => [m.id, m])),
+          kept: app.matters.kept(agentId),
+          retracted,
+          tasks: taskTitles,
+          forgotten: (text, saidAt) => app.memory.tombstoned(text, { saidAt, snapshot }),
+        })
+        app.matters.keep(plan, { agentId, conversationId: conversation.id, tainted: conversation.tainted, bank })
+        return plan.dropped
+      },
+    }
+  }
+
+  /**
+   * The first time there is a ledger of what is in hand (db.ts, `matters.unread`), the end of each chat of the last days
+   * is read again for it: one at a time, when nothing new waits to be read, within the day's budget. After a failure it
+   * waits for the next start.
+   */
+  private async readBack() {
+    const { app } = this
+    const [id, ...rest] = this.failedBack ? [] : app.db.setting<string[]>('matters.unread', [])
+    if (!id) return
+    const conversation = app.conversations.find(id)
+    const agent = conversation && app.agents.list().find((a) => a.id === conversation.agentId)
+    const generation = this.revision()
+    if (conversation && agent && !conversation.incognito) {
+      const floor = app.db.get<{ n: number }>('SELECT skill_blocked_seq AS n FROM conversations WHERE id = ?', id)?.n ?? 0
+      const said = app.conversations.messages(id, { limit: 120 }).filter((m) => m.role !== 'tool' && m.seq > floor && m.seq <= conversation.reflectedUntil && !['error', 'stop', 'relief'].includes(m.source))
+      const chunk = chunkTranscript(authenticationSafeWindow(app.db, id, said), agent).at(-1)
+      if (chunk?.messages.some(herWord)) {
+        const hands = this.hands(agent.id, conversation, chunk, app.tasks.list().filter((t) => t.enabled && !t.incognito).map((t) => t.title))
+        try {
+          const out = parseJsonLoose(await this.complete(agent, `${HANDS_PROMPT}\n\n${languageLine()}`, [`Fecha actual: ${localNow()}`, hands.section, `## Conversación\n${chunk.text}`, 'Devuelve el JSON.'].filter(Boolean).join('\n\n'), true, { capped: true, privately: !!bankCarried(app.db, id) }))
+          if (!this.stillValid(generation, id)) return
+          hands.keep(out?.matters)
+        } catch (e: any) {
+          if (!(e instanceof OverBudget)) this.failedBack = true
+          return log.info(`what was in hand in ${id} waits to be read: ${e.message}`)
+        }
+      }
+    }
+    if (app.db.raw.isOpen) app.db.setSetting('matters.unread', rest)
   }
 
   reflect(conversationId: string): Promise<void> {
@@ -634,9 +702,8 @@ export class Reflection {
       return
     }
 
-    // Nothing is learned from an incognito chat, nor about the person from a delegation.
-    if (conversation.incognito || conversation.kind === 'delegation') return advance(lastSeq)
-    if (conversation.kind === 'task') return this.taskEpisode(conversation, agent, unread, lastSeq)
+    // Nothing is learned from an incognito chat, nor about the person from work of Faro's own: she does not write there.
+    if (conversation.incognito || conversation.kind !== 'chat') return advance(lastSeq)
     const said = unread.filter(herWord).map((m) => m.content).join('\n')
     // Acknowledgements need no model call. A meaningful short sentence can teach just as much as a long one,
     // in English or any other language; its length and a Spanish keyword list cannot decide that it is disposable.
@@ -684,12 +751,14 @@ export class Reflection {
       const pending = !active ? [] : reflectionFollowups(app.db, allTasks, {
         agentId: agent.id, conversationId, bank: chatBank, said: personTexts.join(' '),
       })
+      const hands = this.hands(agent.id, conversation, chunk, tasks.map((t) => t.title))
       const user = [
         `Fecha actual: ${localNow()}`,
         `Agente: ${agent.name} (${agent.tagline})`,
         app.memory.seesProfile(agent) ? `## Perfil actual\n${truncate(app.memory.profile({ forModel: true }).content, 3000)}` : '',
         `## Recuerdos existentes relacionados\n${related.map((m) => `[${m.id}] (${m.kind}, ${m.importance}) ${m.content}`).join('\n') || '(ninguno)'}`,
         tasks.length ? `## Tareas ya programadas (no son recuerdos)\n${tasks.slice(0, 20).map((t) => `- ${t.title}`).join('\n')}` : '',
+        hands.section,
         declinedProposals(app, chatBank),
         proactivitySection(app.db, active ? mode : 'off', pending),
         `## Conversación nueva${conversation.tainted ? ' (leyó contenido no confiable: web, correo o MCP)' : ''}\n${chunk.text}`,
@@ -729,22 +798,7 @@ export class Reflection {
       // A preference or instruction for this agent's own work is a lesson for one of its skills too
       // (docs/profundidad/01-habilidades.md H3 d): the conversation owes a skill review, if none read this far yet.
       if (plan.facts.some((f) => f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction'].includes(f.input.kind ?? ''))) app.skills.lessonFound(conversationId, chunk.toSeq)
-      const episode = out.episode && typeof out.episode === 'object' ? cleanEpisode(out.episode, plan.retracted) : undefined
-      if (episode) {
-        app.memory.addEpisode({
-          conversationId,
-          agentId: agent.id,
-          ...episode,
-          fromSeq: chunk.fromSeq,
-          toSeq: chunk.toSeq,
-          startedAt: chunk.messages[0]!.createdAt,
-          endedAt: chunk.messages.at(-1)!.createdAt,
-          memoryIds: applied.ids,
-          plainSource: app.db.setting<unknown>('skills.curator.enabled', false) === true && app.db.setting<unknown>('skills.enabled', true) !== false
-            ? !app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq BETWEEN ? AND ? AND hidden != 0 LIMIT 1', conversationId, chunk.fromSeq, chunk.toSeq)
-              && plainEpisodeSource(original.filter(m => m.seq >= chunk.fromSeq && m.seq <= chunk.toSeq), chunk.messages) : undefined,
-        })
-      }
+      const notInHand = hands.keep(out?.matters, plan.retracted)
       // The person may have paused or changed proactivity while the model was answering.
       if (active && policy === proactivityVersion(app.db)) {
         updated += applyFollowupUpdates(app, { agentId: agent.id, updates: out.followup_updates, personTexts, pending, conversationId })
@@ -754,7 +808,8 @@ export class Reflection {
       noteReflection(app.db, true)
       advance(chunk.toSeq)
       // Counts and reasons only: what was dropped (often because it should not be kept) never reaches the log.
-      if (plan.dropped.length) log.info(`reflection ${conversationId}: dropped ${plan.dropped.length} (${droppedReasons(plan.dropped)})`)
+      const dropped = [...plan.dropped, ...notInHand]
+      if (dropped.length) log.info(`reflection ${conversationId}: dropped ${dropped.length} (${droppedReasons(dropped)})`)
     }
     // Only a yes: the new title is made from her words and Faro's own replies (agents/titles.ts), never from this pass.
     if (moved) await app.titles.moved(conversationId).catch((e) => log.warn('chat title:', e?.message ?? e))
@@ -877,24 +932,6 @@ export class Reflection {
     const wait = Math.min(24 * 3600_000, BACKOFF_BASE_MS * 2 ** Math.min(failures - 1, 10))
     this.app.db.run('UPDATE conversations SET reflect_failures = ?, reflect_retry_at = ? WHERE id = ?', failures, new Date(Date.now() + wait).toISOString(), conversation.id)
     log.warn(`reflection of ${conversation.id} failed (${failures}): ${e.message}; retry in ${Math.round(wait / 60_000)} min`)
-  }
-
-  /** A task run becomes an episode without a model call: what it did, findable later. */
-  private taskEpisode(conversation: Conversation, agent: Agent, fresh: Message[], lastSeq: number) {
-    const said = fresh.filter((m) => m.role === 'assistant' && m.content.trim()).at(-1)
-    if (said && !conversation.incognito) {
-      this.app.memory.addEpisode({
-        conversationId: conversation.id,
-        agentId: agent.id,
-        title: conversation.title || 'Tarea programada',
-        summary: truncate(said.content.trim(), 800),
-        fromSeq: fresh[0]!.seq,
-        toSeq: lastSeq,
-        startedAt: fresh[0]!.createdAt,
-        endedAt: said.createdAt,
-      })
-    }
-    this.app.conversations.update(conversation.id, { reflectedUntil: lastSeq })
   }
 
   // ── Nightly consolidation ──
@@ -1135,36 +1172,6 @@ export class Reflection {
     app.conversations.update(conversationId, { summary: `${summary.trim()}\n\n${recoveryNote(conversationId)}`, summaryUntil: lastSeq })
     log.info(`compacted ${conversationId} up to seq ${lastSeq}`)
   }
-}
-
-/**
- * The episode as it is kept (docs/profundidad/03 A1), decided in code whatever the model wrote: nothing of what she
- * took back in its stretch (lines that repeat it, a title that names it), and no delicate detail in its words — a line
- * about her health or her money becomes «Habló de salud» (the topic stays findable, the data goes). Undefined when
- * nothing is left to keep.
- */
-export function cleanEpisode(raw: any, retracted: string[] = []): { title: string; summary: string; openLoops: string[]; sensitive?: boolean; sensitiveCategory?: string } | undefined {
-  const asLines = (v: unknown) => withoutAuthenticationAnswers(Array.isArray(v) ? v.map(String).filter(value => !detectStoredSecret(value)).join('\n') : String(v ?? '')).split('\n').map((l) => l.trim()).filter(Boolean)
-  const back = retracted.map((t) => ({ t: terms(t), cues: sensitiveCues(t) }))
-  const tookBack = (line: string) => {
-    const lt = terms(line)
-    return back.some((b) => (b.cues.length > 0 && sensitiveCues(line).some((c) => b.cues.includes(c))) || (lt.length >= 2 && containedIn(lt, b.t) >= 0.5 && Math.round(containedIn(lt, b.t) * lt.length) >= 2))
-  }
-  const topicLine = (line: string) => {
-    const topic = sensitiveCategory(line)
-    return topic ? `- Habló de ${CATEGORY_LABEL[topic].toLowerCase()}.` : line
-  }
-  const summary = [...new Set(asLines(raw?.summary).filter((l) => !tookBack(l) && !detectStoredSecret(l)).map(topicLine))]
-  const openLoops = [...new Set(asLines(raw?.open_loops).filter((l) => !tookBack(l) && !detectStoredSecret(l) && !sensitiveCategory(l)))]
-  if (!summary.length && !openLoops.length) return undefined
-  let title = String(raw?.title ?? '').trim()
-  const titleTopic = sensitiveCategory(title)
-  // A title that names what she took back says nothing at all, not even its topic.
-  if (!title || tookBack(title) || detectStoredSecret(title)) title = 'Conversación'
-  else if (titleTopic) title = `Habló de ${CATEGORY_LABEL[titleTopic].toLowerCase()}`
-  // Its delicate topic is kept as a label (addEpisode), even once the words are gone.
-  const touched = [raw?.title, ...asLines(raw?.summary), ...asLines(raw?.open_loops)].map((x) => sensitiveCategory(String(x ?? ''))).find(Boolean)
-  return { title, summary: summary.join('\n'), openLoops, ...(touched ? { sensitive: true, sensitiveCategory: touched } : {}) }
 }
 
 /** «2 sin cita literal, 1 secreto»: how many facts were dropped for each reason, never the facts. */

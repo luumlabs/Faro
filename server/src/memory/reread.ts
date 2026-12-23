@@ -4,6 +4,7 @@ import { herWord } from '../../../shared/her-words.ts'
 import { language } from '../i18n/index.ts'
 import { authenticationSafeWindow } from './authentication.ts'
 import { bankCarried } from '../services/bank-context.ts'
+import { howItStands } from './matters.ts'
 import { Reader, recollect, type Room } from './recollect.ts'
 import { resultState } from './results.ts'
 import { exchangeAt } from './said.ts'
@@ -65,7 +66,13 @@ export async function open(app: App, o: OpenOptions): Promise<Opened> {
     const at = room && a.agent_id === o.agentId ? db.get<{ seq: number }>("SELECT seq FROM messages WHERE conversation_id = ? AND created_at <= ? AND role = 'user' ORDER BY seq DESC LIMIT 1", room, a.created_at) : undefined
     return at ? talk(app, o, room!, at.seq) : GONE
   }
-  return { content: 'Esa referencia no es de aquí. Valen las que trae memory_search, tu contexto o un resumen: r123, cnv_…, msg_…, ask_…, act_… o mem_….' }
+  if (/^mat_/.test(ref)) {
+    const m = app.matters.find(ref)
+    if (!m || !app.matters.may(m, { agentId: o.agentId, clean: o.clean, bank: 2 })) return GONE
+    const said = talk(app, o, m.conversationId, m.seq)
+    return said === GONE ? GONE : { content: `[${m.id}] ${howItStands(m, true)}\n${said.content}`, tainted: said.tainted || m.tainted, bank: Math.max(said.bank ?? 0, m.bank) }
+  }
+  return { content: 'Esa referencia no es de aquí. Valen las que trae memory_search, tu contexto o un resumen: r123, cnv_…, msg_…, ask_…, act_…, mat_… o mem_….' }
 }
 
 /** The conversation, if this one may read it: the same agent's, with her or a routine's; its own, always. */

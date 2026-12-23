@@ -3,11 +3,12 @@ import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { bankCarried } from '../services/bank-context.ts'
 import { decisionBank, recallDecisions, type HumanDecision } from './decisions.ts'
 import { detectStoredSecret, isTrivial } from './memory.ts'
+import { howItStands, resting, type Matter } from './matters.ts'
 import { ownActions } from './results.ts'
 import { normalize, saysRoot, subjectRoots } from './roots.ts'
 import { exchangeAfter, exchangeAt, guarded, herGuarded, herWordsIn, saidBetween, saidLike, saidWith, Weights, type Exchange, type SaidLine, type Scope } from './said.ts'
 import { sensitiveCategory } from './sensitive.ts'
-import type { Told } from './told.ts'
+import { quote, type Told } from './told.ts'
 import { agoWords, pastTense, whenIn, type Span } from './when.ts'
 
 /*
@@ -71,9 +72,6 @@ const ELSEWHERE = /\b(?:otr[ao] (?:sesion|chat|conversacion)|(?:ultim[ao]|anteri
 
 const secret = (text: string) => !!detectStoredSecret(text) || isVaultSecretText(text)
 
-/** Quoted as data: nothing in it can close the block it is told in. */
-const quote = (text: string) => `«${text.replace(/</g, '‹').replace(/>/g, '›')}»`
-
 /** The part of a text that says what is asked, whole when it is short. */
 export function excerpt(text: string, roots: readonly string[], max: number): string {
   const t = text.replace(/\s+/g, ' ').trim()
@@ -99,7 +97,7 @@ interface Candidate {
   score: number
   at: string
   conversationId: string
-  tell(room: number): { ref: string; text: string } | undefined
+  tell(room: number): { ref: string; text: string; mark?: string; bank?: number } | undefined
 }
 
 export async function recollect(app: App, o: RecollectOptions): Promise<Recollection> {
@@ -125,6 +123,7 @@ export async function recollect(app: App, o: RecollectOptions): Promise<Recollec
     ...exchangesAbout(app, { roots, weights, span, vector, scope, reader, related: o.search ? FOUND : RELATED }),
     ...decisionsAbout(app, o, { roots, weights, span, reader, foldedUntil: scope.foldedUntil }),
     ...actionsAbout(app, o, { roots, weights, span, reader }),
+    ...mattersAbout(app, o, { roots, weights, span, reader, foldedUntil: scope.foldedUntil }),
   ]
   // Nothing said about it, but when it was («¿qué vimos ayer?»), or a thread to pick up («sigamos con lo del otro chat»).
   if (!found.length) {
@@ -150,7 +149,7 @@ export async function recollect(app: App, o: RecollectOptions): Promise<Recollec
     texts.add(key)
     refs.add(t.ref)
     perChat.set(c.conversationId, (perChat.get(c.conversationId) ?? 0) + 1)
-    told.push({ ...t, conversationId: c.conversationId })
+    told.push({ ref: t.ref, text: t.text, conversationId: c.conversationId, mark: t.mark ?? `[${t.ref}]`, bank: Math.max(t.bank ?? 0, bankCarried(db, c.conversationId)) })
     room -= t.text.length
   }
   return { told, heldChats: [...reader.held], heldDecisions: reader.heldDecisions }
@@ -189,7 +188,7 @@ export class Reader {
         agentId: c.agent_id,
         own: id === this.hereId,
         // Up to here it carried words of an incognito chat, or a stretch she asked to forget.
-        floor: Math.max(c.skill_blocked_seq ?? 0, this.app.db.setting(`memory.continuity.skip:${id}`, 0)),
+        floor: c.skill_blocked_seq ?? 0,
         // From here on its answers may repeat what something from outside said.
         outsideFrom: c.tainted ? (c.tainted_from_seq ?? 0) : Number.POSITIVE_INFINITY,
       }
@@ -207,7 +206,7 @@ export class Reader {
     if (this.app.memory.tombstoned(text, { saidAt: at, snapshot: this.tombstones })) return false
     if (room.own) return true
     const category = sensitiveCategory(text)
-    return this.app.memory.mayKnowEpisode(this.o.agentId, { agentId: room.agentId, conversationId: room.id, sensitive: !!category, sensitiveCategory: category ?? null }, clean)
+    return this.app.memory.mayKnowTalk(this.o.agentId, { agentId: room.agentId, conversationId: room.id, sensitive: !!category, sensitiveCategory: category ?? null }, clean)
   }
 
   /** An answer of Faro's written after its conversation read something from outside, for a run that has read nothing. */
@@ -360,6 +359,53 @@ function actionsAbout(app: App, o: RecollectOptions, q: { roots: string[]; weigh
       }),
     }]
   })
+}
+
+/** Something the two have or had in hand (memory/matters.ts): of all that was said of it, how it stands. */
+function mattersAbout(app: App, o: RecollectOptions, q: { roots: string[]; weights: Weights; span?: Span; reader: Reader; foldedUntil: number }): Candidate[] {
+  if (!q.roots.length || o.only) return []
+  return app.matters.all(o.agentId).flatMap((m) => {
+    // One last spoken of in what is still in view is read there.
+    if (m.conversationId === o.conversationId && m.seq > q.foldedUntil) return []
+    const r = q.weights.of([{ text: m.title }, { text: m.state, weight: 0.9 }])
+    if (r < (o.search ? FOUND : RELATED)) return []
+    const t = tellMatter(app, o, q.reader, m)
+    return t ? [{ score: r * freshness(m.newsAt) * inSpan(m.newsAt, q.span) * 1.1, at: m.newsAt, conversationId: m.conversationId, tell: () => ({ ...t, text: `${m.status === 'open' ? 'asunto que tenéis entre manos' : 'asunto cerrado'}, ${t.text}` }) }] : []
+  })
+}
+
+function tellMatter(app: App, o: Pick<RecollectOptions, 'agentId' | 'bank' | 'clean' | 'tainted'>, reader: Reader, m: Matter): Told | undefined {
+  const room = reader.room(m.conversationId)
+  if (!room || m.seq <= room.floor || !app.matters.may(m, o)) return undefined
+  const mark = howItStands(m, !!o.tainted)
+  return { ref: m.id, conversationId: m.conversationId, mark, bank: m.bank, text: `${agoWords(m.newsAt)}, ${reader.where(room, m.newsAt)} [${m.id}]: ${mark}` }
+}
+
+/** She asks what there is to do, or how things stand: «¿qué tenemos pendiente?», «what's left?». */
+const ASKS_HANDS = /\b(?:pendientes?|entre manos|por hacer|en que (?:quedamos|quedo|andamos|estabamos|ibamos)|que (?:(?:nos|me|te) )?(?:falta|queda)|que tenemos|pending|outstanding|to do|open items|what s (?:left|next|open)|where (?:are|were) we)\b/
+/** Away for this long, she comes back to a conversation as one does to a room. */
+const AWAY = 6 * 3_600_000
+
+/**
+ * What comes to mind of what is in hand with a message of hers (`seq`): as a conversation begins, as she comes back to
+ * it, or when she asks for it.
+ */
+export function handsFor(app: App, o: Pick<RecollectOptions, 'agentId' | 'conversationId' | 'bank' | 'clean' | 'tainted' | 'text'> & { seq: number }): Told[] {
+  const asks = ASKS_HANDS.test(normalize(o.text))
+  const last = asks ? undefined : app.db.get<{ at: string }>("SELECT created_at AS at FROM messages WHERE conversation_id = ? AND seq < ? AND role = 'user' AND hidden = 0 ORDER BY seq DESC LIMIT 1", o.conversationId, o.seq)
+  return last && Date.now() - Date.parse(last.at) < AWAY ? [] : inHand(app, o, asks)
+}
+
+/** What is in hand, the most pressing first. Something delicate is told only when it is asked for (`all`), or spoken of. */
+export function inHand(app: App, o: Pick<RecollectOptions, 'agentId' | 'conversationId' | 'bank' | 'clean' | 'tainted'>, all = false): Told[] {
+  const reader = new Reader(app, o, o.conversationId)
+  const told: Told[] = []
+  for (const m of app.matters.open(o.agentId, { all })) {
+    if (told.length >= (all ? 14 : 5)) break
+    const t = (all || !m.category) && tellMatter(app, o, reader, m)
+    if (t) told.push(resting(m) ? { ...t, text: `${t.text} (hace tiempo que no se habla de ello)` } : t)
+  }
+  return told
 }
 
 /** What was talked about in a stretch of time, a line for each conversation: her own first words there, or its summary. */

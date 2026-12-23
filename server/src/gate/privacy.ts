@@ -52,7 +52,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   settings_history: 'settingsHistory',
   collaboration_grants: 'collaborationGrants', collaboration_requests: 'collaborations',
   agent_messages: 'agentMessages', agent_artifacts: 'agentArtifacts', agent_tasks: 'agentTasks', board_posts: 'boards', board_members: 'boards', boards: 'boards', agent_audit: 'agentAudit', agent_grants: 'agentGrants',
-  proactive_decisions: 'proactivity', messages: 'conversations', episodes: 'episodes', conversations: 'conversations',
+  proactive_decisions: 'proactivity', messages: 'conversations', matters: 'matters', conversations: 'conversations',
   memory_categories: 'memoryCategories', memories: 'memories', entities: 'people', profile: 'profile',
   skill_files: 'skills', skill_events: 'skills', skills: 'skills',
   briefs: 'briefs', tasks: 'tasks', rules: 'rules', approvals: 'approvals', notifications: 'notifications', activity: 'activity', ledger: 'ledger',
@@ -160,7 +160,7 @@ export function exportHead(db: Db) {
       createdAt: m.created_at,
       updatedAt: m.updated_at,
     })),
-    // People and places Faro keeps cards on, what each conversation was about, and the morning briefs.
+    // People and places Faro keeps cards on, what the two have in hand, and the morning briefs.
     people: db.all('SELECT id, kind, name, aliases, relation, card, created_at, updated_at FROM entities ORDER BY name').map((e) => ({
       id: e.id,
       kind: e.kind,
@@ -171,13 +171,16 @@ export function exportHead(db: Db) {
       createdAt: e.created_at,
       updatedAt: e.updated_at,
     })),
-    episodes: db.all(`SELECT conversation_id, title, summary, open_loops, started_at, ended_at FROM episodes WHERE ${OUTSIDE_INCOGNITO} ORDER BY started_at`).map((e) => ({
-      conversationId: e.conversation_id,
-      title: e.title,
-      summary: e.summary,
-      openLoops: parseJson<string[]>(e.open_loops, []),
-      startedAt: e.started_at,
-      endedAt: e.ended_at,
+    matters: db.all(`SELECT * FROM matters WHERE ${OUTSIDE_INCOGNITO} ORDER BY created_at`).map((m) => ({
+      title: m.title,
+      state: m.state,
+      turn: m.turn,
+      dueAt: m.due_at,
+      status: m.status,
+      evidence: m.evidence,
+      conversationId: m.conversation_id,
+      createdAt: m.created_at,
+      newsAt: m.news_at,
     })),
     briefs: db.all('SELECT date, headline, data, created_at FROM briefs ORDER BY created_at').map((b) => ({ date: b.date, headline: b.headline, ...parseJson<Record<string, unknown>>(b.data, {}), createdAt: b.created_at })),
     rules: db.all('SELECT id, agent_id, category, tool, conditions, effect, note, uses, expires_at, created_at FROM rules ORDER BY created_at').map((r) => ({
@@ -365,9 +368,9 @@ export const ERASED_TABLES = [
   'settings_history',
   // Between agents: what they passed each other, their boards, the grants and the audit (which quotes memories).
   'collaboration_grants', 'collaboration_requests', 'agent_messages', 'agent_artifacts', 'agent_tasks', 'agent_threads', 'board_posts', 'board_members', 'boards', 'agent_audit', 'agent_grants',
-  // Conversations and what waited in their queues; memory (people cards, episodes, forgotten-fact hashes, profile) and
+  // Conversations and what waited in their queues; memory (what is in hand, people cards, forgotten-fact hashes, profile) and
   // each agent's skills (their files, their ledger, the hashes of what she deleted).
-  'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'messages', 'episodes', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
+  'research_checkpoints', 'run_queue', 'proactive_decisions', 'vault_create_requests', 'said_vectors', 'matters', 'messages', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
   'briefs', 'detached_task_origins', 'tasks', 'rules', 'approvals', 'notice_deliveries', 'notifications', 'activity', 'ledger', 'nonces', 'payment_trust_turns', 'payment_attempts',
@@ -408,12 +411,14 @@ export const ERASED_SETTINGS = [
   'user.name', 'user.city', 'onboarding', 'morningBrief.taskId', 'memory.profileLocked', 'proactivity.rules', 'proposals.lastDay',
   'vigia.firstDueAt', 'vigia.lastRunAt', 'vigia.lastAttemptAt', 'vigia.retryAt', 'vigia.conversations', 'digest.lastAt', 'memory.consolidatedAt', 'backup.recovered',
   'automations.routineAskedFor', 'checks.removedByHer',
-  'skills.curator.lastRunAt', 'skills.curator.lastRun', 'skills.curator.consolidated', 'skills.curator.pending', 'skills.curator.pendingEpisodeReview', 'skills.diagnostics',
+  'skills.curator.lastRunAt', 'skills.curator.lastRun', 'skills.curator.consolidated', 'skills.curator.pending', 'skills.diagnostics',
   'browser.herHosts', 'browser.handoffSites', 'browser.handoffNewSites', 'system.zone',
   // The per-chat browser synchronization debt is replaced by whole-profile wipes in eraseAll.
   'browser.privatePending', 'browser.privatePendingNotified',
   // How far the messages were read for the search by meaning (memory/said.ts).
   'said.reading',
+  // Chats still to be read for what was in hand in them (memory/reflect.ts).
+  'matters.unread',
 ]
 
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */

@@ -45,23 +45,23 @@ function setup(provider = 'fake-qa') {
   return { app, agent, dir, cleanup: () => (app.db.close(), rmSync(dir, { recursive: true, force: true })) }
 }
 
-test('erase: people cards, episodes, forgotten-fact hashes and briefs go too; export carries them first', () => {
+test('erase: people cards, what is in hand, forgotten-fact hashes and briefs go too; export carries them first', () => {
   const { app, agent, dir, cleanup } = setup()
   const c = app.conversations.create(agent.id)
   const m = app.conversations.add(c.id, { role: 'user', content: 'Mi hermana Ana vive en Lima' })
   const ts = new Date().toISOString()
   app.db.insert('entities', { id: 'ent_1', kind: 'person', name: 'Ana', relation: 'hermana', card: 'Vive en Lima', created_at: ts, updated_at: ts })
-  app.memory.addEpisode({ conversationId: c.id, agentId: agent.id, title: 'Regalo de Ana', summary: 'Decidimos un libro', fromSeq: m.seq, toSeq: m.seq, startedAt: ts, endedAt: ts })
+  app.matters.keep({ news: [{ id: null, title: 'Regalo de Ana', state: 'Falta comprar el libro', turn: 'person', dueAt: null, status: 'open', evidence: '', seq: m.seq, newsAt: ts, category: null }], gone: [], dropped: [] }, { agentId: agent.id, conversationId: c.id, tainted: false, bank: 0 })
   app.db.insert('memory_tombstones', { hash: 'abc', created_at: ts })
   app.db.insert('briefs', { id: 'brf_1', agent_id: agent.id, date: ts.slice(0, 10), headline: 'Cumpleaños de Ana', data: '{"agenda":[]}', created_at: ts })
 
   const out = exportData(app.db) as any
   assert.equal(out.people[0]?.name, 'Ana')
-  assert.equal(out.episodes[0]?.title, 'Regalo de Ana')
+  assert.deepEqual([out.matters[0]?.title, out.matters[0]?.state], ['Regalo de Ana', 'Falta comprar el libro'])
   assert.equal(out.briefs[0]?.headline, 'Cumpleaños de Ana')
 
   eraseData(app.db, dir)
-  for (const table of ['entities', 'episodes', 'memory_tombstones', 'briefs']) assert.equal(Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n), 0, table)
+  for (const table of ['entities', 'matters', 'memory_tombstones', 'briefs']) assert.equal(Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)!.n), 0, table)
   assert.equal(Number(app.db.get("SELECT COUNT(*) AS n FROM said_fts WHERE said_fts MATCH 'Ana'")!.n), 0)
   cleanup()
 })

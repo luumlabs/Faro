@@ -17,6 +17,7 @@ import { AgentTasks } from './agents/tasks.ts'
 import { Dispatcher } from './agents/dispatch.ts'
 import { Broker } from './agents/broker.ts'
 import { Boards } from './agents/boards.ts'
+import { Matters } from './memory/matters.ts'
 import { MemoryService } from './memory/memory.ts'
 import { resolveEmbedder, type Embedder } from './memory/embeddings.ts'
 import { Reflection } from './memory/reflect.ts'
@@ -140,6 +141,7 @@ export class App {
   readonly agents: AgentService
   readonly conversations: ConversationService
   readonly memory: MemoryService
+  readonly matters: Matters
   readonly policy: Policy
   /** Her standing instructions: how she wants things done (gate/preferences.ts). */
   readonly preferences: Preferences
@@ -208,6 +210,7 @@ export class App {
     this.agents = new AgentService(this.db, (agentId) => retireAgentWork(this, agentId))
     this.conversations = new ConversationService(this.db, options.dataDir)
     this.memory = new MemoryService(this.db, () => this.memoryEmbedder())
+    this.matters = new Matters(this)
     this.policy = new Policy(this.db, this.host)
     this.preferences = new Preferences(this.db)
     this.approvals = new Approvals(this.db, this.policy)

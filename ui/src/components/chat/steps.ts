@@ -877,6 +877,7 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     case 'memory_remember':
       return { icon: 'memory', title: vt(tx('chat.guardandoEnTuMemoria'), tx('chat.guardoEnTuMemoria')), detail: quoted(a.content, 70) }
     case 'memory_update':
+      if (typeof a.id === 'string' && a.id.startsWith('mat_')) return { icon: 'memory', title: a.expired ? vt(tx('chat.dandoPorHechoUnAsunto'), tx('chat.dioPorHechoUnAsunto')) : vt(tx('chat.poniendoAlDiaUnAsunto'), tx('chat.pusoAlDiaUnAsunto')), detail: a.forget ? undefined : quoted(a.content) }
       if (a.forget) return { icon: 'memory', title: vt(tx('chat.olvidandoUnRecuerdo'), tx('chat.olvidoUnRecuerdo')) }
       if (a.expired) return { icon: 'memory', title: vt(tx('chat.dandoPorVencidoUnRecuerdo'), tx('chat.dioPorVencidoUnRecuerdo')) }
       return { icon: 'memory', title: vt(tx('chat.corrigiendoUnRecuerdo'), tx('chat.corrigioUnRecuerdo')), detail: quoted(a.content) }

@@ -29,9 +29,8 @@ import { say } from '../i18n/index.ts'
  *
  * What a title is made from: her own words, and Faro's replies there from before the chat read anything from outside
  * (a page, an e-mail, a tool's result, a document: conversations.tainted_from_seq), from her first words on. From then
- * on, her words only. Nothing up to where the chat carried words of an incognito one (skill_blocked_seq) or a
- * forgotten stretch (memory.continuity.skip), nothing she asked to forget (memory.ts tombstoned), no message that
- * carries a secret; and a title that says something forgotten, or carries a secret, is not used.
+ * on, her words only. Nothing up to where the chat carried words of an incognito one or a stretch she asked to forget
+ * (skill_blocked_seq), nothing she asked to forget (memory.ts tombstoned), no message that carries a secret; and a title that says something forgotten, or carries a secret, is not used.
  */
 
 /** The longest title Faro gives (characters). */
@@ -356,7 +355,7 @@ export class Titles {
   private source(row: Row, name: string, visible: Message[], recent = false): string[] {
     const app = this.app
     const cleanUntil = row.tainted ? (row.tainted_from_seq ?? 0) : Number.POSITIVE_INFINITY
-    const floor = Math.max(Number(row.skill_blocked_seq ?? 0), Number(app.db.setting(`memory.continuity.skip:${row.id}`, 0)))
+    const floor = Number(row.skill_blocked_seq ?? 0)
     const tombstones = app.memory.tombstoneSnapshot()
     const lines: string[] = []
     for (const m of authenticationSafeWindow(app.db, row.id, visible.filter((m) => m.seq > floor))) {

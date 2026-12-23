@@ -13,7 +13,6 @@ import { localDay } from '../services/budget.ts'
 import { id, log, sleep } from '../util.ts'
 import { compactAgentSkills, curatorLists, needsConsolidation, phaseOne } from './curator.ts'
 import { topicOf } from './guard.ts'
-import { reviewEpisodeSummaries } from './episode-review.ts'
 import { maxInputTokens, runSkillLoop, type LoopResult } from './loop.ts'
 import type { EvidenceSource } from './manage.ts'
 import { observe, type Observation } from './observe.ts'
@@ -77,7 +76,7 @@ export interface ReviewReport {
 }
 
 export interface CuratorReport {
-  agents: { agentId: string; stale: number; archived: number; reactivated: number; merged: [string, string][]; summariesReviewed?: number; reinforced?: number; skipped?: string; pending?: boolean }[]
+  agents: { agentId: string; stale: number; archived: number; reactivated: number; merged: [string, string][]; skipped?: string; pending?: boolean }[]
 }
 
 const MINUTE = 60_000
@@ -538,7 +537,7 @@ export class SkillService {
     if (!last) return void app.db.setSetting('skills.curator.lastRunAt', at.toISOString())
     const due = at.getTime() - Date.parse(last) >= bounded(app.db, 'skills.curator.intervalHours', 168) * 3_600_000
     const pending = app.db.setting<string[]>('skills.curator.pending', [])
-    if (!due && !pending.length && !app.db.setting<string[]>('skills.curator.pendingEpisodeReview', []).length) return
+    if (!due && !pending.length) return
     if (app.runtime.running().length > 0) return
     const seen = lastPresence(app.db, at)
     if (seen && at.getTime() - seen.getTime() < bounded(app.db, 'skills.curator.minIdleHours', 2) * 3_600_000) return
@@ -557,23 +556,21 @@ export class SkillService {
     const at = o.now ?? new Date()
     const due = o.force || o.due !== false
     try {
-      let interrupted = false
+      let waiting = false
       const pending = new Set(app.db.setting<string[]>('skills.curator.pending', []))
-      const episodePending = new Set(app.db.setting<string[]>('skills.curator.pendingEpisodeReview', []))
       const consolidated = { ...app.db.setting<Record<string, string>>('skills.curator.consolidated', {}) }
-      const agents = app.agents.list().filter((a) => (o.agentId ? a.id === o.agentId : due || pending.has(a.id) || episodePending.has(a.id)))
+      const agents = app.agents.list().filter((a) => (o.agentId ? a.id === o.agentId : due || pending.has(a.id)))
       for (const agent of agents) {
         const line: CuratorReport['agents'][number] = { agentId: agent.id, stale: 0, archived: 0, reactivated: 0, merged: [] }
         report.agents.push(line)
         if (!toolsFor(app, agent).some((t) => t.name === 'skill_manage')) {
           pending.delete(agent.id)
-          episodePending.delete(agent.id)
           line.skipped = 'no skills'
           continue
         }
         if (this.reviewing(agent.id)) {
+          waiting = true
           pending.add(agent.id)
-          if (due) episodePending.add(agent.id)
           line.skipped = 'review'
           line.pending = true
           continue
@@ -581,33 +578,12 @@ export class SkillService {
         // Her «Nunca» or «Preguntar» on memory: nothing is curated behind her back either.
         if (app.policy.evaluate(agent.id, SKILL_MANAGE_ACTION, false).effect !== 'allow') {
           pending.delete(agent.id)
-          episodePending.delete(agent.id)
           line.skipped = 'rules'
           continue
         }
         const consolidate = app.db.setting<unknown>('skills.curator.consolidate', true) !== false
-        if (due || episodePending.has(agent.id)) {
-          const evidence = await reviewEpisodeSummaries(app, agent, at)
-          if (evidence.interrupted || evidence.budget) {
-            episodePending.add(agent.id)
-            line.pending = true
-            line.skipped = evidence.budget ? 'budget' : 'busy'
-            if (evidence.budget) {
-              // Keep the existing consolidation backlog when episode review reaches
-              // the cap first. Checking the library does not reserve a model call.
-              if (consolidate && needsConsolidation(app, agent, consolidated[agent.id], pending.has(agent.id))) pending.add(agent.id)
-              else pending.delete(agent.id)
-              continue
-            }
-            interrupted = true
-            break
-          }
-          episodePending.delete(agent.id)
-          Object.assign(line, phaseOne(app, agent, at, evidence.recurrent))
-          if (evidence.read || evidence.recurrent.size) {
-            line.summariesReviewed = evidence.read
-            line.reinforced = evidence.recurrent.size
-          }
+        if (due) {
+          Object.assign(line, phaseOne(app, agent, at))
           const comp = compactAgentSkills(app, agent)
           if (comp.compacted) this.count({ 'curator:compacted': comp.compacted, 'curator:compacted_bytes': comp.savedBytes })
         }
@@ -631,8 +607,7 @@ export class SkillService {
         }
       }
       app.db.tx(() => {
-        if (due && !o.agentId && !interrupted) app.db.setSetting('skills.curator.lastRunAt', at.toISOString())
-        app.db.setSetting('skills.curator.pendingEpisodeReview', [...episodePending])
+        if (due && !o.agentId && !waiting) app.db.setSetting('skills.curator.lastRunAt', at.toISOString())
         app.db.setSetting('skills.curator.pending', [...pending])
         app.db.setSetting('skills.curator.consolidated', consolidated)
         // Diagnostics, never shown to her.

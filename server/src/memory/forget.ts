@@ -4,13 +4,12 @@ import { containedIn, hashedTerms, normalize, terms, termsOfNormalized } from '.
 import { foldText } from '../db.ts'
 import { beginnings, gist, restates, sentencesOf, subjectWords } from './roots.ts'
 import { GENERIC_CUES, onlyAsksToForget, sameWho, sensitiveCategory, sensitiveCues } from './sensitive.ts'
-import { unsay } from './told.ts'
 import { language } from '../i18n/index.ts'
 
 /*
  * «Olvidar» for real (docs/profundidad/03-memoria-independencia.md A2). What Faro learned is repeated in many places:
  * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another (the
- * request it received, its result, messages, artifacts, boards, the broker's audit), episodes, summaries and frozen
+ * request it received, its result, messages, artifacts, boards, the broker's audit), what is in hand, summaries and frozen
  * prompts, notebooks, notices, questions, checks, proposals, approvals, the Bitácora, people cards and briefs. One list
  * names every column (SCRUBBED), so a new place that keeps text is added here once and forgetting covers it.
  *
@@ -23,7 +22,7 @@ export interface ForgetReport {
   memories: number
   /** Every place that changed. */
   places: number
-  /** What was cleaned, by place («episodes», «betweenAgents», «notices»…). */
+  /** What was cleaned, by place («matters», «betweenAgents», «notices»…). */
   removed: Record<string, number>
   /**
    * What stays: her own messages (and her agents' replies) in her chats, routines she created that mention it, titles
@@ -328,8 +327,8 @@ export interface ScrubHooks {
   withdrew?: (askId: string) => void
   /** A row a screen may be showing changed (its table and key, SHOWN): the screens are told once the forget is written (memory.ts). */
   shown?: (table: string, key: string | number) => void
-  /** A topic instead of a memory (forgetTopic): its own test of a line, its anchors, and the stretches it was told in. */
-  topic?: { says: Says; maybe: (text: string) => boolean; episodes: { conversations: string[]; rewords: Says } }
+  /** A topic instead of a memory (forgetTopic): its own test of a line, its anchors, and the conversations it was told in. */
+  topic?: { says: Says; maybe: (text: string) => boolean; rewords: Says; conversations: string[] }
 }
 
 /**
@@ -340,11 +339,11 @@ export interface ScrubHooks {
 const SHOWN = new Set(['messages.content', 'messages.tool_calls', 'conversations.task_progress', 'notifications.title', 'notifications.body', 'notifications.preview', 'notifications.why', 'notifications.data', 'activity.title', 'activity.detail'])
 
 /**
- * Cleans every place in SCRUBBED, the agent's reasoning (scrubReasoning), automatic chat titles, the episodes, the
+ * Cleans every place in SCRUBBED, the agent's reasoning (scrubReasoning), automatic chat titles, what is in hand, the
  * profile and (through `scrubMore`) the skills, inside the caller's transaction. Returns what changed and what stays.
  */
 export function scrubMemory(db: Db, target: { id: string; content: string; sensitive: boolean }, hooks: ScrubHooks = {}): ForgetReport {
-  // In-flight reflection/compaction may already have read this fact, even when it has no episode yet.
+  // In-flight reflection/compaction may already have read this fact.
   db.setSetting('memory.continuity.revision', db.setting('memory.continuity.revision', 0) + 1)
   const report = emptyReport()
   report.memories = 1
@@ -411,10 +410,8 @@ export function scrubMemory(db: Db, target: { id: string; content: string; sensi
   // Titles Faro wrote from her first words; one she gave a chat herself stays (and is counted).
   const titles = scrubTitles(db, says, maybe, hooks.shown)
   if (titles.changed) count('titles', titles.changed)
-  // Episodes: lines that say it leave the summary and the open loops, a title that says it becomes neutral, and an
-  // episode with nothing left goes.
-  const episodes = scrubEpisodes(db, target, says, hooks.topic?.episodes)
-  if (episodes) count('episodes', episodes)
+  const matters = scrubMatters(db, says, hooks.topic)
+  if (matters) count('matters', matters)
   // The profile, every section (forgetting is hers to ask, even of what she wrote there).
   const profile = db.get<{ content: string }>('SELECT content FROM profile WHERE id = 1')
   if (profile && maybe(profile.content)) {
@@ -574,87 +571,20 @@ function scrubTitles(db: Db, says: Says, maybe: (text: string) => boolean, told?
   return { changed, kept }
 }
 
-/** «Habló de salud»: the line a reflection writes in place of a delicate thing (memory/reflect.ts). */
-const DELICATE_PLACEHOLDER = /^[-*•\s]*habl[oó] de (un tema de |temas de )?(salud|dinero|deudas|creencias|religi[oó]n|pol[ií]tica|sexualidad|asuntos legales|un asunto legal|conflictos familiares|un tema delicado|algo delicado)\b/i
-
-/** Episodes that say a forgotten memory, or came with it from the same stretch: rewritten, or deleted when empty. */
-function scrubEpisodes(db: Db, target: { id: string; content: string; sensitive: boolean }, says: Says, topic?: { conversations: string[]; rewords: Says }): number {
+/** What the two have in hand (memory/matters.ts) that says it, or was talked about where she told it and rewords it. */
+function scrubMatters(db: Db, says: Says, topic?: { conversations: string[]; rewords: Says }): number {
   let n = 0
-  for (const e of db.all<{ id: string; conversation_id: string; title: string; summary: string; open_loops: string; memory_ids: string | null; ended_at: string }>('SELECT id, conversation_id, title, summary, open_loops, memory_ids, ended_at FROM episodes')) {
-    const ids = parseJson<string[]>(e.memory_ids, [])
-    // An episode of a stretch where she told it (a topic she asked to forget) was written from her very words: it
-    // also loses the lines that reword them («Debe esperar media hora antes de desayunar») and the stand-in a
-    // reflection writes for a delicate thing («Habló de salud»).
-    const told = !!topic?.conversations.includes(e.conversation_id)
-    const tied = ids.includes(target.id) || told
-    // An episode from the same stretch also loses the lines that reword it (it was written from the same words).
-    const hit = told
-      ? (line: string) => says(line) || topic!.rewords(line) || DELICATE_PLACEHOLDER.test(line.trim())
-      : tied
-        ? (line: string) => says(line) || sayer(target.content, target.id, true)(line)
-        : says
-    const summary = cleanLines(e.summary, hit, null)
-    const loops = parseJson<string[]>(e.open_loops, [])
-    const keptLoops = loops.filter((l) => !hit(l))
-    const title = hit(e.title)
-    if (summary === undefined && keptLoops.length === loops.length && !title && !(tied && ids.includes(target.id))) continue
-    const nextSummary = (summary ?? e.summary).split('\n').filter((l) => l.trim() && !/^[-*•\s]*$/.test(l)).join('\n')
-    if (!nextSummary.trim() && !keptLoops.length) {
-      forgetEpisodeRows(db, [e.id])
-      n++
-      continue
-    }
-    const nextIds = ids.filter((x) => x !== target.id)
-    const rest = `${nextSummary}\n${keptLoops.join('\n')}`
-    const delicate = sensitiveCategory(rest)
-    db.run(
-      `UPDATE episodes SET title = ?, summary = ?, open_loops = ?, memory_ids = ?, sensitivity = CASE WHEN ? IS NOT NULL OR sensitivity = 'sensitive' AND ? > 0 THEN 'sensitive' ELSE 'normal' END,
-       sensitive_category = CASE WHEN ? IS NOT NULL THEN ? WHEN ? > 0 THEN sensitive_category ELSE NULL END WHERE id = ?`,
-      title ? neutralTitle(e.ended_at) : e.title,
-      nextSummary,
-      JSON.stringify(keptLoops),
-      JSON.stringify(nextIds),
-      delicate ?? null,
-      stillDelicate(db, nextIds),
-      delicate ?? null,
-      delicate ?? null,
-      stillDelicate(db, nextIds),
-      e.id,
-    )
-    n++
+  for (const m of db.all<{ id: string; rooms: string; title: string; state: string; evidence: string }>('SELECT id, rooms, title, state, evidence FROM matters')) {
+    const told = !!topic && parseJson<string[]>(m.rooms, []).some((c) => topic.conversations.includes(c))
+    if ([m.title, m.state, m.evidence].some((t) => t && (says(t) || (told && topic.rewords(t))))) n += Number(db.run('DELETE FROM matters WHERE id = ?', m.id).changes)
   }
   return n
-}
-
-/** How many of these memories are delicate (an episode stays sensitive while one is). */
-function stillDelicate(db: Db, ids: string[]): number {
-  if (!ids.length) return 0
-  return Number(db.get(`SELECT COUNT(*) AS n FROM memories WHERE sensitivity = 'sensitive' AND id IN (${ids.map(() => '?').join(',')})`, ...ids)?.n ?? 0)
 }
 
 /** «Conversación del 3 de noviembre»: a title that says nothing of what was forgotten. */
 export function neutralTitle(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? 'Conversación' : `Conversación del ${d.toLocaleDateString(language().locale, { day: 'numeric', month: 'long' })}`
-}
-
-/**
- * Deletes episodes, with what other conversations were told of that stretch (memory/told.ts).
- * Returns how many episodes went.
- */
-export function forgetEpisodeRows(db: Db, ids: string[]): number {
-  let n = 0
-  for (const episodeId of ids) {
-    const e = db.get<{ title: string; conversation_id: string; to_seq: number }>('SELECT title, conversation_id, to_seq FROM episodes WHERE id = ?', episodeId)
-    if (!e) continue
-    db.setSetting('memory.continuity.revision', db.setting('memory.continuity.revision', 0) + 1)
-    const key = `memory.continuity.skip:${e.conversation_id}`
-    db.setSetting(key, Math.max(db.setting(key, 0), e.to_seq))
-    unsay(db, e.conversation_id, e.to_seq)
-    db.run('DELETE FROM episodes WHERE id = ?', episodeId)
-    n++
-  }
-  return n
 }
 
 /**
@@ -702,7 +632,7 @@ export function forgetSummary(r: ForgetReport, opts: { topic?: boolean } = {}): 
     briefs: 'resúmenes del día',
     activity: 'filas de la Bitácora',
     cards: 'fichas de personas',
-    episodes: 'conversaciones resumidas',
+    matters: 'asuntos entre manos',
     profile: 'tu perfil',
     skills: 'habilidades',
   }
@@ -737,7 +667,7 @@ export interface Topic {
   cues: string[]
   /** Her sentences that told it. */
   sentences: string[]
-  /** The conversations she told it in, and the replies there (episodes of those stretches reword both). */
+  /** The conversations she told it in, and the replies there (what is in hand from there rewords both). */
   conversations: string[]
   replies: string[]
   /** She named nothing («olvídalo, no lo guardes»): it is what she had just told, from this moment on. */
@@ -788,7 +718,7 @@ export function forgetTopic(db: Db, conversationId: string, text: string, opts: 
     found = pick(cues)
   }
   const conversations = [...new Set([conversationId, ...found.map((f) => f.conversation_id)])]
-  // The agent's answers right after she told it (the turn that followed): an episode rewords them too.
+  // The agent's answers right after she told it (the turn that followed): how a matter stands rewords them too.
   const replies: string[] = []
   for (const f of found) {
     const next = db.get<{ s: number }>("SELECT MIN(seq) AS s FROM messages WHERE conversation_id = ? AND seq > ? AND role = 'user' AND hidden = 0", f.conversation_id, f.seq)?.s
@@ -801,8 +731,8 @@ export function forgetTopic(db: Db, conversationId: string, text: string, opts: 
 
 /**
  * Whether a line says the topic: one of its delicate cues about the same person (`about`), one of her sentences word for
- * word, or nearly all the key words of one in a line not much longer. `rewords` (for episodes of the stretches she told it in): most of a line's
- * key words come from her sentences or the agent's replies there.
+ * word, or nearly all the key words of one in a line not much longer. `rewords` (for what is in hand from where she told
+ * it): most of a line's key words come from her sentences or the agent's replies there.
  */
 export function topicSayer(topic: Topic, about: (line: string) => boolean = (line) => !!topic.since || sameWho(topic.asked, line)): { says: Says; maybe: (text: string) => boolean; rewords: Says } {
   const whole = topic.sentences.map((s) => ({ norm: normalize(s), terms: terms(s) }))

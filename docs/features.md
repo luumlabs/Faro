@@ -295,19 +295,27 @@ purchase when scheduling it. [How your limits work](security-model.md)
    once in the Logbook, and uses the Mac's model if you turned it on or searches by words meanwhile.
    Explicit authentication answers are excluded from learning and automatic memory or skill recall;
    original records remain available for owner administration.
-3. **Reflection**: a while after a conversation goes quiet, a background pass turns what is new into memories, an
-   episode (what happened, what is still open), lessons for Faro's notebook and follow-ups. Only your own words
-   are recorded as your statements; observations and inferences are distinguished from them.
-4. **Skills**: Faro's own procedures, which it writes, improves, merges and archives as it works.
+3. **Every conversation**: what you and Faro said is indexed on this Mac as it was said. With each message Faro
+   remembers what fits it from any conversation (the words, who said them, when and where) and opens the original when
+   it needs the rest, so nothing has to be moved or repeated between them. What was read from outside, bank data and
+   delicate topics keep their own limits, an incognito conversation tells the others nothing, and one you delete leaves
+   no words behind in the rest.
+4. **What you have in hand**: one ledger of what is still open between the two of you: what it is, how it stands, whose
+   turn it is and for when. Only your own words open something; it moves on and closes wherever you next talk about it.
+   A new conversation begins knowing it, and “what do we have pending?” is answered from it.
+5. **Reflection**: a while after a conversation goes quiet, or at once when it moves on something in hand, a background
+   pass turns what is new into memories, matters in hand, lessons for Faro's notebook and follow-ups. Only your own
+   words are recorded as your statements; observations and inferences are distinguished from them.
+6. **Skills**: Faro's own procedures, which it writes, improves, merges and archives as it works.
    Manage them in the conversation: “Show your archived skills”, “Restore X”, “Show what changed in X” or
    “Undo that change in X”. Faro uses retained history; incompatible later edits are preserved and explained. Faro
    keeps them short: past 8 KB a skill is advised to move its detail to `references/` (saving is never refused). The
    weekly pass that archived what nobody used, merged duplicates and trimmed repeated lines is off, because it could
    rewrite a skill you taught.
-5. **Compaction** of long conversations into a running summary. Faro can look up retained tool results when needed,
+7. **Compaction** of long conversations into a running summary. Faro can look up retained tool results when needed,
    under the same privacy and forgetting rules. Action references identify attempts; success still needs evidence.
    Beside the summary, your latest words, the order of the scheduled task that ran there and the skills Faro had
    loaded are said again as they were: they do not depend on what the summary remembers.
-6. **Forgetting, for real**: one list names every place that may repeat what Faro learned, and forgetting cleans them
+8. **Forgetting, for real**: one list names every place that may repeat what Faro learned, and forgetting cleans them
    all. Your own messages stay yours to delete. Archiving keeps a skill for later; restoring or undoing a change
    does not reverse an explicit request to forget its contents.

@@ -97,7 +97,7 @@ test('memory tool and reflection of the same human message share one evidence; a
   const tool: Tool = coreTools.find(tool => tool.name === 'memory_remember')!
   await tool.run({ content: input.content, kind: 'preference', para: 'todos', evidence: text, source_message_id: human.id }, { app, agent, conversationId: c.id, humanMessageId: human.id, runId: 'fixture', signal: new AbortController().signal, depth: 0, tainted: false } as any)
   const fact = app.memory.list()[0]!
-  ;(app.reflection as any).complete = async () => JSON.stringify({ facts: [{ op: 'confirm', target: fact.id, evidence: text }], episode: null, agent_notes: [], used_memories: [] })
+  ;(app.reflection as any).complete = async () => JSON.stringify({ facts: [{ op: 'confirm', target: fact.id, evidence: text }], agent_notes: [], })
   await app.reflection.reflect(c.id)
   assert.equal(app.memory.get(fact.id).evidenceCount, 1, 'tool and reflection saw the same assertion')
   const second = app.conversations.add(c.id, { role: 'user', source: 'mac', content: text })

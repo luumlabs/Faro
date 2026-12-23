@@ -1,11 +1,12 @@
 import { MEMORY_KINDS, containedIn, detectStoredSecret, terms } from '../memory/memory.ts'
 import { forgetSummary } from '../memory/forget.ts'
 import { memoryProvenance, type MemorySource } from '../memory/provenance.ts'
-import { recollect } from '../memory/recollect.ts'
+import { howItStands, type Matter } from '../memory/matters.ts'
+import { inHand, recollect } from '../memory/recollect.ts'
 import { quotedFrom } from '../memory/reflect.ts'
 import { open } from '../memory/reread.ts'
 import { CATEGORY_LABEL, decideScope, isCategory, mayKeepSensitive, SENSITIVE_CATEGORIES } from '../memory/sensitive.ts'
-import { recollectionBlock } from '../memory/told.ts'
+import { handsBlock, recollectionBlock } from '../memory/told.ts'
 import { bankCarried, notebookMarks, saveNotebook } from '../services/bank-context.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { language, say } from '../i18n/index.ts'
@@ -245,16 +246,16 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
   name: 'memory_search',
   group: 'memory',
   description:
-    'Recuerda: lo que sabes de ella y de su gente, lo que se dijo en cualquier conversación, lo que decidió y lo que hiciste, con su fecha. ' +
+    'Recuerda: lo que sabes de ella y de su gente, lo que se dijo en cualquier conversación, lo que decidió, lo que hiciste y lo que tenéis entre manos, con su fecha. ' +
     'Cada cosa trae su [referencia]; memory_open la lee entera.',
   parameters: obj({
-    query: str('Qué buscar: un tema, un nombre, una frase. Sin él, de qué se habló en esas fechas (o lo último)'),
+    query: str('Qué buscar: un tema, un nombre, una frase. Sin él, lo que tenéis entre manos y lo último que se habló (o lo de esas fechas)'),
     since: str('Desde qué día (AAAA-MM-DD)'),
     until: str('Hasta qué día, incluido (AAAA-MM-DD)'),
     chat: str('Solo en esa conversación (cnv_…)'),
     agent: str('Lo que otro agente comparte contigo'),
   }),
-  describe: (a) => ({ tool: 'memory_search', category: 'memory', tier: 0, title: a.agent ? `Buscar en lo que comparte ${a.agent}: ${a.query ?? ''}` : a.query ? `Buscar en la memoria: ${a.query}` : 'Recordar de qué se habló', details: {} }),
+  describe: (a) => ({ tool: 'memory_search', category: 'memory', tier: 0, title: a.agent ? say('memory.buscarEnLoQueComparte', { name: a.agent, q: a.query ?? '' }) : a.query ? say('memory.buscar', { q: a.query }) : say('memory.recordar'), details: {} }),
   async run(a, ctx) {
     const { app } = ctx
     // What she writes in an incognito chat (or a run born there), or in one that read her bank data, is searched by
@@ -299,6 +300,11 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
       const found = (await app.memory.find(query, ctx.agent.id, 24, undefined, { remote })).filter((m) => may(m) && !known.has(m.id)).slice(0, someone.entity ? 6 : 12)
       if (found.length) parts.push(someone.entity ? 'También sabes:' : 'Lo que sabes:', ...found.map((m) => line(m)))
     }
+    if (!query && !a.chat && !span && !privately && !ctx.depth) {
+      const hands = inHand(app, { agentId: ctx.agent.id, conversationId: ctx.conversationId, clean, tainted: !!ctx.tainted, bank: 2 }, true)
+      if (hands.length) parts.push(handsBlock(hands)!)
+      bank = Math.max(bank, ...hands.map((t) => t.bank))
+    }
     // Everything she and Faro said, in any of its conversations; work that came from another agent, or from an
     // incognito chat, only what is of its own.
     const past = await recollect(app, {
@@ -308,7 +314,7 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
     })
     if (past.told.length) {
       parts.push(...(parts.length ? [''] : []), recollectionBlock(past.told)!)
-      bank = Math.max(bank, ...past.told.map((t) => bankCarried(app.db, t.conversationId)))
+      bank = Math.max(bank, ...past.told.map((t) => t.bank))
     }
     if (!parts.length) return { content: `No recuerdas nada ${query ? `de «${query}»` : 'de esas fechas'}. Prueba con otras palabras; si no aparece, no lo inventes: pregúntaselo.` }
     return { content: parts.join('\n'), bank }
@@ -333,13 +339,13 @@ function daySpan(since?: string, until?: string) {
 const memoryOpen = defineTool<{ ref: string; find?: string; from?: number }>({
   name: 'memory_open',
   group: 'memory',
-  description: 'Lee entero algo de antes por su referencia: un momento de una charla (r123), una conversación (cnv_…), un mensaje o el resultado de una herramienta (msg_…), una decisión (ask_…), algo que hiciste (act_…) o un recuerdo y de dónde salió (mem_…).',
+  description: 'Lee entero algo de antes por su referencia: un momento de una charla (r123), una conversación (cnv_…), un mensaje o el resultado de una herramienta (msg_…), una decisión (ask_…), algo que hiciste (act_…), un asunto y dónde se habló (mat_…) o un recuerdo y de dónde salió (mem_…).',
   parameters: obj({
     ref: str('La referencia, como te la dieron'),
     find: str('En una conversación: solo lo que diga esto, también dentro de los resultados de herramientas'),
     from: num('Carácter desde el que seguir un texto largo'),
   }, ['ref']),
-  describe: (a, ctx) => ({ tool: 'memory_open', category: 'memory', tier: 0, title: /mem_/.test(a.ref) ? `Mirar de dónde sale ${memoryText(ctx, a.ref.replace(/[[\]]/g, ''))}` : say('memory.continuityTitle'), details: {} }),
+  describe: (a, ctx) => ({ tool: 'memory_open', category: 'memory', tier: 0, title: /mem_/.test(a.ref) ? say('memory.deDondeSale', { memory: memoryText(ctx, a.ref.replace(/[[\]]/g, '')) }) : say('memory.continuityTitle'), details: {} }),
   async run(a, ctx) {
     const ref = String(a.ref ?? '').trim().replace(/^\[|\]$/g, '')
     if (ref.startsWith('mem_')) return whence(ctx, ref)
@@ -370,16 +376,16 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
   name: 'memory_update',
   group: 'memory',
   description:
-    'Cambia un recuerdo. Si la realidad cambió (se mudó), da el nuevo content: el viejo queda como historia. ' +
+    'Cambia un recuerdo, o un asunto que tenéis entre manos (mat_…). Si la realidad cambió (se mudó), da el nuevo content: el viejo queda como historia. ' +
     'forget=true solo si tu persona pide que lo olvides: se borra de verdad.',
   parameters: obj(
     {
-      id: str('id del recuerdo (mem_…)'),
-      content: str('Nuevo texto'),
+      id: str('id del recuerdo (mem_…) o del asunto (mat_…)'),
+      content: str('Nuevo texto; de un asunto, en qué queda'),
       evidence: str('Cita literal de la fuente; sin soporte, inferencia'),
       source_message_id: str('Mensaje fuente de este chat (humano/tool)'),
       supersede: bool('false solo para corregir una errata (sin historia)'),
-      expired: bool('true si dejó de ser cierto sin reemplazo'),
+      expired: bool('true si dejó de ser cierto sin reemplazo; de un asunto, si ya está hecho'),
       forget: bool('true para olvidarlo del todo'),
       share: str('Solo si pide que otro agente lo sepa: sus palabras literales'),
       con: { type: 'array', items: { type: 'string' }, description: 'Con share: los agentes que nombró (vacío = todos)' },
@@ -388,16 +394,17 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
   ),
   // Like memory_remember: after untrusted content, rewriting or erasing what she told Faro is hers to approve
   // (reflection refuses the same thing for tainted conversations).
-  describe: (a, ctx) => (
+  describe: (a, ctx) => /^mat_/.test(a.id) ? { tool: 'memory_update', category: 'memory', tier: 0, title: say(a.forget ? 'memory.asuntoFuera' : a.expired ? 'memory.asuntoHecho' : 'memory.asuntoAlDia', { title: inHandHere(ctx, a.id).title }), details: {} } : (
     a.forget || refuseInIncognito(ctx),
     hiddenFrom(ctx, a.id, { forget: a.forget }),
     // Forgetting never quotes what is forgotten in its title: the title is what the Bitácora keeps (A2). The card that
     // asks her shows it in its details, which forgetting then cleans.
     a.forget
       ? { tool: 'memory_update', category: 'memory', tier: ctx.tainted ? 2 : 1, title: say('core.olvidarUnRecuerdo'), details: { Recuerdo: memoryText(ctx, a.id) } }
-      : { tool: 'memory_update', category: 'memory', tier: ctx.tainted ? 2 : 1, title: a.expired ? `Dar por vencido ${memoryText(ctx, a.id)}` : `Corregir ${memoryText(ctx, a.id)}`, details: a.content ? { 'Queda así': a.content } : ({} as Record<string, string>) }
+      : { tool: 'memory_update', category: 'memory', tier: ctx.tainted ? 2 : 1, title: say(a.expired ? 'memory.darPorVencido' : 'memory.corregir', { memory: memoryText(ctx, a.id) }), details: a.content ? { [say('memory.quedaAsi')]: a.content } : ({} as Record<string, string>) }
   ),
   async run(a, ctx) {
+    if (/^mat_/.test(a.id)) return changeMatter(ctx, a)
     // Only what this agent may know: never another agent's own memory, or one kept back from it, by its id.
     visibleMemory(ctx, a.id, { forget: a.forget })
     if (a.forget) {
@@ -428,6 +435,23 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
     return { content: `Actualizado (${next.id}); lo anterior queda como historia.` }
   },
 })
+
+/** Something in hand this run may know of. */
+function inHandHere(ctx: ToolContext, id: string): Matter {
+  const m = ctx.app.matters.find(id)
+  if (!m || !ctx.app.matters.may(m, { agentId: ctx.agent.id, clean: cleanRun(ctx), bank: 2 })) throw new ToolError('No encontré ese asunto.')
+  return m
+}
+
+/** What the two have in hand, put right: how it stands now, done, or not to be kept. */
+function changeMatter(ctx: ToolContext, a: { id: string; content?: string; expired?: boolean; forget?: boolean }): ToolResult {
+  const m = inHandHere(ctx, a.id)
+  if (a.forget) return ctx.app.matters.drop(m.id), { content: `Quitado: ya no consta «${m.title}» entre lo que tenéis entre manos.` }
+  refuseInIncognito(ctx)
+  if (!a.content && !a.expired) throw new ToolError('Falta en qué queda, o expired si ya está hecho.')
+  const next = ctx.app.matters.set(m.id, { ...(a.content ? { state: a.content } : {}), ...(a.expired ? { status: 'done' as const } : {}) }, !!ctx.tainted)
+  return { content: `Apuntado: ${howItStands(next, true)}` }
+}
 
 const agentNote = defineTool<{ note: string }>({
   name: 'agent_note',

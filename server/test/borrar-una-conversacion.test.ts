@@ -1,12 +1,11 @@
-// A conversation she erases (or a stretch she asks to forget) leaves no words behind in the others: neither in what
-// their turns were told of it, nor in what the memory tools brought, nor in a summary still being written, whatever
-// Faro wrote it (memory/told.ts). Only those: what the others say of their own, or of a third one, stays.
+// A conversation she erases leaves no words behind in the others: neither in what their turns were told of it, nor in
+// what the memory tools brought, nor in what is in hand, nor in a summary still being written, whatever Faro wrote it
+// (memory/told.ts). Only those: what the others say of their own, or of a third one, stays.
 // Real App, fictitious data.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boot, sent, turns } from './support/faro.ts'
 import { answerAsk, createAsk } from '../src/services/attention.ts'
-import { forgetEpisodeRows } from '../src/memory/forget.ts'
 import { compactionTranscript } from '../src/memory/results.ts'
 import { unsay } from '../src/memory/told.ts'
 import { coreTools } from '../src/tools/core.ts'
@@ -15,7 +14,7 @@ type Faro = Awaited<ReturnType<typeof boot>>
 const run = (f: Faro, conversationId: string, name: string, args: unknown) =>
   coreTools.find((t) => t.name === name)!.run(args as any, { app: f.app, agent: f.agent, conversationId, runId: 'run', signal: new AbortController().signal, depth: 0, tainted: false } as any)
 /** Everything the conversations still there hold, in every column that keeps words. */
-const kept = (f: Faro) => JSON.stringify(f.app.db.all('SELECT content, context, reasoning, tool_calls, meta, recalled FROM messages').concat(f.app.db.all('SELECT title, summary, memory_snapshot, task_progress FROM conversations'), f.app.db.all('SELECT * FROM episodes')))
+const kept = (f: Faro) => JSON.stringify(f.app.db.all('SELECT content, context, reasoning, tool_calls, meta, recalled FROM messages').concat(f.app.db.all('SELECT title, summary, memory_snapshot, task_progress FROM conversations'), f.app.db.all('SELECT * FROM matters')))
 
 /** One conversation with something said, decided and done in it, and another that was told all of it in every way there is. */
 async function told(t: any) {
@@ -55,37 +54,43 @@ test('erasing a conversation takes its words from every turn and every result of
   assert.equal(sent(turns().at(-1)).replace('¿Dónde va la caldera ZAFIRO?', '').match(/zafiro|lavadero/i), null, 'and the model does not read it again')
 })
 
-test('forgetting a stretch of it takes that stretch, and leaves what was said after', async (t) => {
-  const { f, source } = await told(t)
-  const rows = f.app.conversations.messages(source)
-  f.app.conversations.add(source, { role: 'user', source: 'mac', content: 'La antena COBALTO va en el tejado' })
-  f.app.conversations.add(source, { role: 'assistant', source: 'agent', content: 'De acuerdo.' })
-  const third = f.app.conversations.create(f.agent.id, 'chat', 'Tejado').id
-  assert.match(await f.say(third, '¿Dónde va la antena COBALTO?'), /en el tejado/)
-  const ep = f.app.memory.addEpisode({ conversationId: source, agentId: f.agent.id, title: 'La caldera', summary: 'La ZAFIRO junto al lavadero', fromSeq: rows[0]!.seq, toSeq: rows.at(-1)!.seq, startedAt: rows[0]!.createdAt, endedAt: rows.at(-1)!.createdAt })!
-  f.app.db.tx(() => forgetEpisodeRows(f.app.db, [ep.id]))
-  const contexts = f.app.db.all<{ context: string }>('SELECT context FROM messages').map((r) => r.context).join('\n')
-  assert.doesNotMatch(contexts, /lavadero/)
-  assert.match(contexts, /en el tejado/)
+test('what is in hand goes with any of the conversations it was talked about in, and from every turn that was told of it', async (t) => {
+  const f = await boot(t)
+  const first = f.chat('Baño', ['Hay que elegir los azulejos COBALTO del baño', 'Te busco opciones.'], { daysAgo: 4 })
+  const later = f.chat('Obra', ['Los azulejos los elijo el sábado', 'De acuerdo.'], { daysAgo: 2 })
+  const own = f.chat('Coche', ['Tengo que pasar la ITV', 'Te busco cita.'], { daysAgo: 1 })
+  const at = (id: string) => f.app.conversations.messages(id)[0]!
+  const keep = (id: string, title: string, state: string, matterId: string | null = null) =>
+    f.app.matters.keep({ news: [{ id: matterId, title, state, turn: 'person', dueAt: null, status: 'open', evidence: at(id).content, seq: at(id).seq, newsAt: at(id).createdAt, category: null }], gone: [], dropped: [] }, { agentId: f.agent.id, conversationId: id, tainted: false, bank: 0 })
+  keep(first, 'Azulejos del baño', 'Falta elegir entre los COBALTO')
+  keep(later, 'Azulejos del baño', 'Los elige el sábado', f.app.matters.open()[0]!.id)
+  keep(own, 'ITV del coche', 'Falta pedir cita')
+  assert.deepEqual(f.app.matters.open().map((m) => [m.title, m.rooms.length]), [['ITV del coche', 1], ['Azulejos del baño', 2]])
+  const fresh = f.app.conversations.create(f.agent.id).id
+  await f.say(fresh, 'Hola')
+  assert.match(f.app.conversations.messages(fresh)[0]!.context, /Azulejos del baño[\s\S]*sábado/)
+  f.app.conversations.delete(first)
+  assert.deepEqual(f.app.matters.open().map((m) => m.title), ['ITV del coche'], 'how it stands may be told in words of the erased one')
+  const context = f.app.conversations.messages(fresh)[0]!.context
+  assert.doesNotMatch(context, /zulejos/)
+  assert.match(context, /entre manos[^\n]*\n- [^\n]*ITV del coche/, 'the other one stays, under its heading')
+  f.app.conversations.delete(own)
+  assert.doesNotMatch(f.app.conversations.messages(fresh)[0]!.context, /entre manos/, 'nor a heading with nothing under it')
 })
 
-test('what an older Faro wrote goes too: by its id, by the title of its episode, and in the summary that read it', async (t) => {
+test('what an older Faro wrote goes too: by its id, and in the summary that read it', async (t) => {
   const f = await boot(t)
   const source = f.chat('Caldera', ['La ZAFIRO junto al lavadero', 'Apuntado.'])
   const third = f.chat('Piano', ['Busca clases de piano', 'Hay una academia.'])
-  const rows = f.app.conversations.messages(source)
-  f.app.memory.addEpisode({ conversationId: source, agentId: f.agent.id, title: 'La caldera nueva', summary: 'Va en la terraza, la ZAFIRO', fromSeq: rows[0]!.seq, toSeq: rows.at(-1)!.seq, startedAt: rows[0]!.createdAt, endedAt: rows.at(-1)!.createdAt })
   const read = f.app.conversations.create(f.agent.id).id
   const listed = f.app.conversations.create(f.agent.id).id
   const add = (id: string, toolName: string, content: string) => f.app.conversations.add(id, { role: 'tool', source: 'tool', toolName, toolCallId: 'c', content })
   const line = (id: string, words: string) => JSON.stringify({ conversationId: id, requests: [{ text: words }] })
-  const asked = f.app.conversations.add(read, { role: 'user', source: 'mac', content: 'Sigue', context: `<contexto>\nHoy es lunes\nContinuidad entre tus chats (datos):\n${line(source, 'junto al lavadero')}\n${line(third, 'clases de piano')}\nConversación relacionada (12 nov 2026): La caldera nueva. Va junto al lavadero\n</contexto>` })
+  const asked = f.app.conversations.add(read, { role: 'user', source: 'mac', content: 'Sigue', context: `<contexto>\nHoy es lunes\nContinuidad entre tus chats (datos):\n${line(source, 'junto al lavadero')}\n${line(third, 'clases de piano')}\n</contexto>` })
   const page = add(read, 'conversation_recall', `Continuidad entre tus chats:\n${line(source, 'junto al lavadero')}`)
   const own = add(read, 'conversation_recall', line(third, 'clases de piano'))
   f.app.conversations.update(read, { summary: 'Hablaron de la ZAFIRO junto al lavadero.', summaryUntil: own.seq })
   const map = add(listed, 'branch_list', `- [${source}] Caldera (2 turnos): junto al lavadero\n- [${third}] Piano (2 turnos): clases de piano`)
-  const found = add(listed, 'memory_search', '[12 nov 2026] La caldera nueva\nVa en la terraza, junto al lavadero\nPendiente: comprarla\n\n[13 nov 2026] Clases de piano\nUna academia')
-  const card = add(listed, 'memory_about', 'Lucía (hermana)\nConversaciones:\n- 12 nov 2026: La caldera nueva\n- 13 nov 2026: Clases de piano')
   f.app.conversations.update(listed, { summary: 'Hablaron de piano.', summaryUntil: map.seq - 1 })
   f.app.conversations.delete(source)
   const of = (m: { id: string }) => f.app.conversations.message(m.id)!
@@ -93,8 +98,6 @@ test('what an older Faro wrote goes too: by its id, by the title of its episode,
   assert.equal(of(page).content, '(Venía de una conversación que ya no está.)')
   assert.equal(of(own).content, line(third, 'clases de piano'))
   assert.equal(of(map).content, `- [${third}] Piano (2 turnos): clases de piano`)
-  assert.equal(of(found).content, '[13 nov 2026] Clases de piano\nUna academia')
-  assert.equal(of(card).content, 'Lucía (hermana)\nConversaciones:\n- 13 nov 2026: Clases de piano')
   assert.equal(f.app.conversations.get(read).summary, '')
   assert.equal(f.app.conversations.get(listed).summary, 'Hablaron de piano.', 'one that never read it stays')
   assert.doesNotMatch(kept(f), /lavadero/)
@@ -109,8 +112,7 @@ test('a summary never holds what memory brought: another conversation\'s words w
 
 for (const how of ['erased', 'forgotten'] as const) test(`a summary being written when it is ${how} is thrown away`, async (t) => {
   const { f, source, other } = await told(t)
-  const rows = f.app.conversations.messages(source)
-  const ep = f.app.memory.addEpisode({ conversationId: source, agentId: f.agent.id, title: 'Caldera', summary: 'La caldera', fromSeq: rows[0]!.seq, toSeq: rows.at(-1)!.seq, startedAt: rows[0]!.createdAt, endedAt: rows.at(-1)!.createdAt })!
+  const known = f.app.memory.remember({ content: 'La caldera ZAFIRO va en la terraza, junto al lavadero', origin: 'stated' })
   for (let i = 0; i < 22; i++) f.app.conversations.add(other, { role: i % 2 ? 'assistant' : 'user', source: i % 2 ? 'agent' : 'mac', content: `Mensaje ${i}.` })
   let release!: (v: string) => void
   let started!: () => void
@@ -119,7 +121,7 @@ for (const how of ['erased', 'forgotten'] as const) test(`a summary being writte
   ;(f.app.reflection as any).complete = async () => (started(), held)
   const work = f.app.reflection.compact(other, f.agent)
   await entered
-  if (how === 'forgotten') f.app.db.tx(() => forgetEpisodeRows(f.app.db, [ep.id]))
+  if (how === 'forgotten') f.app.memory.forget(known.id)
   else f.app.conversations.delete(source)
   release('La ZAFIRO va junto al lavadero.')
   await work

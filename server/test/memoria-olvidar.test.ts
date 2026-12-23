@@ -17,6 +17,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { asksToForget, sensitiveCues } = await import('../src/memory/sensitive.ts')
 const { forgetSummary, anchorsOf, sayer } = await import('../src/memory/forget.ts')
+const { planMatters } = await import('../src/memory/matters.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -209,9 +210,11 @@ test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does i
   app.runtime.send(told.id, { text: HEALTH, source: 'mac' })
   await idle(app)
   assert.match(app.conversations.get(told.id).title, /hipotiroidismo/, 'the automatic title carries it (as in her sidebar)')
-  // What a reflection left: an episode of that stretch, and a tool call elsewhere that searched for it.
-  const seq = Number(app.db.get('SELECT MAX(seq) AS s FROM messages WHERE conversation_id = ?', told.id)!.s)
-  app.memory.addEpisode({ conversationId: told.id, agentId: faro.id, title: 'Habló de salud', summary: '- Habló de salud.\n- Debe esperar media hora antes de desayunar.\n- Faro le dio pautas sobre café, calcio y hierro, y la constancia horaria.', fromSeq: 1, toSeq: seq, startedAt: new Date(Date.now() - 60_000).toISOString(), endedAt: new Date().toISOString(), sensitive: true, sensitiveCategory: 'salud' })
+  // What a reflection left in hand from there, one of them in words that do not name it, and a tool call elsewhere
+  // that searched for it. And something else, of the same chat, that has nothing to do with it.
+  const her = app.conversations.messages(told.id)[0]!
+  const hand = (title: string, state: string) => ({ id: null, title, state, turn: 'person' as const, dueAt: null, status: 'open' as const, evidence: '', seq: her.seq, newsAt: her.createdAt, category: null })
+  app.matters.keep({ news: [hand('Control del tiroides', 'Falta pedir la cita'), hand('Desayuno', 'Esperar media hora y separar el café, el calcio y el hierro'), hand('Persianas del salón', 'Falta medir la ventana')], gone: [], dropped: [] }, { agentId: faro.id, conversationId: told.id, tainted: false, bank: 0 })
   const other = app.conversations.create(faro.id)
   app.conversations.add(other.id, { role: 'user', content: 'Pídele a Compras la lista de los desayunos', source: 'mac' })
   app.conversations.add(other.id, { role: 'assistant', content: '', source: 'agent', reasoning: 'Ojo con el hipotiroidismo: nada de soja.', toolCalls: [{ id: 'x1', name: 'memory_search', arguments: JSON.stringify({ query: 'hipotiroidismo levotiroxina desayuno' }) }] })
@@ -252,19 +255,18 @@ test('«Olvida lo del tiroides… en ningún sitio» with no memory: Faro does i
   assert.equal(app.db.get("SELECT COUNT(*) AS n FROM checks WHERE status = 'pending'")!.n, 0)
   assert.equal(app.db.get('SELECT COUNT(*) AS n FROM agent_messages')!.n, 0)
   assert.equal(app.agentTasks.takeInbox(compras.id).length, 0)
-  // The chat title Faro wrote is neutral; the episode lost the fact, its rewordings and the stand-in.
+  // The chat title Faro wrote is neutral; what was in hand about it went, reworded or not, and only that.
   assert.match(app.conversations.get(told.id).title, /^Conversación del /)
-  const ep = app.db.all<{ title: string; summary: string }>('SELECT title, summary FROM episodes')
-  assert.equal(ep.length, 0, 'nothing of that stretch was left: the episode went')
+  assert.deepEqual(app.matters.open(faro.id).map((m) => m.title), ['Persianas del salón'])
   // Only her own messages (and Faro's answers in her chats) still say it — as the summary said.
   const left = traces(app, ['tiroid', 'levotirox', 'media hora antes'])
   assert.deepEqual(Object.keys(left), ['messages.content'])
   const rows = app.db.all<{ role: string; source: string }>("SELECT role, source FROM messages WHERE content LIKE '%tiroid%' OR content LIKE '%levotirox%' OR content LIKE '%media hora antes%'")
   assert.ok(rows.every((r) => r.role === 'user' || r.role === 'assistant'))
   assert.ok(rows.every((r) => r.source === 'mac' || r.source === 'agent'))
-  // A reflection that was already running cannot write it back, not even as the stand-in «Habló de salud».
-  const late = app.memory.addEpisode({ conversationId: other.id, agentId: faro.id, title: 'Lista de desayunos', summary: '- Faro preparó la lista de desayunos.\n- Habló de salud.', fromSeq: 1, toSeq: 2, startedAt: new Date(Date.now() - 600_000).toISOString(), endedAt: new Date().toISOString() })
-  assert.equal(late?.summary, '- Faro preparó la lista de desayunos.')
+  // A reflection that was already running cannot write it back, neither as something in hand nor as a memory.
+  const late = planMatters([{ id: null, title: 'Control del tiroides', state: 'Falta pedir la cita', turn: 'persona', status: 'open', evidence: HEALTH.slice(0, 60) }], { hers: [her], his: [], tainted: false, shown: new Map(), kept: [], forgotten: (text, saidAt) => app.memory.tombstoned(text, { saidAt }) })
+  assert.deepEqual([late.news.length, late.dropped[0]?.reason], [0, 'asunto que pidió olvidar'])
   assert.throws(() => app.memory.remember({ content: 'Tiene hipotiroidismo y toma levotiroxina', kind: 'health', origin: 'inferred', saidAt: new Date(Date.now() - 3_600_000).toISOString() }), /pidió olvidar/)
   await cleanup()
 })

@@ -303,19 +303,28 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
    la Mac si lo activaste o busca por palabras mientras tanto.
    Las respuestas explícitas de autenticación se excluyen del aprendizaje y de la recuperación automática como memoria o habilidad;
    los registros originales siguen disponibles para su administración.
-3. **Reflexión**: un rato después de que una conversación queda en silencio, una pasada en segundo plano convierte lo
-   nuevo en recuerdos, un episodio (qué pasó, qué sigue abierto), lecciones para el cuaderno de Faro y seguimientos.
-   Solo tus propias palabras se registran como afirmaciones tuyas; las observaciones y las inferencias se distinguen de ellas.
-4. **Habilidades**: los procedimientos propios de Faro, que él mismo escribe, mejora, fusiona y archiva
+3. **Todas las conversaciones**: lo que os decís queda indexado en esta Mac tal como se dijo. Con cada mensaje Faro
+   recuerda lo que viene al caso de cualquier conversación (las palabras, de quién, cuándo y dónde) y abre el original
+   cuando le hace falta el resto, así que no hay nada que mover ni repetir entre ellas. Lo leído de fuera, los datos del
+   banco y los temas delicados conservan sus límites, una conversación de incógnito no cuenta nada a las demás, y la que
+   borras no deja palabras en el resto.
+4. **Lo que tenéis entre manos**: una sola libreta de lo que sigue abierto entre los dos: qué es, en qué quedó, a quién
+   le toca y para cuándo. Solo tus palabras abren un asunto; avanza y se cierra dondequiera que volváis a hablar de él.
+   Una conversación nueva empieza sabiéndolo, y «¿qué tenemos pendiente?» se responde desde ahí.
+5. **Reflexión**: un rato después de que una conversación queda en silencio, o enseguida si mueve algo que tenéis entre
+   manos, una pasada en segundo plano convierte lo nuevo en recuerdos, asuntos entre manos, lecciones para el cuaderno
+   de Faro y seguimientos. Solo tus propias palabras se registran como afirmaciones tuyas; las observaciones y las
+   inferencias se distinguen de ellas.
+6. **Habilidades**: los procedimientos propios de Faro, que él mismo escribe, mejora, fusiona y archiva
    mientras trabaja. Puedes gestionarlas en el chat: «Enséñame tus habilidades archivadas», «Recupera X»,
    «Qué cambió en X» o «Deshaz ese cambio en X». Faro usa el historial conservado; mantiene y explica los cambios posteriores incompatibles.
    Faro las mantiene cortas: pasado 8 KB se le aconseja a una habilidad pasar su detalle a `references/` (guardarla
    nunca se rechaza). La pasada semanal que archivaba lo que nadie usó, juntaba las duplicadas y recortaba las líneas
    repetidas está apagada, porque podía reescribir una habilidad que tú le enseñaste.
-5. **Compactación** de las conversaciones largas en un resumen acumulado. Faro puede consultar resultados de herramientas
+7. **Compactación** de las conversaciones largas en un resumen acumulado. Faro puede consultar resultados de herramientas
    conservados cuando los necesita, con las mismas reglas de privacidad y olvido. Las referencias indican intentos; el éxito requiere comprobación.
    Junto al resumen se repiten, tal como se dijeron, tus últimas palabras, la orden de la tarea programada que corrió
    allí y las habilidades que Faro había cargado: no dependen de lo que el resumen recuerde.
-6. **Olvidar de verdad**: una sola lista nombra cada sitio que puede repetir lo que Faro aprendió, y olvidar los limpia
+8. **Olvidar de verdad**: una sola lista nombra cada sitio que puede repetir lo que Faro aprendió, y olvidar los limpia
    todos. Tus propios mensajes son tuyos: los borras tú. Archivar conserva una habilidad para más adelante;
    recuperarla o deshacer un cambio no anula una petición explícita de olvidar su contenido.

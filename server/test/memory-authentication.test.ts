@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { MemoryService, detectSecret, detectStoredSecret } = await import('../src/memory/memory.ts')
-const { cleanEpisode, planReflection } = await import('../src/memory/reflect.ts')
+const { planReflection } = await import('../src/memory/reflect.ts')
+const { planMatters } = await import('../src/memory/matters.ts')
 const { memorySection, freezeMemory } = await import('../src/memory/snapshot.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 
@@ -68,7 +69,7 @@ test('memory writes, evidence, profiles, notes and reflection refuse invented au
     const plan = planReflection({ facts: [{ op: 'add', content, evidence: content }], agent_notes: [content, 'Respuestas cortas'] }, { conversationId: conversation.id, kind: 'chat', tainted: false, personTexts: [content], existing: new Map(), taskTitles: [] })
     assert.deepEqual(plan.facts, [])
     assert.deepEqual(plan.notes, ['Respuestas cortas'])
-    assert.doesNotMatch(JSON.stringify(cleanEpisode({ title: 'Tabla', summary: [content, SAFE[0]], open_loops: [content] })), /FAKE-/)
+    assert.doesNotMatch(JSON.stringify(planMatters([{ title: 'Tabla', state: content, evidence: 'Falta la tabla' }, { title: content, state: content, evidence: 'Falta la tabla' }], { hers: [{ seq: 1, content: `Falta la tabla. ${content}`, createdAt: new Date().toISOString() }], his: [], tainted: false, shown: new Map(), kept: [] }).news), /FAKE-/)
   }
   assert.equal(app.memory.get(ordinary.id).content, SAFE[0])
   await tool.run({ note: 'Respuestas cortas' }, context)

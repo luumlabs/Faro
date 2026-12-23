@@ -321,7 +321,6 @@ test('phase 2: nothing new or switched off means no model call; a pass cut by th
   assert.equal(cut.agents[0]!.pending, true)
   assert.deepEqual(app.db.setting('skills.curator.pending', []), [faro.id])
   assert.equal(fake.requests.length, 0)
-  assert.deepEqual(app.db.setting('skills.curator.pendingEpisodeReview', []), [faro.id])
   const spent = () => app.db.get<{n:number}>('SELECT count(*) AS n FROM model_spend')!.n
   const before = spent()
   app = fixture.restart()
@@ -330,14 +329,12 @@ test('phase 2: nothing new or switched off means no model call; a pass cut by th
   assert.equal(spent(), before, 'the exhausted budget must not reserve a new call, including after restart')
   assert.equal(fake.requests.length, 0)
   assert.deepEqual(app.db.setting('skills.curator.pending', []), [faro.id])
-  assert.deepEqual(app.db.setting('skills.curator.pendingEpisodeReview', []), [faro.id])
   app.db.run('DELETE FROM model_spend WHERE id = ?', id)
   // Not a week later: the next upkeep with her away finishes the pending agent.
   fake.curator = [() => ({ content: 'Nada que juntar.' })]
   await app.skills.maybeCurate(new Date(Date.parse(app.db.setting('skills.curator.lastRunAt', '')) + 3_600_000 * 3))
   assert.equal(fake.requests.filter(isCurator).length, 1)
   assert.deepEqual(app.db.setting('skills.curator.pending', ['x']), [])
-  assert.deepEqual(app.db.setting('skills.curator.pendingEpisodeReview', ['x']), [])
   assert.ok(app.db.setting<Record<string, string>>('skills.curator.consolidated', {})[faro.id])
   cleanup()
 })

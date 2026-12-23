@@ -285,11 +285,11 @@ export function ownActions(app: App, o: { agentId: string; conversationId: strin
     const c = app.db.get<{ agent_id: string; incognito: number; kind: string; skill_blocked_seq: number }>('SELECT agent_id,incognito,kind,skill_blocked_seq FROM conversations WHERE id=?', sourceId)
     if (!c || c.agent_id !== o.agentId || c.incognito || c.kind !== 'chat') continue
     if (detectStoredSecret(action.title) || app.memory.tombstoned(action.title, { saidAt: action.createdAt, snapshot: tombstones })) continue
-    const floor = Math.max(c.skill_blocked_seq, app.db.setting(`memory.continuity.skip:${sourceId}`, 0))
+    const floor = c.skill_blocked_seq
     const cutoff = floor ? app.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id=? AND seq<=? ORDER BY seq DESC LIMIT 1', sourceId, floor)?.created_at : undefined
     if (cutoff && action.createdAt <= cutoff) continue
     const category = sensitiveCategory(action.title)
-    if (!app.memory.mayKnowEpisode(o.agentId, { agentId: o.agentId, conversationId: sourceId, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
+    if (!app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: sourceId, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
     found.push({ id: action.id, conversationId: sourceId, at: action.createdAt, title: action.title, tool: action.detail.tool, uncertain: action.detail.uncertain === true })
   }
   return found

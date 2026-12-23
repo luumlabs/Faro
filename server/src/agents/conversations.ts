@@ -40,7 +40,7 @@ export interface Conversation {
   reflectedUntil: number
   /** Untrusted content (web, email, MCP output) was read here and is still in the model's context. */
   tainted: boolean
-  /** Nothing from this conversation is learned (no reflection, no episodes). */
+  /** Nothing from this conversation is learned. */
   incognito: boolean
   /** A thread between two agents (kind 'delegation'): its agent_threads id. */
   threadId: string | null

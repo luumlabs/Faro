@@ -38,11 +38,11 @@ export function recallDecisions(app: App, o: { agentId: string; conversationId: 
     const answer = decision.answer.text ?? decision.answer.label
     const text = `${row.question}\n${answer}`
     if (o.about && !o.about(text)) continue
-    const floor = Math.max(app.db.setting(`memory.continuity.skip:${row.conversation_id}`, 0), Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', row.conversation_id)?.skill_blocked_seq ?? 0))
+    const floor = Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', row.conversation_id)?.skill_blocked_seq ?? 0)
     const cutoff = floor ? app.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id=? AND seq<=? ORDER BY seq DESC LIMIT 1', row.conversation_id, floor)?.created_at : undefined
     if ((cutoff && decision.at <= cutoff) || (asksAuthenticationAnswer(row.question) && authenticationReplyHasValue(answer)) || detectStoredSecret(text) || app.memory.tombstoned(text, { saidAt: decision.at, snapshot: tombstones })) continue
     const category = sensitiveCategory(text)
-    if (!app.memory.mayKnowEpisode(o.agentId, { agentId: o.agentId, conversationId: row.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
+    if (!app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: row.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
     // A later human correction is not hidden behind an older sealed card. It stays verbatim and scoped, rather
     // than interpreting a model-written continuation or silently turning every refusal into a permanent rule.
     const topic = new Set(terms(row.question))
@@ -50,8 +50,8 @@ export function recallDecisions(app: App, o: { agentId: string; conversationId: 
       const words = terms(m.content)
       const relevant = words.filter(w => topic.has(w)).length >= Math.min(2, topic.size)
       const category = sensitiveCategory(m.content)
-      const floor = Math.max(app.db.setting(`memory.continuity.skip:${m.conversation_id}`, 0), Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', m.conversation_id)?.skill_blocked_seq ?? 0))
-      return m.seq > floor && relevant && !detectStoredSecret(m.content) && authenticationSafeWindow(app.db, m.conversation_id, [{ ...m, role: 'user' }])[0]!.content === m.content && !app.memory.tombstoned(m.content, { saidAt: m.created_at, snapshot: tombstones }) && app.memory.mayKnowEpisode(o.agentId, { agentId: o.agentId, conversationId: m.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)
+      const floor = Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', m.conversation_id)?.skill_blocked_seq ?? 0)
+      return m.seq > floor && relevant && !detectStoredSecret(m.content) && authenticationSafeWindow(app.db, m.conversation_id, [{ ...m, role: 'user' }])[0]!.content === m.content && !app.memory.tombstoned(m.content, { saidAt: m.created_at, snapshot: tombstones }) && app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: m.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)
     })
     found.push({ askId: row.id, conversationId: row.conversation_id, at: decision.at, questionContext: row.question.slice(0, 500), answer: answer.slice(0, 1000), ...(later ? { laterHuman: { seq: later.seq, conversationId: later.conversation_id, at: later.created_at, text: later.content.slice(0, 1000) } } : {}) })
     if (found.length === (o.limit ?? 6)) break

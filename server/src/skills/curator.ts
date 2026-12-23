@@ -1,5 +1,6 @@
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
+import { normalize } from '../memory/roots.ts'
 import { log } from '../util.ts'
 import { SKILL_SOFT_CAP, byteSize, compactSkillContent, duplicateRules, jaccard, parseSkill, signatureTerms } from './format.ts'
 import { herLines } from './manage.ts'
@@ -155,8 +156,22 @@ function unusedClock(s: Skill): string {
   return used > created ? s.lastUsedAt! : s.createdAt
 }
 
+/**
+ * Whether she still talks of a procedure by its name («ordenar muestras volcánicas»), though nobody loaded it: in two
+ * conversations, or in one on different days. A pause in one afternoon's job is not coming back to it.
+ */
+function talkedAbout(app: App, s: Skill, since: Date): boolean {
+  const names = [...new Set([s.title, s.name].map(normalize))].filter((n) => n.includes(' '))
+  if (!names.length) return false
+  const said = app.db.all<{ chat: string; at: string }>(
+    `SELECT m.conversation_id AS chat, m.created_at AS at FROM said_fts f JOIN messages m ON m.seq = f.rowid JOIN conversations c ON c.id = m.conversation_id
+     WHERE said_fts MATCH ? AND m.role = 'user' AND m.created_at >= ? AND c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 ORDER BY m.seq`,
+    names.map((n) => `"${n}"`).join(' OR '), since.toISOString(), s.agentId)
+  return said.some((x) => x.chat !== said[0]!.chat || Date.parse(x.at) - Date.parse(said[0]!.at) >= DAY / 2)
+}
+
 /** Phase 1 (apply_automatic_transitions, agent/curator.py L209-263), for one agent at `now`. */
-export function phaseOne(app: App, agent: Agent, now: Date, recurrent: ReadonlySet<string> = new Set()): PhaseOne {
+export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const store = app.skills.store
   const staleDays = bounded(app.db, 'skills.curator.staleAfterDays', 14)
   const archiveDays = bounded(app.db, 'skills.curator.archiveAfterDays', 30)
@@ -171,15 +186,11 @@ export function phaseOne(app: App, agent: Agent, now: Date, recurrent: ReadonlyS
   for (const s of managedLive) {
     // A routine uses it, enabled or paused (Hermes: a cron job names it, even paused).
     if (s.routines.some((r) => routines.has(r))) continue
-    if (recurrent.has(s.id)) {
-      if (s.state === 'stale') reactivate(app, s, out)
-      continue
-    }
     const anchor = Date.parse(unusedClock(s))
     const archiveAfter = s.useCount === 0 ? unusedArchiveDays : s.useCount >= 2 ? Math.max(archiveDays, 100) : archiveDays
     const fresh = anchor > t - staleDays * DAY
-    if (s.useCount === 0 && fresh) {
-      // Never used and young: left alone.
+    if ((s.useCount === 0 && fresh) || (!fresh && talkedAbout(app, s, new Date(t - staleDays * DAY)))) {
+      // Never used and young, or still talked about: left alone.
       if (s.state === 'stale') reactivate(app, s, out)
       continue
     }

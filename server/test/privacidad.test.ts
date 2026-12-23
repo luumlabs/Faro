@@ -142,7 +142,7 @@ test('incognito: not previewed in the history, not the «current» chat, not in 
   const at = new Date().toISOString()
   app.db.insert('asks', { id: 'ask_inc', agent_id: agent.id, conversation_id: c.id, thread: 'ask_inc', question: '¿Pido la segunda opinión del oncólogo?', options: '[]', status: 'open', expires_at: new Date(Date.now() + 3_600_000).toISOString(), created_at: at, updated_at: at })
   app.db.insert('checks', { id: 'chk_inc', agent_id: agent.id, conversation_id: c.id, due_at: at, reason: 'resultados', what: 'Mirar los resultados del oncólogo', created_at: at })
-  app.db.insert('episodes', { id: 'ep_inc', conversation_id: c.id, agent_id: agent.id, title: 'Oncólogo', summary: 'Habló del oncólogo', from_seq: 0, to_seq: 1, started_at: at, ended_at: at, created_at: at })
+  app.db.insert('matters', { id: 'mat_inc', conversation_id: c.id, agent_id: agent.id, seq: 1, rooms: JSON.stringify([c.id]), title: 'Oncólogo', state: 'Pedir cita con el oncólogo', turn: 'person', evidence: '', status: 'open', created_at: at, news_at: at })
   // The same of the normal chat (and of none) still goes.
   app.notifications.send({ agentId: agent.id, title: 'Recoger el pan', body: 'A las 7', conversationId: normal.id })
   app.notifications.send({ agentId: agent.id, title: 'Copia hecha', body: 'Todo bien' })
@@ -384,7 +384,7 @@ test('erase: every agent\'s browser is wiped (now or when the Mac app connects);
   // A reflection whose model answers after «Borrar todo».
   let release!: () => void
   const held = new Promise<void>((r) => (release = r))
-  const fact = { facts: [{ op: 'add', target: null, content: 'Su hermana Ana vive en Lima', kind: 'person', importance: 4, evidence: 'mi hermana Ana vive en Lima', valid_to: null, volatility: 'stable', subject: null, sensitive: false, sensitive_category: null, scope: 'todos' }], episode: null, used_memories: [], agent_notes: [] }
+  const fact = { facts: [{ op: 'add', target: null, content: 'Su hermana Ana vive en Lima', kind: 'person', importance: 4, evidence: 'mi hermana Ana vive en Lima', valid_to: null, volatility: 'stable', subject: null, sensitive: false, sensitive_category: null, scope: 'todos' }], agent_notes: [] }
   script = (req) => (req.cacheKey === 'memory' ? { text: JSON.stringify(fact), hold: held } : { text: 'ok' })
   const c = app.conversations.create(agent.id)
   app.conversations.add(c.id, { role: 'user', content: 'Te cuento que mi hermana Ana vive en Lima desde hace años y la echo mucho de menos', source: 'mac' })
@@ -440,7 +440,7 @@ test('log: a dropped fact is logged as a count and a reason, never its words; lo
     const c = app.conversations.create(agent.id)
     app.conversations.update(c.id, { tainted: true })
     app.conversations.add(c.id, { role: 'user', content: 'Léeme este correo y dime qué opinas de lo que cuenta sobre mi salud y mi casa en Lima', source: 'mac' })
-    const fact = { facts: [{ op: 'add', target: null, content: 'Vive en una casa de la calle Inventada', kind: 'place', importance: 3, evidence: 'según el correo', valid_to: null, volatility: 'stable', subject: null, sensitive: false, sensitive_category: null, scope: 'todos' }], episode: null }
+    const fact = { facts: [{ op: 'add', target: null, content: 'Vive en una casa de la calle Inventada', kind: 'place', importance: 3, evidence: 'según el correo', valid_to: null, volatility: 'stable', subject: null, sensitive: false, sensitive_category: null, scope: 'todos' }], }
     script = (req) => (req.cacheKey === 'memory' ? { text: JSON.stringify(fact) } : { text: 'ok' })
     await app.reflection.reflect(c.id)
     log.info('x'.repeat(5000))

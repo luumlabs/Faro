@@ -25,6 +25,8 @@ export interface FaroEvent {
     /** «Borrar todo» finished (gate/privacy.ts): every other screen starts from nothing, as the one that asked does. */
     | 'data.erased'
     | 'memory.updated'
+    /** What she and Faro have in hand changed (memory/matters.ts). */
+    | 'matters.updated'
     | 'task.updated'
     | 'rule.updated'
     | 'notification'

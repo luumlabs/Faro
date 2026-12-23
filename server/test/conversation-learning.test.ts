@@ -235,7 +235,7 @@ test('FCR003/004: sources and sealed decisions survive restart; a later human co
   assert.equal(rows[0]!.laterHuman?.seq, later.seq)
   assert.match(rows[0]!.laterHuman!.text, /Ahora sí/)
   assert.match((await open(app, { agentId: f.agent.id, conversationId: f.chat.id, ref: source.id, clean: true })).content, /RECIBO_SINTETICO_CENTRAL/)
-  app.db.setSetting(`memory.continuity.skip:${f.chat.id}`, later.seq)
+  app.db.update('conversations', f.chat.id, { skill_blocked_seq: later.seq })
   assert.equal(recallDecisions(app, { agentId: f.agent.id, conversationId: f.chat.id, clean: true }).length, 0)
 })
 

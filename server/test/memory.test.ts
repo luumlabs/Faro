@@ -232,7 +232,7 @@ test('reflection: 50k characters are read in 5 chunks, each committed', async ()
   const c = app.conversations.create(agent.id)
   for (let i = 0; i < 10; i++) app.conversations.add(c.id, { role: 'user', content: `${i} ${'mi rutina es correr temprano. '.repeat(170)}`.slice(0, 5000), source: 'mac' })
   assert.equal(chunkTranscript(app.conversations.messages(c.id), agent).length, 5)
-  fake.fallback = () => ({ content: '{"facts":[],"episode":null,"used_memories":[],"agent_notes":[],"followups":[]}' })
+  fake.fallback = () => ({ content: '{"facts":[],"matters":[],"agent_notes":[],"followups":[]}' })
   await app.reflection.reflect(c.id)
   assert.equal(fake.requests.length, 5)
   assert.ok(fake.requests.every((r) => r.messages[0]!.content.length < 16_000))
@@ -306,7 +306,7 @@ test('reflection: invalid JSON backs off exponentially and gives up after 5 trie
   cleanup()
 })
 
-test('reflection: quoted facts land with evidence, an episode and a card; the cheap gate skips "ok"', async () => {
+test('reflection: quoted facts land with evidence, what is in hand and a card; the cheap gate skips "ok"', async () => {
   const { app, agent, cleanup } = setup()
   const c = app.conversations.create(agent.id)
   app.conversations.add(c.id, { role: 'user', content: 'ok', source: 'mac' })
@@ -316,7 +316,7 @@ test('reflection: quoted facts land with evidence, an episode and a card; the ch
   fake.fallback = () => ({
     content: JSON.stringify({
       facts: [{ op: 'add', content: 'Su hermana se llama Ana', evidence: 'mi hermana Ana', kind: 'person', importance: 4, subject: { name: 'Ana', relation: 'hermana', kind: 'person' } }],
-      episode: { title: 'Regalo de cumpleaños para Ana', summary: '- Decidieron regalarle una bicicleta', open_loops: ['Comprar la bicicleta'] },
+      matters: [{ id: null, title: 'Regalo de cumpleaños de Ana', state: 'Decidida la bicicleta; falta comprarla', turn: 'persona', due: null, status: 'open', evidence: 'decidimos regalarle una bicicleta' }],
       used_memories: [],
       agent_notes: [],
       followups: [],
@@ -328,7 +328,7 @@ test('reflection: quoted facts land with evidence, an episode and a card; the ch
   assert.equal(mem!.origin, 'stated')
   assert.equal(mem!.conversationId, c.id)
   assert.equal(app.memory.about('mi hermana').entity?.name, 'Ana')
-  assert.deepEqual({ ...app.db.get('SELECT title, open_loops FROM episodes')! }, { title: 'Regalo de cumpleaños para Ana', open_loops: '["Comprar la bicicleta"]' })
+  assert.deepEqual(app.matters.open(agent.id).map((m) => [m.title, m.state, m.turn]), [['Regalo de cumpleaños de Ana', 'Decidida la bicicleta; falta comprarla', 'person']])
   cleanup()
 })
 
