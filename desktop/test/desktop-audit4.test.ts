@@ -136,7 +136,7 @@ test('a late window cannot restore an obsolete Dock or menu-bar count after the 
   const counts: number[] = []
   let reads = 0
   let current = { approvals: [] as object[], badge: 0 }
-  const context: any = { attentionPoll: 0, attentionTimer: undefined, attention: 0, unseen: 104, shellState: { agents: [] }, sayItWorks() {},
+  const context: any = { attentionPoll: 0, attentionTimer: undefined, attention: 0, unseen: 104, shellState: { loaded: true, inChat: true }, sayItWorks() {},
     buildMenu() {}, isAppWindow: (sender: unknown) => sender === 'main',
     ipcMain: { on: (key: string, cb: (sender: unknown, data: unknown) => void) => handlers.set(key, cb) },
     setTimeout: (cb: () => void) => { timers.push(cb); return 1 },

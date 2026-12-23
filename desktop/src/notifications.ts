@@ -74,7 +74,7 @@ export interface MacNoticesDeps {
   /** native/notices' add-on, when it is there. */
   addon?: string
   log(m: string): void
-  /** The server came up or a setting changed (Ajustes › Tú › Idioma): main.ts follows the language. */
+  /** The server came up, a setting changed, or Faro was paused or resumed: main.ts follows them. */
   settingsChanged?(): void
   /** Refresh the shell's badge from the base when pending items change. */
   attentionChanged?(): void
@@ -235,6 +235,10 @@ export class MacNotices {
     switch (e?.type) {
       case 'settings.updated':
         this.d.settingsChanged?.()
+        return
+      case 'activity':
+        // Pausing and resuming, from any screen, are told as one more thing that was done.
+        if (e.item?.kind === 'pause') this.d.settingsChanged?.()
         return
       case 'ready':
         this.d.attentionChanged?.()

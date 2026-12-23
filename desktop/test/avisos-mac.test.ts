@@ -107,7 +107,7 @@ async function setup() {
   } })
   const made: InstanceType<typeof MacNotices>[] = []
   let line: WebSocket | undefined
-  const make = (attentionChanged?: () => void) => {
+  const make = (attentionChanged?: () => void, settingsChanged?: () => void) => {
     const m = new MacNotices({
       electron: { Notification: FakeNotification as any, powerMonitor },
       dial: async (path) => (line = new WebSocket(`ws://127.0.0.1:${port}${path}`)),
@@ -117,6 +117,7 @@ async function setup() {
       window: () => ({ isDestroyed: () => false, isFocused: () => win.focused, isVisible: () => win.focused, isMinimized: () => false }) as any,
       pageReady: () => win.focused,
       attentionChanged,
+      settingsChanged,
       reveal: () => undefined,
       command: (name, arg) => void commands.push({ name, arg }),
       proof: () => 'Touch ID',
@@ -185,6 +186,23 @@ test('with the window closed, the live socket refreshes the badge at connection,
     await waitFor(() => badges.at(-1) === 1)
     await call('POST', '/api/notifications/seen', { ids: [notice.id], read: true })
     await waitFor(() => badges.at(-1) === 0)
+  } finally {
+    mac.stop()
+  }
+})
+
+test('Faro paused or resumed on another screen: the Mac hears it as it happens', async () => {
+  const { app, make, call } = await setup()
+  const paused: unknown[] = []
+  const mac = make(undefined, () => { void call('GET', '/api/settings').then(s => paused.push(s.paused)) })
+  try {
+    mac.start()
+    await connectedTo(app)
+    await waitFor(() => paused.at(-1) === false)
+    for (const now of [true, false]) {
+      await call('POST', '/api/pause', { paused: now })
+      await waitFor(() => paused.at(-1) === now)
+    }
   } finally {
     mac.stop()
   }

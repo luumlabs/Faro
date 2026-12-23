@@ -64,7 +64,7 @@ if (app.isPackaged && isSelfCheck(process.argv)) {
 // also folds this branch at build time so the installer never enters its bundle.
 const updater: typeof import('./updater') | undefined = process.mas ? undefined : require('./updater')
 
-// Her language before anything is said (menus, dialogs): the one last seen, else the Mac's (followLanguage below).
+// Her language before anything is said (menus, dialogs): the one last seen, else the Mac's (followSettings below).
 configureAppProfile(app)
 try {
   // Local-only native crash dumps. Electron MAS does not include crashReporter.
@@ -197,8 +197,8 @@ function afterFilesChecked(load: () => void) {
   files.afterSettled(load, appMoved)
 }
 
-/** What the menus show; the page reports agents and sidebar state, the server the rest. */
-const shellState = { agents: [] as { id: string; name: string }[], inChat: false }
+/** What the window says of its page: whether it shows what the base holds, and whether a chat is open. */
+const shellState = { loaded: false, inChat: false }
 /** Pending approvals: things that need the person. */
 let attention = 0
 let paused = false
@@ -480,9 +480,6 @@ function toMain(command: string, arg?: unknown) {
 
 function buildMenu() {
   const go = (where: string) => () => toMain('go', where)
-  const agents: MenuItemConstructorOptions[] = shellState.agents.length > 1
-    ? shellState.agents.slice(0, 9).map((a, i) => ({ label: a.name, accelerator: `Alt+CmdOrCtrl+${i + 1}`, click: () => toMain('go', `agent:${a.id}`) }))
-    : []
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'Faro',
@@ -535,7 +532,6 @@ function buildMenu() {
         // The two places of the interface, in its own order.
         { label: tx('main.bitacora'), accelerator: 'CmdOrCtrl+1', click: go('bitacora') },
         { label: 'Faro', accelerator: 'CmdOrCtrl+2', click: go('faro') },
-        ...(agents.length ? [{ type: 'separator' } as const, ...agents] : []),
         { type: 'separator' },
         { role: 'togglefullscreen', label: tx('main.pantallaCompleta') },
         ...(paths.dev ? [{ type: 'separator' } as const, { role: 'reload', label: tx('main.recargar') } as const, { role: 'toggleDevTools', label: tx('main.herramientasDeDesarrollo') } as const] : []),
@@ -631,13 +627,6 @@ async function refreshAttention(): Promise<number> {
   return attention
 }
 
-async function refreshPaused() {
-  try {
-    const s = await server.call('GET', '/api/state')
-    setPausedState(!!s?.settings?.paused)
-  } catch {}
-}
-
 function setPausedState(p: boolean) {
   if (p === paused) return
   paused = p
@@ -662,15 +651,16 @@ async function togglePause() {
   }
 }
 
+const LOOK_AGAIN_MS = 5 * 60_000
 let pollTimer: NodeJS.Timeout | undefined
+/** The server's events say each change as it happens (`notices`, below); this only makes up for one that was lost. */
 function startPolling() {
-  let n = 0
-  void refreshAttention()
-  void refreshPaused()
-  pollTimer = setInterval(() => {
+  const look = () => {
     void refreshAttention()
-    if (++n % 4 === 0) void refreshPaused()
-  }, 15_000)
+    void followSettings()
+  }
+  look()
+  pollTimer = setInterval(look, LOOK_AGAIN_MS)
 }
 
 // ── Notifications ────────────────────────────────────────────────────────────
@@ -696,22 +686,27 @@ const notices = new MacNotices({
   dataDir: paths.data(),
   addon: paths.noticesAddon(),
   log: (m) => serverLog(m),
-  settingsChanged: () => void followLanguage(),
+  settingsChanged: () => void followSettings(),
   attentionChanged: refreshAttentionSoon,
 })
 
 // ── Her language (Ajustes › Tú › Idioma): the menu, the menu-bar icon, dialogs and notices say it too ──
 
 
-/** The server's answer: remembered, and when it changes the menu and the tray are rebuilt in it. */
-async function followLanguage() {
+/** The settings that show out here: whether Faro is paused, and its language, which is remembered for the next launch. */
+async function followSettings() {
   const s = await server.call('GET', '/api/settings').catch(() => undefined)
-  if (!s || !isLang(s.lang)) return
+  if (!s) return
+  setPausedState(s.paused === true)
+  if (!isLang(s.lang)) return
+  const locale = currentLocale()
   const changed = setLanguage(s.lang, s.locale)
-  try {
-    writeFileReplacing(LANG_FILE, JSON.stringify({ lang: s.lang, locale: s.locale }))
-  } catch {
-    /* only a cache */
+  if (changed || currentLocale() !== locale) {
+    try {
+      writeFileReplacing(LANG_FILE, JSON.stringify({ lang: s.lang, locale: s.locale }))
+    } catch {
+      /* only a cache */
+    }
   }
   if (changed) {
     buildMenu()
@@ -945,7 +940,7 @@ function onUpdateState(s: UpdateState) {
  * the version before back.
  */
 function sayItWorks() {
-  if (shellState.agents.length) updater?.confirmStarted()
+  if (shellState.loaded) updater?.confirmStarted()
 }
 
 function registerIpc() {
@@ -1156,17 +1151,15 @@ function registerIpc() {
     queued = []
     for (const c of waiting) e.sender.send('faro:command', c)
   })
-  // What the menus show: agents in sidebar order (⌘1–⌘9), the sidebar, whether a chat is open, approvals.
+  // How its page is: whether what the base holds is on it, whether a chat is open (some lines of the menu need one),
+  // and the approvals it counts.
   ipcMain.on('faro:shellState', (e, s: any) => {
     if (!isAppWindow(e) || !s || typeof s !== 'object') return
-    if (Array.isArray(s.agents))
-      shellState.agents = s.agents
-        .filter((a: any) => a && typeof a.id === 'string')
-        .slice(0, 50)
-        .map((a: any) => ({ id: a.id.slice(0, 100), name: String(a.name ?? '').slice(0, 80) || 'Faro' }))
-    if (typeof s.inChat === 'boolean') shellState.inChat = s.inChat
+    if (s.loaded === true) shellState.loaded = true
     sayItWorks()
     if (Number.isSafeInteger(s.attention) && s.attention >= 0 && s.attention !== attention) refreshAttentionSoon()
+    if (typeof s.inChat !== 'boolean' || s.inChat === shellState.inChat) return
+    shellState.inChat = s.inChat
     buildMenu()
   })
   ipcMain.handle('faro:setPaused', async (e, next: unknown) => {

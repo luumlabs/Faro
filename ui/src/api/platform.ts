@@ -134,8 +134,8 @@ export interface DesktopBridge {
   // Mac shell (desktop/src/main.ts). Optional: a page built ahead of the app must not break on an older bridge.
   /** Menu bar, tray and quick-panel commands; subscribing tells the app the page is listening. */
   onCommand?(cb: (c: ShellCommand) => void): () => void
-  /** What the menu bar shows: agents in sidebar order (⌘1–⌘9), sidebar, open chat, pending approvals. */
-  setShellState?(state: { agents?: { id: string; name: string }[]; sidebarHidden?: boolean; inChat?: boolean; attention?: number; canBack?: boolean; canForward?: boolean }): void
+  /** For the menu bar: whether what the base holds is on screen, whether a chat is open, and the approvals that wait. */
+  setShellState?(state: { loaded: boolean; inChat: boolean; attention: number }): void
   /** A native context menu; resolves to the chosen item's id, or null. */
   contextMenu?(items: ContextMenuItem[]): Promise<string | null>
   /** Pauses or resumes every agent; resolves to the new state. */

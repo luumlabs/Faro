@@ -83,7 +83,7 @@ export function startShell() {
 
 /** Where a destination of the Mac's menu (or a tapped notice) lands: one of the two places, or Ajustes. */
 function placeOf(target: string): Place | 'settings' {
-  if (target === 'faro' || target.startsWith('agent:')) return 'faro'
+  if (target === 'faro') return 'faro'
   if (target === 'settings' || target.startsWith('settings:')) return 'settings'
   return 'bitacora'
 }
@@ -100,13 +100,13 @@ export function settingsLevelOf(target: string): Level | undefined {
 
 /**
  * While the app is on screen: presence, the server's language, the Mac's menu commands and what the Mac's menus
- * show (her agents, how many permissions wait). What the window shows, for the Mac's notices, and the number on the
- * icon are told by api/notifications.ts.
+ * need to know of the page. What the window shows, for the Mac's notices, and the number on the icon are told by
+ * api/notifications.ts.
  */
 export function useShell(place: Place, go: (p: Place) => void, openSettings: (level?: Level) => void) {
   const lang = useStore((s) => s.settings?.lang)
   const locale = useStore((s) => s.settings?.locale)
-  const agents = useStore((s) => s.agents)
+  const loaded = useStore((s) => s.agents.length > 0)
   const attention = useStore((s) => s.approvals.length)
 
   useEffect(() => startPresence(), [])
@@ -125,7 +125,6 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
           const to = placeOf(raw)
           if (to === 'settings') openSettings(settingsLevelOf(raw))
           else go(to)
-          if (typeof arg === 'string' && arg.startsWith('agent:')) requestConversation(arg.slice(6), '')
           break
         }
         case 'open':
@@ -161,6 +160,6 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
   }, [])
 
   useEffect(() => {
-    window.faroDesktop?.setShellState?.({ agents: agents.map((a) => ({ id: a.id, name: a.name })), inChat: place === 'faro', attention })
-  }, [agents, place, attention])
+    window.faroDesktop?.setShellState?.({ loaded, inChat: place === 'faro', attention })
+  }, [loaded, place, attention])
 }

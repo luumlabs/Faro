@@ -21,7 +21,7 @@ test('a new version is kept once its window shows what the base holds, not becau
   let confirmed = 0
   const said: Record<string, (e: unknown, s?: unknown) => void> = {}
   const context: any = {
-    shellReady: false, queued: [], attention: 0, shellState: { agents: [], inChat: false },
+    shellReady: false, queued: [], attention: 0, shellState: { loaded: false, inChat: false },
     updater: { startUpdater() {}, confirmStarted: () => confirmed++ },
     ipcMain: { on: (name: string, fn: (e: unknown, s?: unknown) => void) => (said[name] = fn) },
     isAppWindow: () => true, onUpdateState() {}, buildMenu() {}, refreshAttentionSoon() {},
@@ -37,15 +37,15 @@ test('a new version is kept once its window shows what the base holds, not becau
   said['faro:shellReady']!(page)
   context.start()
   assert.equal(confirmed, 0, 'its page is alive, and nothing of the base has reached it')
-  said['faro:shellState']!(page, { agents: [], inChat: true, attention: 0 })
+  said['faro:shellState']!(page, { loaded: false, inChat: true, attention: 0 })
   assert.equal(confirmed, 0, 'the menus of a page still on its way')
-  said['faro:shellState']!(page, { agents: [{ id: 'main', name: 'Faro' }], inChat: true, attention: 0 })
+  said['faro:shellState']!(page, { loaded: true, inChat: true, attention: 0 })
   assert.equal(confirmed, 1, 'it shows what the base holds')
 })
 
 test('a window that was already showing it when the updater starts says so too', () => {
   let confirmed = 0
-  const context: any = { shellState: { agents: [{ id: 'main', name: 'Faro' }], inChat: true }, updater: { startUpdater() {}, confirmStarted: () => confirmed++ }, onUpdateState() {}, win: undefined }
+  const context: any = { shellState: { loaded: true, inChat: true }, updater: { startUpdater() {}, confirmStarted: () => confirmed++ }, onUpdateState() {}, win: undefined }
   const works = main.match(/function sayItWorks\(\) \{[\s\S]*?\n\}/)?.[0] ?? ''
   runInNewContext(transformSync(`${works}\n${cut('    updater?.startUpdater(onUpdateState)', '\n    // Ready before the first ⌥Space')}`, { loader: 'ts' }).code, context)
   assert.equal(confirmed, 1)

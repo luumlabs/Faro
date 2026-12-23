@@ -34,7 +34,7 @@ test('the real startup language path follows the selected profile for reads and 
     const expected = join('/fixture', packaged ? 'Faro' : 'Faro Dev', 'language.json')
     assert.equal(!!context.reporterStarted, !mas)
     assert.equal(read, expected)
-    assert.equal(context.languageFile, expected, 'followLanguage writes through this same constant')
+    assert.equal(context.languageFile, expected, 'followSettings writes through this same constant')
   }
 })
 
