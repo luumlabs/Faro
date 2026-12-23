@@ -153,13 +153,15 @@ export interface Notification {
   createdAt: string
 }
 
-/** Daily alert budgets the person picks in Ajustes: "Pocos / Normal / Muchos".
- *  A proactive ring is cheap to ignore and expensive to miss: four a day made Faro go quiet in the middle of
- *  a working day (2026-12-06), so the three levels now leave room for a full one. */
+/**
+ * How many a day may ring on Faro's own initiative: `normal`, unless a number was asked for. A proactive ring is cheap
+ * to ignore and expensive to miss, so it leaves room for a whole working day. Nothing chooses a level any more; one
+ * that was left chosen still counts.
+ */
 export const ALERT_LEVELS = { pocos: 4, normal: 12, muchos: 30 } as const
 export type AlertLevel = keyof typeof ALERT_LEVELS
 
-/** Daily alert count she chose in Ajustes (explicit number wins over level). */
+/** How many a day may ring on Faro's own initiative (a number asked for wins over a level). */
 export function alertBudget(db: Db): number {
   const explicit = db.setting<number | null>('attention.maxAlertsPerDay', null)
   if (typeof explicit === 'number') return explicit
@@ -255,11 +257,6 @@ export class Notifications {
 
   constructor(db: Db) {
     this.db = db
-  }
-
-  level(): AlertLevel {
-    const level = this.db.setting<string>('notifications.level', 'normal')
-    return level in ALERT_LEVELS ? (level as AlertLevel) : 'normal'
   }
 
   /**

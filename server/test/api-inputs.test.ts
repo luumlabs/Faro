@@ -159,17 +159,15 @@ test('a refused key leaves every other setting and history unchanged', async (t)
   app.db.setSetting('mac.whileLocked', 'stop')
   const before = await (await call('GET', '/api/settings')).json()
   for (const body of [
-    { notificationsLevel: 'pocos', macWhileLocked: 'background' },
-    { notificationsLevel: 'pocos', keepAwake: 'always', keepDisplayAwake: true },
+    { attentionMaxPerDay: 4, macWhileLocked: 'background' },
+    { attentionMaxPerDay: 4, keepAwake: 'always', keepDisplayAwake: true },
   ]) {
     assert.equal((await call('PATCH', '/api/settings', body)).status, 403)
     assert.deepEqual(await (await call('GET', '/api/settings')).json(), before)
     assert.deepEqual(settingsHistory(app), [])
   }
-  assert.equal((await call('PATCH', '/api/settings', { attentionMaxPerDay: 9, notificationsLevel: 'pocos' })).status, 200)
-  assert.deepEqual(settingsHistory(app).reverse().map(({ name, old, value }) => [name, old, value]), [
-    ['attentionMaxPerDay', 12, 9], ['notificationsLevel', 'normal', 'pocos'], ['attentionMaxPerDay', 9, 4],
-  ])
+  assert.equal((await call('PATCH', '/api/settings', { attentionMaxPerDay: 4 })).status, 200)
+  assert.deepEqual(settingsHistory(app).map(({ name, old, value }) => [name, old, value]), [['attentionMaxPerDay', 12, 4]])
 })
 
 test('choosing the engine and its voice/model together keeps registry order', async (t) => {

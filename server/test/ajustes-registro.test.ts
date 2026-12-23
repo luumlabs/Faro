@@ -19,7 +19,6 @@ const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { bus } = await import('../src/bus.ts')
 const { UserError } = await import('../src/util.ts')
-const { ALERT_LEVELS } = await import('../src/services/basics.ts')
 const { reconcileProactive } = await import('../src/services/proactivity.ts')
 const { availabilityMode, displayAwakeEnabled } = await import('../src/services/availability.ts')
 const { isLang, language, setLanguage } = await import('../src/i18n/index.ts')
@@ -57,14 +56,11 @@ function legacySettings(app: AppType) {
     attentionMaxPerDay: app.notifications.budget(),
     // (Not in the handler as it was: the day's cap on what Faro spends by itself came on 12 Nov 2026.)
     aloneDailyUsd: app.db.setting('proactivity.dailyUsd', 2),
-    notificationsLevel: app.notifications.level(),
     // (Not in the handler as it was: her quiet hours are set by talking since the screen that had them is gone.)
     quietHours: ((q: { start: string; end: string } | null) => (q ? `${q.start}-${q.end}` : 'auto'))(app.db.setting('rhythm.quiet', null)),
     memoryModel: app.db.setting('memory.model', null),
     // (Not in the handler as it was: her search by meaning on the Mac came on 23 Nov 2026.)
     localEmbeddings: app.db.setting('memory.localEmbeddings', false),
-    reflectDelayMs: app.db.setting('memory.reflectDelayMs', 120_000),
-    contextBudgetTokens: app.db.setting('context.budgetTokens', 150_000),
     userName: app.db.setting('user.name', ''),
     userCity: app.db.setting('user.city', ''),
     onboarding: app.db.setting('onboarding', ''),
@@ -97,15 +93,9 @@ function legacyPatch(app: AppType, body: any) {
     reconcileProactive(app)
   }
   if (Number.isFinite(body.attentionMaxPerDay)) app.db.setSetting('attention.maxAlertsPerDay', Math.max(0, Math.round(body.attentionMaxPerDay)))
-  if (Object.hasOwn(ALERT_LEVELS, body.notificationsLevel)) {
-    app.db.setSetting('notifications.level', body.notificationsLevel)
-    app.db.run("DELETE FROM settings WHERE key = 'attention.maxAlertsPerDay'")
-  }
   if (body.memoryModel === null || (body.memoryModel && typeof body.memoryModel === 'object' && !Array.isArray(body.memoryModel) && typeof body.memoryModel.provider === 'string' && body.memoryModel.provider.trim() && typeof body.memoryModel.model === 'string' && body.memoryModel.model.trim())) {
     app.db.setSetting('memory.model', body.memoryModel === null ? null : { provider: body.memoryModel.provider.trim(), model: body.memoryModel.model.trim() })
   }
-  if (Number.isFinite(body.reflectDelayMs)) app.db.setSetting('memory.reflectDelayMs', Math.max(10_000, body.reflectDelayMs))
-  if (Number.isFinite(body.contextBudgetTokens)) app.db.setSetting('context.budgetTokens', Math.max(8000, body.contextBudgetTokens))
   if (typeof body.userName === 'string') app.db.setSetting('user.name', body.userName.slice(0, 60))
   if (typeof body.userCity === 'string') app.db.setSetting('user.city', body.userCity.slice(0, 80))
   if (body.onboarding === 'started' || body.onboarding === 'done') app.db.setSetting('onboarding', body.onboarding)
@@ -168,13 +158,7 @@ const CASES: { name: string; steps: any[]; who?: Principal }[] = [
   { name: 'unknown keys are ignored', steps: [{ nope: 1, another: 'x' }] },
   ...['off', 'observe', 'auto', 'loud', '', null, 3].map((v) => ({ name: `proactivity ${JSON.stringify(v)}`, steps: [{ proactivity: v }] })),
   ...[0, 3, 7.6, -4, '5', null, NaN, Infinity].map((v) => ({ name: `attentionMaxPerDay ${String(v)}`, steps: [{ attentionMaxPerDay: v }] })),
-  ...['pocos', 'normal', 'muchos', 'todos', '', null, 4].map((v) => ({ name: `notificationsLevel ${JSON.stringify(v)}`, steps: [{ notificationsLevel: v }] })),
-  { name: 'a level replaces an exact number set before', steps: [{ attentionMaxPerDay: 11 }, { notificationsLevel: 'pocos' }] },
-  { name: 'a level and a number together: the level wins', steps: [{ notificationsLevel: 'muchos', attentionMaxPerDay: 1 }] },
-  { name: 'a number after a level', steps: [{ notificationsLevel: 'muchos' }, { attentionMaxPerDay: 1 }] },
   ...[{ provider: 'deepseek', model: 'deepseek-chat' }, null, 'x', 0].map((v) => ({ name: `memoryModel ${JSON.stringify(v)}`, steps: [{ memoryModel: v }] })),
-  ...[60_000, 5, 10_000.5, '60000', null].map((v) => ({ name: `reflectDelayMs ${String(v)}`, steps: [{ reflectDelayMs: v }] })),
-  ...[50_000, 100, 8000, 'many', null].map((v) => ({ name: `contextBudgetTokens ${String(v)}`, steps: [{ contextBudgetTokens: v }] })),
   ...['Ana', '', 'x'.repeat(200), 7, null].map((v) => ({ name: `userName ${String(v).slice(0, 12)}`, steps: [{ userName: v }] })),
   ...['Madrid', '', 'y'.repeat(200), false].map((v) => ({ name: `userCity ${String(v).slice(0, 12)}`, steps: [{ userCity: v }] })),
   ...['started', 'done', '', 'again', true].map((v) => ({ name: `onboarding ${JSON.stringify(v)}`, steps: [{ onboarding: v }] })),
@@ -194,10 +178,10 @@ const CASES: { name: string; steps: any[]; who?: Principal }[] = [
   { name: 'language there and back', steps: [{ language: 'en' }, { language: 'es' }] },
   { name: 'keys with their own route are not settings here', steps: [{ autonomy: 'ask', paused: true, userName: 'Ana' }] },
   // What a paired phone still changes with its token alone (what widens is in test/prueba-desde-el-iphone.test.ts).
-  { name: 'from a phone', steps: [{ proactivity: 'off', userCity: 'Lima', keepAwake: 'always', keepDisplayAwake: false, macWhileLocked: 'stop', memoryModel: null, language: 'en', reflectDelayMs: 30_000, onboarding: 'done' }], who: phone },
+  { name: 'from a phone', steps: [{ proactivity: 'off', userCity: 'Lima', keepAwake: 'always', keepDisplayAwake: false, macWhileLocked: 'stop', memoryModel: null, language: 'en', onboarding: 'done' }], who: phone },
   {
     name: 'everything at once',
-    steps: [{ proactivity: 'off', attentionMaxPerDay: 9, notificationsLevel: 'pocos', memoryModel: { provider: 'p', model: 'm' }, reflectDelayMs: 1, contextBudgetTokens: 1, userName: 'Ana', userCity: 'Lima', onboarding: 'started', voiceAutoSpeak: false, macWhileLocked: 'stop', keepAwake: 'always', keepDisplayAwake: true, language: 'en' }],
+    steps: [{ proactivity: 'off', attentionMaxPerDay: 9, memoryModel: { provider: 'p', model: 'm' }, userName: 'Ana', userCity: 'Lima', onboarding: 'started', voiceAutoSpeak: false, macWhileLocked: 'stop', keepAwake: 'always', keepDisplayAwake: true, language: 'en' }],
   },
 ]
 
@@ -213,7 +197,7 @@ test('PATCH /api/settings through the registry leaves exactly what the hand-writ
     // The cases are not all «nothing happened»: values moved and events went out.
     const all = CASES.map((c) => outcome(app, c.steps, c.who ?? desktop, (a, body, w) => void patchSettings(a, body, { by: 'api', who: w })))
     assert.ok(all.filter((o) => o.events.length).length >= 8)
-    assert.ok(all.filter((o) => Object.values(o.stored).some((v) => v !== null)).length >= 40)
+    assert.ok(all.filter((o) => Object.values(o.stored).some((v) => v !== null)).length >= 30)
   } finally {
     app.db.close()
   }
@@ -251,13 +235,10 @@ test('who may change each setting: what loosens security or privacy is never the
     // Money Faro spends without her: lowering it is the chat's; raising or removing it, she confirms (whoFor;
     // proactividad-repite.test.ts).
     aloneDailyUsd: 'chat',
-    notificationsLevel: 'chat',
     quietHours: 'chat',
     memoryModel: 'confirm',
     // A free model on her Mac that keeps her text there: she says yes to it in the chat or in Ajustes.
     localEmbeddings: 'chat',
-    reflectDelayMs: 'confirm',
-    contextBudgetTokens: 'confirm',
     userName: 'chat',
     userCity: 'chat',
     onboarding: 'confirm',
@@ -318,7 +299,7 @@ test('the agent changes what is the chat\'s, and nothing else', () => {
       return null
     }
     // The chat's: done, with the same normalisation Ajustes applies.
-    assert.deepEqual(applySetting(app, 'notificationsLevel', 'pocos', fromAgent), { name: 'notificationsLevel', old: 'normal', value: 'pocos', changed: true })
+    assert.deepEqual(applySetting(app, 'attentionMaxPerDay', 4, fromAgent), { name: 'attentionMaxPerDay', old: 12, value: 4, changed: true })
     assert.equal(app.notifications.budget(), 4)
     assert.deepEqual(applySetting(app, 'userName', 'x'.repeat(100), fromAgent).value, 'x'.repeat(60))
     assert.equal(applySetting(app, 'attentionMaxPerDay', 2.4, fromAgent).value, 2)
@@ -326,13 +307,11 @@ test('the agent changes what is the chat\'s, and nothing else', () => {
     assert.equal(language().lang, 'en')
     applySetting(app, 'language', 'auto', fromAgent)
     // Saying the same again changes nothing.
-    assert.equal(applySetting(app, 'notificationsLevel', 'pocos', fromAgent).changed, false)
+    assert.equal(applySetting(app, 'attentionMaxPerDay', 2, fromAgent).changed, false)
 
     // Hers in Ajustes: refused, and nothing is written.
     for (const [name, value, who] of [
       ['memoryModel', { provider: 'x', model: 'y' }, 'confirm'],
-      ['reflectDelayMs', 20_000, 'confirm'],
-      ['contextBudgetTokens', 200_000, 'confirm'],
       ['onboarding', 'done', 'confirm'],
       ['keepDisplayAwake', true, 'confirm'],
     ] as const) {
@@ -374,7 +353,7 @@ test('the agent changes what is the chat\'s, and nothing else', () => {
     assert.equal(readSettings(app).macWhileLocked, 'stop')
 
     // A value that is not one, and a setting that does not exist.
-    assert.deepEqual(refusedWith('notificationsLevel', 'todos', fromAgent), { reason: 'invalid', who: undefined, status: 400 })
+    assert.deepEqual(refusedWith('proactivity', 'mucho', fromAgent), { reason: 'invalid', who: undefined, status: 400 })
     assert.deepEqual(refusedWith('voiceAutoSpeak', 'true', fromMac), { reason: 'invalid', who: undefined, status: 400 })
     for (const name of ['nope', '', 'user.name', 'capabilities.disabled', 'constructor', '__proto__']) {
       assert.deepEqual(refusedWith(name, 'x', fromAgent), { reason: 'unknown', who: undefined, status: 404 }, name)
@@ -393,7 +372,7 @@ test('every change leaves a row in the history: what, from what to what, who and
     applySetting(app, 'proactivity', 'off', fromAgent)
     applySetting(app, 'attentionMaxPerDay', 9, fromMac)
     applySetting(app, 'attentionMaxPerDay', 9, fromMac) // the same value: nothing changed, nothing written
-    patchSettings(app, { notificationsLevel: 'pocos', keepAwake: 'always', nope: 1, voiceAutoSpeak: 'x' }, fromPhone)
+    patchSettings(app, { attentionMaxPerDay: 4, keepAwake: 'always', nope: 1, voiceAutoSpeak: 'x' }, fromPhone)
     // A screen that never sleeps is switched on at the Mac.
     patchSettings(app, { keepDisplayAwake: true }, fromMac)
     applySetting(app, 'userName', 'Ana', fromAgent)
@@ -406,8 +385,6 @@ test('every change leaves a row in the history: what, from what to what, who and
       [
         ['proactivity', 'auto', 'off'],
         ['attentionMaxPerDay', 12, 9],
-        // Choosing a level dropped the exact number: both moved, both are written.
-        ['notificationsLevel', 'normal', 'pocos'],
         ['attentionMaxPerDay', 9, 4],
         ['keepAwake', 'working', 'always'],
         ['keepDisplayAwake', false, true],
@@ -462,12 +439,12 @@ test('over HTTP: the same answer as before, and the health board behind the same
   try {
     const got = (await (await call('GET', '/api/settings')).json()) as Record<string, unknown>
     assert.deepEqual(got, { ...legacySettings(app), searchCommands: { searxng: false }, lang: language().lang, locale: language().locale, languages: ['es', 'en'] })
-    const patched = (await (await call('PATCH', '/api/settings', { userCity: 'Lima', notificationsLevel: 'muchos', autonomy: 'ask', voiceAutoSpeak: 'x' })).json()) as Record<string, unknown>
+    const patched = (await (await call('PATCH', '/api/settings', { userCity: 'Lima', attentionMaxPerDay: 30, autonomy: 'ask', voiceAutoSpeak: 'x' })).json()) as Record<string, unknown>
     assert.equal(patched.userCity, 'Lima')
     assert.equal(patched.attentionMaxPerDay, 30)
     assert.equal(patched.autonomy, 'auto', 'the mode is not changed here')
     assert.equal(patched.voiceAutoSpeak, false)
-    assert.deepEqual(settingsHistory(app).map((r) => [r.name, r.origin.by, r.origin.kind]).reverse(), [['notificationsLevel', 'api', 'desktop'], ['attentionMaxPerDay', 'api', 'desktop'], ['userCity', 'api', 'desktop']])
+    assert.deepEqual(settingsHistory(app).map((r) => [r.name, r.origin.by, r.origin.kind]).reverse(), [['attentionMaxPerDay', 'api', 'desktop'], ['userCity', 'api', 'desktop']])
 
     // The open /api/health is what it was; the board needs the token.
     assert.deepEqual(await (await call('GET', '/api/health', undefined, null)).json(), { ok: true, name: 'Faro', version: pkg.version })
