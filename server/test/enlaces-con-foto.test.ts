@@ -392,6 +392,30 @@ test('a preview: the first of a page’s pictures that really is one; kept on di
   }
 })
 
+test('a link that leads elsewhere is asked once for all its cards; where it leads is asked again in a while', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-previews-'))
+  try {
+    let now = 1_000_000
+    const short = 'https://corto.example/x'
+    const { fetch, calls } = web({ ...articlePages(), [short]: { final: ARTICLE, body: articlePages()[ARTICLE]!.body } })
+    const previews = new LinkPreviews(dir, { fetch, now: () => now })
+    assert.equal((await previews.page(short)).final, ARTICLE)
+    const asked = calls.length
+    const again = await previews.page(short)
+    assert.deepEqual([again.final, again.title, !!again.image], [ARTICLE, 'Faro (edificio)', true])
+    assert.equal(calls.length, asked)
+    now += 11 * 60_000
+    await previews.page(short)
+    assert.equal(calls[asked], short)
+    previews.erase()
+    const erased = calls.length
+    await previews.page(short)
+    assert.equal(calls[erased], short)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a page that a search read opens without asking its site again, and a card of it still goes for its picture', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-previews-'))
   try {

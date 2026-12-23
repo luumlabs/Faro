@@ -570,6 +570,7 @@ const FETCH_MS = 12_000
 const KEEP_MS = 7 * 86_400_000
 const KEEP_FAILED_MS = 3_600_000
 const KEEP_ENTRIES = 300
+const LED_MS = 600_000
 /** What the kept previews may weigh on disk, their pictures together. */
 const KEEP_BYTES = 150_000_000
 const SWEEP_EVERY_MS = 6 * 3_600_000
@@ -599,6 +600,8 @@ const SUFFIXES = ['.json', '.img', '.doc']
 
 export class LinkPreviews {
   private flying = new Map<string, Promise<Preview>>()
+  /** Where an address led a while ago, for the next of its cards: what it gave is kept at the address where it is. */
+  private led = new Map<string, { to: string; at: number }>()
   private swept = 0
   private keptSince = 0
   /** Counts erasures: a fetch that began before one is not kept when it ends. */
@@ -656,7 +659,8 @@ export class LinkPreviews {
 
   private async once(kind: 'page' | 'picture', url: string, o: { signal?: AbortSignal; keep?: boolean; fresh?: boolean; words?: boolean }, read: (signal: AbortSignal) => Promise<Preview>): Promise<Preview> {
     const key = `${kind} ${url}`
-    const kept = this.kept(key)
+    const led = kind === 'page' ? this.led.get(url) : undefined
+    const kept = this.kept(key) ?? (led && this.now() - led.at < LED_MS ? this.kept(`page ${led.to}`) : undefined)
     if (kept && !o.fresh && !kept.legacyArticleDates && (!kept.bare || o.words)) return kept
     let flight = this.flying.get(key)
     if (!flight) {
@@ -671,6 +675,7 @@ export class LinkPreviews {
             // A redirect can disappear on the next opening. Keep the destination at its own address.
             const canonical = kind === 'page' && preview.ok && !sameArticleAddress(url, preview.final)
             this.keep(canonical ? 'page ' + preview.final : key, preview)
+            if (canonical) this.led.set(url, { to: preview.final, at: this.now() })
           }
           return preview
         })
@@ -781,6 +786,7 @@ export class LinkPreviews {
   erase() {
     this.era++
     this.flying.clear()
+    this.led.clear()
     this.swept = 0
     this.keptSince = 0
     try {
@@ -792,6 +798,7 @@ export class LinkPreviews {
   sweep() {
     this.swept = this.now()
     this.keptSince = 0
+    for (const [url, { at }] of this.led) if (this.now() - at > LED_MS) this.led.delete(url)
     const size = (name: string) => {
       try {
         return statSync(join(this.dir, name)).size
