@@ -23,6 +23,7 @@ const { App } = await import('../src/app.ts')
 const { Auth, TAILNET_HEADERS } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { attachSockets } = await import('../src/api/ws.ts')
+const { mobileOrigins } = await import('../src/api/mobile-origins.ts')
 
 const ADMIN = 'a'.repeat(32)
 const KEY = 'k'.repeat(43)
@@ -217,8 +218,10 @@ test('the agents\' browser bridge only takes its own token: the admin token, a w
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('tailnet: the server and faro-tsnet agree on the header names', () => {
+test('tailnet: the server and faro-tsnet agree on the header names and on the pages of the phone apps', () => {
   const go = readFileSync(new URL('../../native/tsnet/proxy.go', import.meta.url), 'utf8')
   const names = [...go.matchAll(/Header\w+\s*=\s*"(X-Faro-[\w-]+)"/g)].map((m) => m[1]!.toLowerCase())
   assert.deepEqual(names.sort(), [...TAILNET_HEADERS].sort())
+  const origins = [...go.match(/appOrigins = \[\]string\{(.+)\}/)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  assert.deepEqual(origins, [...mobileOrigins])
 })
