@@ -219,7 +219,7 @@ const login = (v: Partial<VaultItem> = {}): VaultItem => ({ id: 'vlt_1', kind: '
 const card = (v: Partial<VaultItem> = {}): VaultItem => ({ id: 'vlt_2', kind: 'card', label: 'Visa', domains: [], username: null, brand: 'Visa', last4: '4242', ...v })
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString()
 const use = (u: Partial<VaultUse> = {}): VaultUse => ({ id: 'use_1', reason: 'Iniciar sesión en amazon.es', result: 'ok', createdAt: minutesAgo(5), ...u })
-const entry = (e: Partial<LedgerEntry> = {}): LedgerEntry => ({ id: 'pay_1', merchant: 'Amazon', domain: 'amazon.es', amountCents: 2390, currency: 'EUR', description: 'Auriculares', status: 'submitted', vaultItem: 'vlt_2', createdAt: minutesAgo(10), ...e })
+const entry = (e: Partial<LedgerEntry> = {}): LedgerEntry => ({ id: 'pay_1', merchant: 'Amazon', domain: 'amazon.es', amountCents: 2390, currency: 'EUR', description: 'Auriculares', status: 'confirmed', vaultItem: 'vlt_2', createdAt: minutesAgo(10), ...e })
 
 test('where a saved thing works', () => {
   assert.equal(whereWords(login()), 'Sirve en amazon.es.')
@@ -269,6 +269,9 @@ test('a card: the ledger says where, how much and what for', () => {
   assert.equal(lastUseWords(card(), [], [entry({ merchant: '', description: '' })]), `La última vez (${ago(paid.createdAt)}) pagué ${eur} en amazon.es.`)
   assert.equal(lastUseWords(card(), [], [entry({ status: 'filled' })]), `La última vez (${ago(paid.createdAt)}) la escribí en Amazon para pagar ${eur}: Auriculares.`, 'typed in, not known to be paid: it does not say «pagué»')
   assert.equal(lastUseWords(card(), [], [entry({ status: 'filled', description: '' })]), `La última vez (${ago(paid.createdAt)}) la escribí en Amazon para pagar ${eur}.`)
+  assert.equal(lastUseWords(card(), [], [entry({ orderNumber: '406-1234567' })]), `La última vez (${ago(paid.createdAt)}) pagué ${eur} en Amazon: Auriculares. Es el pedido 406-1234567.`)
+  assert.equal(lastUseWords(card(), [], [entry({ status: 'submitted' })]), `La última vez (${ago(paid.createdAt)}) envié con ella un pago de ${eur} en Amazon, sin confirmar: Auriculares.`, 'sent, and the shop has not said')
+  assert.equal(lastUseWords(card(), [], [entry({ status: 'declined' })]), `La última vez (${ago(paid.createdAt)}) no aceptaron un pago de ${eur} en Amazon: Auriculares.`)
 })
 
 test('an authorization that expired or was voided is not a use; another card’s payment is not this one’s', () => {

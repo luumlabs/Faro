@@ -624,25 +624,35 @@ export interface LedgerEntry {
   amountCents: number
   currency: string
   description: string
-  status: 'authorized' | 'filled' | 'submitted' | 'expired' | 'void' | (string & {})
+  status: 'authorized' | 'filled' | 'submitted' | 'confirmed' | 'declined' | 'expired' | 'void' | (string & {})
+  /** The order it was for, once the shop gave it. */
+  orderNumber?: string | null
   vaultItem: string | null
   createdAt: string
 }
 
+/** What is said of a card's last payment, by how it ended: «pagué» only once the shop has confirmed it. */
+const PAID_WORDS = {
+  filled: ['ajustes.usoEscrita', 'ajustes.usoEscritaQue'],
+  submitted: ['ajustes.usoEnviado', 'ajustes.usoEnviadoQue'],
+  confirmed: ['ajustes.usoPago', 'ajustes.usoPagoQue'],
+  declined: ['ajustes.usoRechazado', 'ajustes.usoRechazadoQue'],
+} as const
+
 /**
- * Cuándo usó Faro eso por última vez y para qué. De una tarjeta habla el libro de pagos (solo cuando la tarjeta llegó
- * a escribirse: una autorización que caducó o se anuló no es un uso); de una contraseña, su rastro de lecturas. Un
- * intento que no salió se dice como intento, nunca como uso.
+ * When Faro last used it, and for what. A card's is in the ledger of payments, only once the card was typed in or sent
+ * (an authorization that ran out or was voided is no use of it); a password's, in the trail of its readings. An attempt
+ * that did not work is told as one, never as a use.
  */
 export function lastUseWords(item: VaultItem, uses: VaultUse[], ledger: LedgerEntry[] = []): string {
-  const paid = item.kind === 'card' ? ledger.filter((e) => e.vaultItem === item.id && (e.status === 'submitted' || e.status === 'filled')).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined
+  const paid = item.kind === 'card' ? ledger.filter((e) => e.vaultItem === item.id && Object.hasOwn(PAID_WORDS, e.status)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined
   if (paid) {
     const place = clip(paid.merchant || paid.domain || '', 60)
     const what = clip(paid.description, 90).replace(/[.:;,\s]+$/, '')
     const params = { when: ago(paid.createdAt), money: currency(paid.amountCents / 100, paid.currency || 'EUR'), place, what }
-    const sent = paid.status === 'submitted'
     if (!place) return t('ajustes.usoSinMas', { when: params.when })
-    return what ? t(sent ? 'ajustes.usoPagoQue' : 'ajustes.usoEscritaQue', params) : t(sent ? 'ajustes.usoPago' : 'ajustes.usoEscrita', params)
+    const said = t(PAID_WORDS[paid.status as keyof typeof PAID_WORDS][what ? 1 : 0], params)
+    return paid.orderNumber ? `${said} ${t('ajustes.usoPedido', { order: paid.orderNumber })}` : said
   }
   const sorted = [...uses].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const ok = sorted.find((u) => u.result === 'ok')

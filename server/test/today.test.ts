@@ -146,9 +146,9 @@ test('done for you in her language: a row says what was done in the language she
       // A payment leaves two rows, as tools/browser.ts writes them: the reservation (no payment yet, it says nothing)
       // and the press of the pay button. A row kept before it carried the amount names it only in its title.
       item('payment', sayIn(lang, 'browserTools.autorizadoTofixedCurrencyEn', { toFixed: '54.90', currency: 'EUR', domain: 'almacenesdelsur.example' }), { ledgerId: 'pay_1' }),
-      item('payment', sayIn(lang, 'browserTools.pagoTofixedCurrencyEn', { toFixed: '54.90', currency: 'EUR', merchant: 'Almacenes del Sur' }), { ledgerId: 'pay_1' }),
+      item('payment', es ? 'Intento de pago de 54.90 EUR en Almacenes del Sur: resultado por comprobar' : 'Payment attempt of 54.90 EUR at Almacenes del Sur: outcome to be checked', { ledgerId: 'pay_1' }),
       // One written now carries what was paid and where: the site she paid, not the name the agent gave the shop.
-      item('payment', sayIn(lang, 'browserTools.pagoTofixedCurrencyEn', { toFixed: '12.00', currency: 'USD', merchant: 'Tienda del Puerto' }), { ledgerId: 'pay_2', status: 'submitted', amountCents: 1200, currency: 'USD', merchant: 'Tienda del Puerto', domain: 'tiendadelpuerto.example' }),
+      item('payment', sayIn(lang, 'browserTools.pagoEnviado', { amount: '12.00 USD', merchant: 'Tienda del Puerto' }), { ledgerId: 'pay_2', status: 'confirmed', amountCents: 1200, currency: 'USD', merchant: 'Tienda del Puerto', domain: 'tiendadelpuerto.example' }),
       item('credentials', es ? 'Usó la cuenta Banco Sur en banco.example' : 'Used the account Banco Sur on banco.example'),
       item('action', es ? 'Crear el evento «Cena con Ana»' : 'Create the event “Cena con Ana”', { tool: 'calendar_create_event' }),
       item('action', es ? 'Crear el recordatorio «Comprar pan»' : 'Create the reminder “Comprar pan”', { tool: 'reminder_create' }),
@@ -165,7 +165,7 @@ test('done for you in her language: a row says what was done in the language she
     'I did “Buscar la maleta de cabina”',
     'I prepared your morning summary',
     'I scheduled “Buscar la maleta de cabina”',
-    'I paid €54.90 at Almacenes del Sur',
+    'I sent the payment of €54.90 at Almacenes del Sur, not confirmed',
     'I paid $12.00 at tiendadelpuerto.example',
     'I signed in to banco.example with your account',
     'I added “Cena con Ana” to your calendar',
@@ -182,7 +182,7 @@ test('done for you in her language: a row says what was done in the language she
     'Hice «Buscar la maleta de cabina»',
     'Te preparé el resumen de la mañana',
     'Programé «Buscar la maleta de cabina»',
-    'Pagué 54,90\u00a0€ en Almacenes del Sur',
+    'Envié el pago de 54,90\u00a0€ en Almacenes del Sur, sin confirmar',
     'Pagué 12,00\u00a0US$ en tiendadelpuerto.example',
     'Entré en banco.example con tu cuenta',
     'Añadí «Cena con Ana» a tu calendario',

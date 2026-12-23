@@ -48,6 +48,12 @@ export abstract class AtHand {
     this.open.add(group)
   }
 
+  /** What a refusal says to use instead is there for the next step, without one more to fetch it. */
+  instead(refusal: string) {
+    const said = new Set(refusal.split('\n', 1)[0]!.match(/[a-z]+(?:_[a-z]+)+/g))
+    for (const t of this.rest) if (said.has(t.name)) this.open.add(bringsIt(t))
+  }
+
   tools(all: Tool[], vision: boolean): Tool[] {
     const near = this.near(all, vision)
     this.rest = this.far(all).filter((t) => !near.includes(t))

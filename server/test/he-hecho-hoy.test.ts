@@ -84,8 +84,8 @@ test('what reaches outside is never a count: two payments, two messages, two eve
   ]
   const done = texts(items).map((t) => t.replace(/\u00a0/g, ' '))
   assert.deepEqual(done, [
-    'Pagué 54,90 € en almacenesdelsur.example',
-    'Pagué 54,90 € en almacenesdelsur.example',
+    'Envié el pago de 54,90 € en almacenesdelsur.example, sin confirmar',
+    'Envié el pago de 54,90 € en almacenesdelsur.example, sin confirmar',
     'Le escribí a Lucía',
     'Le escribí a Lucía',
     'Añadí «Dentista» a tu calendario',

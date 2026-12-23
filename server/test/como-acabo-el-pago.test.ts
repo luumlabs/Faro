@@ -1,0 +1,182 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { boot } from './support/faro.ts'
+import { until } from './support/wait.ts'
+
+/*
+ * What came of a payment. Pressing «Pagar» only sends it: whether the shop took it is read next, and Faro writes it down
+ * with its order number. Until then nothing says «Pagué», and whatever it is, her limits go on counting it and the same
+ * order is never charged twice. Everything here is invented.
+ */
+
+const { toolsFor } = await import('../src/tools/registry.ts')
+const { orderNumberIn } = await import('../src/tools/payment-result.ts')
+const { doneForYou, SAID_TOOLS } = await import('../src/services/today.ts')
+const { exportData } = await import('../src/gate/privacy.ts')
+const { setLanguage } = await import('../src/i18n/index.ts')
+
+const SHOP = 'libros.example'
+const CHECKOUT = `https://${SHOP}/pago`
+
+async function shop(t: TestContext) {
+  const f = await boot(t)
+  setLanguage('es')
+  t.after(async () => setLanguage('auto'))
+  const { app } = f
+  app.db.setSetting('autonomy', 'auto')
+  app.agents.update(f.agent.id, { tools: ['browser', 'credentials', 'payments', 'tasks', 'memory', 'notify'] } as any)
+  const agent = app.agents.get(f.agent.id)
+  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', url: CHECKOUT, lost: false }
+  const pressed: string[] = []
+  ;(app.bridge as any).call = async (op: string, p: any) => {
+    if (op === 'describe') return { ref: p.ref, tag: 'button', type: 'submit', role: 'button', label: 'Pagar', submit: true, sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
+    if (op === 'click') {
+      pressed.push(p.ref)
+      if (page.lost) throw new Error('la ventana se cerró')
+      return { url: page.url, title: 'Pago' }
+    }
+    if (op === 'snapshot') return { url: page.url, title: 'Pago', text: page.text, elements: '[e1] button "Pagar"' }
+    return { url: page.url, title: 'Pago', text: page.text, password: false }
+  }
+  let n = 0
+  const conversation = f.chat('Un libro', [])
+  /** One step, as the runtime runs it, and its result kept in the conversation as it is after a real one. */
+  const step = async (name: string, args: unknown, over: Record<string, unknown> = {}) => {
+    const conversationId = String(over.conversationId ?? conversation)
+    const ctx: any = { app, agent, conversationId, runId: 'run', tainted: false, signal: new AbortController().signal, background: false, depth: 0, paymentIntentId: 'msg_1', ...over }
+    const r = (await (app.runtime as any).execute({ id: `c${++n}`, name, arguments: JSON.stringify(args) }, toolsFor(app, agent), ctx)) as { content: string; outcome?: string }
+    app.conversations.add(conversationId, { role: 'tool', toolName: name, toolCallId: `c${n}`, content: r.content })
+    return r
+  }
+  const read = (text: string, conversationId = conversation) => app.conversations.add(conversationId, { role: 'tool', toolName: 'browser_wait', toolCallId: `r${++n}`, content: text })
+  /** A payment authorized by her, and its button pressed. */
+  const pay = async (over: Record<string, unknown> = {}) => {
+    const conversationId = String(over.conversationId ?? conversation)
+    const entry = app.vault.authorize({ agentId: agent.id, conversationId, approvalId: 'apr_1', ruleId: null, merchant: 'Libros del Puerto', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: String(over.paymentIntentId ?? 'msg_1') })
+    const out = await step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' }, over)
+    return { entry, out }
+  }
+  const day = () => doneForYou(app.activity.said(SAID_TOOLS), 20).filter((d) => d.kind === 'payment').map((d) => d.text.replace(/\u00a0/g, ' '))
+  return { ...f, agent, page, pressed, conversation, step, read, pay, day }
+}
+
+test('a payment sent is told as sent; once the shop confirms it, with its order', async (t) => {
+  const f = await shop(t)
+  const { entry, out } = await f.pay()
+  assert.deepEqual(f.pressed, ['e1'])
+  assert.match(out.content, /Pago enviado\. .*payment_result/s, 'where it is written down is said with the step that pays')
+  assert.equal(f.app.vault.entry(entry.id).status, 'submitted')
+  assert.deepEqual(f.day(), ['Envié el pago de 34,90 € en libros.example, sin confirmar'])
+
+  f.read('¡Gracias por tu compra!\nTu número de pedido es LP-2026-00412. Te llegará el jueves.')
+  const r = await f.step('payment_result', { resultado: 'confirmado', pedido: 'Pedido n.º LP-2026-00412' })
+  assert.equal(r.content, 'Apuntado: el pago de 34.90 EUR en libros.example, confirmado, pedido LP-2026-00412.')
+  const ended = f.app.vault.entry(entry.id)
+  assert.deepEqual([ended.status, ended.orderNumber, ended.amountCents], ['confirmed', 'LP-2026-00412', 3490])
+  assert.deepEqual(f.day(), ['Pagué 34,90 € en libros.example · pedido LP-2026-00412'], 'the same line, not one more')
+  setLanguage('en')
+  assert.deepEqual(f.day(), ['I paid €34.90 at libros.example · order LP-2026-00412'])
+  assert.match(JSON.stringify(exportData(f.app.db)), /"status":"confirmed","orderNumber":"LP-2026-00412"/, 'it goes with her data')
+})
+
+test('a refused payment says so, goes on counting in her limits, and the same order is not charged again until she says', async (t) => {
+  const f = await shop(t)
+  const rule = f.app.policy.addRule({ agentId: null, category: 'payments', tool: 'payment_authorize', effect: 'allow', conditions: { domain: SHOP, maxAmountCents: 5000, currency: 'EUR', budget: { amountCents: 10_000, period: 'month' } } } as any)
+  const entry = f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_1', ruleId: null, merchant: 'Libros', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: 'msg_1' })
+  f.app.db.run('UPDATE ledger SET rule_id = ? WHERE id = ?', rule.id, entry.id)
+  f.app.vault.mark(entry.id, 'submitted')
+  const spent = f.app.policy.spentCents(rule.id, 'month')
+  assert.equal(spent, 3490)
+
+  f.read('Tu banco ha rechazado el pago. Prueba otra vez con otra tarjeta.')
+  const r = await f.step('payment_result', { resultado: 'rechazado', pedido: '123' })
+  assert.match(r.content, /^Apuntado: la tienda no aceptó el pago de 34\.90 EUR en libros\.example\. No lo repitas: cuéntale a tu persona/)
+  assert.deepEqual([f.app.vault.entry(entry.id).status, f.app.vault.entry(entry.id).orderNumber], ['declined', null])
+  assert.deepEqual(f.day(), ['No aceptaron el pago de 34,90 € en libros.example'])
+  assert.equal(f.app.policy.spentCents(rule.id, 'month'), spent, 'a page that says «no pasó» gives nothing back')
+  assert.equal(f.app.policy.purchaseSpent(rule.id), true)
+
+  const again = { agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_2', ruleId: null, merchant: 'Libros', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null }
+  assert.throws(() => f.app.vault.authorize({ ...again, intentId: 'msg_1' }), /no aceptó el pago de esta orden.*nueva instrucción tuya/)
+  assert.equal(f.app.vault.authorize({ ...again, intentId: 'msg_2' }).status, 'authorized', 'she asked for it again')
+})
+
+test('a confirmed one is not charged again for the same order either', async (t) => {
+  const f = await shop(t)
+  await f.pay()
+  await f.step('payment_result', { resultado: 'confirmado' })
+  assert.deepEqual(f.day(), ['Pagué 34,90 € en libros.example'])
+  assert.throws(() => f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_2', ruleId: null, merchant: 'Libros', domain: SHOP, amountCents: 100, currency: 'EUR', description: 'Otro', vaultItem: null, intentId: 'msg_1' }), /ya se hizo y la tienda lo confirmó/)
+})
+
+test('an order number is only one Faro has read since it paid, or she has said', async (t) => {
+  const f = await shop(t)
+  f.read('Tu pedido anterior fue el LP-2025-99.')
+  // What was read before the payment was made is not its order.
+  f.app.db.run('UPDATE messages SET created_at = ?', new Date(Date.now() - 60_000).toISOString())
+  const { entry } = await f.pay()
+  for (const pedido of ['LP-2026-00412', 'LP-2025-99', entry.id]) {
+    const r = await f.step('payment_result', { resultado: 'confirmado', pedido })
+    assert.match(r.content, /no está en lo que has leído desde el pago/, pedido)
+  }
+  assert.deepEqual([f.app.vault.entry(entry.id).status, f.app.vault.entry(entry.id).orderNumber], ['submitted', null], 'nothing was written')
+  f.app.conversations.add(f.conversation, { role: 'user', source: 'mac', content: 'Me ha llegado el correo: es el pedido lp 2026 00412' })
+  assert.match((await f.step('payment_result', { resultado: 'confirmado', pedido: '2026 00412' })).content, /pedido 2026 00412\.$/)
+})
+
+test('the number is taken out of what the shop writes around it, and nothing that could be a sentence is one', () => {
+  for (const [said, number] of [
+    ['406-1234567-1234567', '406-1234567-1234567'],
+    ['Pedido n.º 406-1234567-1234567', '406-1234567-1234567'],
+    ['#1001', '1001'],
+    ['Order No. A1B2C3', 'A1B2C3'],
+    ['R 123 456 789', '123 456 789'],
+    ['tu pedido es FAC/2026/0012.', 'FAC/2026/0012'],
+  ] as const) assert.equal(orderNumberIn(said), number, said)
+  for (const said of ['', undefined, 'gracias por tu compra', '7', 'x'.repeat(30) + '1'.repeat(30)]) assert.equal(orderNumberIn(said), undefined, String(said))
+})
+
+test('without a payment that went out there is nothing to write down', async (t) => {
+  const f = await shop(t)
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /no hay un pago reciente/)
+  const authorized = f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_1', ruleId: null, merchant: 'Libros', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: 'msg_1' })
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /autorizado, pero no se ha enviado/)
+  assert.equal(f.app.vault.entry(authorized.id).status, 'authorized', 'its permission is still good')
+  // An old one is not what a shop speaks of now.
+  f.app.vault.mark(authorized.id, 'submitted')
+  f.app.db.run('UPDATE ledger SET created_at = ?', new Date(Date.now() - 3 * 86_400_000).toISOString())
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /no hay un pago reciente/)
+  // Another conversation's is that conversation's.
+  const other = f.chat('Otra', [])
+  await f.pay({ paymentIntentId: 'msg_2' })
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' }, { conversationId: other })).content, /no hay un pago reciente/)
+  assert.deepEqual(f.app.approvals.list('pending'), [], 'writing it down never asks her anything')
+})
+
+test('a purchase she approved on the page itself is told and written down the same way, also when its press may have been lost', async (t) => {
+  const f = await shop(t)
+  for (const lost of [false, true]) {
+    f.page.lost = lost
+    const conversationId = f.chat(`Compra ${lost}`, [])
+    await f.step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Comprar el libro' }, { conversationId })
+    const card = f.app.approvals.list('pending')[0]!
+    f.app.approvals.decide(card.id, 'approve', { by: 'desktop', strong: true })
+    const bought = () => f.app.vault.ledger().find((e) => e.approvalId === card.id)
+    await until(() => !!bought(), 5000, 'the purchase to be in the ledger')
+    await f.idle()
+    assert.deepEqual([bought()!.status, bought()!.amountCents], ['submitted', 3490], `lost: ${lost}`)
+    const told = f.app.conversations.messages(conversationId, { includeHidden: true }).map((m) => m.content).join('\n')
+    assert.match(told, /payment_result/)
+  }
+  assert.deepEqual(f.day(), Array(2).fill('Envié el pago de 34,90 € en libros.example, sin confirmar'))
+})
+
+test('from an incognito chat it is written in the ledger and nowhere in her day', async (t) => {
+  const f = await shop(t)
+  const conversationId = f.chat('', [], { incognito: true })
+  const { entry } = await f.pay({ conversationId })
+  await f.step('payment_result', { resultado: 'confirmado' }, { conversationId })
+  assert.equal(f.app.vault.entry(entry.id).status, 'confirmed')
+  assert.deepEqual(f.day(), [])
+  assert.equal(f.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE kind = 'payment'")!.n, 0)
+})

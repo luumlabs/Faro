@@ -216,6 +216,7 @@ export const TOOL_KIND: Record<string, string> = {
   faro_status: 'faro',
   faro_configure: 'faroset',
   payment_trust: 'pay',
+  payment_result: 'pay',
   purchase_authorize: 'pay',
   vault_accounts: 'vault',
   vault_edit: 'vault',
@@ -872,6 +873,8 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'vault', title: vt(tx('chat.preparandoUnaCuentaParaElCofre'), tx('chat.preparoUnaCuentaParaElCofre')) }
     case 'payment_authorize':
       return { icon: 'card', title: vt(tx('chat.pidiendoPermisoParaPagar'), tx('chat.pidioPermisoParaPagar')), detail: a.merchant ? tx('chat.gramAtPlace', { x: q(a.merchant, 40) }) : undefined }
+    case 'payment_result':
+      return { icon: 'card', title: vt(tx('chat.apuntandoElPago'), tx('chat.apuntoElPago')), detail: a.resultado === 'rechazado' ? tx('chat.pagoRechazado') : a.pedido ? tx('chat.pagoPedido', { order: q(a.pedido, 40)! }) : undefined }
     case 'memory_search':
       return { icon: 'memory', title: vt(tx('chat.buscandoEnTuMemoria'), tx('chat.buscoEnTuMemoria')), detail: quoted(a.query) }
     case 'memory_open':

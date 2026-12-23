@@ -85,16 +85,16 @@ test('real runtime stores terminal handback outcome and serves the same receipt 
   assert.match(reloaded.content, /^(Error\b|No pude\b)/)
 })
 
-test('unknown external write preserves retry protection, does not record a confirmed purchase, and deferred text never claims completion', async t => {
+test('unknown external write preserves retry protection, counts the purchase as sent and never as confirmed, and deferred text never claims completion', async t => {
   const { app, chat, ctx } = fixture(t), runtime = app.runtime as any
-  let writes = 0, purchases = 0
-  app.vault.recordPurchase = () => { purchases++; return undefined as any }
+  let writes = 0
   const action: any = { tool: 'fixture_write', category: 'payments', tier: 3, effect: 'pagar', title: 'Fixture write', domain: 'fixture.test', details: {} }
   const tool: any = { name: action.tool, group: 'browser', describe: () => action, run: async () => { writes++; throw Error('reply lost') } }
   const track = { failed() {}, retryKey: 'fixture' }
   const result = await runtime.runGranted(tool, {}, ctx, action, { approvalId: 'fixture', ruleId: null }, track)
   assert.equal(result.outcome, 'unverified')
-  assert.equal(writes, 1); assert.equal(purchases, 0)
+  assert.equal(writes, 1)
+  assert.deepEqual(app.vault.ledger().map(l => l.status), ['submitted'])
   assert.match(runtime.repeated(chat.id, action, {}), /quedó sin confirmar/)
   assert.doesNotMatch(runtime.repeated(chat.id, action, {}), /Ya hiciste/)
   const deferred = await runtime.runApprovedStep(chat.id, { tool: { ...tool, group: 'test', run: async () => result }, args: {}, action, ctx, title: action.title, approvalId: 'fixture', track }, ctx.signal)

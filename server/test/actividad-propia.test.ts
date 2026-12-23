@@ -93,7 +93,7 @@ test('another agent’s errand is told by the agent’s name, not by what it was
 
 test('a charge alert: what Faro paid, by the amount or the merchant it names; an authorization never used is not a payment', t => {
   const { app, agent, errand } = fixture(t)
-  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Luz del Sur', domain: 'luzdelsur.test', cents: 5840, status: 'submitted', at: daysAgoAt(2, 11, 15) })
+  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Luz del Sur', domain: 'luzdelsur.test', cents: 5840, status: 'confirmed', at: daysAgoAt(2, 11, 15) })
   pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Teatro Mayor', domain: 'teatromayor.test', cents: 9999, status: 'void', at: daysAgoAt(1, 11, 15) })
   const byAmount = ownActivity(app.db, 'Sigue sin confirmarse si se cobró el pago de $58.40.', { agentId: agent.id })
   assert.match(byAmount, /pagaste 58\.40 USD en luzdelsur\.test .* a las 11:15 \(encargo «Cancelar suscripciones de prueba»\)/)
@@ -103,8 +103,8 @@ test('a charge alert: what Faro paid, by the amount or the merchant it names; an
 
 test('a charge alert is matched by its amount only in the same currency and in the last days; by name it may be older', t => {
   const { app, agent, errand } = fixture(t)
-  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Tiendita', domain: 'tiendita.test', cents: 999, currency: 'EUR', status: 'submitted', at: daysAgoAt(10, 12, 0) })
-  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Kiosco', domain: 'kiosco.test', cents: 1250, currency: 'EUR', status: 'submitted', at: daysAgoAt(1, 9, 30) })
+  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Tiendita', domain: 'tiendita.test', cents: 999, currency: 'EUR', status: 'confirmed', at: daysAgoAt(10, 12, 0) })
+  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Kiosco', domain: 'kiosco.test', cents: 1250, currency: 'EUR', status: 'confirmed', at: daysAgoAt(1, 9, 30) })
   assert.equal(ownActivity(app.db, 'Cargo de 9,99 $ en Lejania Music en tu tarjeta.', { agentId: agent.id }), '', 'another currency, another merchant, ten days before')
   assert.equal(ownActivity(app.db, 'Cargo de 9,99 € en Lejania Music en tu tarjeta.', { agentId: agent.id }), '', 'the same amount ten days before, at another merchant')
   assert.match(ownActivity(app.db, 'Cargo de 9,99 € de Tiendita en tu tarjeta.', { agentId: agent.id }), /pagaste 9\.99 EUR en tiendita\.test/, 'the merchant it names')
@@ -119,6 +119,22 @@ test('a card Faro filled in and never paid with is told as that, not as a paymen
   const note = ownActivity(app.db, 'Cargo de 45,00 € de Teatro Mayor en tu tarjeta.', { agentId: agent.id })
   assert.doesNotMatch(note, /pagaste/)
   assert.match(note, /rellenaste la tarjeta para 45\.00 EUR en teatromayor\.test ayer a las 20:00, sin pulsar pagar/)
+})
+
+test('a payment is told as far as the shop has said: its order once confirmed, that nobody confirmed it, or that it was refused', t => {
+  const { app, agent, errand } = fixture(t)
+  const at = daysAgoAt(1, 18, 5)
+  const told = (status: string, order: string | null = null) => {
+    app.db.run('DELETE FROM ledger')
+    pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Teatro Mayor', domain: 'teatromayor.test', cents: 4500, currency: 'EUR', status, at })
+    app.db.run('UPDATE ledger SET order_number = ?', order)
+    return ownActivity(app.db, 'Cargo de 45,00 € de Teatro Mayor en tu tarjeta.', { agentId: agent.id })
+  }
+  assert.match(told('confirmed', 'TM-2041'), /pagaste 45\.00 EUR en teatromayor\.test ayer a las 18:05, pedido TM-2041 \(/)
+  assert.match(told('submitted'), /pagaste 45\.00 EUR en teatromayor\.test ayer a las 18:05, sin confirmar \(/)
+  const refused = told('declined')
+  assert.match(refused, /intentaste pagar 45\.00 EUR en teatromayor\.test ayer a las 18:05, y la tienda no lo aceptó/)
+  assert.doesNotMatch(refused, /pagaste/)
 })
 
 test('visits are matched by the time the alert says: apart from it, or apart from each other, they are not one stay', t => {
@@ -152,7 +168,7 @@ const options = [{ etiqueta: 'Asegúrala', entonces: 'Le guío para cerrar sesio
 test('ask_person and notify_user hand the agent its own records beside a security or money alert, and nothing beside the rest', async t => {
   const { app, agent, errand, ctx } = fixture(t)
   visit(app, errand.id, 'https://cuadernia.test/sign-in', daysAgoAt(1, 10, 1))
-  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Luz del Sur', domain: 'luzdelsur.test', cents: 5840, status: 'submitted', at: daysAgoAt(1, 11, 15) })
+  pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Luz del Sur', domain: 'luzdelsur.test', cents: 5840, status: 'confirmed', at: daysAgoAt(1, 11, 15) })
   const asked = await tool('ask_person').run({ pregunta: 'Ayer entraron en tu cuenta de Cuadernia desde un Mac nuevo. ¿Eras tú?', por_que: 'Aviso de inicio de sesión en un dispositivo nuevo.', opciones: options, asunto: 'alerta-cuadernia' }, ctx())
   assert.match(asked.content, /cuadernia\.test ayer a las 10:01 \(encargo «Cancelar suscripciones de prueba»\)/)
   assert.match(asked.content, /ask_resolve/)

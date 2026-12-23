@@ -182,10 +182,10 @@ export function ownActivity(db: Db, text: string, opts: { agentId: string; at?: 
   const movements = bankAccess(db, opts.agentId) >= 2
   // A routine scheduled from an incognito chat runs in a conversation of its own that is not: what it paid is as private
   // as the chat it was born in (services/vault.ts marks it so; one paid before that was kept, by its routine).
-  const paid = db.all<{ merchant: string; domain: string | null; amount_cents: number; currency: string; status: string; created_at: string; agent_id: string; title: string | null; kind: string | null; incognito: number | null }>(
-    `SELECT l.merchant, l.domain, l.amount_cents, l.currency, l.status, l.created_at, l.agent_id, c.title, c.kind, c.incognito
+  const paid = db.all<{ merchant: string; domain: string | null; amount_cents: number; currency: string; status: string; order_number: string | null; created_at: string; agent_id: string; title: string | null; kind: string | null; incognito: number | null }>(
+    `SELECT l.merchant, l.domain, l.amount_cents, l.currency, l.status, l.order_number, l.created_at, l.agent_id, c.title, c.kind, c.incognito
      FROM ledger l LEFT JOIN conversations c ON c.id = l.conversation_id
-     WHERE l.created_at >= ? AND l.created_at <= ? AND l.status IN ('filled', 'submitted') AND l.incognito = 0 AND COALESCE(c.incognito, 0) = 0
+     WHERE l.created_at >= ? AND l.created_at <= ? AND l.status IN ('filled', 'submitted', 'confirmed', 'declined') AND l.incognito = 0 AND COALESCE(c.incognito, 0) = 0
        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.incognito = 1 AND t.conversation_id = l.conversation_id)
      ORDER BY l.created_at`,
     new Date(at.getTime() - PAYMENT_DAYS * DAY_MS).toISOString(),
@@ -204,7 +204,9 @@ export function ownActivity(db: Db, text: string, opts: { agentId: string; at?: 
     const amount = told ? ` ${(p.amount_cents / 100).toFixed(2)} ${p.currency}` : ''
     const where = `${p.domain ?? p.merchant} ${day(time, at)} a las ${clock(time)}`
     // A card filled in and not sent: Faro never pressed pay (vault.ts and gate/policy.ts mark it sent when it does).
-    const did = p.status === 'filled' ? `${who ? `«${who}» rellenó` : 'rellenaste'} la tarjeta${amount ? ` para${amount}` : ''} en ${where}, sin pulsar pagar` : `${who ? `«${who}» pagó` : 'pagaste'}${amount} en ${where}`
+    const did = p.status === 'filled' ? `${who ? `«${who}» rellenó` : 'rellenaste'} la tarjeta${amount ? ` para${amount}` : ''} en ${where}, sin pulsar pagar`
+      : p.status === 'declined' ? `${who ? `«${who}» intentó pagar` : 'intentaste pagar'}${amount} en ${where}, y la tienda no lo aceptó`
+      : `${who ? `«${who}» pagó` : 'pagaste'}${amount} en ${where}${p.status === 'submitted' ? ', sin confirmar' : told && p.order_number ? `, pedido ${p.order_number}` : ''}`
     facts.push({ at: time.getTime(), line: `${did}${what}` })
   }
 

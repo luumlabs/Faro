@@ -28,6 +28,7 @@ import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
 import { changesOutside, declaredEffect, guardBatchStep } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
+import { tellPayment } from '../services/paid.ts'
 import { ControlRefusal, Untouched } from '../services/bridge.ts'
 import { language, say } from '../i18n/index.ts'
 import { awaitAutomaticChallenge, requireVerification, verificationAction, clearVerification, verificationNote, verificationBlocked, beginVerification, finishVerification, observeVerification, requireVerificationHandoff, retryRejectedVerification, verificationRejection, verificationRejectionNote, VerificationRejected } from '../services/browser-verification.ts'
@@ -1251,11 +1252,7 @@ async function paying<T>(ctx: ToolContext, domain: string | undefined, press: ()
     throw untouched() && !ctx.signal.aborted ? new ToolError(`${e?.message ?? e} No se pagó nada: la autorización de este pago sigue valiendo.`) : e
   } finally {
     if (untouched()) ctx.app.vault.mark(auth.id, auth.status)
-    else {
-      // What was paid and where rides with the row, so «He hecho» says it in whatever language she reads (services/today.ts).
-      const paid = { ledgerId: auth.id, status: 'submitted', amountCents: auth.amountCents, currency: auth.currency, merchant: auth.merchant, domain: auth.domain, conversationId: ctx.conversationId }
-      ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.pagoTofixedCurrencyEn', { toFixed: (auth.amountCents / 100).toFixed(2), currency: auth.currency, merchant: auth.merchant }), paid)
-    }
+    else tellPayment(ctx.app, { ...auth, status: 'submitted' }, ctx.conversationId)
   }
 }
 

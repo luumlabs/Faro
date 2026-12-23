@@ -50,6 +50,8 @@ export default {
   chatEntrega: 'Credential delivered to the Vault · private content removed from chat',
   chatGuardado: 'Saved “{label}” in the Vault. The password was not kept in history or sent to the model.',
   pagoYaEnviado: 'A payment attempt was already sent for this instruction and site. Its outcome needs checking: another charge will not be sent, even with a different amount or description. A new attempt needs a new instruction from you.',
+  pagoYaHecho: 'The payment for this instruction went through and the shop confirmed it. Another charge will not be sent: one more payment needs a new instruction from you.',
+  pagoNoAceptado: 'The shop did not accept the payment for this instruction. I will not try again on my own: it needs a new instruction from you.',
   permisoPagoCambio: 'The trust or its limit changed before reserving the payment. No money was reserved.',
   noSePudoLeer: 'The Vault credential could not be read. Check its connection before trying again.',
   noSePudoRegistrarUso: 'Credential access could not be recorded; the credential was not released.',

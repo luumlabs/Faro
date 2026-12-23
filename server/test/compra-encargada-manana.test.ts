@@ -33,6 +33,7 @@ const FOLLOW_UP = 'Buscar la maleta de cabina'
 const SHOP = 'almacenesdelsur.example'
 const CHECKOUT = `https://${SHOP}/checkout`
 const CARD_NUMBER = '4242424242424242'
+const ORDER = '8841-A7'
 
 /** Tomorrow at 9:00 on this Mac's clock: when she asked for the look (read once, so a run near midnight agrees). */
 const TOMORROW_9 = (() => {
@@ -73,7 +74,9 @@ function reply(req: ChatRequest): { text?: string; calls?: Call[] } {
     if (!pay) return { text: `No la compré: ${results[0]!.slice(0, 120)}` }
     if (results.length === 1) return { calls: [{ name: 'browser_fill_card', args: { authorization: pay, number_ref: 'e1', cvc_ref: 'e2' } }] }
     if (results.length === 2) return { calls: [{ name: 'browser_click', args: { ref: 'e3', efecto: 'pagar', para_que: 'Pagar la maleta de cabina' } }] }
-    return { text: 'Hecho: compré la maleta de cabina en Almacenes del Sur.' }
+    // The shop has answered, and the step that paid said where that is written down.
+    if (results.length === 3 && /payment_result/.test(results[2]!)) return { calls: [{ name: 'payment_result', args: { resultado: 'confirmado', pedido: `Pedido n.º ${ORDER}` } }] }
+    return { text: `Hecho: compré la maleta de cabina en Almacenes del Sur. Es el pedido ${ORDER}.` }
   }
   return { text: 'Listo.' }
 }
@@ -106,7 +109,7 @@ const ELEMENTS: Record<string, { role: string; tag: string; type?: string; label
   e2: { role: 'textbox', tag: 'input', type: 'text', label: 'CVC', sensitive: true },
   e3: { role: 'button', tag: 'button', type: 'submit', label: 'Pagar', submit: true },
 }
-const pageText = () => `Almacenes del Sur · Tu pedido\nMaleta de cabina 55 × 40 × 20 cm · ${euros(shop.total)}\nEnvío · gratis\nTotal ${euros(shop.total)}`
+const pageText = () => shop.clicked.length ? `¡Gracias por tu compra!\nPedido n.º ${ORDER}\nTe llegará el jueves.` : `Almacenes del Sur · Tu pedido\nMaleta de cabina 55 × 40 × 20 cm · ${euros(shop.total)}\nEnvío · gratis\nTotal ${euros(shop.total)}`
 
 async function bridge(op: string, p: any): Promise<any> {
   switch (op) {
@@ -226,7 +229,7 @@ test('«cómprala mañana si está por menos de 60 €»: the next day the follo
     await nextMorning(t, e, task.id, task.conversationId!)
 
     // It ran as the follow-up, the next morning, in her chat: payment, card, the pay button.
-    assert.deepEqual(turns.filter((x) => x.order.includes('[Tarea programada')).flatMap((x) => x.tools), ['payment_authorize', 'browser_fill_card', 'browser_click'])
+    assert.deepEqual(turns.filter((x) => x.order.includes('[Tarea programada')).flatMap((x) => x.tools), ['payment_authorize', 'browser_fill_card', 'browser_click', 'payment_result'])
     // No new card: nothing pending, nothing asked since her yes.
     assert.equal(e.app.approvals.list('pending').length, 0)
     assert.equal(e.app.approvals.list().length, asked)
@@ -234,7 +237,7 @@ test('«cómprala mañana si está por menos de 60 €»: the next day the follo
     const ledger = e.app.vault.ledger()
     assert.equal(ledger.length, 1)
     const [paid] = ledger
-    assert.deepEqual([paid!.ruleId, paid!.approvalId, paid!.domain, paid!.amountCents, paid!.currency, paid!.vaultItem, paid!.status], [rule.id, null, SHOP, 5490, 'EUR', e.card.id, 'submitted'])
+    assert.deepEqual([paid!.ruleId, paid!.approvalId, paid!.domain, paid!.amountCents, paid!.currency, paid!.vaultItem, paid!.status, paid!.orderNumber], [rule.id, null, SHOP, 5490, 'EUR', e.card.id, 'confirmed', ORDER])
     assert.deepEqual(shop.filled.map((f) => [f.ref, f.kind]), [['e1', 'card'], ['e2', 'card']])
     assert.equal(shop.filled[0]!.value, CARD_NUMBER)
     assert.deepEqual(shop.clicked, ['Pagar'])
@@ -247,7 +250,7 @@ test('«cómprala mañana si está por menos de 60 €»: the next day the follo
     // «He hecho» says it in the Bitácora, in the language she reads: one line for the one payment, at the site that
     // was paid, opening her chat. The reservation before it is not a payment and says nothing.
     const paidLines = () => doneForYou(e.app.activity.said(SAID_TOOLS), 20).filter((d) => d.kind === 'payment').map((d) => [d.text.replace(/\u00a0/g, ' '), d.conversationId])
-    for (const [lang, line] of [['es', `Pagué 54,90 € en ${SHOP}`], ['en', `I paid €54.90 at ${SHOP}`]] as const) {
+    for (const [lang, line] of [['es', `Pagué 54,90 € en ${SHOP} · pedido ${ORDER}`], ['en', `I paid €54.90 at ${SHOP} · order ${ORDER}`]] as const) {
       setLanguage(lang)
       assert.deepEqual(paidLines(), [[line, task.conversationId]], `read in ${lang}`)
     }

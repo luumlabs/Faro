@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ChatRequest } from '../src/providers/types.ts'
-import { boot, model, turns } from './support/faro.ts'
+import { boot, model, sent, turns } from './support/faro.ts'
 
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { roomForTools } = await import('../src/agents/chat-hand.ts')
@@ -92,6 +92,28 @@ test('one it calls by its name without having asked is its own all the same, and
   const answer = f.app.conversations.messages(f.chat, { includeHidden: true }).find((m) => m.role === 'tool')!
   assert.doesNotMatch(answer.content, /No tienes|no existe/i)
   assert.ok(names(turns().at(-1)).includes('task_cancel'))
+})
+
+test('a refusal that says which one to use instead leaves it at hand, and so does a payment sent, for what the shop says of it', async (t) => {
+  const f = await faro(t, { context: 32_000 })
+  const page = { url: 'https://libros.example/pago', title: 'Pago', text: 'Total 34,90 €' }
+  ;(f.app.bridge as any).call = async (op: string, p: any) => {
+    if (op === 'describe') return { ref: p.ref, tag: p.ref === 'e1' ? 'input' : 'button', type: p.ref === 'e1' ? 'password' : 'submit', role: p.ref === 'e1' ? 'textbox' : 'button', label: p.ref === 'e1' ? 'Contraseña' : 'Pagar', submit: p.ref !== 'e1', sensitive: p.ref === 'e1', url: page.url, frameUrl: page.url, frameUrls: [page.url] }
+    return { ...page, elements: '[e1] textbox "Contraseña"\n[e2] button "Pagar"', password: false }
+  }
+  then({ name: 'browser_type', args: { ref: 'e1', text: 'la-que-sea' } })
+  await f.say(f.chat, 'Entra en mi cuenta')
+  assert.ok(!names(turns()[0]).includes('browser_fill_login'))
+  assert.ok(names(turns()[1]).includes('browser_fill_login'), 'it was told to sign in with it')
+
+  const other = f.app.conversations.create(f.agent.id).id
+  f.app.vault.authorize({ agentId: f.agent.id, conversationId: other, approvalId: 'apr_1', ruleId: null, merchant: 'Libros', domain: 'libros.example', amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null })
+  const before = turns().length
+  then({ name: 'browser_click', args: { ref: 'e2', efecto: 'pagar', para_que: 'Pagar el libro' } })
+  await f.say(other, 'Paga el libro')
+  assert.ok(!names(turns()[before]).includes('payment_result'))
+  assert.match(sent(turns()[before + 1]), /payment_result/)
+  assert.ok(names(turns()[before + 1]).includes('payment_result'))
 })
 
 test('no single answer of a tool fills a small window', async (t) => {

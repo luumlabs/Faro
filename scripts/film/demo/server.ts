@@ -243,7 +243,7 @@ const seams: Record<string, (body: any) => Promise<unknown> | unknown> = {
     const asked = app.approvals.ask({ agentId: main.id, conversationId: body.conversationId, action, tainted: false, timeoutMs: 60 * 60_000 })
     asked.decided.then((d: any) => {
       if (d.status !== 'approved') return
-      app.activity.add(main.id, 'payment', sayServer('browserTools.pagoTofixedCurrencyEn', { toFixed: PACK.price.toFixed(2), currency: 'EUR', merchant: PACK.shop }), { status: 'submitted', amountCents: Math.round(PACK.price * 100), currency: 'EUR', merchant: PACK.shop, domain: PACK.site, conversationId: body.conversationId })
+      app.activity.add(main.id, 'payment', sayServer('browserTools.pagoEnviado', { amount: `${PACK.price.toFixed(2)} EUR`, merchant: PACK.shop }), { status: 'confirmed', amountCents: Math.round(PACK.price * 100), currency: 'EUR', merchant: PACK.shop, domain: PACK.site, conversationId: body.conversationId })
       // como el paso de verdad tras su permiso (agents/runtime.ts): una marca «approval», que abre un tramo nuevo de
       // su respuesta («Después de tu permiso»)
       app.runtime.resume(body.conversationId, `[Tu persona aprobó «${PACK.name}». El pago está hecho. Dile que ya está pagada y dónde la recoge.]`, 'approval', false, false, undefined, undefined, { background: false })
@@ -268,7 +268,7 @@ const seams: Record<string, (body: any) => Promise<unknown> | unknown> = {
     return { id: wait.id, notice }
   },
   // A la mañana siguiente: la tarea programada se hizo y pagó dentro de lo que ella autorizó (lo que dejan el runtime y
-  // el botón de pagar en la Bitácora: tools/browser.ts spendAuthorization, con su título y el importe y el sitio
+  // el botón de pagar en la Bitácora: services/paid.ts, con su título y el importe y el sitio
   // pagado en la fila), a las 9:00 y a las 9:12. Solo el iPhone de esa toma vive en la mañana siguiente; el servidor
   // sigue en hoy, y «Historial de hoy» es el día de su reloj (services/today.ts doneToday): lo que el rodaje hizo
   // hasta aquí pasa al día de antes, y lo de las 9 queda en el hoy del servidor.
@@ -279,7 +279,7 @@ const seams: Record<string, (body: any) => Promise<unknown> | unknown> = {
     }
     const did = app.activity.add(main.id, 'task', sayServer('runtime.hizoTitle', { title: String(body.title) }), { conversationId: body.conversationId })
     const merchant = 'Almacenes del Sur'
-    const paid = app.activity.add(main.id, 'payment', sayServer('browserTools.pagoTofixedCurrencyEn', { toFixed: '54.90', currency: 'EUR', merchant }), { status: 'submitted', amountCents: 5490, currency: 'EUR', merchant, domain: 'almacenesdelsur.example', conversationId: body.conversationId })
+    const paid = app.activity.add(main.id, 'payment', sayServer('browserTools.pagoEnviado', { amount: '54.90 EUR', merchant }), { status: 'confirmed', amountCents: 5490, currency: 'EUR', merchant, domain: 'almacenesdelsur.example', conversationId: body.conversationId })
     app.db.run('UPDATE activity SET created_at = ? WHERE id = ?', todayAt(9, 0), did.id)
     app.db.run('UPDATE activity SET created_at = ? WHERE id = ?', todayAt(9, 12), paid.id)
     return { ok: true }
@@ -351,7 +351,7 @@ server.listen(PORT, '127.0.0.1', async () => {
     did(7, 30, 'task', sayServer('runtime.hizoTitle', { title: L('Revisar el correo de la mañana', 'Check the morning mail') }))
     did(7, 52, 'action', L('Borrador para Lucía Ortega: «Comida del jueves»', 'Draft for Lucía Ortega: “Thursday lunch”'), { tool: 'mail_draft' })
     did(8, 20, 'action', L('Crear el evento «Cena con Ana y Pablo»', 'Create the event “Dinner with Ana and Pablo”'), { tool: 'calendar_create_event' })
-    did(8, 41, 'payment', sayServer('browserTools.pagoTofixedCurrencyEn', { toFixed: '12.00', currency: 'EUR', merchant: 'Senderos de Anaga' }), { status: 'submitted', amountCents: 1200, currency: 'EUR', merchant: 'Senderos de Anaga', domain: 'senderosdeanaga.example' })
+    did(8, 41, 'payment', sayServer('browserTools.pagoEnviado', { amount: '12.00 EUR', merchant: 'Senderos de Anaga' }), { status: 'confirmed', amountCents: 1200, currency: 'EUR', merchant: 'Senderos de Anaga', domain: 'senderosdeanaga.example' })
     did(9, 10, 'action', L('Crear el recordatorio «Llevar el pasaporte»', 'Create the reminder “Bring your passport”'), { tool: 'reminder_create' })
     did(9, 26, 'task', sayServer('runtime.hizoTitle', { title: L('Sacar las tarjetas de embarque', 'Get the boarding passes') }))
   } catch (e) { say('historial', e) }

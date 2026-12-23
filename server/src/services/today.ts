@@ -375,16 +375,26 @@ function named(title: string, ...forms: RegExp[]): string | undefined {
 /** What a title quotes, between «» or “”. */
 const QUOTED = /[«“](.+)[»”]/
 
+/** A payment that went out: how much (0: its page never said), where, and what the shop said of it, once that is known. */
+interface Paid {
+  cents: number
+  currency: string
+  place: string
+  ended?: 'confirmed' | 'declined'
+  order?: string
+}
+
 /**
- * A payment Faro pressed the pay button for (tools/browser.ts spendAuthorization), as the Vault tells it: the
- * reservation before it («Autorizado: …») is not a payment and says nothing. A row written now carries the amount and
- * the site she paid; one kept before only says them in its title, in the language Faro spoke then.
+ * A payment Faro pressed the pay button for (services/paid.ts), as the Vault tells it: the reservation before it
+ * («Autorizado: …») is not a payment and says nothing. A row written now carries the amount and the site she paid; one
+ * kept before only says them in its title, in the language Faro spoke then.
  */
-function paidIn(item: ActivityItem): { cents: number; currency: string; place: string } | undefined {
-  const d = item.detail as { status?: unknown; amountCents?: unknown; currency?: unknown; domain?: unknown; merchant?: unknown }
-  if (d.status === 'submitted' && typeof d.amountCents === 'number' && typeof d.currency === 'string') {
+function paidIn(item: ActivityItem): Paid | undefined {
+  const d = item.detail as { status?: unknown; amountCents?: unknown; currency?: unknown; domain?: unknown; merchant?: unknown; orderNumber?: unknown }
+  if ((d.status === 'submitted' || d.status === 'confirmed' || d.status === 'declined') && typeof d.amountCents === 'number' && typeof d.currency === 'string') {
     const place = typeof d.domain === 'string' && d.domain ? d.domain : typeof d.merchant === 'string' ? d.merchant : ''
-    return place ? { cents: d.amountCents, currency: d.currency, place } : undefined
+    if (!place) return undefined
+    return { cents: d.amountCents, currency: d.currency, place, ...(d.status === 'submitted' ? {} : { ended: d.status }), ...(typeof d.orderNumber === 'string' && d.orderNumber ? { order: d.orderNumber } : {}) }
   }
   const m = item.title.match(/^Intento de pago de (\d+(?:\.\d+)?) ([A-Z]{3}) en (.+): resultado por comprobar$/) ?? item.title.match(/^Payment attempt of (\d+(?:\.\d+)?) ([A-Z]{3}) at (.+): outcome to be checked$/)
   return m ? { cents: Math.round(Number(m[1]) * 100), currency: m[2]!, place: m[3]! } : undefined
@@ -397,6 +407,15 @@ function money(cents: number, currency: string): string {
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`
   }
+}
+
+/** «Pagué…» only once the shop has said so: a payment sent and not known of, or refused, says that. */
+function paidText(p: Paid): string {
+  const params = { amount: money(p.cents, p.currency), place: p.place }
+  if (p.ended === 'declined') return p.cents ? say('today.noAceptaronElPago', params) : say('today.noAceptaronLaCompra', params)
+  if (!p.ended) return p.cents ? say('today.envieElPago', params) : say('today.envieLaCompra', params)
+  const text = p.cents ? say('today.pagueAmountEnPlace', params) : say('today.hiceLaCompra', params)
+  return p.order ? say('today.conPedido', { text, order: p.order }) : text
 }
 
 /** The site a sign-in with her account was on, as its row names it («… en sitio», «… on site»). */
@@ -414,7 +433,7 @@ function humanize(item: ActivityItem): Pick<DoneItem, 'text' | 'kind'> | undefin
     }
     case 'payment': {
       const paid = paidIn(item)
-      return paid ? { kind: 'payment', text: say('today.pagueAmountEnPlace', { amount: money(paid.cents, paid.currency), place: paid.place }) } : undefined
+      return paid ? { kind: 'payment', text: paidText(paid) } : undefined
     }
     case 'credentials': {
       const site = signedInto(item)

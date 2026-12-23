@@ -80,7 +80,10 @@ export interface LedgerEntry {
   amountCents: number
   currency: string
   description: string
-  status: 'authorized' | 'filled' | 'submitted' | 'expired' | 'void'
+  /** Sent ('submitted'), and then what the shop said of it, once Faro has read it: 'confirmed' or 'declined'. */
+  status: 'authorized' | 'filled' | 'submitted' | 'confirmed' | 'declined' | 'expired' | 'void'
+  /** The order it was for, as the shop writes it. */
+  orderNumber: string | null
   vaultItem: string | null
   expiresAt: string | null
   createdAt: string
@@ -102,6 +105,7 @@ function toLedger(r: any): LedgerEntry {
     currency: r.currency,
     description: r.description,
     status: r.status,
+    orderNumber: r.order_number,
     vaultItem: r.vault_item,
     expiresAt: r.expires_at,
     createdAt: r.created_at,
@@ -582,7 +586,12 @@ export class Vault {
     const policy = new Policy(this.db)
     const intentKey = input.intentId ? JSON.stringify([input.agentId, input.conversationId, input.intentId, normalizeDomain(input.domain)]) : undefined
     const attempt = intentKey ? this.db.get<{ ledger_id: string }>('SELECT ledger_id FROM payment_attempts WHERE intent_key = ?', intentKey) : undefined
-    if (attempt && this.entry(attempt.ledger_id).status === 'submitted') throw new UserError(say('vault.pagoYaEnviado'))
+    // Sent once for this order, whatever came of it: a shop that says «it did not go through, try again» is hers to
+    // answer, never a reason to charge again.
+    const ended = attempt ? this.entry(attempt.ledger_id).status : undefined
+    if (ended === 'submitted') throw new UserError(say('vault.pagoYaEnviado'))
+    if (ended === 'confirmed') throw new UserError(say('vault.pagoYaHecho'))
+    if (ended === 'declined') throw new UserError(say('vault.pagoNoAceptado'))
     const previous = this.activeAuthorization(input.agentId, input.conversationId, input.domain, { paymentIntentId: input.intentId, routineRef: input.routineId ? { id: input.routineId } : undefined })
     if (previous && previous.ruleId === input.ruleId && previous.approvalId === input.approvalId && previous.amountCents === input.amountCents && previous.currency === input.currency.toUpperCase() && previous.description === input.description && previous.vaultItem === input.vaultItem) return previous
     if (attempt && this.entry(attempt.ledger_id).status === 'filled') throw new UserError(say('vault.pagoYaEnviado'))
@@ -671,6 +680,22 @@ export class Vault {
     const r = this.db.get('SELECT * FROM ledger WHERE id = ?', entryId)
     if (!r) throw new UserError(say('vault.autorizacionDePagoNo'), 404)
     return toLedger(r)
+  }
+
+  /** The last payment of a conversation that went out, or may have. */
+  lastPayment(conversationId: string): LedgerEntry | undefined {
+    const r = this.db.get("SELECT * FROM ledger WHERE conversation_id = ? AND status NOT IN ('void', 'expired') ORDER BY created_at DESC, rowid DESC LIMIT 1", conversationId)
+    return r && toLedger(r)
+  }
+
+  /**
+   * What the shop said of a payment. Only what is told of it changes: a declined one goes on counting in her limits
+   * and is not sent again by itself (authorize), so a page cannot be paid twice by saying that it did not go through.
+   */
+  settle(entryId: string, status: 'confirmed' | 'declined', orderNumber?: string): LedgerEntry {
+    this.db.update('ledger', entryId, { status, ...(orderNumber ? { order_number: orderNumber } : {}) })
+    bus.publish({ type: 'ledger.updated' })
+    return this.entry(entryId)
   }
 
   /** A live authorization lets the agent fill the card and press the final pay button on that domain only. */

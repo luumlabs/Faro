@@ -19,6 +19,7 @@ import { INTERNAL_CALENDAR_TOOLS } from './calendar.ts'
 import { appleTools } from './apple.ts'
 import { createTools, pluginTier } from './create.ts'
 import { visualTools } from './visuals.ts'
+import { paymentResult } from './payment-result.ts'
 import { paymentTrust } from './payment-trust.ts'
 import { purchaseAuthorize } from './purchase.ts'
 import { preferenceTools } from './preferences.ts'
@@ -63,7 +64,7 @@ export function toolWords(name: string): string {
 }
 
 // The skill tools sit right after the core ones: their place in this order is part of every agent's cached prefix.
-const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
+const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentResult, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
 
 export { pluginTier }
 

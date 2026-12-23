@@ -51,6 +51,8 @@ export default {
   chatEntrega: 'Credencial entregada al Cofre · contenido privado retirado del chat',
   chatGuardado: 'Guardé «{label}» en el Cofre. La contraseña no quedó en el historial ni se envió al modelo.',
   pagoYaEnviado: 'Ya se envió un intento de pago para esta orden y sitio. Su resultado debe comprobarse: no envío otro cobro, aunque cambie el importe o la descripción. Un nuevo intento necesita una nueva instrucción tuya.',
+  pagoYaHecho: 'El pago de esta orden ya se hizo y la tienda lo confirmó. No envío otro cobro: un pago más necesita una nueva instrucción tuya.',
+  pagoNoAceptado: 'La tienda no aceptó el pago de esta orden. No lo intento otra vez por mi cuenta: hace falta una nueva instrucción tuya.',
   permisoPagoCambio: 'La confianza o su límite cambiaron antes de reservar el pago. No se reservó dinero.',
   noSePudoLeer: 'No se pudo leer la credencial del Cofre. Revisa su conexión antes de volver a intentarlo.',
   noSePudoRegistrarUso: 'No se pudo registrar el uso de la credencial; no se ha entregado.',

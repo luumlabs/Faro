@@ -43,6 +43,7 @@ import { notInAPass, passRefusal } from '../gate/background.ts'
 import { meansOf } from '../services/means.ts'
 import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
 import { PassHand } from '../services/pass-tools.ts'
+import { tellPayment } from '../services/paid.ts'
 import { askToLook } from '../services/setting-asks.ts'
 import { atHand, howAtHand, type AtHand } from '../tools/at-hand.ts'
 import { ChatHand } from './chat-hand.ts'
@@ -75,6 +76,7 @@ import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
 import { quotesRead } from '../tools/quotations.ts'
+import { TELL_HOW_IT_ENDED } from '../tools/payment-result.ts'
 import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
@@ -460,13 +462,15 @@ interface Carried {
   decidedAt?: number
 }
 
+/** In the payments group, and none looks at a page: nothing on screen to describe again or reopen. */
+const OFF_THE_PAGE = new Set(['payment_trust', 'purchase_authorize', 'payment_result'])
 /**
  * Steps whose description depends on what is on screen (a page, an app): before an approved one runs it is
  * described again and must still be what she approved (the same element, on the same site or app).
  */
-// payment_trust and purchase_authorize are in the payments group but read her words, not a page: nothing on screen
-// to describe again or reopen.
-const describesScreen = (tool: Tool) => tool.name !== 'payment_trust' && tool.name !== 'purchase_authorize' && (tool.group === 'browser' || tool.group === 'credentials' || tool.group === 'payments' || tool.name.startsWith('mac_'))
+const describesScreen = (tool: Tool) => !OFF_THE_PAGE.has(tool.name) && (tool.group === 'browser' || tool.group === 'credentials' || tool.group === 'payments' || tool.name.startsWith('mac_'))
+/** Signing in or paying: a step that asks something of her. Writing down how a payment ended asks nothing. */
+const involvesHer = (tool: Tool) => tool.name !== 'payment_result' && (tool.group === 'credentials' || tool.group === 'payments')
 /** A step in a Mac app (not in the browser window). */
 const onMac = (tool: Pick<Tool, 'name'>) => tool.name.startsWith('mac_')
 
@@ -1827,6 +1831,7 @@ export class Runtime {
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
     const opened = openedList.at(-1)!
     if (chatHand && directHuman(opened) && visualIntentHint(opened.content)) chatHand.bring('visuals')
+    if (chatHand && opened.content.includes(TELL_HOW_IT_ENDED)) chatHand.bring('payments')
     // When the conversation last moved before these (they are stored as she sends them, before the turn begins): how
     // warm the prompt's cache can be, and how long nothing was said here.
     const lastActive = app.conversations.lastActivity(conversationId, openedList.map((m) => m.id))
@@ -3007,6 +3012,8 @@ export class Runtime {
           if (visual && r.next === 'fix_request') visualRejected = true
           if (r.visual) visualShown = true
           if (r.visual || r.pointed || r.attachments?.length) inSight = true
+          if (r.content.endsWith(TELL_HOW_IT_ENDED)) hand.bring('payments')
+          else if (r.content.startsWith('Error: ')) hand.instead(r.content)
           receipts.record(call.name, r, comparable.has(call) && !bankCarried(app.db, conversationId))
           const shown = (r.attachments ?? []).map((a) => app.conversations.saveImage(Buffer.from(a.data, 'base64'), a.mime))
           // A shown image's id lets the agent reuse it (a slide deck's image slide); a chart or deck rides in meta.visual.
@@ -3345,7 +3352,7 @@ export class Runtime {
       return { content: 'Ya intentaste exactamente esto y no salió (o tu persona dijo que no). No lo repitas: prueba otro camino, o explícale con claridad qué pasa y qué necesitas de ella. Si ella te lo vuelve a pedir, podrás intentarlo de nuevo.' }
     }
     const failed = (weight = 1) => this.failing.set(retryKey, { n: (this.failing.get(retryKey)?.n ?? 0) + weight, at: Date.now() })
-    const personal = tool.group === 'credentials' || tool.group === 'payments'
+    const personal = involvesHer(tool)
     // One follow-up per thing and moment: no Reminders alarm on top of a reminder or a check for the same time.
     const duplicate = reminderClash(app, tool.name, args, ctx.agent.id)
     if (duplicate) return { content: duplicate }
@@ -3592,9 +3599,7 @@ export class Runtime {
         for (const [key, done] of this.sent) if (mine(key)) done.since = true
       }
       if (sentKey) this.sent.set(sentKey, { at: Date.now(), title: action.title, uncertain, shows: from.shows })
-      // A purchase she approved on a page without a Faro authorization (a card saved on the site) still counts
-      // in the payments ledger and her budgets, with the amount the page showed when it is clear.
-      if (ok && grant?.approvalId && action.category === 'payments' && action.tier >= 2 && tool.group !== 'payments') safely(() => app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId: grant!.approvalId!, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }))
+      if ((ok || uncertain) && result.effect !== 'none') result = { ...result, content: `${result.content}${this.afterPaying(tool, ctx, action, grant)}` }
       // Used once with the person present (the prompt, if any, has been answered): routines may use it too.
       if (ok && track.consentKey && !ctx.background && !/^Error|permiso|Privacidad y seguridad/i.test(result.content)) app.db.setSetting(track.consentKey, true)
       stepProgress?.onEnd(action.title, result, activity)
@@ -3626,7 +3631,7 @@ export class Runtime {
       const refused = `Error: ${e?.message ?? e}${uncertain ? '\nNo sé si el cambio llegó a hacerse. Comprueba el estado antes de repetirlo o usar otra vía.' : ''}`
       // A reference that went away half-way through comes with the page as it is now (tools/browser.ts).
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused
-      const errRes: ToolResult = { content: shown, ...(shown === refused ? {} : { tainted: true }), ...(uncertain ? { outcome: 'unverified' as const } : {}) }
+      const errRes: ToolResult = { content: `${shown}${uncertain ? this.afterPaying(tool, ctx, action, grant) : ''}`, ...(shown === refused ? {} : { tainted: true }), ...(uncertain ? { outcome: 'unverified' as const } : {}) }
       stepProgress?.onEnd(action.title, errRes, activity)
       return errRes
     } finally {
@@ -3642,6 +3647,22 @@ export class Runtime {
       if (this.closing) this.cutToClose(this.active.get(ctx.conversationId))
       recordTurn({ stage: 'tool', ms: performance.now() - toolBegan })
     }
+  }
+
+  /**
+   * A payment went out, or may have. One she approved on a page without a Faro authorization (a card saved on the site)
+   * goes here into her ledger and her budgets, with the amount the page showed when it is clear. What the shop says of it
+   * is read next, so where that is written down is said now, with the step.
+   */
+  private afterPaying(tool: Tool, ctx: ToolContext, action: Action, grant: ToolContext['grant']): string {
+    if (action.category !== 'payments' || tool.group === 'payments') return ''
+    const { app } = this
+    if (grant?.approvalId && action.tier >= 2) {
+      const approvalId = grant.approvalId
+      safely(() => tellPayment(app, app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }), ctx.conversationId))
+    }
+    const sent = safelyRead(() => app.vault.lastPayment(ctx.conversationId))
+    return sent?.status === 'submitted' && this.toolsOf(ctx.agent.id).some((t) => t.name === 'payment_result') ? `\n\n${TELL_HOW_IT_ENDED}` : ''
   }
 
   /**
@@ -5004,7 +5025,7 @@ export class Runtime {
       args: s.step.args,
       ctx,
       action,
-      track: { retryKey, personal: tool.group === 'credentials' || tool.group === 'payments', consentKey: consentFor(app, tool), failed },
+      track: { retryKey, personal: involvesHer(tool), consentKey: consentFor(app, tool), failed },
       scope: stepScope(action, tool),
       expiresAt: Date.parse(s.expiresAt),
       url: s.step.url,

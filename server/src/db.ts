@@ -1281,6 +1281,9 @@ export const MIGRATIONS: string[] = [
      SELECT 'attention.maxAlertsPerDay', CASE value WHEN '"pocos"' THEN '4' ELSE '30' END FROM settings WHERE key = 'notifications.level' AND value IN ('"pocos"', '"muchos"')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value = 'null';
    DELETE FROM settings WHERE key IN ('notifications.level', 'ui.showReasoning', 'ui.showToolData');`,
+
+  // What came of a payment: its order, as the shop writes it. Whether it went through is in its status.
+  `ALTER TABLE ledger ADD COLUMN order_number TEXT;`,
 ]
 
 /**
