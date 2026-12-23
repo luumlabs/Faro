@@ -302,10 +302,10 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
     }
   }, [modal, suspended])
 
-  // The tick of «copied» lasts a moment.
+  // The tick of «copied» lasts a moment; that it could not, a little longer.
   useEffect(() => {
     if (copied === null) return
-    const back = window.setTimeout(() => setCopied(null), 1600)
+    const back = window.setTimeout(() => setCopied(null), copied ? 1600 : 4000)
     return () => clearTimeout(back)
   }, [copied])
 
@@ -475,6 +475,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
     setAnswer(undefined)
   }
   const copyUrl = () => void copyText(url).then(setCopied)
+  const copyTold = copied === null ? '' : t(copied ? 'chat.copiado' : 'chat.noPudeCopiar')
   const askArticle = () => {
     if (!canAsk) return
     const pointed = req.source
@@ -547,14 +548,14 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
             </button>
             <div className="rd-actions-list" id={actionsId} role="group" aria-label={t('articulos.accionesArticulo')} hidden={toolbarPanel !== 'actions'}>
               <button type="button" onClick={openOut}><ControlArt name="web" />{t('articulos.abrirEnLaWeb')}</button>
-              <button type="button" onClick={copyUrl}><AnswerArt act={copied ? 'copied' : 'copy'} />{t(copied ? 'chat.copiado' : 'articulos.copiarEnlace')}</button>
+              <button type="button" onClick={copyUrl}><AnswerArt act={copied ? 'copied' : 'copy'} />{copyTold || t('articulos.copiarEnlace')}</button>
               {canShare() && <button type="button" onClick={() => void shareText(url)}><AnswerArt act="share" />{t('chat.compartir')}</button>}
             </div>
           </div>
         </div>
         <span className="rd-progress" aria-hidden="true" />
         <span className="sr" role="status">
-          {said || (copied ? t('chat.copiado') : '')}
+          {said || copyTold}
         </span>
       </div>
       <div ref={scroller} className="rd-scroll" onScroll={onScroll}>

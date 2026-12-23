@@ -115,6 +115,7 @@ export default {
   colaSinConfirmar: 'Faro didn’t confirm the request. You can tap “Read now” again.',
   enEspera: 'Waiting',
   quitar: 'Remove',
+  noPudeQuitarlo: 'I couldn’t remove it. Try again.',
   escuchar: 'Listen',
   copiar: 'Copy',
   copiado: 'Copied',

@@ -33,6 +33,8 @@ const later = () => new Date(Date.now() + 3_600_000).toISOString()
 /** The Mac, as this page sees it: what it was asked, and how it answers. */
 const mac = {
   calls: [] as { method: string; path: string; body: any }[],
+  /** What her answer to a permission runs into, if a test says so. */
+  refuses: undefined as Error | undefined,
   /** The open request for a provider's key, and for Proton's password (none, unless a test says so). */
   provider: undefined as unknown,
   proton: undefined as unknown,
@@ -41,7 +43,10 @@ const mac = {
     if (method === 'GET' && path === '/api/state') return { approvals: [], running: [] }
     if (method === 'GET' && path.startsWith('/api/provider-key')) return { request: mac.provider }
     if (method === 'GET' && path.startsWith('/api/connectors/proton/key-request')) return { request: mac.proton }
-    if (method === 'POST' && /^\/api\/approvals\/[^/]+\/decide$/.test(path)) return { ok: true }
+    if (method === 'POST' && /^\/api\/approvals\/[^/]+\/decide$/.test(path)) {
+      if (mac.refuses) throw mac.refuses
+      return { ok: true }
+    }
     // The key Faro found does not work: the card says so.
     if (method === 'POST' && /^\/api\/provider-key\/[^/]+\/save$/.test(path)) return { saved: false, problem: 'rejected' }
     return method === 'GET' ? null : {}
@@ -197,8 +202,15 @@ test('a permission whose card broke keeps its «Ahora no», greyed until the lin
   }
   await c.link('live')
   assert.ok(no() && !off(no()), 'live: it answers')
+  mac.refuses = new TypeError('Load failed')
   fire(no()!, 'click')
   await settle()
+  assert.deepEqual(said(c.host), [alert(text('chat.noPudeResponder'))], 'her no did not get there, and it says so')
+  mac.refuses = undefined
+  mac.calls.length = 0
+  fire(no()!, 'click')
+  await settle()
+  assert.deepEqual(said(c.host), [])
   assert.deepEqual(mac.posts(/\/decide$/).map((p) => [p.path, p.body.decision]), [[`/api/approvals/${id}/decide`, 'deny']])
 })
 

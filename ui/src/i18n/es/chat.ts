@@ -123,6 +123,7 @@ export default {
   colaSinConfirmar: 'Faro no confirmó la solicitud. Puedes volver a pulsar «Leer ahora».',
   enEspera: 'En espera',
   quitar: 'Quitar',
+  noPudeQuitarlo: 'No pude quitarlo. Prueba otra vez.',
   escuchar: 'Escuchar',
   copiar: 'Copiar',
   copiado: 'Copiado',

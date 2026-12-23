@@ -5,6 +5,7 @@ import { fromBrowser, neverArrived, ownWords, timedOut } from '../src/api/failed
 import { sentence } from '../src/ajustes/logic.ts'
 import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
+import { exchange, openChat } from './support/chat-page.ts'
 
 // An ApiError is an Error with a status; client.ts itself needs the browser to load.
 class ApiError extends Error {
@@ -73,6 +74,28 @@ test('Ajustes does not show the browser\'s words either', () => {
 })
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
+
+test('a message that could not be taken out of the queue is still there, and says so until it is', async (t) => {
+  let reached = false
+  const said = exchange('a', 3)
+  Object.assign(said[2]!, { content: 'Y mira también el tiempo', queued: true })
+  const chat = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said }], {
+    answer: (method) => {
+      if (method === 'DELETE' && !reached) throw new TypeError('Load failed')
+      return undefined
+    },
+  })
+  const row = () => chat.$$('[data-row]').find((r) => r.getAttribute('data-row') === 'a_2')!
+  const takeOut = () => chat.press(row().querySelectorAll('button').find((b) => chat.words(b) === es.chat.quitar)!)
+  const alert = () => chat.words(row().querySelector('[role="alert"]'))
+  assert.equal(alert(), '')
+  await takeOut()
+  assert.equal(alert(), es.chat.noPudeQuitarlo)
+  reached = true
+  await takeOut()
+  assert.equal(alert(), '')
+  assert.deepEqual(chat.calls.filter((c) => c.method === 'DELETE').map((c) => c.path), Array(2).fill('/api/conversations/cnv_faro/queue/a_2'))
+})
 
 test('every screen that showed an error\'s message goes through the one rule', () => {
   for (const [file, key] of [

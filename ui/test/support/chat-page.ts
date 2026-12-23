@@ -22,6 +22,8 @@ export interface Said {
   id: string; seq: number; role: 'user' | 'assistant' | 'tool'; content: string; createdAt: string
   /** Something Faro showed her (a deck, a board): what a tool's own row carries. */
   toolName?: string; visual?: unknown
+  /** Hers, waiting for Faro to finish what it is doing. */
+  queued?: boolean
 }
 export interface Talk { id: string; title: string; main?: boolean; incognito?: boolean; kind?: 'chat' | 'task'; updatedAt?: string; said: Said[] }
 
@@ -297,6 +299,11 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
     el.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
     await settle(40)
   }
+  /** She writes in the field, and does not send it. */
+  const draft = async (text: string) => {
+    typeInto($('textarea'), text)
+    await settle()
+  }
   return {
     $, $$, press, calls, words,
     state: view.getState,
@@ -350,9 +357,9 @@ export async function openChat(t: TestContext, talks: Talk[], { answer, matters 
       view.requestConversation(AGENT.id, conversationId, undefined, moment)
       await settle(40)
     },
+    draft,
     write: async (text: string) => {
-      typeInto($('textarea'), text)
-      await settle()
+      await draft(text)
       $('form.composer').dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }))
       await settle(40)
     },
