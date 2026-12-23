@@ -881,7 +881,8 @@ async function main() {
       await until(async () => /textbox "Titular/.test((s = await snap())) && /Anuncio de lámparas/.test(s), `falta un marco:\n${s.slice(0, 900)}`, 40)
       const advert = () => front().webContents.mainFrame.framesInSubtree.find((f) => f.url.includes('/anuncio'))!
       // Its process is busy, as an advert's can be: nothing asked of it is answered meanwhile.
-      await advert().executeJavaScript('void setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 50)')
+      // Said to it at once, and not on a timer: what is asked of it from here on waits behind.
+      void advert().executeJavaScript('{ const t = Date.now(); while (Date.now() - t < 7000); }').catch(() => undefined)
       await sleep(150)
       const timed = async (what: () => Promise<string>) => {
         const start = Date.now()
