@@ -113,6 +113,7 @@ async function run() {
     const glass = document.querySelector('.os-glass').getBoundingClientRect(), range = document.createRange()
     const texts = document.createTreeWalker(document.querySelector('.os-shown'), NodeFilter.SHOW_TEXT)
     while (texts.nextNode()) {
+      if (texts.currentNode.parentElement.closest('.sr')) continue
       range.selectNodeContents(texts.currentNode)
       if ([...range.getClientRects()].some(at => at.width && (at.left < glass.left || at.right > glass.right))) return false
     }
@@ -348,8 +349,15 @@ async function run() {
   await wait(400)
   assert.equal(await glass(), '', 'what was there before is in the chat')
   said('Sort the list by section')
-  message('assistant', '', { toolCalls: [{ id: 't1', name: 'mac_press', arguments: '{"app":"Notes"}' }] })
-  await says('Notes')
+  const step = (id, para_que) => message('assistant', '', { toolCalls: [{ id, name: 'mac_press', arguments: JSON.stringify({ app: 'Notes', para_que }) }] })
+  step('t1', 'Open the Format menu and choose Table')
+  await says('Opening the Format menu and choosing Table')
+  await until('the glass is no wider than its two lines', () => last('shapes')[1]?.w < 300)
+  message('tool', 'Done.', { toolCallId: 't1', toolName: 'mac_press' })
+  step('t2', 'Write each one of the sections of the list in the first row of the table')
+  await says('Writing each one of the sections')
+  await until('it opens for the two of the next step', () => last('shapes')[1]?.w > 300)
+  await whole()
   tell({ open: false })
   await says('I’ll tell you when it’s done')
   assert.equal(await mic(), 'ended')

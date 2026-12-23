@@ -461,7 +461,7 @@ function Sheet({ empty, children }: { empty: boolean; children: ReactNode }) {
     let spare = Infinity
     if (!box.querySelector('[data-fit="whole"]')) for (const words of box.querySelectorAll<HTMLElement>('[data-fit]')) {
       const room = words.getBoundingClientRect(), range = document.createRange()
-      const centred = words.dataset.fit === 'centred', lines = words.querySelectorAll('p, li, pre, table, h1, h2, h3, h4')
+      const centred = words.dataset.fit === 'centred', lines = words.querySelectorAll('p, li, pre, table, h1, h2, h3, h4, .work-title:not(.out)')
       for (const line of lines.length ? lines : [words]) {
         range.selectNodeContents(line)
         const at = range.getBoundingClientRect()
@@ -475,9 +475,14 @@ function Sheet({ empty, children }: { empty: boolean; children: ReactNode }) {
   })
   useLayoutEffect(() => measure())
   useEffect(() => {
-    const watch = new ResizeObserver(() => measure())
-    watch.observe(inner.current!)
-    return () => watch.disconnect()
+    const box = inner.current!, grows = new ResizeObserver(() => measure()), changes = new MutationObserver(() => measure())
+    grows.observe(box)
+    // Words that take the place of others on as many lines leave the box as it was, and not how wide they are.
+    changes.observe(box, { childList: true, subtree: true })
+    return () => {
+      grows.disconnect()
+      changes.disconnect()
+    }
   }, [])
   useEffect(() => {
     void command('shapes', empty ? [HEAD] : [HEAD, { x: Math.round(LAMP.x - size.w / 2), y: TOP, w: size.w, h: size.h }])

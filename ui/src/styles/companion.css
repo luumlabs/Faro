@@ -156,7 +156,7 @@
   max-width: 344px;
 }
 /* The glass opens around what it says. What is read from one side goes with its edge. */
-.os-in:has(.os-hers, .os-answer) {
+.os-in:has(.os-hers, .os-answer, .os-work) {
   left: 0;
   transform: none;
 }
@@ -177,11 +177,14 @@
   letter-spacing: -0.003em;
   overflow-wrap: anywhere;
 }
+.os-say,
+.os .work-title {
+  text-wrap: balance;
+}
 .os-say {
   display: block;
   width: 100%;
   text-align: center;
-  text-wrap: balance;
 }
 .os-hint {
   color: var(--ink-soft);
