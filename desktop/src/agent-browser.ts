@@ -372,6 +372,8 @@ const REF_RE = /^(f(\d{1,2}):)?e\d+$/
 const IDLE_MS = 30 * 60_000
 /** While there is room for more windows, an idle one waits this long (her answer to a question can take hours). */
 const ROOMY_IDLE_MS = 2 * 3_600_000
+/** Nobody at a window for this long, far beyond the agent's pause between two steps: its pages rest (AgentBrowser.rest). */
+const REST_MS = 5 * 60_000
 /**
  * JavaScript dialogs in a hidden window would hold the page (a bank's «Fecha inválida» alert) until the bridge times
  * out (docs/auditoria-ui/05 M3). In every frame: an alert is noted, a confirm is accepted (the step already passed the
@@ -530,6 +532,8 @@ interface Session extends PageState {
   watched: boolean
   frameTimer?: NodeJS.Timeout
   lastUsed: number
+  /** Its pages rest until somebody uses the window again (AgentBrowser.rest); `false`: they did, and are awake. */
+  resting?: boolean
   /** What the agent was last given of this page (the lines shown, by ref, its text, where it was scrolled to), for diffs. */
   outline?: ReadingSeen
   /** The links and buttons told of the page last read (`doc`), and of the one read before it on the same site. */
@@ -829,9 +833,38 @@ export class AgentBrowser {
   private reap() {
     const now = Date.now()
     for (const [key, s] of this.sessions) {
+      const idle = now - s.lastUsed
       if (s.win.isDestroyed()) this.sessions.delete(key)
-      else if (!s.watched && s.control === 'agent' && !this.awaiting.has(key) && now - s.lastUsed > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) this.retire(key, s)
+      else if (s.watched || s.control !== 'agent') continue
+      else if (!this.awaiting.has(key) && idle > (this.sessions.size < MAX_WINDOWS ? ROOMY_IDLE_MS : IDLE_MS)) this.retire(key, s)
+      else if (!s.resting && idle > REST_MS) {
+        s.resting = true
+        for (const win of this.windows(s)) void this.rest(win.webContents).catch(() => undefined)
+      }
     }
+  }
+
+  /**
+   * A page nobody is at goes on as in a background tab: no frames, a timer a second at most, its network as always.
+   * Chromium takes a window that was never on screen for a visible one, and this is its only order that hides the page;
+   * it freezes it too, so it is let go at once.
+   */
+  private async rest(wc: WebContents) {
+    wc.setBackgroundThrottling(true)
+    const release = acquireBrowserDebugger(wc)
+    try {
+      for (const state of ['frozen', 'active']) await wc.debugger.sendCommand('Page.setWebLifecycleState', { state })
+    } finally {
+      release()
+    }
+  }
+
+  /** Somebody is at a window: it is not idle, and its pages run at full speed. */
+  private used(s: Session) {
+    s.lastUsed = Date.now()
+    if (!s.resting) return
+    s.resting = false
+    for (const win of this.windows(s)) win.webContents.setBackgroundThrottling(false)
   }
 
   /** Faro closes a window nobody uses; its page is remembered, to open it again (rememberClosed). */
@@ -1066,7 +1099,7 @@ export class AgentBrowser {
     this.closed.delete(key)
     let s = this.sessions.get(key)
     if (s && !s.win.isDestroyed() && s.partition === partition) {
-      s.lastUsed = Date.now()
+      this.used(s)
       return s
     }
     if (s) {
@@ -1226,7 +1259,11 @@ export class AgentBrowser {
     })
     // Each new document is drawn even if an earlier one was pictured (keepDrawn): once it has had time to draw its
     // first frames, and again when it has finished loading.
-    wc.on('did-navigate', () => this.keepDrawn(wc, 1000))
+    wc.on('did-navigate', () => {
+      // A window that rested once starts its next documents hidden: said again, or their timers wait for the picture.
+      if (s.resting === false) wc.setBackgroundThrottling(false)
+      this.keepDrawn(wc, 1000)
+    })
     wc.on('did-stop-loading', () => this.keepDrawn(wc, 100))
     // Watched, the page that loaded is pictured as soon as it has drawn, not at the next beat of frameLoop.
     wc.on('dom-ready', () => { if (front()) this.changedSoon(key, s, 60) })
@@ -1433,7 +1470,7 @@ export class AgentBrowser {
     s.unread = how
     s.gate.reset()
     s.captureRetryAt = undefined
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.watched) this.soon(key, s)
   }
 
@@ -1471,7 +1508,7 @@ export class AgentBrowser {
     }
     if (s.control === 'person') throw new Error('Tu persona tiene el control de este navegador. Espera a que te lo devuelva (browser_handoff espera por ti) y vuelve a leer la página.')
     if (s.collaboration && !collaborationOriginAllowed(s.collaboration, s.win.webContents.getURL())) throw new Error(tx('agentBrowser.collaborationChanged'))
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.pointerError || s.cancellingPointer) throw new Error(tx('agentBrowser.documentChanged'))
     return s
   }
@@ -1521,7 +1558,7 @@ export class AgentBrowser {
   takeControl(key: string, reason: ControlReason = 'person'): boolean {
     const s = this.sessions.get(key)
     if (!s || s.win.isDestroyed()) return false
-    s.lastUsed = Date.now()
+    this.used(s)
     if (s.control !== 'person') {
       s.documentVersion = (s.documentVersion ?? 0) + 1
       s.control = 'person'
@@ -3888,6 +3925,7 @@ export class AgentBrowser {
       return
     }
     s.watched = on
+    if (on) this.used(s)
     if (on && !s.pointer) s.pointerError = false
     s.drive = on && drive
     if (!s.drive && s.restore) this.restoreViewport(s)

@@ -92,6 +92,7 @@ export function loadAgentBrowser(overrides: Record<string, unknown> = {}) {
     MAX_WINDOWS: 6,
     IDLE_MS: 1800000,
     ROOMY_IDLE_MS: 7200000,
+    REST_MS: 300000,
     tx,
     conversationPages: new Map(),
     privateProfiles: new Set(),

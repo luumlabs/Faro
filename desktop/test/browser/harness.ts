@@ -2450,6 +2450,58 @@ async function main() {
       expect(fps >= 10 && went.y >= went.end, `${fps} fotogramas por segundo; End se quedó en ${Math.round(went.y)} de ${Math.round(went.end)} tras ${went.ms} ms`)
       return `${fps} fotogramas por segundo; End al final ${went.ms} ms después de su lectura`
     })
+    await scenario('una página en la que no hay nadie descansa como en una pestaña de fondo, y al primer paso vuelve entera: sus marcos y la que se abra después', async () => {
+      const s = () => internal.sessions.get(KEY)
+      const wc = () => front().webContents
+      // What the page and the frame of another site in it draw and count in a second.
+      const pace = async () => {
+        const count = () => Promise.all(wc().mainFrame.framesInSubtree.map((f) => f.executeJavaScript('[drawn, ticks]') as Promise<[number, number]>))
+        const before = await count()
+        await sleep(1000)
+        return (await count()).map(([d, t], i) => [d - before[i]![0], t - before[i]![1]] as const)
+      }
+      const said: string[] = []
+      const goes = async (what: string, full: boolean) => {
+        const now = await pace()
+        said.push(`${what}: ${now.map(([d, t]) => `${d} fotogramas y ${t} pulsos`).join(', en el marco ')}`)
+        expect(now.length >= 2 && now.every(([d, t]) => (full ? d >= 20 && t >= 25 : d <= 3 && t <= 8)), said.join(' · '))
+      }
+      const alone = async () => {
+        s().lastUsed = Date.now() - 6 * 60_000
+        internal.reap()
+        await sleep(200)
+      }
+      await open(`${H}/en-marcha`)
+      await goes('en uso', true)
+      await alone()
+      await goes('sin nadie', false)
+      const r = await tool('browser_click', { ref: ref(await snap(), /button "Sumar uno"/), efecto: 'organizar', para_que: 'sumar' })
+      expect(/Sumados: 1/.test(r), `el primer paso no llegó: ${r.slice(0, 300)}`)
+      await goes('tras un paso', true)
+      // The next page is whole from its first moment, not from the picture that comes when it has loaded.
+      await alone()
+      await open(`${H}/en-marcha?carga`)
+      const early = (await wc().executeJavaScript('new Promise((r) => { const t = setInterval(() => { if (loaded !== undefined) { clearInterval(t); r(loaded) } }, 20) })')) as number
+      expect(early >= 20, `la página abierta después contó ${early} pulsos mientras cargaba (800 ms)`)
+      await goes('la siguiente', true)
+      const inFrame = await tool('browser_click', { ref: ref(await snap(), /\[f\d+:e\d+\] button "Sumar uno"/), efecto: 'organizar', para_que: 'sumar' })
+      expect(/Sumados: 1/.test(inFrame), `el clic en el marco no llegó: ${inFrame.slice(0, 300)}`)
+      // A frame the page brings later (a bank's box in a payment) runs like the rest.
+      await wc().executeJavaScript("document.body.append(document.querySelector('iframe').cloneNode()); 0")
+      await until(() => wc().mainFrame.framesInSubtree.length === 3, 'el marco nuevo no llegó')
+      await sleep(400)
+      await goes('con otro marco', true)
+      // Somebody looks at it, or takes it.
+      await alone()
+      bridge.watch(KEY, true)
+      await goes('mirada', true)
+      bridge.watch(KEY, false)
+      await alone()
+      browser.takeControl(KEY)
+      await goes('en manos de la persona', true)
+      await browser.handBack(KEY, 'released')
+      return `${said.join(' · ')} · ${early} pulsos al cargar`
+    })
     await scenario('una tecla con la que la página se va un momento después: la espera a que se pare el desplazamiento acaba cuando el documento se va, y se lee la página nueva', async () => {
       // How long the key waited for the page to stop scrolling (agent-browser.ts scrollStill): the script in a document
       // that left never answers, and the wait must end as it leaves, well before its 1,5 s (2 s with its deadline).

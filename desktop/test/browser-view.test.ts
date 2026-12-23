@@ -77,7 +77,7 @@ const context: any = {
   liveViewToken: require('../../shared/live-view.ts').liveViewToken, BrowserWindow:Window, WebSocket:Socket, ...input, randomUUID, Buffer,
   Map,Set,Date,Promise,JSON,String,Number,Math,URL,Error,Boolean,encodeURIComponent,
   setInterval:()=>0,clearInterval:()=>{},setTimeout:()=>({unref(){}}),clearTimeout:()=>{},
-  harden:()=>storageSession,LEGACY_PARTITION:'synthetic', ...require('../src/live-frame.ts'),MAX_WINDOWS:6,IDLE_MS:1800000,ROOMY_IDLE_MS:7200000,
+  harden:()=>storageSession,LEGACY_PARTITION:'synthetic', ...require('../src/live-frame.ts'),MAX_WINDOWS:6,IDLE_MS:1800000,ROOMY_IDLE_MS:7200000,REST_MS:300000,
   tx:(x: any)=>x,conversationPages:new Map(),privateProfiles:new Set(),NEEDS_PAGE: new Set(),
   ...require('../../shared/verification-providers.ts'), ...require('../../shared/vault-hosts.ts'), takeChallengeResponse: () => undefined,
   withoutValues: require('../src/agent-page.ts').withoutValues, holdsValue: null,
@@ -768,6 +768,28 @@ test('a pop-up goes with its conversation: the idle sweep, a page that is destro
  const {browser,session:s}=await fresh(),main=s.win;opens(main,childOf(main));
  s.lastUsed=0;browser.reap();
  assert.equal(browser.sessions.has('fixture'),false);assert.equal(browser.closed.get('fixture').url,'https://example.com/');
+});
+
+test('a window nobody is at rests after five minutes, its pop-up with it and only once; a step, a look or a person at it wakes both', async () => {
+ const {browser,session:s}=await fresh(),main=s.win,child=childOf(main);opens(main,child);
+ const pages=[main.webContents,child.webContents],acquire=context.acquireBrowserDebugger;let orders= [] as any[],released=0;
+ for(const wc of pages)wc.debugger={sendCommand:async(method: any,{state}: any)=>{orders.push(`${pages.indexOf(wc)} ${method} ${state}`)}};
+ context.acquireBrowserDebugger=()=>()=>{released++};
+ const resting=()=>pages.map(wc=>!!wc.throttled);
+ const alone=async(minutes: any)=>{orders=[];released=0;s.lastUsed=Date.now()-minutes*60_000;browser.reap();await new Promise<void>(resolve=>setImmediate(resolve));return resting()};
+ try{
+  assert.deepEqual(await alone(4),[false,false]);assert.equal(orders.length,0);
+  // Hidden, and let go at once: a page left frozen would not get what its network brings.
+  assert.deepEqual(await alone(6),[true,true]);assert.equal(released,2);
+  assert.deepEqual(orders.sort(),['0 Page.setWebLifecycleState active','0 Page.setWebLifecycleState frozen','1 Page.setWebLifecycleState active','1 Page.setWebLifecycleState frozen']);
+  assert.deepEqual(await alone(20),[true,true]);assert.equal(orders.length,0,'it rests already');
+  for(const use of [()=>browser.live('fixture'),()=>browser.watch('fixture',true),()=>browser.takeControl('fixture')]){
+   use();assert.deepEqual(resting(),[false,false]);
+   // Looked at, or in a person's hands, it does not rest however long nothing happens.
+   if(s.watched||s.control==='person')assert.deepEqual(await alone(20),[false,false]);
+   browser.watch('fixture',false);s.control='agent';assert.deepEqual(await alone(6),[true,true]);
+  }
+ }finally{context.acquireBrowserDebugger=acquire}
 });
 
 test('the window of a conversation with a step that waits for a yes is the last one closed, for being idle or to make room', async () => {

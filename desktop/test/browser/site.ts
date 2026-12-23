@@ -142,6 +142,22 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
     case '/plegado':
       return html(page('Plegado', `<details><summary>Envío</summary><button>Cambiar dirección</button></details><details open><summary>Pago</summary><button>Cambiar tarjeta</button></details>`))
+    case '/en-marcha':
+      // It draws and counts all the time, as a page with an animation does, and so does a frame of another site in it.
+      return html(
+        page(
+          'En marcha',
+          `<p>Sumados: <span id="sum">0</span></p><button onclick="sum.textContent = Number(sum.textContent) + 1">Sumar uno</button>
+           ${u.searchParams.has('carga') ? '<img src="/slow-image?ms=800" alt="">' : ''}
+           ${u.searchParams.has('marco') ? '' : `<iframe src="https://entrar.otro-sitio.test:${ports.https}/en-marcha?marco" title="Reloj"></iframe>`}
+           <script>
+             var drawn = 0, ticks = 0, loaded
+             ;(function draw() { drawn++; requestAnimationFrame(draw) })()
+             setInterval(() => ticks++, 20)
+             onload = () => { loaded = ticks }
+           </script>`,
+        ),
+      )
     case '/sin-parar':
       // Never still: a node that changes twenty times a second, or a board where some price or other always is.
       return html(
