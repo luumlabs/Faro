@@ -38,6 +38,8 @@ interface Panel extends There {
   heard: number
   /** The number of her last stop: words said before it and still on their way are part of what she stopped. */
   stopped: number
+  /** When the Mac's helper heard her Esc twice: the panel hears it too, a moment later. */
+  esc: number
   speaking: number
   hands?: { window: number; at: number }
   look?: Look
@@ -66,6 +68,8 @@ const LOOK_WAIT_MS = 1500
 const HOLD_MS = 60_000
 /** What an app takes to show what her click did. */
 const REACTS_MS = 350
+/** What the helper and the panel each hear of one Esc twice comes within this. */
+const SAME_ESC_MS = 1000
 /** The panel goes on with the chat it had while it is this recent. */
 const SAME_CHAT_MS = 30 * 60_000
 /** How long a provider keeps the beginning it read, less a margin. */
@@ -109,7 +113,7 @@ export function openPanel(app: App, body: Record<string, unknown> = {}) {
   const going = !!row && row.agentId === agent.id && (app.runtime.isRunning(row.id) || Date.now() - Date.parse(app.conversations.lastActivity(row.id) ?? '') < SAME_CHAT_MS)
   const lamp = body.lamp as { x?: unknown; y?: unknown } | undefined
   const at = Number.isInteger(body.window) && Number.isFinite(lamp?.x) && Number.isFinite(lamp?.y) ? { window: body.window as number, x: lamp!.x as number, y: lamp!.y as number } : {}
-  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, speaking: 0, her: performance.now(), adrift: 0, wakes: new Set(), gone: new AbortController() }
+  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, esc: -Infinity, speaking: 0, her: performance.now(), adrift: 0, wakes: new Set(), gone: new AbortController() }
   panels.set(app, panel)
   panelOpened(app, panel)
   watch(app, panel)
@@ -221,7 +225,7 @@ export function stopPanel(app: App, body: Record<string, unknown> = {}) {
   if (newer(panel, body.n)) panel.stopped = panel.heard
   panel.speaking = 0
   dim(app, panel)
-  const stopped = panel.born && app.runtime.stop(panel.chat, 'her')
+  const stopped = (panel.born && app.runtime.stop(panel.chat, 'her')) || performance.now() - panel.esc < SAME_ESC_MS
   wake(panel)
   return { ...state(app, panel), stopped }
 }
@@ -244,6 +248,7 @@ function watch(app: App, panel: Panel) {
       if (!open) return
       // A helper that started again knows nothing of the panel.
       if (e.event === 'ready' && open.watched !== engine.generation) watch(app, open)
+      if (e.event === 'cancelled' && e.reason === 'esc') open.esc = performance.now()
       if (e.event !== 'companion') return
       if (e.touch && Number.isInteger(e.windowId)) {
         open.hands = { window: e.windowId, at: open.her = performance.now() }

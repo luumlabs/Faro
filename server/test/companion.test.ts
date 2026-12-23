@@ -324,6 +324,23 @@ test('«para» stops without a model, an «ajá» while it works changes nothing
   await f.panel.done()
 })
 
+test('Esc twice that the Mac’s helper hears first is one stop with the panel’s, and leaves the panel there', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  f.mac.before = (cmd) => {
+    if (cmd !== 'act') return
+    f.mac.emit('event', { event: 'cancelled', reason: 'esc' })
+    throw new EngineError('the person stopped the agent', 'cancelled')
+  }
+  f.script.push(reply(click(12)))
+  await f.panel.say('Crea uno nuevo')
+  await f.panel.done()
+  assert.equal(f.requests.length, 1)
+  assert.equal((await f.panel.stop()).stopped, true)
+  await settle(1000)
+  assert.equal((await f.panel.stop()).stopped, false)
+})
+
 test('words said before she stopped, and that come after it, are part of what she stopped', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()
