@@ -571,6 +571,7 @@ test('splitHealthNotices handles dismiss & restore overrides, burst-dismiss reco
           return [v, () => {}]
         },
       },
+      '../api/front.ts': { useReturn: () => {} },
       '../api/platform.ts': { platform: 'desktop' },
       '../api/store.ts': { api: () => ({}), useStore: () => undefined },
       './mac.ts': {

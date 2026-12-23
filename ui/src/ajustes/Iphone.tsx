@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useReturn } from '../api/front.ts'
 import { forgetPairing, mobileOS, openExternal, platform, savedPairing } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { checkLockScreenNow, lockScreenHealth } from '../api/notices/iphone.ts'
@@ -304,12 +305,9 @@ function ClosedAppLine() {
   const [health, setHealth] = useState<NoticeHealth | null>(null)
   const look = () => lockScreenHealth().then(setHealth, () => undefined)
   const host = useStore((s) => s.host)
-  useEffect(() => {
-    void look()
-    // De vuelta de los Ajustes del iPhone: lo que cambió allí se ve al momento.
-    window.addEventListener('focus', look)
-    return () => window.removeEventListener('focus', look)
-  }, [])
+  useEffect(() => void look(), [])
+  // Back from the phone's own Settings: what was changed there is seen at once.
+  useReturn(look)
   if (!health) return null
   return (
     <Line label={<span className="aj-quiet">{noticeHealthLine(health, host)}</span>}>

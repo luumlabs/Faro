@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useReturn } from '../api/front.ts'
 import { platform } from '../api/platform.ts'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
@@ -59,17 +60,11 @@ function useAccess() {
   useEffect(() => {
     alive.current = true
     read()
-    const onBack = () => {
-      if (document.visibilityState === 'visible') read(true)
-    }
-    window.addEventListener('focus', onBack)
-    document.addEventListener('visibilitychange', onBack)
     return () => {
       alive.current = false
-      window.removeEventListener('focus', onBack)
-      document.removeEventListener('visibilitychange', onBack)
     }
   }, [])
+  useReturn(() => read(true))
   // Puede activar el permiso con Faro a la vista, al lado de Ajustes del Sistema: se mira cada poco, dos minutos.
   useEffect(() => {
     if (!waiting) return
@@ -116,13 +111,11 @@ function useProtection() {
   useEffect(() => {
     alive.current = true
     void read()
-    const onBack = () => document.visibilityState === 'visible' && void read()
-    window.addEventListener('focus', onBack)
     return () => {
       alive.current = false
-      window.removeEventListener('focus', onBack)
     }
   }, [])
+  useReturn(read)
   // While a test waits for her it is read again every few seconds, so the line never offers to confirm one that is gone.
   const waiting = !!setup && setup.test !== 'idle'
   useEffect(() => {

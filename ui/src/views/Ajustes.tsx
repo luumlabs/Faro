@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useReturn } from '../api/front.ts'
 import { useLink } from '../api/link.ts'
 import { haptic, platform } from '../api/platform.ts'
 import { api, bump, useStore } from '../api/store.ts'
@@ -13,7 +14,7 @@ import { aloneTodayLine, preferenceKind, readAloneToday, reviewLine, type Review
 import { MacAcceso, useMacAfar } from '../ajustes/Mac.tsx'
 import { Conexiones, useConexionesLine } from '../ajustes/Conexiones.tsx'
 import { Devices, PairCode, ThisConnection } from '../ajustes/Iphone.tsx'
-import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
+import { clip, erasePhraseTyped, isLive, macEntryWords, modelLine, ruleSentence, sentence, updateInterrupts, updateWords, type Rule, type VaultItem } from '../ajustes/logic.ts'
 import { useAct } from '../ajustes/doing.ts'
 import { Modelo } from '../ajustes/Modelo.tsx'
 import { Entry, Fail, Faint, Line, Remove, Says, Section, Switch, TextLine, Word, Words } from '../ajustes/parts.tsx'
@@ -344,6 +345,9 @@ function Datos() {
 
 // ── La hoja ──
 
+/** What is announced when something is put right from Faro itself: a key, a connection, the private network, a setting. */
+const MENDS = ['providers.updated', 'mcp.updated', 'network.updated', 'settings.updated']
+
 /**
  * Lo que pone o quita filas en la lista de la hoja (lo que no va, arriba; «Tu Mac», fuera de la Mac), leído cuando
  * llega su archivo (App.tsx): también la primera vez sale entera, sin una fila que llegue tarde y mueva las de debajo.
@@ -376,8 +380,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   const server = useStore((s) => s.host === 'server')
   const vault = useLoad<VaultItem[]>('/api/vault', ['vault.updated'])
   const devices = useLoad<{ name: string; revoked?: boolean }[]>(platform === 'desktop' || platform === 'linux' ? '/api/devices' : null, ['devices.updated'])
-  const health = useLoad<{ failing?: HealthPart[] }>('/api/health/parts')
+  // Much of what fails is mended out of Faro, where nobody tells it: it is read again on the way back too.
+  const health = useLoad<{ failing?: HealthPart[] }>('/api/health/parts', MENDS)
+  useReturn(health.reload)
   const [asideOverrides, setAsideOverrides] = useState<Record<string, boolean>>({})
+  const [asideFailed, setAsideFailed] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const inFlightIds = useRef<Record<string, number>>({})
   const latestTokens = useRef<Record<string, number>>({})
@@ -388,40 +395,27 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   }, [health.data])
   const failing = health.data?.failing ?? []
   const { visible: visibleFailing, hidden: hiddenFailing } = splitHealthNotices(failing, asideOverrides)
-  const setAside = (id: string, aside: boolean) => {
+  const setAside = async (id: string, aside: boolean) => {
     const token = ++tokenSeq.current
     latestTokens.current[id] = token
     inFlightIds.current[id] = (inFlightIds.current[id] ?? 0) + 1
     setAsideOverrides((prev) => ({ ...prev, [id]: aside }))
+    setAsideFailed('')
     void haptic('light')
-    void api()
-      .post<{ ok?: boolean }>('/api/health/aside', aside ? { id } : { id, aside: false })
-      .then((res) => {
-        inFlightIds.current[id] = Math.max(0, (inFlightIds.current[id] ?? 1) - 1)
-        if (res?.ok === false && latestTokens.current[id] === token) {
-          setAsideOverrides((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
-          return
-        }
-        bump('health')
-        health.reload()
-      })
-      .catch(() => {
-        inFlightIds.current[id] = Math.max(0, (inFlightIds.current[id] ?? 1) - 1)
-        if (latestTokens.current[id] === token) {
-          setAsideOverrides((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
-        }
-      })
+    let told = false
+    try {
+      told = (await api().post<{ ok?: boolean }>('/api/health/aside', aside ? { id } : { id, aside: false })).ok !== false
+    } catch (e) {
+      setAsideFailed(sentence(e))
+    }
+    inFlightIds.current[id]!--
+    // It could not be told, or that trouble was over by then: it goes back to what the base says.
+    if (!told && latestTokens.current[id] === token) setAsideOverrides(({ [id]: _, ...rest }) => rest)
+    bump('health')
+    void health.reload()
   }
-  const putAside = (id: string) => setAside(id, true)
-  const restoreAside = (id: string) => setAside(id, false)
+  const putAside = (id: string) => void setAside(id, true)
+  const restoreAside = (id: string) => void setAside(id, false)
   // Fuera de la Mac: cómo está la Mac, en una línea (lo que el tablero de estado ya dice del acceso no se repite).
   const afar = useMacAfar(failing.some((p) => p.id === 'mac'))
   const macUpdate = useMacUpdate()
@@ -457,6 +451,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   /** What is open beside the list where the list stays in view; on the phone, the level itself. */
   const level = requested === 'mac' && settings.macAppSandbox ? 'root' : requested
   const page: Page | 'root' = wide ? (level === 'root' ? (needsAttention ? 'salud' : 'tu') : level) : level === 'salud' ? 'root' : level
+  // What opened by itself beside the list stays until something else is chosen: a trouble that comes or goes later does
+  // not change the page somebody is on.
+  useEffect(() => {
+    if (wide && level === 'root' && (health.data || health.failed)) setLevel(page)
+  }, [wide, level, page, health.data, health.failed])
 
   const go = (next: Level | 'salud') => {
     if (level === 'root') rootScroll.current = scroller.current?.scrollTop ?? 0
@@ -534,16 +533,17 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
           )}
         </div>
       )}
+      <Fail>{asideFailed}</Fail>
     </section>
   ) : null
 
   const entries = (
     <nav className="aj-entries" aria-label={t('ajustes.titulo')}>
-      {wide && troubled ? (
+      {wide && (troubled || page === 'salud') ? (
         <Entry
           art={<SettingArt name="salud" />}
           title={t('ajustes.estado')}
-          state={visibleFailing.length ? t(healthHeading(visibleFailing)) : t('ajustes.avisosOcultos', { n: hiddenFailing.length })}
+          state={visibleFailing.length ? t(healthHeading(visibleFailing)) : hiddenFailing.length ? t('ajustes.avisosOcultos', { n: hiddenFailing.length }) : t('ajustes.todoFunciona')}
           current={current === 'salud'}
           onClick={() => go('salud')}
         />
@@ -591,7 +591,11 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
         {!needsAttention && trouble}
       </>
     ) : page === 'salud' ? (
-      trouble
+      (trouble ?? (
+        <Section label={t('ajustes.estado')} bare>
+          <Faint>{t('ajustes.todoFunciona')}</Faint>
+        </Section>
+      ))
     ) : page === 'tu' ? (
       <Tu />
     ) : page === 'trabajo' ? (

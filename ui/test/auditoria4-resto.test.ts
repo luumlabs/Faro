@@ -39,7 +39,9 @@ function todayFixture() {
   const asked: { path: string; answer: ReturnType<typeof later<any>> }[] = []
   const listeners = new Map<string, () => void>()
   const events = { addEventListener: (name: string, cb: () => void) => { listeners.set(name, cb) }, removeEventListener: (name: string) => { listeners.delete(name) } }
-  const useToday = load('api/today.ts', { react: h.react, './quiet.ts': quiet, './store.ts': { useStore: (f: any) => f(state), api: () => ({ get: (path: string) => { const answer = later<any>(); asked.push({ path, answer }); return answer.promise } }) } }, { window: events, document: { ...events, visibilityState: 'visible' } }).useToday
+  const page = { window: events, document: { ...events, visibilityState: 'visible' } }
+  const front = load('api/front.ts', { react: h.react }, page)
+  const useToday = load('api/today.ts', { react: h.react, './front.ts': front, './quiet.ts': quiet, './store.ts': { useStore: (f: any) => f(state), api: () => ({ get: (path: string) => { const answer = later<any>(); asked.push({ path, answer }); return answer.promise } }) } }, page).useToday
   return { ...h, state, asked, listeners, draw: () => h.render(useToday) }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useReturn } from './front.ts'
 import { afterQuiet, TODAY_QUIET_MS, type Burst } from './quiet.ts'
 import { api, bump, useStore } from './store.ts'
 import type { Routine } from '../ajustes/concedido.ts'
@@ -177,14 +178,13 @@ export function useToday() {
   const seen = useRef({ asked: 0, epoch: -1, day })
   const burst = useRef<Burst>({})
   useEffect(() => {
-    const tick = () => setDay(new Date().toDateString())
-    const back = () => { tick(); setAsked((n) => n + 1) }
-    const visible = () => { if (document.visibilityState === 'visible') back() }
-    const timer = setInterval(tick, 60_000)
-    window.addEventListener('focus', back)
-    document.addEventListener('visibilitychange', visible)
-    return () => { clearInterval(timer); window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', visible) }
+    const timer = setInterval(() => setDay(new Date().toDateString()), 60_000)
+    return () => clearInterval(timer)
   }, [])
+  useReturn(() => {
+    setDay(new Date().toDateString())
+    setAsked((n) => n + 1)
+  })
   // Events do not invalidate an in-flight read; disconnection, a different connection and unmount still do.
   useEffect(() => () => { turn.current++ }, [online, epoch])
   useEffect(() => {
