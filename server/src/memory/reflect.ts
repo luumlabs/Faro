@@ -74,6 +74,8 @@ Distingue petición, intento, efecto observado y resultado confirmado; no invent
  */
 const TRANSCRIPT_CHARS = 120_000
 const TRANSCRIPT_CHARS_MAX = 240_000
+/** How long a conversation goes on without its summary after neither model could write it. */
+const COMPACT_AGAIN_MS = 5 * 60_000
 
 /** Only what is in hand, of a chat that was already read for the rest. */
 const HANDS_PROMPT = `Eres el módulo de memoria de Faro, un asistente personal. Lees una conversación y anotas lo que queda entre manos. PERSONA es la persona a la que Faro sirve; los demás son sus agentes.
@@ -411,6 +413,8 @@ export class Reflection {
   /** The first reading of what is in hand failed in this start (readBack). */
   private failedBack = false
   private compacting = new Map<string, Promise<void>>()
+  /** Conversations whose summary could not be written, and until when it is not tried again. */
+  private compactAgainAt = new Map<string, number>()
   /** Reflections and consolidation run one at a time: no two writers race on the same profile or card. */
   private chain: Promise<unknown> = Promise.resolve()
   /**
@@ -1104,12 +1108,19 @@ export class Reflection {
     const running = this.compacting.get(conversationId)
     // One already under way folds what it was asked to; whoever needed another cut asks again after it.
     if (running) return running
-    const work = this.compactNow(conversationId, agent, privately, before).finally(() => this.compacting.delete(conversationId))
+    // A turn over its budget asks before each of its steps: it does not wait each time for one more that fails.
+    if ((this.compactAgainAt.get(conversationId) ?? 0) > Date.now()) return Promise.resolve()
+    const work = this.compactNow(conversationId, agent, privately, before)
+      .then(() => void this.compactAgainAt.delete(conversationId), (e: unknown) => {
+        this.compactAgainAt.set(conversationId, Date.now() + COMPACT_AGAIN_MS)
+        throw e
+      })
+      .finally(() => this.compacting.delete(conversationId))
     this.compacting.set(conversationId, work)
     return work
   }
 
-  private async compactNow(conversationId: string, agent: Agent, privately: boolean, before?: number) {
+  private async compactNow(conversationId: string, agent: Agent, privately: boolean, before?: number): Promise<void> {
     const app = this.app
     const generation = this.revision()
     const continuityRevision = app.db.setting('memory.continuity.revision', 0)
@@ -1146,14 +1157,22 @@ export class Reflection {
       }
     })
     const progressIndex = formatTaskProgressIndex(conversation.taskProgress)
-    const summary = withoutAuthenticationAnswers(await this.complete(
-      agent,
-      `${COMPACT_PROMPT} ${languageLine()}`,
-      `${conversation.summary ? `Resumen previo:\n${conversation.summary}\n\n` : ''}${progressIndex ? `${progressIndex}\n\n` : ''}Conversación a resumir:\n${transcript}`,
-      false,
-      { privately: quiet },
-    ))
-    if (!summary.trim()) return
+    let summary = ''
+    try {
+      summary = withoutAuthenticationAnswers(await this.complete(
+        agent,
+        `${COMPACT_PROMPT} ${languageLine()}`,
+        `${conversation.summary ? `Resumen previo:\n${conversation.summary}\n\n` : ''}${progressIndex ? `${progressIndex}\n\n` : ''}Conversación a resumir:\n${transcript}`,
+        false,
+        { privately: quiet },
+      ))
+      if (!summary.trim()) throw new Error('the summary came back empty')
+    } catch (e: any) {
+      if (reader.provider === agent.provider && reader.model === agent.model) throw e
+      // The memory model could not write it: the agent's own does, which already reads this chat.
+      log.warn(`${reader.provider}/${reader.model} could not summarize ${conversationId}:`, e.message)
+      return this.compactNow(conversationId, agent, true, before)
+    }
     if (!this.stillValid(generation, conversationId) || app.db.setting('memory.continuity.revision', 0) !== continuityRevision) return
     if (app.conversations.truncationOf(conversationId) !== truncation) return
     // Compaction already changes the prefix: the frozen memory is refreshed on the next turn too.

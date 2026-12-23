@@ -148,6 +148,39 @@ test('a conversation sends 150 000 tokens of itself unless she says otherwise, a
   assert.equal(contextBudget(app, { context: 32_000 }), 19_200)
 })
 
+test('a summary the memory model cannot write is written by the agent\'s own; when neither can, the work goes on without waiting for it at every step', async (t) => {
+  const { app, agent, says } = setup()
+  app.db.setSetting('memory.model', { provider: 'fake-largo', model: 'memo' })
+  app.db.setSetting('context.budgetTokens', 3000)
+  const long = () => {
+    const c = app.conversations.create(agent.id)
+    for (let i = 0; i < 24; i++) app.conversations.add(c.id, { role: i % 2 ? 'assistant' : 'user', content: `Mensaje ${i} ${'palabra '.repeat(100)}`, source: i % 2 ? 'agent' : 'mac' })
+    return c.id
+  }
+  script = (req) => (req.messages.filter((m) => m.role === 'tool').length < 6 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'Listo.' })
+  summarize = (req) => {
+    if (req.model === 'memo') throw new Error('sin saldo')
+    return 'Qué se hace: el trabajo.'
+  }
+  const kept = long()
+  await says(kept, 'Haz seis pasos')
+  assert.deepEqual(summaries.slice(0, 2).map((r) => r.model), ['memo', 'm'])
+  assert.match(app.conversations.get(kept).summary, /^Qué se hace: el trabajo\./)
+
+  summaries.length = 0
+  summarize = () => ''
+  const none = long()
+  await says(none, 'Haz seis pasos')
+  assert.equal(app.conversations.messages(none).at(-1)!.content, 'Listo.')
+  assert.deepEqual(summaries.map((r) => r.model), ['memo', 'm'], 'once for the whole turn')
+  // Some minutes later it is tried again.
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + 6 * 60_000)
+  summarize = () => 'Qué se hace: el trabajo.'
+  await says(none, 'sigue')
+  assert.match(app.conversations.get(none).summary, /^Qué se hace: el trabajo\./)
+})
+
 test('a run in a task\'s own room keeps what it is doing in view; the next run begins from a short memory of it', async () => {
   const { app, agent, launch, says, sent } = setup()
   const task = app.tasks.create({ agentId: agent.id, title: 'Jornada', instructions: 'Trabaja en el encargo del día, con sus pausas.', schedule: { type: 'daily', time: '08:55' } })
