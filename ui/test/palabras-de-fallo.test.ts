@@ -31,6 +31,8 @@ test('what the browser throws is not shown; what is written for her is', () => {
   // The server's sentence, and the app's own errors, stay.
   assert.equal(ownWords(new ApiError('Esa sesión ya no existe.', 404), 'chat.noPudeBorrarla'), 'Esa sesión ya no existe.')
   assert.equal(ownWords(new Error('Responde con los botones.'), 'chat.noPudeResponder'), 'Responde con los botones.')
+  // Those of the Mac app's own process, without what Electron writes before them.
+  assert.equal(ownWords(new Error("Error invoking remote method 'x': Error: No hay llavero."), 'chat.noPudeResponder'), 'No hay llavero.')
   assert.ok(fromBrowser(new TypeError('x')) && !fromBrowser(new ApiError('x', 500)) && !fromBrowser(new Error('x')))
 })
 
@@ -77,6 +79,7 @@ test('every screen that showed an error\'s message goes through the one rule', (
     ['chat/Sessions.tsx', 'chat.noPudeLasSesiones'],
     ['chat/Sessions.tsx', 'chat.noPudeBorrarla'],
     ['ui/AskCard.tsx', 'chat.noPudeResponder'],
+    ['ui/PermissionCard.tsx', 'chat.noPudeResponder'],
     ['chat/Slides.tsx', 'chat.noPudeResponder'],
     ['chat/Handoff.tsx', 'chat.noPudeDevolverla'],
     ['chat/Composer.tsx', 'chat.noPudeEscribirLoQueDijiste'],

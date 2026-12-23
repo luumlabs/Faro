@@ -5,6 +5,7 @@ import {
   approvable, approvalSigningMessage, endOfToday, letter, LETTER_CHARS, LETTER_LINES, MODAL_SELECTOR, moneyHeader, needsCard, needsStrong, STRONG_RULE_CATEGORIES, typingIn,
 } from '../src/components/permission-model.ts'
 import { clampText } from '../src/components/approval-model.ts'
+import { AGENT, exchange, openChat } from './support/chat-page.ts'
 
 /*
  * What the judge of 10 Nov 2026 asked to pin about the new permission and question cards (ui/src/ui): what she sees
@@ -115,9 +116,29 @@ test('⌘↩ and Esc never answer while she writes, under a sheet, or before thi
 })
 
 test('the outcome of a decision is never lost: the state is read again and an error is said even if the card is gone', () => {
-  assert.match(card, /if \(status === 404 \|\| status === 409\) void refreshState\(\)/)
   assert.match(card, /\} else toast\(a\.title, message, 'error'\)/)
   assert.match(card, /useLastMinutes\(a\.expiresAt\)/)
+})
+
+test('her yes that did not get there is said in the app\'s words, never the browser\'s, and whether it did is read again', async (t) => {
+  let fails: Error | undefined
+  const c = await openChat(t, [{ id: 'cnv_faro', title: 'Faro', main: true, said: exchange('f', 2) }], {
+    answer: (method, path) => { if (fails && method === 'POST' && path.startsWith('/api/approvals/')) throw fails },
+  })
+  await c.hears({ type: 'approval.created', approval: { id: 'apr_1', agentId: AGENT.id, conversationId: 'cnv_faro', tool: 'mail_send', title: 'Enviar un correo', tier: 1, category: 'messages', status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), details: { Para: 'ana@ejemplo.test', Asunto: 'Hola' }, action: {}, tainted: false } })
+  const yes = () => c.$('.permit').querySelector('.btn.primary')!
+  const readAgain = () => c.calls.filter((x) => x.path === '/api/state').length
+  for (const [why, said, again] of [
+    [new TypeError('Load failed'), 'No pude enviar tu respuesta.', 1],
+    [new Error("Error invoking remote method 'faro:decideStrong': Error: No confirmaste con Touch ID."), 'No confirmaste con Touch ID.', 0],
+    [Object.assign(new Error('Ese permiso ya caducó.'), { status: 409 }), 'Ese permiso ya caducó.', 1],
+  ] as const) {
+    fails = why
+    const before = readAgain()
+    await c.press(yes())
+    assert.equal(c.words(c.$('.permit .ask-error')), said)
+    assert.equal(readAgain() - before, again, said)
+  }
 })
 
 test('a question: no live buttons once closed; a Cofre review shows every change and is decided only with its token', () => {
