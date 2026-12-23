@@ -173,8 +173,8 @@ class Checker {
   locale = 'es'
   /** The writing style the current chart's own numbers prove («1.234,5» → es), or both when they disagree. */
   proof: { es?: string; en?: string } = {}
-  /** The other numbers of the current series or column: their size decides an ambiguous one. */
-  peers: number[] | undefined
+  /** How big the other numbers of the current series or column are (see sizeOf): it decides an ambiguous one. */
+  size: number | undefined
   /** The pictures the conversation has, when the caller knows them: an id or «last» is checked against them. */
   images: ImageCheck | undefined
   error(path: string, message: string) {
@@ -191,15 +191,15 @@ class Checker {
   }
   /** Reads `fn` with `raws` as the group whose sizes decide ambiguous numbers (a series, a column, the slices). */
   group<T>(raws: unknown[], fn: () => T): T {
-    const before = this.peers
-    this.peers = raws.flatMap((v) => {
-      const t = readNumberToken(isObj(v) ? pick(v, 'value', 'valor', 'y', 'count', 'amount') : v)
-      return t?.value !== undefined && t.value !== 0 ? [t.value] : []
-    })
+    return this.sized(sizeOf(raws), fn)
+  }
+  sized<T>(size: number | undefined, fn: () => T): T {
+    const before = this.size
+    this.size = size
     try {
       return fn()
     } finally {
-      this.peers = before
+      this.size = before
     }
   }
 }
@@ -401,17 +401,24 @@ function proofOf(raw: unknown): { es?: string; en?: string } {
   return proof
 }
 
+/** How big the numbers of a group are: the order of magnitude of the middle one, leaving out what is ambiguous. */
+function sizeOf(raws: unknown[]): number | undefined {
+  const sizes = raws.flatMap((v) => {
+    const value = readNumberToken(isObj(v) ? pick(v, 'value', 'valor', 'y', 'count', 'amount') : v)?.value
+    return value ? [Math.log10(Math.abs(value))] : []
+  }).sort((a, b) => a - b)
+  return sizes[Math.floor(sizes.length / 2)]
+}
+
 /** What an ambiguous number is in this chart, or why it cannot be told. */
 function resolveAmbiguous(c: Checker, t: NumberToken): { value: number } | { why: string } {
   const both = c.proof.es && c.proof.en
   if (!both && c.proof.es) return { value: t.es! }
   if (!both && c.proof.en) return { value: t.en! }
   // The other numbers of its series or column: the reading of their order of magnitude (8432 next to 5120).
-  const peers = (c.peers ?? []).filter((n) => n !== 0)
-  if (peers.length) {
-    const logs = peers.map((n) => Math.log10(Math.abs(n))).sort((a, b) => a - b)
-    const mid = logs[Math.floor(logs.length / 2)]!
-    const d = (n: number) => (n === 0 ? Infinity : Math.abs(Math.log10(Math.abs(n)) - mid))
+  const { size } = c
+  if (size !== undefined) {
+    const d = (n: number) => (n === 0 ? Infinity : Math.abs(Math.log10(Math.abs(n)) - size))
     if (d(t.es!) + 1.5 <= d(t.en!)) return { value: t.es! }
     if (d(t.en!) + 1.5 <= d(t.es!)) return { value: t.en! }
   }
@@ -1523,15 +1530,16 @@ function readTable(c: Checker, o: Obj, path: string): TableChart {
   })
   if (wrapped) c.fixed(key(path, 'rows'), `Leí el valor y las unidades de ${wrapped} celdas envueltas en objetos.`)
   // Each column's numbers are one group: «1.250» next to «1.250,40» and «980» is one thousand two hundred and fifty.
-  const columnRaws = (j: number) => rowCells.map((r) => r.cells[j])
+  const inNumbers = (col?: Column) => !!col?.format && col.format !== 'text' && col.format !== 'date'
+  const sizes = out.columns.map((col, j) => (inNumbers(col) ? sizeOf(rowCells.map((r) => r.cells[j])) : undefined))
   out.rows = rowCells.map(({ cells, p }) =>
     cells.map((v, j): Cell => {
       if (v === undefined || v === null || v === '') return null
       if (typeof v === 'boolean' || typeof v === 'number') return Number.isFinite(v as number) || typeof v === 'boolean' ? v : null
       const col = out.columns[j]
       const s = text(v, 300) ?? null
-      if (s !== null && col?.format && col.format !== 'text' && col.format !== 'date') {
-        const r = c.group(columnRaws(j), () => chartNumber(c, s))
+      if (s !== null && col && inNumbers(col)) {
+        const r = c.sized(sizes[j], () => chartNumber(c, s))
         if (r.value !== undefined) return r.value
         if (r.why) c.error(key(p, j), `«${s}» en la columna «${col.label}» es ambiguo: ${r.why}. Escribe los números como números JSON, sin separador de miles y con punto decimal (8432, 1250.4).`)
         else if (!/^[—–-]$/.test(s)) c.warn(key(p, j), `«${s}» no es un número en la columna «${col.label}» (${col.format}); se muestra como texto.`)
