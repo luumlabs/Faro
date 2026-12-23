@@ -27,6 +27,7 @@ import { language, say } from '../i18n/index.ts'
  *   - She is at the Mac (unlocked, in use in the last two minutes, Faro allowed to notify there): the Mac shows it,
  *     the iPhone does not (it waits in the app). Otherwise every device may: the Mac's Notification Center keeps it
  *     and the iPhone gets it on the lock screen. The test notice goes everywhere.
+ *   - She was not at the screen she seemed to be at (review()): what rang there and nobody saw goes to her phone then.
  *   - An iPhone in front gets it live (its banner); behind, the first path to claim it shows it: the app's few
  *     seconds of background, the background refresh (BGAppRefreshTask, best effort, iOS decides when), or a push.
  *     Each claim is recorded per device (`notice_deliveries`), so a background refresh never repeats what a push or
@@ -373,6 +374,8 @@ interface PushDeviceRow {
   updated_at: string
 }
 
+interface Phone { id: string; name: string; push?: PushDeviceRow }
+
 interface ApnsSettings {
   teamId: string
   keyId: string
@@ -475,6 +478,8 @@ export class PushService {
   private herIdle: typeof herIdleNow
   private keys = new Map<string, Buffer>()
   private clearing = new Map<string, { ids: Set<string>; timer: NodeJS.Timeout }>()
+  /** When the last word of the Mac, and of each phone in front, runs out. */
+  private words = new Map<string, NodeJS.Timeout>()
   private off?: () => void
   private clearDelayMs: number
   /** Stopped (Faro closing, or a test finishing): work still in flight ends without touching the database again. */
@@ -539,6 +544,8 @@ export class PushService {
     this.off = undefined
     for (const c of this.clearing.values()) clearTimeout(c.timer)
     this.clearing.clear()
+    for (const t of this.words.values()) clearTimeout(t)
+    this.words.clear()
     this.apns.abort()
   }
 
@@ -553,7 +560,12 @@ export class PushService {
     const sequence = ++this.macSequence
     const at = this.clock()
     const set = (on: boolean) => {
-      if (sequence === this.macSequence) this.mac = { active: on, at }
+      if (sequence === this.macSequence) {
+        if (on) {
+          this.mac = { active: true, at }
+          this.runsOut('mac', MAC_FRESH_MS)
+        } else if (this.mac.active) this.leftMac()
+      }
       return { ok: true as const }
     }
     const hers = active === true ? this.herIdle() : null
@@ -581,7 +593,38 @@ export class PushService {
   setPhoneState(deviceId: string, active: unknown) {
     this.ensure(deviceId)
     this.app.db.run('UPDATE push_devices SET state = ?, state_at = ?, updated_at = ? WHERE device_id = ?', active === true ? 'active' : 'background', this.nowIso(), this.nowIso(), deviceId)
+    if (active === true) this.runsOut(deviceId, PHONE_FRESH_MS)
     return { ok: true }
+  }
+
+  /** Nothing newer came from this device: its word is not true any more (review). */
+  private runsOut(device: string, after: number) {
+    clearTimeout(this.words.get(device))
+    this.words.set(device, setTimeout(() => this.alive() && this.review(), after + 1000).unref())
+  }
+
+  /**
+   * She seemed to be at a screen she had left: a phone without signal cannot say that it is not in front any more, and
+   * the Mac knows two minutes after her last key. What came since then, and nobody has seen, goes to her phones.
+   */
+  review() {
+    if (this.mac.active && !this.macInUse()) this.leftMac()
+    for (const p of this.phones()) {
+      if (p.push?.state !== 'active' || this.phoneInFront(p.push)) continue
+      this.app.db.run("UPDATE push_devices SET state = 'background' WHERE device_id = ?", p.id)
+      this.offerSince(p, p.push.state_at!)
+    }
+  }
+
+  private leftMac() {
+    this.mac.active = false
+    const lastKey = new Date(this.mac.at - MAC_ACTIVE_IDLE_S * 1000).toISOString()
+    this.app.db.run("DELETE FROM notice_deliveries WHERE via = 'elsewhere' AND at >= ?", lastKey)
+    for (const p of this.phones()) this.offerSince(p, lastKey)
+  }
+
+  private offerSince(phone: Phone, since: string) {
+    for (const { item, n } of this.unoffered(phone.id, since)) this.offer(phone, item, n)
   }
 
   private phoneInFront(r: PushDeviceRow | undefined): boolean {
@@ -603,7 +646,7 @@ export class PushService {
    * never calls again, so the expiry that Auth.check applies when it does would never come: without this the Mac kept
    * pushing, with sound, to a phone that no longer opens them.
    */
-  private phones(): { id: string; name: string; push?: PushDeviceRow }[] {
+  private phones(): Phone[] {
     expireIdleDevices(this.app.db)
     const rows = this.app.db.all<{ id: string; name: string }>('SELECT id, name FROM devices WHERE revoked = 0')
     return rows.map((d) => ({ id: d.id, name: d.name, push: this.row(d.id) }))
@@ -705,31 +748,49 @@ export class PushService {
   /** A new notice: where it may ring. Only what attention.ts let ring (`alert`) ever reaches a lock screen. */
   private route(n: Notification) {
     if (!n.alert || n.read) return
-    const item = this.noticeItem(n)
-    this.dispatch(item, n.kind === 'test', n)
+    this.dispatch(this.noticeItem(n), n)
   }
 
   private routeApproval(a: Approval) {
     if (a.status !== 'pending' || isCompanion(a.conversationId)) return
-    this.dispatch(this.approvalItem(a), false)
+    this.dispatch(this.approvalItem(a))
   }
 
-  private dispatch(item: LockItem, everywhere: boolean, n?: Notification) {
-    const atMac = !everywhere && this.atMac()
-    for (const p of this.phones()) {
-      // The real notice of a reminder whose stand-in this phone keeps scheduled: the stand-in leaves (a silent push),
-      // and a stand-in that already rang is not rung over again.
-      const standIns = n ? this.standIns(p.id, n) : []
-      this.replacedStandIns(p.id, standIns.map((s) => s.id))
-      if (this.phoneInFront(p.push)) continue
-      if (atMac) {
-        this.mark(p.id, item.id, 'elsewhere')
-        continue
-      }
-      // Provisional only for a phone whose app confirms (CONFIRMING): one that never will keeps Apple's 200 as shown.
-      const via = this.app.db.setting<Record<string, string>>(CONFIRMING, {})[p.id] ? 'apns' : 'push'
-      if (p.push?.apns_token && this.pushOn() && this.mark(p.id, item.id, via)) this.spawn(this.sendAlert(p.id, standIns.some((s) => s.rang) ? { ...item, level: 'passive' } : item, standIns.map((s) => s.id)))
-    }
+  private dispatch(item: LockItem, n?: Notification) {
+    for (const p of this.phones()) this.offer(p, item, n)
+  }
+
+  private offer(p: Phone, item: LockItem, n?: Notification) {
+    const standIns = n ? this.standIns(p.id, n) : []
+    // In front, the app says it, and drops by itself the stand-in it still keeps scheduled: if it only seemed to be in
+    // front, that stand-in is what rings.
+    if (this.phoneInFront(p.push)) return this.replacedStandIns(p.id, standIns.filter((s) => s.rang).map((s) => s.id), false)
+    // The real notice of a reminder whose stand-in this phone keeps scheduled: the stand-in leaves (a silent push),
+    // and a stand-in that already rang is not rung over again.
+    this.replacedStandIns(p.id, standIns.map((s) => s.id))
+    if (n?.kind !== 'test' && this.atMac()) return void this.mark(p.id, item.id, 'elsewhere')
+    // Provisional only for a phone whose app confirms (CONFIRMING): one that never will keeps Apple's 200 as shown.
+    const via = this.app.db.setting<Record<string, string>>(CONFIRMING, {})[p.id] ? 'apns' : 'push'
+    if (p.push?.apns_token && this.pushOn() && this.mark(p.id, item.id, via)) this.spawn(this.sendAlert(p.id, standIns.some((s) => s.rang) ? { ...item, level: 'passive' } : item, standIns.map((s) => s.id)))
+  }
+
+  /**
+   * What waits for her and this phone was not offered: what came since then, at most a day back and only once this
+   * phone had set up its lock screen. With `stale`, also a push from before it that the phone never confirmed showing.
+   */
+  private unoffered(deviceId: string, since = '', stale = ''): { item: LockItem; n?: Notification }[] {
+    const from = [since, new Date(this.clock() - CATCH_UP_MS).toISOString(), this.row(deviceId)?.created_at ?? ''].sort().at(-1)!
+    const notices = this.app.db
+      .all<{ id: string }>(
+        "SELECT n.id FROM notifications n WHERE n.alert = 1 AND n.read = 0 AND n.seen_at IS NULL AND n.replaced_by IS NULL AND n.created_at >= ? AND NOT EXISTS (SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = n.id AND NOT (d.via = 'apns' AND d.at < ?)) ORDER BY n.created_at",
+        from,
+        deviceId,
+        stale,
+      )
+      .map((r) => this.app.notifications.get(r.id))
+      .filter((n): n is Notification => !!n)
+    const approvals = this.app.approvals.list('pending').filter((a) => !isCompanion(a.conversationId) && a.createdAt >= from && !this.app.db.get("SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = ? AND NOT (d.via = 'apns' AND d.at < ?)", deviceId, `apr:${a.id}`, stale))
+    return [...notices.map((n) => ({ item: this.noticeItem(n), n })), ...approvals.map((a) => ({ item: this.approvalItem(a) }))].sort((a, b) => (a.item.at < b.item.at ? -1 : 1))
   }
 
   /** The reminders' stand-ins this phone was handed (sync), kept two days past their time. */
@@ -741,12 +802,20 @@ export class PushService {
     this.app.db.setSetting(STAND_INS, { ...all, [deviceId]: mine })
   }
 
-  /** A real reminder replaces its own key; a real morning summary replaces this day's summary only. */
+  /**
+   * A real reminder replaces its own key; a real morning summary replaces this day's summary only. `rang`: its time
+   * came with it still on the phone.
+   */
   private standIns(deviceId: string, n: Pick<Notification, 'standIn' | 'kind' | 'createdAt'>): { id: string; rang: boolean }[] {
     const day = localDate(new Date(n.createdAt))
+    const cleared = this.app.db.setting<Record<string, Record<string, number>>>(CLEARED_STAND_INS, {})[deviceId] ?? {}
     return Object.entries(this.app.db.setting<Record<string, Record<string, string>>>(STAND_INS, {})[deviceId] ?? {})
       .filter(([key, at]) => sameStandIn(key, at, n.standIn) || ((n.kind === 'brief' || (n.kind === 'digest' && n.standIn === `summary:${day}`)) && /^(brief|digest):/.test(key) && localDate(new Date(at)) === day))
-      .map(([key, at]) => ({ id: `sched:${key}`, rang: Date.parse(at) <= this.clock() }))
+      .map(([key, at]) => {
+        const id = `sched:${key}`
+        const due = Date.parse(at)
+        return { id, rang: due <= this.clock() && (cleared[id] ?? due) >= due }
+      })
   }
 
   private replacedStandIns(deviceId: string, ids: string[], notify = true) {
@@ -834,24 +903,10 @@ export class PushService {
     const notices: LockItem[] = []
     const replaced: string[] = []
     if (opts.claim !== false) {
-      // Only what came after this phone set up its lock screen, and at most a day back.
-      const registered = this.row(deviceId)?.created_at ?? ''
-      const since = [new Date(at - CATCH_UP_MS).toISOString(), registered].sort().at(-1)!
-      // Not offered yet, or a push Apple took that the phone never confirmed showing (it may have been coalesced away
-      // while the phone was offline): that one goes again, once, as a fetch.
+      // A push Apple took that the phone never confirmed showing (it may have been coalesced away while the phone was
+      // offline) goes again, once, as a fetch.
       const stale = this.staleBefore()
-      const rows = this.app.db
-        .all<{ id: string }>(
-          "SELECT n.id FROM notifications n WHERE n.alert = 1 AND n.read = 0 AND n.seen_at IS NULL AND n.replaced_by IS NULL AND n.created_at >= ? AND NOT EXISTS (SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = n.id AND NOT (d.via = 'apns' AND d.at < ?)) ORDER BY n.created_at",
-          since,
-          deviceId,
-          stale,
-        )
-        .map((r) => this.app.notifications.get(r.id))
-        .filter((n): n is Notification => !!n)
-      const approvals = this.app.approvals.list('pending').filter((a) => !isCompanion(a.conversationId) && a.createdAt >= since && !this.app.db.get("SELECT 1 FROM notice_deliveries d WHERE d.device = ? AND d.notice = ? AND NOT (d.via = 'apns' AND d.at < ?)", deviceId, `apr:${a.id}`, stale))
-      const items = [...rows.map((n) => ({ item: this.noticeItem(n), n })), ...approvals.map((a) => ({ item: this.approvalItem(a), n: undefined }))].sort((a, b) => (a.item.at < b.item.at ? -1 : 1)).slice(-FETCH_MAX)
-      for (const { item, n } of items) {
+      for (const { item, n } of this.unoffered(deviceId, '', stale).slice(-FETCH_MAX)) {
         if (!this.reoffer(deviceId, item.id, stale) && !this.mark(deviceId, item.id, 'fetch')) continue
         // A reminder's real notice takes the place of its stand-in: posted silently if the stand-in already rang.
         const standIns = n ? this.standIns(deviceId, n) : []

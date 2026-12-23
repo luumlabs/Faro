@@ -866,3 +866,112 @@ test('C086: a calendar stand-in handed by the previous build is replaced at the 
   assert.ok(result.clear.includes(`sched:${oldKey}`))
   assert.equal(result.notices.find(n => n.id === real.id)!.level, 'active')
 })
+
+/** A phone Apple reaches, over a clock the test moves, and the alerts it got: which notice, and whether it sounded. */
+async function reachable(t: import('node:test').TestContext) {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 0, 15, 11).getTime() })
+  const apns = await fakeApns()
+  const fixture = await setup({ apnsOrigin: apns.origin, clock: () => Date.now() })
+  const { app, call, phone, push, cleanup } = fixture
+  t.after(cleanup)
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '06:00' })
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  await call('PUT', '/api/push/apns', { token: ADMIN, body: { teamId: 'ABCDE12345', keyId: 'KEY1234567', p8: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() } })
+  const p = await phone()
+  const reg = await p.as('POST', '/api/push/register', { apnsToken: 'ab'.repeat(32), environment: 'development', topic: 'com.faro.mobile.fake' })
+  const key = Buffer.from(reg.json.key, 'base64')
+  const got = async (type: 'alert' | 'background') => {
+    await push.settled()
+    return apns.seen.filter((r) => r.headers['apns-push-type'] === type)
+  }
+  return {
+    ...fixture, p,
+    alerts: async () => (await got('alert')).map((r) => ({ id: unseal<any>(key, r.body.f).item.id, sounds: r.body.aps.sound === 'default' })),
+    takenAway: async () => {
+      await new Promise((r) => setTimeout(r, 80))
+      return (await got('background')).flatMap((r) => unseal<any>(key, r.body.f).clear)
+    },
+  }
+}
+
+test('a phone that lost its signal cannot say it left: what came meanwhile reaches it once its word runs out', async (t) => {
+  const { app, agent, push, p, alerts } = await reachable(t)
+  push.setPhoneState(p.id, true)
+  t.mock.timers.tick(20_000)
+  const lost = notice(app, agent.id)
+  const said = notice(app, agent.id, { title: 'Otro' })
+  app.notifications.markSeen([said.id])
+  assert.deepEqual(await alerts(), [], 'in front, for all the base knows')
+  t.mock.timers.tick(81_000)
+  push.review()
+  assert.deepEqual(await alerts(), [{ id: lost.id, sounds: true }], 'not the one she saw')
+  push.review()
+  assert.equal((await alerts()).length, 1, 'once')
+  // Really in front: it says so again, and its own line said the notice.
+  push.setPhoneState(p.id, true)
+  notice(app, agent.id, { title: 'Tercero' })
+  t.mock.timers.tick(60_000)
+  push.setPhoneState(p.id, true)
+  t.mock.timers.tick(41_000)
+  push.review()
+  push.setPhoneState(p.id, false)
+  t.mock.timers.tick(200_000)
+  push.review()
+  assert.equal((await alerts()).length, 1)
+})
+
+test('a reminder whose phone only seemed to be in front keeps its stand-in to ring, and is not rung over', async (t) => {
+  const { app, agent, push, p, alerts, takenAway } = await reachable(t)
+  const task = app.tasks.create({ agentId: agent.id, title: 'Sacar el pan del horno', reminder: true, instructions: 'Recuérdale el pan', schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } })
+  const standIn = reminderStandIn(app, task.id)!
+  assert.ok(push.sync(p.id).upcoming.some((u) => u.key === standIn))
+  t.mock.timers.tick(40_000)
+  push.setPhoneState(p.id, true)
+  t.mock.timers.tick(21_000)
+  const real = app.notifications.send({ agentId: agent.id, title: 'Saca el pan del horno', body: 'Ahora.', standIn })
+  assert.deepEqual([await alerts(), await takenAway()], [[], []], 'what the phone has scheduled is all that can ring')
+  t.mock.timers.tick(80_000)
+  push.review()
+  assert.deepEqual(await alerts(), [{ id: real.id, sounds: false }])
+  assert.deepEqual(await takenAway(), [`sched:${standIn}`])
+})
+
+test('what rang at the Mac after she left reaches her phone, once; what she was there for does not', async (t) => {
+  const { app, agent, push, p, alerts } = await reachable(t)
+  push.setMac(true)
+  notice(app, agent.id, { title: 'Primero' })
+  t.mock.timers.tick(200_000)
+  push.setMac(true)
+  // Her last key was at most two minutes before that word: she was there for the first one.
+  const task = app.tasks.create({ agentId: agent.id, title: 'Tómate la pastilla', reminder: true, instructions: 'Recuérdale la pastilla', schedule: { type: 'once', at: new Date(Date.now() + 30_000).toISOString() } })
+  const standIn = reminderStandIn(app, task.id)!
+  push.sync(p.id, { claim: false })
+  t.mock.timers.tick(30_000)
+  const pill = app.notifications.send({ agentId: agent.id, title: 'Tómate la pastilla', body: 'Con agua.', standIn })
+  const seen = notice(app, agent.id, { title: 'Visto en la Mac' })
+  app.notifications.markSeen([seen.id])
+  assert.deepEqual(await alerts(), [], 'the Mac has them')
+  t.mock.timers.tick(90_000)
+  push.setMac(false)
+  assert.deepEqual(await alerts(), [{ id: pill.id, sounds: true }], 'its stand-in left the phone before it could ring')
+  push.setMac(false)
+  push.setMac(true)
+  push.setMac(false)
+  assert.equal((await alerts()).length, 1)
+})
+
+test('a Mac or a phone that says nothing more is looked at again by itself', async (t) => {
+  const { app, agent, push, phone, cleanup } = await setup({ clock: () => Date.now() })
+  t.after(cleanup)
+  const p = await phone()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  push.setMac(true)
+  const atMac = notice(app, agent.id)
+  assert.deepEqual(push.sync(p.id).notices, [])
+  t.mock.timers.tick(152_000)
+  assert.deepEqual(push.sync(p.id).notices.map((n) => n.id), [atMac.id])
+  push.setPhoneState(p.id, true)
+  assert.equal(app.db.get('SELECT state FROM push_devices WHERE device_id = ?', p.id)?.state, 'active')
+  t.mock.timers.tick(102_000)
+  assert.equal(app.db.get('SELECT state FROM push_devices WHERE device_id = ?', p.id)?.state, 'background')
+})

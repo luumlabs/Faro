@@ -509,6 +509,7 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
   const bumps: string[] = []
   const effects: (() => void)[] = []
   const state = { asks: [], handoffs: o.handoffs ?? [], agents: [] }
+  const touches = new Set<(e: { type: string }) => void>()
   const mod = load('api/notifications.ts', {
     // The page is in front (the store of «is it facing her» answers with its own snapshot).
     react: { useEffect: (f: () => void) => void effects.push(f), useSyncExternalStore: (_sub: unknown, get: () => unknown) => get() },
@@ -525,13 +526,14 @@ function notifications(o: { handoffs?: { conversationId: string }[] } = {}) {
       hasClient: () => true,
       useStore: (f: any) => f(state),
     },
-  }, { document: { hasFocus: () => true, visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }, window: { addEventListener: () => {}, removeEventListener: () => {} }, localStorage: { getItem: () => null, setItem: () => {} } })
-  /** The lines the page gets, and which notices that drawing marked as seen. */
+  }, { document: { hasFocus: () => true, visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }, window: { addEventListener: (_type: string, f: (e: { type: string }) => void) => touches.add(f), removeEventListener: (_type: string, f: (e: { type: string }) => void) => touches.delete(f) }, localStorage: { getItem: () => null, setItem: () => {} } })
+  /** The lines the page gets, and which notices that drawing marked as seen, with her at the window. */
   const told = (today: unknown, all = false, visible = true) => {
     effects.length = 0
     posts.length = 0
     const lines = mod.useTold(today, all, visible)
     for (const run of effects) run()
+    for (const touch of touches) touch({ type: 'keydown' })
     return { lines, seen: posts.filter((x) => x.path === '/api/notifications/seen' && !x.body.read).flatMap((x) => plain(x.body.ids)) as string[] }
   }
   const go = (place: string) => {

@@ -69,7 +69,7 @@ import { listActiveHandoffs } from '../services/handoff.ts'
 import { nativeControlView, nativeViewState } from '../services/native-view-state.ts'
 import { passExtensionRoutes } from './pass-extension.ts'
 import { browserRoutes } from './browser.ts'
-import { pushRoutes, pushService } from '../services/push.ts'
+import { pushRoutes } from '../services/push.ts'
 import { internalCalendar } from '../services/internal-calendar.ts'
 import { fitPicture } from '../services/picture-fit.ts'
 import { STAGED_MAX_BYTES, STAGED_NAME, StagedPictures, stagedOwner } from '../services/staged-pictures.ts'
@@ -1241,10 +1241,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   const markable = (ids: string[], who: Principal) => (who.kind === 'desktop' ? ids : ids.filter((n) => !app.db.get(`SELECT 1 FROM notifications WHERE id = ? AND ${SYSTEM_NOTICE}`, n)))
   // Shown in the app on one device (or opened there): the others drop it and do not show it again.
   on('POST', '/api/notifications/seen', ({ body, who }) => {
-    // A notice that arrived while she was away from the Mac was not seen there, whatever its window shows (Faro left in
-    // front, a conversation left open): her phone keeps it until she opens it somewhere. Opening it (`read`) always counts.
-    const away = who.kind === 'desktop' && body.read !== true && !pushService(app).macInUse()
-    const ids = away ? [] : markable(noticeIds(body.ids), who)
+    const ids = markable(noticeIds(body.ids), who)
     app.notifications.markSeen(ids)
     if (body.read === true && ids.length) app.notifications.markRead(ids)
     return { ok: true }
