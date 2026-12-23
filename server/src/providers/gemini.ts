@@ -259,6 +259,8 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   }
   // Complete only with a finish reason: a stream that just stops is cut.
   if (!finish) throw new ProviderError('La respuesta de Gemini se cortó antes de terminar', undefined, true, 'stream_incomplete')
+  // It stumbled writing a call, perhaps after saying what it was about to do: that is no answer, nor a refusal.
+  if (!toolCalls.length && finish === 'MALFORMED_FUNCTION_CALL') throw new ProviderError(`Gemini no respondió: ${finish}`, undefined, true, 'stream_incomplete')
   if (!toolCalls.length && !text && !['STOP', 'MAX_TOKENS'].includes(finish)) throw new ProviderError(`Gemini no respondió: ${finish}`, 400)
 
   yield {

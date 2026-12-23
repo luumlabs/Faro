@@ -18,7 +18,7 @@ const { createSecretStore } = await import('../src/secrets.ts')
 const { gemini, toContents, toSchema, thinkingConfig, UNSIGNED } = await import('../src/providers/gemini.ts')
 const { GoogleAuth, GOOGLE_AUTH, projectOf } = await import('../src/providers/google-oauth.ts')
 const { ProviderService } = await import('../src/providers/service.ts')
-const { withoutToolCalls } = await import('../src/providers/types.ts')
+const { streamBroke, withoutToolCalls } = await import('../src/providers/types.ts')
 const { supportedEfforts, resolveEffort, cacheMode } = await import('../../shared/model-policy.ts')
 
 import type { ChatMessage, ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -215,6 +215,22 @@ test('a stream that just stops is cut, a refusal says so, and an error from Goog
   await assert.rejects(run(request(), { apiKey: 'K', baseUrl: blocked.baseUrl, extra: {} }), /SAFETY/)
   const bad = await fakeGoogle(t, () => ({ status: 400, json: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } } }))
   await assert.rejects(run(request(), { apiKey: 'K', baseUrl: bad.baseUrl, extra: {} }), (e: any) => e.status === 400 && /API key not valid/.test(e.message))
+})
+
+test('a call it could not write is asked for again, and what it read is counted; a refusal is not', async (t) => {
+  let parts: unknown[] = [], finishReason = 'MALFORMED_FUNCTION_CALL'
+  const g = await fakeGoogle(t, () => ({ sse: [{ candidates: [{ content: { role: 'model', parts }, finishReason }], usageMetadata: { promptTokenCount: 100_000 } }] }))
+  const { db, secrets } = store(t)
+  const ask = async () => { for await (const _ of new ProviderService(db, secrets).get('google').chat(request(), { apiKey: 'K', baseUrl: g.baseUrl, extra: {} })) { /* drain */ } }
+  const spent = () => db.all('SELECT state, reserved_usd FROM model_spend').map((r: any) => [r.state, r.reserved_usd > 0])
+  await assert.rejects(ask(), (e: any) => streamBroke(e) && e.status === undefined)
+  parts = [{ text: 'Voy a mirar el tiempo.' }]
+  await assert.rejects(ask(), streamBroke)
+  assert.deepEqual(spent(), [['kept', true], ['kept', true]])
+  parts = []
+  finishReason = 'SAFETY'
+  await assert.rejects(ask(), (e: any) => !streamBroke(e) && e.status === 400)
+  assert.equal(spent().length, 2)
 })
 
 test('the models offered are the ones that hold a conversation', async (t) => {
