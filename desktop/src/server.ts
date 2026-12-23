@@ -133,7 +133,7 @@ export class ServerProcess {
     return this.up
   }
 
-  /** Called when a server that died is back with new tokens (the page reloads; the browser and keep-awake reconnect). */
+  /** Called when a server that died is back with new tokens: whoever speaks to it asks for them again. */
   onRestart(fn: () => void) {
     this.restartListeners.add(fn)
     return () => this.restartListeners.delete(fn)
