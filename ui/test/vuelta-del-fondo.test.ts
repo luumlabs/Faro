@@ -123,46 +123,48 @@ test('the private network inside the app tracks real suspension and network chan
   // The notices' background refresh wakes with no web view: the node hears of the sleep before it is dialed through.
   assert.match(read('../mobile/plugins/faro-tailscale/ios/Sources/FaroTailscalePlugin/TailnetBackground.swift'), /await controller\.woke\(front: false\)\n        return try await controller\.connect\(host: host, port: port\)/)
   const added = read('../native/ios/tailscalekit/faro_rebind.go')
+  // What the node does as it wakes is the same on Android (native/tsnet/androidclient).
+  const wake = read('../native/tsnet/wake/wake.go')
   assert.match(added, /\/\/export FaroTsnetWoke\nfunc FaroTsnetWoke\(sd C\.int, slept C\.int\) C\.int \{/)
   assert.match(added, /\/\/export FaroTsnetDialTimeout\nfunc FaroTsnetDialTimeout\(sd C\.int, network, addr \*C\.char, timeoutMs C\.int, connOut \*C\.int\) C\.int \{/)
   assert.match(added, /s\.s\.LocalClient\(\)/)
   // Rebind + restun run first keeping DERP alive; DERP is broken only if Disco fails to answer within 240 ms.
-  assert.match(added, /for _, action := range \[\]string\{"rebind", "restun"\} \{/)
-  assert.match(added, /_ = lc\.DebugAction\(bctx, "break-derp-conns"\)/)
+  assert.match(wake, /for _, action := range \[\]string\{"rebind", "restun"\} \{/)
+  assert.match(wake, /_ = lc\.DebugAction\(bctx, "break-derp-conns"\)/)
   // …and the sessions it had are probed via Disco first and warmed inline via warmPeerTSMP so WireGuard's 5 s RekeyTimeout and gvisor SYN RTO are never hit.
-  assert.match(added, /if p\.LastHandshake\.IsZero\(\) \{\n\t\t\tcontinue\n\t\t\}/)
-  assert.match(added, /lc\.Ping\(dctx, t\.ip, tailcfg\.PingDisco\)/)
-  assert.match(added, /eng\.MarkDevicePeerForHandshake\(t\.nodeKey\)/)
-  assert.match(added, /warmPeerTSMP\(ctx, lc, t\.ip\)/)
-  assert.match(added, /lc\.Ping\(pctx, ip, tailcfg\.PingTSMP\)/)
+  assert.match(wake, /if p\.LastHandshake\.IsZero\(\) \{\n\t\t\tcontinue\n\t\t\}/)
+  assert.match(wake, /lc\.Ping\(dctx, t\.ip, tailcfg\.PingDisco\)/)
+  assert.match(wake, /eng\.MarkDevicePeerForHandshake\(t\.nodeKey\)/)
+  assert.match(wake, /warmPeerTSMP\(ctx, lc, t\.ip\)/)
+  assert.match(wake, /lc\.Ping\(pctx, ip, tailcfg\.PingTSMP\)/)
   // WireGuard's own timers retry the handshake the instant the process runs again, into the sockets iOS took, and
   // then send no other for 5 s (the journals of 11 Dec 2026: 5.2 s at the median after two minutes away). Over a
   // path Disco has seen answer, keys the base no longer takes begin their handshake anew before the first ping, by
   // the wall clock (Go's other one stood still with the process); keys that look good, behind a ping that got no
   // answer. Once in two seconds for a peer, and through wireguard-go's own exported call.
-  assert.match(added, /began := restartHandshake\(n, eng, t\.nodeKey, wakeKeysOld\)\n\tif !began \{\n\t\teng\.MarkDevicePeerForHandshake\(t\.nodeKey\)\n\t\}\n\theard := heardFrom\(eng, t\.nodeKey\)\n\tif ping\(ctx\) \{\n\t\treturn true\n\t\}/)
+  assert.match(wake, /began := restartHandshake\(n, eng, t\.nodeKey, wakeKeysOld\)\n\tif !began \{\n\t\teng\.MarkDevicePeerForHandshake\(t\.nodeKey\)\n\t\}\n\theard := heardFrom\(eng, t\.nodeKey\)\n\tif ping\(ctx\) \{\n\t\treturn true\n\t\}/)
   // …and never under keys the base does answer to, however late (a slow link): that is one more round trip for nothing.
-  assert.match(added, /if began \|\| heardFrom\(eng, t\.nodeKey\) != heard \{\n[^\n]*\n[^\n]*\n\t\treturn false\n\t\}/)
-  assert.match(added, /return restartHandshake\(n, eng, t\.nodeKey, 0\) && ping\(ctx\)/)
-  assert.match(added, /wakeKeysOld = device\.RekeyAfterTime/)
-  assert.match(added, /if age := now\.Sub\(last\); age >= 0 && age < olderThan \{\n\t\t\treturn false\n\t\t\}/)
-  assert.match(added, /if peer == nil \|\| !n\.mayRestart\(k, now\) \{\n\t\treturn false\n\t\}\n\tpeer\.ExpireCurrentKeypairs\(\)/)
-  assert.match(added, /return time\.Now\(\)\.Round\(0\)/)
+  assert.match(wake, /if began \|\| heardFrom\(eng, t\.nodeKey\) != heard \{\n[^\n]*\n[^\n]*\n\t\treturn false\n\t\}/)
+  assert.match(wake, /return restartHandshake\(n, eng, t\.nodeKey, 0\) && ping\(ctx\)/)
+  assert.match(wake, /wakeKeysOld = device\.RekeyAfterTime/)
+  assert.match(wake, /if age := now\.Sub\(last\); age >= 0 && age < olderThan \{\n\t\t\treturn false\n\t\t\}/)
+  assert.match(wake, /if peer == nil \|\| !n\.mayRestart\(k, now\) \{\n\t\treturn false\n\t\}\n\tpeer\.ExpireCurrentKeypairs\(\)/)
+  assert.match(wake, /return time\.Now\(\)\.Round\(0\)/)
   // The peer is read out of Tailscale's wrapper only while that is the one pointer it is today.
-  assert.match(added, /t\.NumField\(\) == 1 && t\.Field\(0\)\.Type == reflect\.TypeFor\[\*device\.Peer\]\(\)/)
-  assert.match(added, /if !wgintPeerIsPointer \|\| !p\.IsValid\(\) \{\n\t\treturn nil\n\t\}/)
+  assert.match(wake, /t\.NumField\(\) == 1 && t\.Field\(0\)\.Type == reflect\.TypeFor\[\*device\.Peer\]\(\)/)
+  assert.match(wake, /if !wgintPeerIsPointer \|\| !p\.IsValid\(\) \{\n\t\treturn nil\n\t\}/)
   // Two wakes in a row dial the relays again once, and the second of one sleep is no wake when the first left the
   // base answering: before anything is bound again.
-  assert.match(added, /if n\.mayReset\(n\.wall\(\)\) \{\n\t\t\t\treset\(ctx\)\n\t\t\t\}/)
-  assert.match(added, /if slept == 2 && state\.warmedLately\(\) \{\n\t\treturn 0\n\t\}\n\tlc, err := s\.s\.LocalClient\(\)/)
-  assert.match(added, /if ok && t\.ip == preferred \{/)
+  assert.match(wake, /if n\.mayReset\(n\.wall\(\)\) \{\n\t\t\t\treset\(ctx\)\n\t\t\t\}/)
+  assert.match(added, /if slept == 2 && state\.WarmedLately\(\) \{\n\t\treturn 0\n\t\}\n\tlc, err := s\.s\.LocalClient\(\)/)
+  assert.match(wake, /if ok && t\.ip == preferred \{/)
   // The framework is not built without the tests of all this passing, with the pinned WireGuard itself.
-  assert.match(read('../native/ios/build-tailscalekit.sh'), /-run '\^TestFaro\(StreamHalfClose\|WakePeerPaths\|WakeRestartsHandshake\|RefreshControl\|CloseSilentVirtualReader\)\$' \./)
-  const verified = read('../native/ios/_verify/stream_test.go')
-  assert.match(verified, /func TestFaroWakeRestartsHandshake\(t \*testing\.T\) \{\n\tif !wgintPeerIsPointer \{\n\t\tt\.Fatal\(/)
+  assert.match(read('../native/ios/build-tailscalekit.sh'), /-run '\^TestFaro\(StreamHalfClose\|RefreshControl\|CloseSilentVirtualReader\)\$' \.\n  CGO_ENABLED=0 go test -mod=readonly -tags ts_omit_webclient -count=1 faro\/tsnet\/wake\n/)
+  const verified = read('../native/tsnet/wake/wake_test.go')
+  assert.match(verified, /func TestWakeRestartsHandshake\(t \*testing\.T\) \{\n\tif !wgintPeerIsPointer \{\n\t\tt\.Fatal\(/)
   assert.match(verified, /if since := time\.Since\(lost\); since >= device\.RekeyTimeout \{/)
   // Never the action that closes every TCP connection of the process (the forwarders and the database with them).
-  assert.doesNotMatch(added, /break-tcp-conns/)
+  assert.doesNotMatch(added + wake, /break-tcp-conns/)
   assert.match(added, /\/\/export FaroTsnetPoll\nfunc FaroTsnetPoll\(sd C\.int\) C\.int \{/)
   assert.match(added, /sys := s\.s\.Sys\(\)\n\tif sys == nil \{\n\t\treturn 0\n\t\}/)
   assert.match(read('../native/ios/build-tailscalekit.sh'), /cp "\$HERE\/tailscalekit\/faro_rebind\.go" "\$SRC\/faro_rebind\.go"/)

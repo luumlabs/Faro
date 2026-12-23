@@ -142,7 +142,7 @@ func FaroTsnetFixtureMetrics(address *C.char) *C.char {
 	var disco, tsmp, nativeTCP bool
 	ping := func(kind tailcfg.PingType) bool {
 		p, e := lc.Ping(ctx, ip, kind)
-		return pingOK(p, e)
+		return e == nil && p.Err == ""
 	}
 	wg.Add(3)
 	go func() { defer wg.Done(); disco = ping(tailcfg.PingDisco) }()

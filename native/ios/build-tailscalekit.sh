@@ -10,7 +10,8 @@
 #   * tailscalekit/faro_nologs.go is added to the Go package: the node never
 #     uploads logs to log.tailscale.com (like the Mac's faro-tsnet),
 #   * tailscalekit/faro_rebind.go is added too: FaroTsnetWoke, which the app
-#     calls when it runs again after a suspension, and FaroTsnetPoll,
+#     calls when it runs again after a suspension (what the node does then is in
+#     native/tsnet/wake), and FaroTsnetPoll,
 #   * the simulator slice is arm64 only (no x86_64 build), and
 #   * every path is quoted, because this project lives under a path with spaces
 #     (the upstream Makefile's `CC=$(PWD)/...` breaks on spaces).
@@ -59,7 +60,7 @@ trap 'rm -rf -- "$overlay"' EXIT
 faro_sum="$({
   (cd "$HERE/tailscalekit" && shasum -a 256 faro_nologs.go faro_rebind.go stream-overlay.py)
   (cd "$HERE/_verify" && shasum -a 256 wake_fixture.go)
-  (cd "$ROOT/native/tsnet" && shasum -a 256 buildtools/wireguard-init.go go.mod go.sum)
+  (cd "$ROOT/native/tsnet" && shasum -a 256 wake/wake.go buildtools/wireguard-init.go go.mod go.sum)
 } | shasum -a 256 | awk '{print $1}')"
 archive_stamp="$SRC/.faro-ios-archives"
 printf '%s\n' "$(git rev-parse HEAD)" "$(go env GOVERSION)" "$faro_sum" > "$overlay/inputs"
@@ -80,7 +81,8 @@ else
   selected=$(go list -m -f '{{.Version}}' tailscale.com)
   expected=$(awk '$1 == "tailscale.com" { print $2; exit }' "$ROOT/native/tsnet/go.mod")
   [ -n "$expected" ] && [ "$selected" = "$expected" ] || { echo "Mobile/base core versions differ." >&2; exit 1; }
-  CGO_ENABLED=1 go test -overlay="$overlay/stream.json" -mod=readonly -tags ts_omit_webclient -count=1 -run '^TestFaro(StreamHalfClose|WakePeerPaths|WakeRestartsHandshake|RefreshControl|CloseSilentVirtualReader)$' .
+  CGO_ENABLED=1 go test -overlay="$overlay/stream.json" -mod=readonly -tags ts_omit_webclient -count=1 -run '^TestFaro(StreamHalfClose|RefreshControl|CloseSilentVirtualReader)$' .
+  CGO_ENABLED=0 go test -mod=readonly -tags ts_omit_webclient -count=1 faro/tsnet/wake
   echo "::: Building libtailscale_ios.a (iphoneos arm64)"
   # Go splits $CC on whitespace unless quoted; the path contains spaces.
   GOOS=ios GOARCH=arm64 CC="'$SRC/swift/script/clangwrap-ios.sh'" \

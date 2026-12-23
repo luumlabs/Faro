@@ -216,7 +216,7 @@ takes, a return took 5 s (the devices' journals, 11 Dec 2026). The wake does
 not wait for it. Once Disco shows that the path answers, a peer whose last
 handshake is two minutes old by the wall clock begins it anew before the first
 ping, and so does one whose session stays silent behind a ping
-(`restartHandshake` in `tailscalekit/faro_rebind.go`, through wireguard-go's
+(`restartHandshake` in `native/tsnet/wake`, through wireguard-go's
 own `ExpireCurrentKeypairs`; once in 2 s for a peer).
 
 One sleep is told twice: by the beat, as the process runs again, and by the

@@ -3,10 +3,12 @@ package androidclient
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
 
+	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/logtail"
@@ -54,6 +56,7 @@ func (node *Node) changeServer(directory string, opening bool, destroyOwner int6
 			change.err = err
 			if server != nil {
 				node.forwards = make(map[string]*forward)
+				node.base, node.wakes = netip.Addr{}, new(wake.Node)
 				node.lastLogin = time.Time{}
 			}
 		}

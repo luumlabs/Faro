@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"faro/tsnet/wake"
 	"tailscale.com/client/local"
 )
 
@@ -23,7 +24,7 @@ func TestRefreshOnlyRestartsControlOnARunningNode(t *testing.T) {
 	for _, state := range []string{"Running", "Starting", "Stopped", "NeedsLogin", "status unavailable", "start failed"} {
 		t.Run(state, func(t *testing.T) {
 			var calls []string
-			node := &Node{local: &local.Client{OmitAuth: true, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+			node := &Node{wakes: new(wake.Node), local: &local.Client{OmitAuth: true, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				path := r.URL.RequestURI()
 				calls = append(calls, path)
 				code, body := 200, ""
@@ -51,7 +52,7 @@ func TestRefreshOnlyRestartsControlOnARunningNode(t *testing.T) {
 				want = append(want, start)
 			}
 			if state == "Running" {
-				want = append(want, "/localapi/v0/debug?action=rebind", "/localapi/v0/debug?action=restun")
+				want = append(want, "/localapi/v0/debug?action=rebind", "/localapi/v0/debug?action=restun", "/localapi/v0/status")
 			}
 			if !reflect.DeepEqual(calls, want) {
 				t.Fatalf("got %v, want %v", calls, want)
