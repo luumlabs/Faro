@@ -315,7 +315,7 @@ func refusalText(why string) string {
 	case refuseNotConnected:
 		return "Faro todavía se está conectando a tu red privada. Prueba de nuevo en un momento."
 	case refuseThisMac:
-		return "En esta misma Mac, Faro se abre en su ventana, no a través de Tailscale."
+		return "En este mismo equipo, Faro se abre en su ventana, no a través de Tailscale."
 	default:
 		return "No se pudo identificar este dispositivo en tu red privada."
 	}

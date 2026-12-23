@@ -658,7 +658,7 @@ func TestOwnerGateRefusesThisMacsOwnTailscale(t *testing.T) {
 	if ok, why := g.allows(peer("100.64.0.7/32", "fd7a:115c:a1e0::7/128")); !ok {
 		t.Errorf("own iPhone refused: %s", why)
 	}
-	if !strings.Contains(refusalText(refuseThisMac), "esta misma Mac") {
+	if !strings.Contains(refusalText(refuseThisMac), "este mismo equipo") {
 		t.Errorf("refusal text = %q", refusalText(refuseThisMac))
 	}
 	// The real interface list works and never names faro-tsnet's own (userspace) node.
