@@ -295,6 +295,9 @@
   gap: 6px;
   padding-block-end: calc(72px + var(--safe-bottom));
 }
+.bitacora[data-phone-book='index'] .bt-status {
+  margin-block-start: 12px;
+}
 .bt-index {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

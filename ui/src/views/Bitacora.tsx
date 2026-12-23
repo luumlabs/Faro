@@ -420,7 +420,8 @@ export function Bitacora() {
           // On the phone, out of reach is said to a screen reader once, by App.tsx: this line is only shown.
           <div className="bt-status" role={failed && !cut ? 'alert' : link === 'away' ? undefined : 'status'}>
             <p>{cut
-              ? today && readAt > 0 ? t(server ? 'ui.sinConexionConTuBaseEstoEsDe' : 'ui.sinConexionDesde', { time: clock(new Date(readAt)) }) : t('ui.sinConexion')
+              // The phone's cover says nothing it cannot confirm: there is nothing on it to give an hour to.
+              ? today && readAt > 0 && !(phone && !panel) ? t(server ? 'ui.sinConexionConTuBaseEstoEsDe' : 'ui.sinConexionDesde', { time: clock(new Date(readAt)) }) : t('ui.sinConexion')
               : failed ? t('ui.sinLeerDia') : t('ui.mirandoDia')}</p>
             {failed && !cut && <button type="button" className="bt-text-action" onClick={retry}>{t('ui.reintentar')}</button>}
             {link === 'away' && <AwayActions className="bt-away" word="bt-text-action" />}

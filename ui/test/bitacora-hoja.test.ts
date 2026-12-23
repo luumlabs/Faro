@@ -397,6 +397,9 @@ test('on the phone, while the link comes back the page keeps what it read and sa
   assert.match(textOf(status), /ui\.sinConexionDesde\(12:00\)/)
   assert.equal(status.props.role, undefined)
   assert.equal(byClass(status, 'bt-away').length, 1, '«Reintentar» and another base')
+  // The cover of the phone's shows none of what was read: it gives it no hour.
+  const cover = bitacora(aDay, store(), undefined, { phone: true, online: false, readAt, link: 'away' }).tree
+  assert.match(textOf(byClass(cover, 'bt-status')[0]), /^ui\.sinConexion(?!Desde)/)
   // On a Faro Server base (the store's host) the same line names the base.
   const base = byClass(bitacora(aDay, store({ running: { cnv_1: 'agt_1' }, host: 'server' }), undefined, { online: false, readAt, link: 'away' }).tree, 'bt-status')[0]
   assert.match(textOf(base), /ui\.sinConexionConTuBaseEstoEsDe\(12:00\)/)
