@@ -7,7 +7,7 @@ import { language } from '../i18n/index.ts'
 import { articleHeaders, safeFetch } from '../tools/netguard.ts'
 import { appleGuideHeaders } from '../tools/official-docs.ts'
 import { rasterKind } from './model-images.ts'
-import { factsOf, NOT_WORDS, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { factsOf, NOT_WORDS, plainOf, type ArticleDoc, type ArticleFacts } from './article.ts'
 import { decodeEntities, decodePage, lowerAscii } from './html-text.ts'
 import { readArticleOffThread, type ArticleRead } from './article-reader.ts'
 
@@ -556,6 +556,8 @@ export interface Preview {
   unread?: true
   /** An older cached date can be shown without assigning it to publication. Recheck on access. */
   legacyArticleDates?: true
+  /** A search read it: its words are here, and nobody has looked for its picture. */
+  bare?: true
 }
 
 /** Reads a page's article off the server's thread (services/article-reader.ts), or says why not. */
@@ -589,6 +591,7 @@ interface Kept {
   /** Its body is in the `.doc` next to it. */
   doc?: boolean
   unread?: boolean
+  bare?: boolean
 }
 
 /** What a kept preview leaves on disk: its words, its picture and its article's body. */
@@ -614,8 +617,11 @@ export class LinkPreviews {
     this.readArticle = o.read ?? ((html, base, signal) => readArticleOffThread(html, base, { signal }))
   }
 
-  /** A page's preview. `keep: false` (an incognito chat) reads what is kept and leaves nothing new behind. */
-  page(url: string, o: { signal?: AbortSignal; keep?: boolean } = {}): Promise<Preview> {
+  /**
+   * A page's preview. `keep: false` (an incognito chat) reads what is kept and leaves nothing new behind. `words` is
+   * for whoever does not show its picture.
+   */
+  page(url: string, o: { signal?: AbortSignal; keep?: boolean; words?: boolean } = {}): Promise<Preview> {
     return this.once('page', url, o, (signal) => this.fetchPage(url, signal))
   }
 
@@ -631,6 +637,14 @@ export class LinkPreviews {
     return page.ok && page.facts ? { finalUrl: page.final, facts: page.facts, ...(page.doc ? { doc: page.doc } : {}) } : undefined
   }
 
+  /** Keeps a page that a search or a reading already opened, so that opening it from the answer asks nothing of its site. */
+  keepRead(url: string, { facts, doc }: { facts: ArticleFacts; doc: ArticleDoc }, final = url) {
+    const key = `page ${url}`
+    if (!sameArticleAddress(url, final) || this.kept(key)) return
+    const lead = doc.blocks.find((block) => block.t === 'p')
+    this.keep(key, { final, ok: true, title: doc.title, ...(lead ? { description: plainLine(plainOf(lead), DESCRIPTION_MAX) } : {}), facts, doc, bare: true })
+  }
+
   /** A picture by its address, checked and rebuilt like a card's. */
   async picture(url: string, o: { signal?: AbortSignal; keep?: boolean } = {}): Promise<Raster | undefined> {
     const read = await this.once('picture', url, o, async (signal) => {
@@ -640,10 +654,10 @@ export class LinkPreviews {
     return read.image
   }
 
-  private async once(kind: 'page' | 'picture', url: string, o: { signal?: AbortSignal; keep?: boolean; fresh?: boolean }, read: (signal: AbortSignal) => Promise<Preview>): Promise<Preview> {
+  private async once(kind: 'page' | 'picture', url: string, o: { signal?: AbortSignal; keep?: boolean; fresh?: boolean; words?: boolean }, read: (signal: AbortSignal) => Promise<Preview>): Promise<Preview> {
     const key = `${kind} ${url}`
     const kept = this.kept(key)
-    if (kept && !o.fresh && !kept.legacyArticleDates) return kept
+    if (kept && !o.fresh && !kept.legacyArticleDates && (!kept.bare || o.words)) return kept
     let flight = this.flying.get(key)
     if (!flight) {
       const era = this.era
@@ -652,7 +666,7 @@ export class LinkPreviews {
         .catch((): Preview => ({ final: url, ok: false }))
         .then((preview) => {
           // An unavailable publisher must not erase the only readable copy of an older article.
-          if (kept?.legacyArticleDates && (!preview.ok || !preview.facts)) return kept
+          if ((kept?.legacyArticleDates || kept?.bare) && (!preview.ok || !preview.facts)) return kept
           if (o.keep !== false && !flightSignal.aborted && era === this.era) {
             // A redirect can disappear on the next opening. Keep the destination at its own address.
             const canonical = kind === 'page' && preview.ok && !sameArticleAddress(url, preview.final)
@@ -733,7 +747,7 @@ export class LinkPreviews {
       if (key.startsWith('page ') && !sameArticleAddress(key.slice(5), k.final)) return undefined
       // What is kept is checked again as it is read: a file changed on disk is never served as a picture.
       const image = k.image ? cleanImage(readFileSync(this.file(key, '.img'))) : undefined
-      const preview: Preview = { final: k.final, ok: k.ok, title: k.title, description: k.description, image }
+      const preview: Preview = { final: k.final, ok: k.ok, title: k.title, description: k.description, image, ...(k.bare ? { bare: true } : {}) }
       const facts = factsOf(k.facts)
       if (facts) preview.facts = facts
       if (k.v === 3 && (facts?.kind === 'article' || facts?.published)) preview.legacyArticleDates = true
@@ -752,7 +766,7 @@ export class LinkPreviews {
   private keep(key: string, p: Preview) {
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-      const k: Kept = { v: 4, at: this.now(), ok: p.ok, final: p.final, title: p.title, description: p.description, image: !!p.image, ...(p.facts ? { facts: p.facts } : {}), ...(p.doc ? { doc: true } : {}), ...(p.unread ? { unread: true } : {}) }
+      const k: Kept = { v: 4, at: this.now(), ok: p.ok, final: p.final, title: p.title, description: p.description, image: !!p.image, ...(p.facts ? { facts: p.facts } : {}), ...(p.doc ? { doc: true } : {}), ...(p.unread ? { unread: true } : {}), ...(p.bare ? { bare: true } : {}) }
       if (p.image) writeFileSync(this.file(key, '.img'), p.image.data, { mode: 0o600 })
       if (p.doc) writeFileSync(this.file(key, '.doc'), JSON.stringify(p.doc), { mode: 0o600 })
       else rmSync(this.file(key, '.doc'), { force: true })

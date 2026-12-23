@@ -277,7 +277,7 @@ export async function peekSource(app: App, messageId: string, written: string, s
     return { ...base, title: author ? 'u/' + author : base.title, description: body.slice(0, 400), readable: true, datesVerified: true, ...(published ? { published } : {}) }
   }
   if (section) return { v: 1, url, site: siteOf(url), title: section.title, description: section.edition, readable: true }
-  const page = await app.previews.page(url, { signal, keep })
+  const page = await app.previews.page(url, { signal, keep, words: true })
   if (!page.ok) throw new UserError(say('http.noPudeElArticulo'), 502)
   const moved = movedArticle(url, page.final)
   if (moved) return { ...moved, site: siteOf(url) }
