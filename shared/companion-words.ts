@@ -39,8 +39,9 @@ export const nothingSaid = (text: string) => words(text).every(word => FILLER.te
 
 // What she can say with nothing in it to be read, each as `phrase` leaves it.
 const HEARD = 'aja|mhm|mm_hm|uh_huh|eso|entiendo|right|nice|i_see|got_it'.split('|')
-const YES = ('si|sip|que_si|claro|por_supuesto|vale|ok|okay|okey|de_acuerdo|dale|venga|adelante|sigue|continua|procede|hazlo|bien|muy_bien|esta_bien|me_parece_bien|perfecto|genial|exacto|correcto|eso_es|confirmo|confirmado|' +
-  'yes|yeah|yep|yup|sure|of_course|go_ahead|go_on|go_for_it|all_right|alright|do_it|please_do|perfect|great|good|sounds_good|looks_good|exactly|correct|confirm|confirmed').split('|')
+const FINE = ('si|sip|que_si|claro|por_supuesto|vale|ok|okay|okey|de_acuerdo|bien|muy_bien|esta_bien|me_parece_bien|perfecto|genial|exacto|correcto|eso_es|' +
+  'yes|yeah|yep|yup|sure|of_course|all_right|alright|perfect|great|good|sounds_good|looks_good|exactly|correct').split('|')
+const YES = [...FINE, ...'dale|venga|adelante|sigue|continua|procede|hazlo|confirmo|confirmado|go_ahead|go_on|go_for_it|do_it|please_do|confirm|confirmed'.split('|')]
 const NO = ('no|nope|nah|nada|que_no|claro_que_no|todavia_no|aun_no|no_lo_hagas|no_hace_falta|no_es_necesario|no_quiero|ni_hablar|para_nada|' +
   "not_yet|not_now|not_really|no_need|no_way|i'd_rather_not|don't|don't_do_it|do_not_do_it").split('|')
 const DROP = 'deja|dejalo|dejalo_estar|dejalo_asi|olvidalo|cancela|cancelalo|never_mind|forget_it|leave_it|cancel|cancel_it|cancel_that'.split('|')
@@ -58,6 +59,12 @@ const only = (text: string, these: string[], before: string[] = [], after = befo
 
 /** An «ajá» while Faro works: she is with it, not correcting it. */
 export const onlyNod = (text: string) => only(text, [...HEARD, ...YES, ...THANKS, 'keep_going'])
+
+/** «Vale», «a ver…» while Faro waits for her to do something: she is at it. */
+export const atIt = (text: string) => only(text, [...HEARD, ...FINE, ...THANKS, ...WAIT, 'veo', 'lo_veo', 'i_see_it'])
+
+/** What Faro says ends asking her something. */
+export const asksHer = (text: string) => /[?？]["'»”)\]*_]*\s*$/.test(text)
 
 /** What is asked said back, as an order and as a no: of «Sí, envíalo» or «Enviar el correo», «mándaselo» and «no lo envíes». */
 function echo(asked: string): { yes: string[]; no: string[] } {
@@ -83,7 +90,7 @@ export function yesOrNo(text: string, asked: string[] = []): boolean | 'wait' | 
   const yes = only(text, [...YES, ...said.flatMap(s => s.yes)], [...NOW, ...WAIT], NOW)
   const no = only(text, [...NO, ...DROP, ...said.flatMap(s => s.no)], [...NOW, ...WAIT], NOW)
   if (yes !== no) return yes
-  return only(text, [...WAIT, ...HEARD], [...YES, ...NO]) ? 'wait' : undefined
+  return only(text, WAIT, [...YES, ...NO]) || only(text, HEARD, YES) ? 'wait' : undefined
 }
 
 /**

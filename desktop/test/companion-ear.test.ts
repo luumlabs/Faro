@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as turn } from 'node:timers/promises'
 import { Ear, type Decode, type Heard, type Reads } from '../../shared/companion-ear.ts'
-import { asksToStop, nothingSaid, onlyNod, standing, yesOrNo } from '../../shared/companion-words.ts'
+import { asksToStop, atIt, nothingSaid, onlyNod, standing, yesOrNo } from '../../shared/companion-words.ts'
 import { FRAME, noise, pcm, reading } from './support/made-voice.ts'
 
 const unexpected = () => assert.fail('unexpected failure')
@@ -246,13 +246,15 @@ test('words say whether a sentence is finished, whether anything was said, and w
     assert.ok(!onlyNod(text) && !asksToStop(text) && !nothingSaid(text), text)
   }
   assert.ok(asksToStop('Para, por favor', true) && !asksToStop('No, déjalo', true), 'with nothing under way')
+  for (const text of ['Vale.', 'A ver…', 'Sí, un momento', 'Ya lo veo, gracias', 'I see it']) assert.ok(atIt(text), text)
+  for (const text of ['No lo veo', 'Hazlo', 'Sigue', 'Ya', 'Listo', 'Vale, ¿y ahora?']) assert.ok(!atIt(text), text)
 })
 
 test('a yes or a no is all of what she says, in her words or in those of what she is asked', () => {
   const answers = (asked: string[], expected: ReturnType<typeof yesOrNo>, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, asked), expected, text) }
   answers([], true, 'Sí.', 'Claro que sí', 'Vale, sí, adelante', 'Venga, dale', 'Sí, por favor', 'Hazlo ya', 'Ahora sí', 'Oye, Faro, sí', 'Perfecto, gracias', 'Está bien', 'Yes, please.', 'Sure, go ahead', 'Sounds good')
   answers([], false, 'No, gracias.', 'Ahora no', 'Mejor no', 'Claro que no', 'Para nada', 'No lo hagas', 'Déjalo', 'Nada, déjalo', 'Not now', 'Don’t', 'No, don\'t do it', 'Never mind')
-  answers([], undefined, 'Gracias', '¿Sí?', 'Vale, no', 'No, está bien', 'Envíalo', 'Sí, y abre el correo', 'No lo entiendo', 'Para', 'Por favor', '')
+  answers([], undefined, 'Gracias', '¿Sí?', 'Vale, no', 'No, está bien', 'Envíalo', 'Sí, y abre el correo', 'No entiendo', 'Para', 'Por favor', '')
 
   const mail = ['Enviar el correo a Marta', 'Sí, envíalo'], close = ['Cerrar la ventana en Safari', 'Sí, hazlo'], english = ['Send the email to Marta', 'Yes, send it']
   answers(mail, true, 'Sí, envíalo.', 'Envíalo', 'Vale, mándaselo ya', 'Perfecto, mándalo')
@@ -269,7 +271,7 @@ test('a yes or a no is all of what she says, in her words or in those of what sh
   answers(['Cancelar la cita', 'Sí, hazlo'], true, 'Sí, cancélala')
   answers(['…', ''], undefined, 'Luis', '')
 
-  answers(mail, 'wait', 'Espera.', 'Un momento, por favor', 'Vale, un segundo', 'No, espera', 'A ver…', 'Hold on')
+  answers(mail, 'wait', 'Espera.', 'Un momento, por favor', 'Vale, un segundo', 'No, espera', 'A ver…', 'Ajá', 'Hold on')
   answers(mail, true, 'A ver… sí')
   answers(mail, false, 'Espera, no')
 })

@@ -284,6 +284,10 @@ test('a guide goes on when she presses what it showed her, or when it went away'
   const mark = f.mac.did('companion', 'mark').at(-1)!.args
   assert.deepEqual([mark.why, mark.element], ['show', 12])
   assert.equal(f.mac.did('act').length, 0)
+  // She looks for it: the light waits where it is.
+  const { length } = f.mac.did('companion', 'clear')
+  for (const words of ['Vale.', 'A ver…']) assert.equal((await f.panel.say(words)).sent, false)
+  assert.equal(f.mac.did('companion', 'clear').length, length)
   f.mac.says({ mark: 'other', pressed: true })
   win.controls.push({ id: 40, role: 'Sheet', title: 'Nuevo proyecto' })
   f.mac.says({ mark: 'm1', pressed: true })
@@ -296,6 +300,21 @@ test('a guide goes on when she presses what it showed her, or when it went away'
   await f.panel.done()
   assert.match(read(f.requests[4]!), /«Exportar» ya no está a la vista/)
   assert.equal(f.panel.last(), 'Eso es todo.')
+})
+
+test('beside its light, «sí» answers what it asks, and «hazlo» is for it to do', async (t) => {
+  const f = await panelFixture(t)
+  await f.panel.open()
+  const points = (words: string) => f.script.push(reply(words, call('mac_point', { element: 12, sigue: true })), reply(''))
+  points('Es este. ¿Lo pulso yo?')
+  await f.panel.say('¿Dónde creo uno?')
+  await f.panel.done()
+  points('Es este.')
+  assert.equal((await f.panel.say('Sí')).sent, true)
+  await f.panel.done()
+  assert.equal((await f.panel.say('Sí')).sent, false)
+  assert.equal((await f.panel.say('Hazlo')).sent, true)
+  await f.panel.done()
 })
 
 test('a mark that cannot be put there is said, and its guide does not wait', async (t) => {

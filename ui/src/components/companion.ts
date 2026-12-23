@@ -1,4 +1,5 @@
 import type { PanelEvent } from '../../../shared/companion-panel.ts'
+import { asksHer } from '../../../shared/companion-words.ts'
 import type { LineNow } from './chat/work.ts'
 import type { QuickTurn } from './quick.ts'
 
@@ -107,9 +108,6 @@ export function glassOf(p: Panel, a: {
   if (p.eyes === 'denied') return { kind: 'say', say: 'blind' }
   return a.silent && a.mic === 'on' ? { kind: 'say', say: 'hint' } : undefined
 }
-
-/** It ends asking her something. */
-export const asksHer = (text: string) => /[?？]["'»”)\]*_]*\s*$/.test(text)
 
 /** How long an answer is left to be read before what waited for it comes back, in ms: with a question in it, to be answered too. */
 export const readsFor = (answer: string) => asksHer(answer) ? 20_000 : 1200 + 35 * answer.length

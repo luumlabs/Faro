@@ -14,7 +14,7 @@ import { toolsFor } from '../tools/registry.ts'
 import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
-import { asksToStop, onlyNod } from '../../../shared/companion-words.ts'
+import { asksHer, asksToStop, atIt, onlyNod } from '../../../shared/companion-words.ts'
 import { supportedEfforts } from '../../../shared/model-policy.ts'
 import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { chatCode, herCode } from './codes.ts'
@@ -179,7 +179,7 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   const decided = decideAsked(app, panel, body.answers, text, requestId)
   if (decided) return decided
   const running = app.runtime.isRunning(panel.chat)
-  if (!text || (running && onlyNod(text))) return { ...state(app, panel), sent: false }
+  if (!text || (running ? onlyNod(text) : panel.guide && atIt(text) && !asksHer(lastSaid(app, panel)))) return { ...state(app, panel), sent: false }
   if (asksToStop(text, !running && !awaits(app, panel))) return { ...stopPanel(app, body), sent: false }
   // What a page or an app of this chat waits for goes to its field, as from the chat itself: the model never reads it.
   const code = panel.born ? chatCode(panel.chat, text) : undefined
@@ -200,6 +200,9 @@ export function sayPanel(app: App, body: Record<string, unknown>) {
   warmed.set(app, performance.now())
   return { ...state(app, panel), sent: true, messageId: sent.messageId }
 }
+
+const lastSaid = (app: App, panel: Panel) =>
+  app.db.get<{ content: string }>("SELECT content FROM messages WHERE conversation_id = ? AND role = 'assistant' AND content <> '' ORDER BY seq DESC LIMIT 1", panel.chat)?.content ?? ''
 
 /**
  * Her yes or her no to what the panel shows her that Faro asks leave for. Money and what needs her finger are not a

@@ -1,4 +1,4 @@
-import { asksHer } from './companion.ts'
+import { asksHer } from '../../../shared/companion-words.ts'
 import { Telling } from './telling.ts'
 
 interface Host {
