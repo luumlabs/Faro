@@ -61,8 +61,10 @@ export interface CompanionHistory {
 export interface DesktopBridge {
   platform: 'desktop'
   writing?(input: string | null): Promise<string>
-  serverUrl: string
-  token: string
+  /** Where the server is and its token, once it is up; it waits for a start or a restart, which brings a new one. */
+  connection(): Promise<Connection | null>
+  /** Whether what it waits for is the server going through its data, which can take minutes. */
+  atItsData?(): Promise<boolean>
   decideStrong(approvalId: string, decision: string, rule?: unknown): Promise<any>
   addRuleStrong(rule: unknown): Promise<any>
   /** Removes rules after one Touch ID (removing «Preguntar» or «Nunca» lets agents do more). */
@@ -444,7 +446,7 @@ export function tailnetEndpoint(host: string, port: number, resetNow = false, ch
 
 /** Resolve how to reach the server; null on a phone that is not paired yet. */
 export async function resolveConnection(): Promise<Connection | null> {
-  if (platform === 'desktop') return { baseUrl: window.faroDesktop!.serverUrl, token: window.faroDesktop!.token }
+  if (platform === 'desktop') return window.faroDesktop!.connection()
   if (platform === 'linux') return window.faroLinux!
   // Read from the hash once, then taken out of the address bar (api/dev-connection.ts).
   if (platform === 'web') return readDevConnection({ hash: location.hash, path: location.pathname + location.search, storage: localStorage, replace: (url) => history.replaceState(history.state, '', url) })

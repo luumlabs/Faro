@@ -9,7 +9,7 @@ import { useShell } from './api/shell.ts'
 import { forgetRequests, useStore } from './api/store.ts'
 import { PlaceArt } from './art/PlaceArt.tsx'
 import { OtherMac } from './ui/Away.tsx'
-import { Waiting } from './ui/Waiting.tsx'
+import { Lighting, Waiting } from './ui/Waiting.tsx'
 import { SkyMotionContext, ViewActiveContext, ViewPlaceContext, type SkyTravel } from './art/sky-motion.ts'
 import { t } from './i18n/index.ts'
 import { Icon } from './ui/Icon.tsx'
@@ -316,27 +316,28 @@ export function App() {
         <Pair onPaired={retry} />
       </Safe>
     )
-  if (!ready && resumedPlace)
-    return (
-      <Waiting line={t('ui.reconectando')} onRetry={stalled ? retry : undefined}>
-        {stalled && <OtherMac onLeave={leave} />}
-      </Waiting>
-    )
-  if (!ready || (phase === 'boot' && platform !== 'mobile'))
-    return (
-      <Waiting line={t('ui.conectando')} onRetry={stalled ? retry : undefined}>
-        {stalled && <OtherMac onLeave={leave} />}
-      </Waiting>
-    )
+  const over = ready && (phase !== 'boot' || platform === 'mobile')
+  // One drawing for every return, so that it stays while the app is drawn under it.
+  const wait = (
+    <Lighting key="wait" over={over} lit={conn === 'online'} line={t(resumedPlace ? 'ui.reconectando' : 'ui.conectando')} onRetry={stalled ? retry : undefined}>
+      {stalled && <OtherMac onLeave={leave} />}
+    </Lighting>
+  )
+  if (!over) return wait
 
   if (welcome)
     return (
-      <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={endWelcome} />}>
-        <Welcome onDone={endWelcome} />
-      </Safe>
+      <>
+        {wait}
+        <Safe fallback={<Waiting line={t('ui.algoNoFunciona')} onRetry={endWelcome} />}>
+          <Welcome onDone={endWelcome} />
+        </Safe>
+      </>
     )
 
   return (
+    <>
+    {wait}
     <LinkContext.Provider value={ways}>
     <TopSlotsContext.Provider value={slots}>
       <div className={`app${platform === 'desktop' ? ' in-mac' : ''}`} data-place={place} data-scrolled={scrolled || undefined} data-reconnecting={link !== 'live' || undefined}>
@@ -419,5 +420,6 @@ export function App() {
       </div>
     </TopSlotsContext.Provider>
     </LinkContext.Provider>
+    </>
   )
 }

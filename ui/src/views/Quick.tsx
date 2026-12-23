@@ -164,11 +164,14 @@ export function Quick() {
 
   // ── La ventana ──
 
-  /** Su propia conexión: esta página es una segunda ventana sobre el mismo servidor. */
-  const connect = () => {
+  /**
+   * Su propia conexión: esta página es una segunda ventana sobre el mismo servidor. Si vuelve de haberse parado, trae
+   * otras claves y rechaza las de antes (`refused`): se piden las nuevas.
+   */
+  const connect = (refused?: string) => {
     setOffline(false)
     resolveConnection()
-      .then((c) => (c ? attachClient(new FaroClient(c)) : setOffline(true)))
+      .then((c) => (c && c.token !== refused ? attachClient(new FaroClient(c), () => connect(c.token)) : setOffline(true)))
       .catch(() => setOffline(true))
   }
 

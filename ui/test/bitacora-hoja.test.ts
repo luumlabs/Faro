@@ -66,21 +66,22 @@ const textOf = (node: any): string =>
         ? node.map(textOf).join('')
         : textOf(node.props?.children)
 
-test('the first screen uses the Logbook coast and keeps the status and retry accessible when offline', () => {
+test('the first screen is the Logbook coast, its lantern lit once the base answers, with the status and the retry accessible', () => {
   const CoastFilm = () => null
   const { Waiting } = load('ui/Waiting.tsx', {
     '../art/CoastFilm.tsx': { CoastFilm },
     '../i18n/index.ts': { t: (key: string) => key },
   })
   let attempts = 0
-  for (const offline of [false, true]) {
+  for (const state of ['asking', 'answered', 'offline']) {
+    const offline = state === 'offline'
     const line = offline ? 'Sin conexión' : 'Encendiendo el faro…'
-    const tree = Waiting({ line, onRetry: offline ? () => attempts++ : undefined, children: offline && 'Otra Mac' })
+    const tree = Waiting({ line, lit: state === 'answered' || undefined, onRetry: offline ? () => attempts++ : undefined, children: offline && 'Otra Mac' })
     const shore = byClass(tree, 'waiting-shore')[0]
     assert.equal(shore.props['aria-hidden'], 'true')
     const films = all(shore, n => n.type === CoastFilm)
     assert.equal(films.length, 1)
-    assert.equal(films[0].props.lit, !offline)
+    assert.equal(films[0].props.lit, state === 'answered')
     assert.equal(textOf(all(tree, n => n.props?.role === 'status')[0]), line)
     assert.equal(textOf(tree).includes('Otra Mac'), offline)
     const buttons = all(tree, n => n.type === 'button')
@@ -693,7 +694,7 @@ test("the Logbook's light is the lighthouse's: a point on what is live, next or 
   // By day the film's light is pastel full enough to be seen as lit; its glass is lit by day and by night, and by
   // night it shines over its own bars as well.
   const film = readFileSync(new URL('../src/art/CoastFilm.tsx', import.meta.url), 'utf8')
-  assert.match(film, /const strength = p\.dark \? 1 : 0\.9/)
+  assert.match(film, /const strength = \(p\.dark \? 1 : 0\.9\) \* lit/)
   assert.match(film, /lay\(light\.glass, k, strength \* pose\.lantern\)/)
   assert.match(film, /\/\/ By night the lit glass shines over its own bars as well[^\n]*\n\s+if \(lit && p\.dark\) \{/)
 })

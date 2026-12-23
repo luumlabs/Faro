@@ -57,9 +57,9 @@ const base = headless ? new HeadlessBase(dataDir) : undefined
 const tokens = base ? { admin: token(), strong: token(), bridge: token(), proxy: token() } : await receiveTokens()
 if (base) process.once('exit', () => base.close())
 /** Flush before synchronous SQLite checks/copies, so the desktop sees the phase even while Node is busy. */
-async function reportStarting(phase: 'database' | 'services', migrated = false) {
+async function reportStarting(phase: 'database' | 'services') {
   if (!process.send) return
-  await new Promise<void>((resolve) => process.send!({ type: 'starting', phase, migrated }, () => resolve()))
+  await new Promise<void>((resolve) => process.send!({ type: 'starting', phase }, () => resolve()))
 }
 await reportStarting('database')
 // Publish the first catalog and plugin state with the result already known.
@@ -75,7 +75,7 @@ try {
   }
   throw e
 }
-await reportStarting('services', app.db.migrated)
+await reportStarting('services')
 // A standalone Mac base coexists with Faro.app. Keep its OAuth redirect usable across restarts.
 const rememberPort = headless && process.platform === 'darwin' && process.env.FARO_PORT === undefined
 const savedPort = rememberPort ? app.db.setting<number>('server.callbackPort', 0) : 0
@@ -83,6 +83,8 @@ const preferredPort = Number.isInteger(savedPort) && savedPort >= 1024 && savedP
 const port = rememberPort ? preferredPort : Number(process.env.FARO_PORT ?? 47820)
 let retryWithFreePort = preferredPort !== 0
 const auth = new Auth(app.db, tokens)
+// The version before can no longer open the data: the desktop stops offering to go back to it.
+if (app.db.migrated) process.send?.({ type: 'data:migrated' })
 let network: unknown = null
 function setNetwork(status: unknown) {
   network = status

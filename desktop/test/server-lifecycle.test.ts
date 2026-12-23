@@ -116,15 +116,6 @@ test('a busy database phase survives 45 seconds; a silent startup still expires'
   await turn(); await silent.advance(45_000); await rejected
 })
 
-test('each part of a start is told as the server says it, with whether it brought the data to a new format', async (t) => {
-  const f = fixture(t), told: unknown[] = []
-  f.server.onStarting((phase: string, migrated: boolean) => told.push([phase, migrated]))
-  const pending = f.server.start(); await turn()
-  for (const message of [{ phase: 'database', migrated: false }, { phase: 'services', migrated: true }]) f.children[0]!.emit('message', { type: 'starting', ...message })
-  f.children[0]!.emit('message', { type: 'ready' }); await pending
-  assert.deepEqual(told, [['database', false], ['services', true]])
-})
-
 test('a port conflict is explained without retrying a server that cannot bind', async (t) => {
   const f = fixture(t); const rejected = assert.rejects(f.server.start(), /puertoOcupado.*47820/); await turn()
   f.children[0]!.emit('message', { type: 'startup:error', code: 'EADDRINUSE' }); f.children[0]!.end()
@@ -267,4 +258,31 @@ test('whatever breaks on the way to the server is said in words, with the reason
     await f.ready()
     await assert.rejects(f.server.call('GET', '/api/state'), (e: Error) => e.message === 'server.elServidorDeFaroSeEsta' && e.cause === reason, at)
   }
+})
+
+test('the server says when it is at its data, and whether it brought them to a new format', async (t) => {
+  const f = fixture(t), seen: unknown[] = []
+  let migrated = 0
+  f.server.onMigrated(() => migrated++)
+  const see = () => void seen.push(f.server.atItsData)
+  const pending = f.server.start(); await turn(); see()
+  f.children[0]!.emit('message', { type: 'starting', phase: 'database' }); see()
+  f.children[0]!.emit('message', { type: 'starting', phase: 'services' }); see()
+  f.children[0]!.emit('message', { type: 'data:migrated' })
+  f.children[0]!.emit('message', { type: 'ready' }); await pending; see()
+  assert.deepEqual(seen, [false, true, false, false])
+  assert.equal(migrated, 1)
+})
+
+test('whoever waits for the server has it when it listens, after a start and after a restart, with the keys of that moment', async (t) => {
+  const f = fixture(t), keys: string[] = []
+  const ask = () => void f.server.whenUp().then(() => keys.push(f.server.adminToken))
+  ask()
+  const pending = f.server.start(); await turn(); assert.equal(keys.length, 0)
+  f.children[0]!.emit('message', { type: 'ready' }); await pending; await turn(); assert.equal(keys.length, 1)
+  ask(); await turn(); assert.equal(keys.length, 2, 'it is up: at once')
+  f.children[0]!.end(); ask(); await f.advance(500); assert.equal(keys.length, 2, 'the new one does not listen yet')
+  f.children[1]!.emit('message', { type: 'ready' }); await turn()
+  assert.equal(keys.length, 3)
+  assert.equal(keys[0], keys[1]); assert.notEqual(keys[2], keys[1])
 })

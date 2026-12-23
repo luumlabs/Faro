@@ -65,6 +65,7 @@ export default {
   trabajando: 'I’m working on it.',
   algoNoFunciona: 'Something isn’t working',
   conectando: 'Lighting the lighthouse…',
+  preparoTusDatos: 'Getting your data ready; this can take a while…',
   reconectando: 'Faro connecting…',
   sinConexion: 'I can’t reach your Faro base.',
   telefonoSinConexion: 'This {device} has no connection.',

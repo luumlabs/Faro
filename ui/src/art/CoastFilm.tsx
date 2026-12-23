@@ -17,7 +17,8 @@ import { COAST_AT_REST, coastPose, EXPOSURE_MS, LIGHT_AT_REST, LIGHT_STEPS, TURN
  * by percentages, so no cel can slip against the next. The pieces hold only ink (black with alpha) and are printed in
  * the page's own ink, so the same film is the day's and the night's. It rests when the Logbook is not in front (another
  * place, the window behind, the phone locked), and where she asked for less motion it is one still drawing with the
- * lantern lit. Without the light (`lit` false: the base is out of reach) the lantern is dark, as a lighthouse's is.
+ * lantern lit. Without the light (`lit` false: the base is out of reach) the lantern is dark, as a lighthouse's is; when
+ * it comes on, it warms over a few exposures.
  * Silent for a screen reader: it is a drawing.
  */
 export function CoastFilm({ lit = true, working = false }: { lit?: boolean; working?: boolean }) {
@@ -42,6 +43,9 @@ export function CoastFilm({ lit = true, working = false }: { lit?: boolean; work
 }
 
 type Rgb = [number, number, number]
+
+/** How many exposures the lantern takes to come on. */
+const WARM_STEPS = 5
 
 /** Any CSS colour as its three numbers, read off a pixel painted with it. */
 function rgbOf(colour: string, fallback: Rgb): Rgb {
@@ -115,6 +119,9 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
   // The lantern's drawing, and for how many exposures it has been shown.
   let drawing = LIGHT_AT_REST
   let shown = 0
+  /** How far it has come on, 0 (dark) to 1. */
+  let lamp = read().lit ? 1 : 0
+  const warm = (by: number) => (lamp = read().lit ? Math.min(1, lamp + by) : 0)
   let over = false
 
   /** Where the plate is: at the slot's right and bottom; the film covers the whole head of the Logbook and a little above. */
@@ -158,7 +165,7 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
     return (prints = { key, ink: [r, g, b], lamp: colour, mist: seaMist([r, g, b], dark), firm: printedIn(sheets.firm, ink), pieces: printedIn(sheets.pieces, ink), warm: printedIn(sheets.pieces, light), glow: printedIn(sheets.light, light), dark })
   }
 
-  const paint = (pose: CoastPose, lit: boolean) => {
+  const paint = (pose: CoastPose, lit: number) => {
     const p = prints ?? print()
     if (!p || !box) return
     const { px, py, k, dpr } = box
@@ -172,7 +179,7 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
     const lx = X(PLATE.lantern[0])
     const ly = Y(PLATE.lantern[1])
     // By night the light adds to the dark; by day it is pastel on the paper.
-    const strength = p.dark ? 1 : 0.9
+    const strength = (p.dark ? 1 : 0.9) * lit
 
     const sky = pose.waterFrame ?? 0
     const air = 25 * Math.sin(sky * Math.PI / 202)
@@ -212,7 +219,7 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
       ctx.drawImage(sheet, sx, sy, w, h, snap(X(x)), snap(Y(y)), w * k, h * k)
     }
     const water = pose.waterFrame === undefined ? undefined : (brush ??= waterBrush())
-    if (water) water.paint(sky, p.ink, p.lamp, lit ? pose.sea * strength : 0)
+    if (water) water.paint(sky, p.ink, p.lamp, pose.sea * strength)
     PLATE.strokes.forEach((s, i) => {
       const at = pose.strokes[i]!
       const strip = water?.strips.find(line => line.stroke === s)
@@ -233,7 +240,7 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
     if (lit && p.dark) {
       const glass = PLATE.light.glass
       ctx.globalCompositeOperation = 'lighter'
-      ctx.globalAlpha = 0.55 * pose.lantern
+      ctx.globalAlpha = 0.55 * pose.lantern * lit
       ctx.drawImage(p.glow, glass.sx, glass.sy, glass.w, glass.h, lx - glass.ax * k, ly - glass.ay * k, glass.w * k, glass.h * k)
       ctx.globalCompositeOperation = 'source-over'
     }
@@ -266,7 +273,7 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
     if (!visible || still() || !inFront() || !sheets) return
     const n = Math.floor(t / EXPOSURE_MS)
     if (n !== exposure) {
-      const { lit, working } = read()
+      const { working } = read()
       // The lantern turns to its next drawing once this one has had its exposures: a change of pace never skips one.
       if (++shown >= (working ? TURN_WORKING_HOLD : TURN_HOLD)) {
         shown = 0
@@ -274,7 +281,8 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
       }
       exposure = n
       elapsed += EXPOSURE_MS
-      if (box ?? measure()) paint(coastPose(elapsed, drawing), lit)
+      warm(1 / WARM_STEPS)
+      if (box ?? measure()) paint(coastPose(elapsed, drawing), lamp)
     }
     later(Math.max(0, (n + 1) * EXPOSURE_MS - performance.now() - 8))
   }
@@ -284,7 +292,8 @@ function screenCoast(slot: HTMLElement, read: () => { lit: boolean; working: boo
     if (over || !sheets || !visible || !inFront() || !measure()) return
     print()
     resume()
-    paint(still() ? COAST_AT_REST : coastPose(elapsed, drawing), read().lit)
+    warm(still() ? 1 : 0)
+    paint(still() ? COAST_AT_REST : coastPose(elapsed, drawing), lamp)
   }
 
   const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(redraw)

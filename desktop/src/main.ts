@@ -23,7 +23,6 @@ import { KeepAwake, startAtLoginByDefault } from './awake'
 import { macAccess, openPane, repairPane } from './mac-access'
 import { closeProtectedSetup, protectedSetup } from './protected-setup'
 import { paths } from './paths'
-import { bootstrapPayload, reloadPages } from './bootstrap'
 import { rememberNotNow, shouldAskToMove } from './move-prompt'
 import { once } from './once'
 import { opensOutside } from './external-link'
@@ -452,7 +451,8 @@ function showWindow() {
   const opening = closed
   revealWindow()
   if (!opening) return
-  void refreshAttention().then((n) => {
+  // The first one opens while the server is still on its way.
+  void server.whenUp().then(refreshAttention).then((n) => {
     if (n > 0) sendCommand('go', 'today')
   })
 }
@@ -949,12 +949,21 @@ function sayItWorks() {
 }
 
 function registerIpc() {
-  // The window and the quick panel show Faro's own page and get the admin token; nothing else does.
   ipcMain.on('faro:bootstrap', (e) => {
     // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «tu contraseña del Mac»).
     const strongProof = process.platform === 'darwin' && systemPreferences.canPromptTouchID() ? 'touchid' : 'password'
     // The Mac's region locale (i18n, C9: «Idioma: Como tu Mac»), only a tag.
-    e.returnValue = isFaroPage(e) ? bootstrapPayload({ url: server.url, token: server.adminToken, up: server.isUp, strongProof, locale: systemLocale() }) : null
+    e.returnValue = isFaroPage(e) ? { ...(process.mas ? { managedByStore: true } : {}), strongProof, locale: systemLocale() } : null
+  })
+  // Where the server is and the admin token, for Faro's own pages and nothing else. A page may open before the server
+  // listens, or while it restarts with new tokens and anything can hold the port: it waits for its answer.
+  ipcMain.handle('faro:connection', async (e) => {
+    if (!isFaroPage(e)) return null
+    await server.whenUp()
+    return { baseUrl: server.url, token: server.adminToken }
+  })
+  ipcMain.handle('faro:atItsData', (e) => {
+    return isFaroPage(e) && server.atItsData
   })
   const strong = strongActions({ confirm: strongConfirm, call: (method, path, body, isStrong) => server.call(method, path, body, isStrong), describeRule, locale: () => currentLocale() })
   if (process.mas) {
@@ -1480,15 +1489,17 @@ if (primary) {
       if (!ok && files.gone) appMoved()
       return ok
     })
-    // A server that died comes back with new tokens: the page reloads to get its own, and hears the network again.
+    // A server that died hears the network again when it is back. Its new tokens, each page asks for (`faro:connection`).
     // Registered before the first start ends: a restart while the rest of starting goes on must not be missed.
     server.onRestart(() => {
       stopMedia()
-      reloadPages([win, quick], afterFilesChecked)
       void server.call('PUT', '/api/system/network', tailnet.status).catch(() => undefined)
     })
     server.onFailure((error) => { if (!quitting) void startupFailed(error) })
-    server.onStarting((_phase, migrated) => { if (migrated) updater?.dataMoved() })
+    server.onMigrated(() => updater?.dataMoved())
+    // The window at once: its page waits for the server with Faro's own drawing (ui/src/ui/Waiting.tsx).
+    showWindow()
+    const loaded = new Promise<void>((resolve) => win?.webContents.once('did-finish-load', () => { mark('ventana'); resolve() }))
     const ready = server.start().then(() => mark('servidor'))
     await icon
     try {
@@ -1497,16 +1508,9 @@ if (primary) {
       if (!quitting) return startupFailed(e)
       return
     }
-    // A window or the ⌥Space panel she opened during that wait loaded with no token (the server was not up): it gets
-    // one by loading again, not by staying on «Sin conexión» until Faro is quit.
-    reloadPages([win, quick], afterFilesChecked)
-    // Whatever changed under the files while the server started is checked before the page loads from them.
+    // Whatever changed under the files while the server started is checked before anything else loads from them.
     if (!(await files.settled())) return void (files.gone && appMoved())
-    showWindow()
-    win?.webContents.once('did-finish-load', () => {
-      mark('ventana')
-      serverLog(`arranque: ${took.join(' · ')}`)
-    })
+    void loaded.then(() => serverLog(`arranque: ${took.join(' · ')}`))
     startPolling()
     // Updates: checks start a little later.
     updater?.startUpdater(onUpdateState)

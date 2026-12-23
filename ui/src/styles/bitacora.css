@@ -981,7 +981,7 @@ button.bt-hand-line:hover .bt-run-title {
   min-height: 28px;
 }
 
-/* Mientras llega al servidor, o mientras reconecta en el iPhone sin desmontar el lugar abierto debajo. */
+/* Mientras llega al servidor. Cuando ya está, la app se dibuja debajo y esto se desvanece encima (ui/Waiting.tsx). */
 .waiting {
   position: fixed;
   inset: 0;
@@ -991,6 +991,20 @@ button.bt-hand-line:hover .bt-run-title {
   overscroll-behavior: contain;
   z-index: 90;
   background: var(--paper);
+}
+.waiting[data-leaving] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: waiting-leave var(--slow) var(--ease) forwards;
+}
+@keyframes waiting-leave { 25% { opacity: 1; } to { opacity: 0; } }
+:root[data-still] .waiting[data-leaving] { display: none; }
+/* La ventana de la Mac ya se puede mover mientras espera. */
+.waiting-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 52px;
+  -webkit-app-region: drag;
 }
 .waiting-in {
   position: relative;

@@ -25,7 +25,7 @@ test('a window closed with something waiting opens on it; one that is open stays
     closed: true, quitting: false, filesIntact: true, win: undefined,
     process: { platform: 'darwin' }, app: { dock: { show: async () => {}, hide() {} } },
     refreshTray() {}, saveBounds() {}, createWindow: () => (context.win = window),
-    refreshAttention: async () => 1, sendCommand: (command: string, arg: string) => sent.push(`${command} ${arg}`),
+    server: { whenUp: async () => {} }, refreshAttention: async () => 1, sendCommand: (command: string, arg: string) => sent.push(`${command} ${arg}`),
     once() {}, paths: { data: () => '' }, sayStillHere() {},
   }
   runInNewContext(transformSync(`${body('revealWindow')}\n${body('showWindow')}\nglobalThis.open = showWindow\nglobalThis.close = ${closing}`, { loader: 'ts' }).code, context)

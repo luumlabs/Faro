@@ -168,7 +168,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
   const make = () =>
     run(async () => {
       const r = await api().post<{ secret: string; receipt: string; expiresAt: string }>('/api/pair/start', { mode })
-      const payload = macPairingPayload(net, window.faroDesktop?.serverUrl ?? api().conn.baseUrl, r.secret)
+      const payload = macPairingPayload(net, api().conn.baseUrl, r.secret)
       if (!payload) throw new Error(t(server ? 'ajustes.noSeLaDireccionDeEsteEquipo' : 'ajustes.sinDireccion'))
       const text = encodePairingCode(payload)
       // El dibujante de QR solo se carga cuando hace falta un código.

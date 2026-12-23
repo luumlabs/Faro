@@ -620,7 +620,9 @@ export class FaroClient {
     clearTimeout(this.reconnectTimer)
     if (this.offlinePath()) return
     const step = this.retry++
-    const wait = immediate && step === 0 ? 0 : Math.min(15_000, 300 * 2 ** step)
+    // The Mac's server runs beside its window: one that stopped is back in seconds, and asking costs nothing.
+    const most = platform === 'desktop' ? 1000 : 15_000
+    const wait = immediate && step === 0 ? 0 : Math.min(most, 300 * 2 ** step)
     this.reconnectTimer = setTimeout(() => !this.closed && this.connect(), wait)
   }
 

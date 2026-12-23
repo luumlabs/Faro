@@ -2,12 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { ProtectedSetupAction } from '../../shared/protected-access.ts'
 
 /*
- * The renderer gets the local server address and the admin token, plus a few actions that run in the main
- * process. The token comes over IPC (not argv, which any process can list); Touch ID–backed decisions never
+ * The renderer gets the local server address and the admin token (`connection`), plus a few actions that run in the
+ * main process. The token comes over IPC (not argv, which any process can list); Touch ID–backed decisions never
  * expose the strong token to the page. The same bridge serves the window and the ⌥Space quick panel; the main
  * process checks which one is asking.
  */
-const boot: { managedByStore?: boolean; serverUrl: string; token: string; strongProof?: 'touchid' | 'password'; locale?: string } = ipcRenderer.sendSync('faro:bootstrap') ?? { serverUrl: '', token: '' }
+const boot: { managedByStore?: boolean; strongProof?: 'touchid' | 'password'; locale?: string } = ipcRenderer.sendSync('faro:bootstrap') ?? {}
 
 /** Subscribes to a main-process message; returns the unsubscribe. */
 function listen<T>(channel: string, cb: (value: T) => void) {
@@ -21,8 +21,10 @@ function listen<T>(channel: string, cb: (value: T) => void) {
 contextBridge.exposeInMainWorld('faroDesktop', {
   platform: 'desktop',
   ...(boot.managedByStore ? { writing: (input: string | null) => ipcRenderer.invoke('faro:writing', input) } : {}),
-  serverUrl: boot.serverUrl,
-  token: boot.token,
+  /** Where the server is and its token, once it is up: it waits for a start, or for a restart, which brings a new one. */
+  connection: () => ipcRenderer.invoke('faro:connection'),
+  /** Whether what it waits for is the server going through its data, which can take minutes. */
+  atItsData: () => ipcRenderer.invoke('faro:atItsData'),
   /** How this Mac confirms sensitive actions: 'touchid', or 'password' (macOS owner authentication, no Touch ID). */
   strongProof: boot.strongProof,
   /** The Mac's region (i18n: «Idioma: Como tu Mac»). */

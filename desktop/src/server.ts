@@ -65,7 +65,7 @@ export function systemLocale(): string {
  * Tokens go only to the server this process started and only while it is up, and every connection that carries one
  * has first proved it reaches that server (server-proof.ts: an HMAC of a fresh nonce under the admin token, on the
  * same connection). Something that grabbed the port while the server restarted gets nothing; and every restart
- * comes with new tokens (the page reloads to get its new one).
+ * comes with new tokens (a page asks for them and waits, `whenUp`).
  * The server also asks this process for secrets over the same channel (FARO_SECRETS=ipc).
  */
 export class ServerProcess {
@@ -85,10 +85,13 @@ export class ServerProcess {
   private startupTimer?: NodeJS.Timeout
   private stoppingPromise?: Promise<void>
   private fatalHandler?: (error: Error) => void
-  private startingHandler?: (phase: 'database' | 'services', migrated: boolean) => void
+  private migratedHandler?: () => void
   private spawns = 0
   /** The current child said it is listening, and has not exited since. */
   private up = false
+  private untilUp: (() => void)[] = []
+  /** What the current child is at, until it listens: its data first, then its services. */
+  private phase?: 'database' | 'services'
   private onReady?: () => void
   private onFail?: (e: Error) => void
   private restartListeners = new Set<() => void>()
@@ -125,11 +128,18 @@ export class ServerProcess {
     return () => this.restartListeners.delete(fn)
   }
 
-  /**
-   * Each part of a start, as the server says it: first its data, which can take minutes, then its services.
-   * `migrated`: the data has just been brought to this version's format.
-   */
-  onStarting(fn: (phase: 'database' | 'services', migrated: boolean) => void) { this.startingHandler = fn }
+  /** Resolves once the server Faro started is the one listening: at once if it is, else when its start or restart ends. */
+  whenUp(): Promise<void> {
+    return this.up ? Promise.resolve() : new Promise((resolve) => this.untilUp.push(resolve))
+  }
+
+  /** The server is on its way and still at its data, which can take minutes (a check, a copy before a new format). */
+  get atItsData() {
+    return !this.up && this.phase === 'database'
+  }
+
+  /** The data has just been brought to this version's format, which the version before cannot read. */
+  onMigrated(fn: () => void) { this.migratedHandler = fn }
 
   /** A restart loop after the first ready is visible through the same failure dialog as a failed launch. */
   onFailure(fn: (error: Error) => void) { this.fatalHandler = fn }
@@ -269,6 +279,7 @@ export class ServerProcess {
     })
     this.child = child
     this.up = false
+    this.phase = undefined
     this.readyAt = 0
     this.startupDeadline()
     let exited = false
@@ -304,16 +315,19 @@ export class ServerProcess {
       if (this.child !== child || this.stopping || this.failed) return
       if (m?.type === 'secret') return void this.secret(child, m)
       if (m?.type === 'place:changed') return void (this.child === child && this.placeChanged?.())
-      if (m?.type === 'starting' && (m.phase === 'database' || m.phase === 'services')) {
+      if (m?.type === 'data:migrated') return void this.migratedHandler?.()
+      if (m?.type === 'starting') this.phase = m.phase
+      if (m?.type === 'starting' && m.phase === 'database') {
         // quick_check and the pre-migration VACUUM are synchronous: the database may legitimately take minutes.
-        this.startupDeadline(m.phase === 'database' ? 10 * 60_000 : undefined)
-        this.startingHandler?.(m.phase, m.migrated === true)
+        this.startupDeadline(10 * 60_000)
       }
+      if (m?.type === 'starting' && m.phase === 'services') this.startupDeadline()
       if (m?.type === 'startup:error' && m.code === 'EADDRINUSE') startupError = new Error(t('server.puertoOcupado', { port: this.port }))
       if (m?.type === 'ready' && !this.up) {
         clearTimeout(this.startupTimer)
         this.readyAt = Date.now()
         this.up = true
+        for (const go of this.untilUp.splice(0)) go()
         this.onReady?.()
         this.onReady = undefined
         this.onFail = undefined

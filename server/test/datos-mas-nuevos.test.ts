@@ -71,7 +71,11 @@ test('the server tells the app that started it whether this start brought the da
     const child = fork(new URL('../src/main.ts', import.meta.url).pathname, { env, silent: true, execArgv: [] })
     try {
       return await new Promise((resolve, reject) => {
-        child.on('message', (m: any) => m?.type === 'starting' && m.phase === 'services' && resolve(m.migrated))
+        let migrated = false
+        child.on('message', (m: any) => {
+          if (m?.type === 'data:migrated') migrated = true
+          if (m?.type === 'ready') resolve(migrated)
+        })
         child.on('exit', (code) => reject(new Error(`it exited with ${code}`)))
       })
     } finally {

@@ -178,7 +178,11 @@ test('the film paints on a canvas, on whole device pixels, and rests when nobody
   assert.match(film, /const n = Math\.floor\(t \/ EXPOSURE_MS\)\n\s+if \(n !== exposure\)/)
   assert.match(film, /const still = \(\) => less\.matches \|\| root\.hasAttribute\('data-still'\)/)
   assert.match(film, /const inFront = \(\) => !document\.hidden && !root\.hasAttribute\('data-away'\) && slot\.closest<HTMLElement>\('\.view'\)\?\.dataset\.viewState !== 'hidden'/)
-  assert.match(film, /paint\(still\(\) \? COAST_AT_REST : coastPose\(elapsed, drawing\), read\(\)\.lit\)/)
+  assert.match(film, /paint\(still\(\) \? COAST_AT_REST : coastPose\(elapsed, drawing\), lamp\)/)
+  // The lantern comes on over a few exposures, at once in a still, and goes out at once.
+  assert.match(film, /let lamp = read\(\)\.lit \? 1 : 0\n\s+const warm = \(by: number\) => \(lamp = read\(\)\.lit \? Math\.min\(1, lamp \+ by\) : 0\)/)
+  assert.match(film, /warm\(1 \/ WARM_STEPS\)\n/)
+  assert.match(film, /warm\(still\(\) \? 1 : 0\)\n/)
   // The lantern moves to its next drawing once this one has had its exposures, counted by the film itself.
   assert.match(film, /if \(\+\+shown >= \(working \? TURN_WORKING_HOLD : TURN_HOLD\)\) \{\n\s+shown = 0\n\s+drawing = \(drawing \+ 1\) % LIGHT_STEPS/)
   // The pieces are ink alone, printed in the page's ink: one film for the day and the night; the light's sheet is

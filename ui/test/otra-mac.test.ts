@@ -40,7 +40,7 @@ test('lighting up for too long on the iPhone offers a retry and another Mac', ()
   assert.match(app, /const waitsForBase = platform === 'mobile' \|\| platform === 'linux'/)
   assert.match(app, /const lighting = waitsForBase && \(phase === 'boot' \|\| \(phase === 'ready' && \(!ready \|\| conn !== 'online' \|\| syncing\)\)\)/)
   assert.match(app, /const timer = setTimeout\(\(\) => setStalled\(true\), STALL_MS\)/)
-  assert.match(app, /<Waiting line=\{t\('ui\.conectando'\)\} onRetry=\{stalled \? retry : undefined\}>\n\s+\{stalled && <OtherMac onLeave=\{leave\} \/>\}/)
+  assert.match(app, /<Lighting [^\n]*lit=\{conn === 'online'\} [^\n]*'ui\.conectando'\)\} onRetry=\{stalled \? retry : undefined\}>\n\s+\{stalled && <OtherMac onLeave=\{leave\} \/>\}/)
 })
 
 test('going to another Mac stops everything that would boot the saved pairing behind the pairing screen', () => {
