@@ -97,26 +97,19 @@ test('every row the server can put on a card has a name in Spanish and in Englis
   }
 })
 
-test('a purchase authorized ahead reads in English: what, maximum per purchase, currency, site, payments, expires, for', () => {
+test('a purchase authorized ahead reads in English: what, maximum per purchase, currency, site, payments, expires', () => {
   // What the server sends for purchase_authorize (server/src/tools/purchase.ts), in the order it sends them.
-  const card = ['Compra', 'Tope por compra', 'Moneda', 'Sitio', 'Pagos', 'Caduca', 'Vale para'].map((k) => fieldLabel(k, 'purchase_authorize'))
-  assert.deepEqual(card, ['What', 'Maximum per purchase', 'Currency', 'Site', 'Payments', 'Expires', 'For'])
+  const card = ['Compra', 'Tope por compra', 'Moneda', 'Sitio', 'Pagos', 'Caduca'].map((k) => fieldLabel(k))
+  assert.deepEqual(card, ['What', 'Maximum per purchase', 'Currency', 'Site', 'Payments', 'Expires'])
   // And in Spanish, the very words the server uses.
-  for (const [k, word] of [['campoCompra', 'Compra'], ['campoTopePorCompra', 'Tope por compra'], ['campoMoneda', 'Moneda'], ['campoPagos', 'Pagos'], ['campoCaduca', 'Caduca'], ['campoValePara', 'Vale para']] as const) assert.equal(es[k], word)
+  for (const [k, word] of [['campoCompra', 'Compra'], ['campoTopePorCompra', 'Tope por compra'], ['campoMoneda', 'Moneda'], ['campoPagos', 'Pagos'], ['campoCaduca', 'Caduca']] as const) assert.equal(es[k], word)
 })
 
 test('a standing trust for a store reads in English: budget, replaces, your instruction', () => {
   // What the server sends for payment_trust (server/src/services/payment-trust.ts).
-  const card = ['Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Vale para', 'Sustituye', 'Tu orden'].map((k) => fieldLabel(k, 'payment_trust'))
-  assert.deepEqual(card, ['Site', 'Maximum per purchase', 'Budget', 'Payments', 'Currency', 'For', 'Replaces', 'Your instruction'])
+  const card = ['Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Sustituye', 'Tu orden'].map((k) => fieldLabel(k))
+  assert.deepEqual(card, ['Site', 'Maximum per purchase', 'Budget', 'Payments', 'Currency', 'Replaces', 'Your instruction'])
   assert.deepEqual([es.campoPresupuesto, es.campoSustituye, es.campoTuOrden], ['Presupuesto', 'Sustituye', 'Tu orden'])
-})
-
-test('«Para» is who a message goes to, and what a new agent is for', () => {
-  assert.equal(fieldLabel('Para', 'mail_send'), 'To')
-  assert.equal(fieldLabel('Para'), 'To')
-  assert.equal(fieldLabel('Para', 'agent_create'), 'For')
-  assert.equal(es.campoParaQueEs, 'Para')
 })
 
 test('a payment with the site’s own saved method says so in her language, on the card and in its receipt line', () => {
@@ -128,6 +121,5 @@ test('a payment with the site’s own saved method says so in her language, on t
   assert.equal(humanValue('Tarjeta', 'Visa ·· 4242'), 'Visa ·· 4242')
   const card = readFileSync(new URL('../src/ui/PermissionCard.tsx', import.meta.url), 'utf8')
   assert.match(card, /humanValue\('Tarjeta', String\(a\.details\.Tarjeta \?\? ''\)\)/)
-  // Each row is named for its request.
-  assert.match(card, /<dt>\{fieldLabel\(name, tool\)\}<\/dt>/)
+  assert.match(card, /<dt>\{fieldLabel\(name\)\}<\/dt>/)
 })

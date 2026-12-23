@@ -134,7 +134,7 @@ test('«find it and buy it if it costs up to 60»: one card when she asks, the s
     assert.equal(card.details.Compra, 'unos auriculares Sony WH-1000XM5')
     assert.match(card.details['Tope por compra']!, /60/)
     assert.equal(card.details.Moneda, 'USD')
-    assert.ok(card.details.Sitio && card.details.Pagos && card.details.Caduca && card.details['Vale para'])
+    assert.ok(card.details.Sitio && card.details.Pagos && card.details.Caduca)
     assert.equal(card.always?.offered, false, 'a purchase is authorized once, not «always»')
     // The ordinary token cannot say yes to money.
     assert.equal((await call('POST', `/api/approvals/${card.id}/decide`, { decision: 'approve' })).status, 403)

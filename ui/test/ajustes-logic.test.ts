@@ -44,7 +44,7 @@ test('the Linux sign-in button opens the current base enrollment page only while
 const rule = (r: Partial<Rule>): Rule => ({ id: 'rul_1', agentId: null, category: '*', tool: '*', conditions: {}, effect: 'allow', expiresAt: null, ...r })
 const NOW = new Date(2026, 10, 10, 12, 0)
 
-test('a rule is one sentence: what, where, how much, who and until when', () => {
+test('a rule is one sentence: what, where, how much and until when', () => {
   assert.equal(ruleSentence(rule({ category: 'messages' })), 'No te pregunto para enviar mensajes.')
   assert.equal(ruleSentence(rule({ category: 'shell', effect: 'ask' })), 'Te pregunto siempre antes de ejecutar comandos.')
   assert.equal(ruleSentence(rule({ category: 'payments', effect: 'deny' })), 'Nunca: pagar.')
@@ -67,22 +67,20 @@ test('the tool, when the rule names one we know; else its kind; an unknown kind 
 
 test('on a Faro Server base the «mac» kind is its workspace desktop; on the Mac app, «usar tu Mac» as before', () => {
   assert.equal(ruleSentence(rule({ category: 'mac' })), 'No te pregunto para usar tu Mac.')
-  assert.equal(ruleSentence(rule({ category: 'mac' }), [], NOW, 'app'), 'No te pregunto para usar tu Mac.')
-  assert.equal(ruleSentence(rule({ category: 'mac' }), [], NOW, 'server'), 'No te pregunto para usar el escritorio de trabajo.')
-  assert.equal(ruleSentence(rule({ category: 'mac', effect: 'ask' }), [], NOW, 'server'), 'Te pregunto siempre antes de usar el escritorio de trabajo.')
+  assert.equal(ruleSentence(rule({ category: 'mac' }), 'app'), 'No te pregunto para usar tu Mac.')
+  assert.equal(ruleSentence(rule({ category: 'mac' }), 'server'), 'No te pregunto para usar el escritorio de trabajo.')
+  assert.equal(ruleSentence(rule({ category: 'mac', effect: 'ask' }), 'server'), 'Te pregunto siempre antes de usar el escritorio de trabajo.')
   // Every other kind reads the same on both.
-  assert.equal(ruleSentence(rule({ category: 'messages' }), [], NOW, 'server'), 'No te pregunto para enviar mensajes.')
+  assert.equal(ruleSentence(rule({ category: 'messages' }), 'server'), 'No te pregunto para enviar mensajes.')
   // Ajustes › Reglas passes the store's host.
-  assert.match(readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8'), /const host = useStore\(\(s\) => s\.host\)[\s\S]*?label=\{ruleSentence\(r, agents, undefined, host\)\}/)
+  assert.match(readFileSync(new URL('../src/views/Ajustes.tsx', import.meta.url), 'utf8'), /const host = useStore\(\(s\) => s\.host\)[\s\S]*?label=\{ruleSentence\(r, host\)\}/)
 })
 
-test('who and until when: only that agent, only today, or until a day', () => {
-  const agents = [{ id: 'agt_1', name: 'Compras' }]
-  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_1' }), agents), 'No te pregunto para usar el navegador, solo Compras.')
-  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_gone' }), agents), 'No te pregunto para usar el navegador.', 'an agent that no longer exists is not named')
-  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: new Date(2026, 10, 10, 23, 59).toISOString() }), [], NOW), 'No te pregunto para usar el navegador, solo hoy.')
+test('until when: only today, or until a day; whom it was made for is not said, there is one Faro', () => {
+  assert.equal(ruleSentence(rule({ category: 'browser', agentId: 'agt_1' })), 'No te pregunto para usar el navegador.')
+  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: new Date(2026, 10, 10, 23, 59).toISOString() }), 'app', NOW), 'No te pregunto para usar el navegador, solo hoy.')
   const later = new Date(2026, 10, 20, 9, 0)
-  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: later.toISOString() }), [], NOW), `No te pregunto para usar el navegador, hasta el ${dayMonth(later)}.`)
+  assert.equal(ruleSentence(rule({ category: 'browser', expiresAt: later.toISOString() }), 'app', NOW), `No te pregunto para usar el navegador, hasta el ${dayMonth(later)}.`)
 })
 
 test('live rules only; removing a live «ask» or «never» needs the strong proof, an «allow» does not', () => {

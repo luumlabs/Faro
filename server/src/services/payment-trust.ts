@@ -287,7 +287,6 @@ export function trustAction(plan?: TrustPlan): Action {
       ...(d.budget ? { Presupuesto: say('browserTools.paymentTrustPer', { amount: money(d.budget.amountCents), period: period(d.budget.period) }) } : {}),
       ...(d.maxPayments ? { Pagos: say('browserTools.paymentTrustPayments', { n: d.maxPayments.count, period: period(d.maxPayments.period) }) } : {}),
       Moneda: d.currency ?? say('browserTools.paymentTrustAnyCurrency'),
-      'Vale para': say('browserTools.paymentTrustEveryAgent'),
       ...(plan.replaces ? { Sustituye: say('browserTools.paymentTrustReplaces') } : {}),
       'Tu orden': quote,
     },

@@ -5,7 +5,7 @@ import { forgetMobileChat } from '../api/mobile-chat.ts'
 import { KeepFailed, keepSignedNatively, nativeSaves } from '../api/keep-file.ts'
 import { api, getState, onStateChange, refreshProviders, setState, useStore, type Agent, type Provider } from '../api/store.ts'
 import { lang, t } from '../i18n/index.ts'
-import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type BrowserProfile, type ModelInfo, type Rule } from './logic.ts'
+import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type ModelInfo, type Rule } from './logic.ts'
 
 /*
  * Lo que Ajustes y la bienvenida le piden al servidor. Las tres cosas que dan más mano a Faro (el modo automático,
@@ -202,7 +202,7 @@ export async function selectLocalModel(server: string, model: string) {
   setState((s) => ({ agents: s.agents.map((a) => (a.id === agent.id ? agent : a)) }))
 }
 
-/** El agente principal pasa a pensar con ese modelo, y el equipo con él (el servidor se lo lleva a los demás y avisa: agents.ts teamFollowsMain). */
+/** Faro thinks with that model from now on. */
 export async function thinkWith(provider: string, model: string) {
   const main = getState().agents.find((a) => a.role === 'main') ?? (await api().get<Agent[]>('/api/agents')).find((a) => a.role === 'main')
   if (!main) throw new Error(t('ajustes.sinAgente'))
@@ -280,20 +280,15 @@ export function untilConnected(id: string, signal: AbortSignal): Promise<boolean
   })
 }
 
-/** Lo que guarda el navegador de cada agente (el de Faro y, si los hay, los de los demás): dónde tiene sesión iniciada. */
-export async function readSessions(agentIds: string[]): Promise<{ agentId: string; profile: BrowserProfile }[]> {
-  return Promise.all(agentIds.map(async (agentId) => ({ agentId, profile: await api().get<BrowserProfile>(`/api/agents/${agentId}/browser`) })))
-}
-
 // ── Leer y hacer, para las pantallas ──
 
 /**
- * Lo último que dijo cada lista, por servidor: una pantalla que se abre otra vez sale entera con ello, y lo que se lee
- * al abrir solo lo corrige (en el iPhone, sin esto, Ajustes salía por partes: una fila llegaba tarde y movía las de
- * debajo). Los nombres de su cofre y sus pagos no se guardan: viven solo mientras su pantalla está abierta.
+ * What each list said last, per server: a screen opened again comes out whole with it, and the read on opening only
+ * corrects it (without this, on an iPhone, a row that arrived late moved the ones under it). What is in the vault, the
+ * payments and the sites the browser is signed in to are not kept: they live only while their screen is open.
  */
 const lastLoads = new WeakMap<object, Map<string, unknown>>()
-export const keepsLast = (path: string) => !/^\/api\/(vault|ledger|pair)(?=[/?]|$)/.test(path)
+export const keepsLast = (path: string) => !/^\/api\/(vault|ledger|pair|agents)(?=[/?]|$)/.test(path)
 function lastOf(client: object): Map<string, unknown> {
   let kept = lastLoads.get(client)
   if (!kept) lastLoads.set(client, (kept = new Map()))

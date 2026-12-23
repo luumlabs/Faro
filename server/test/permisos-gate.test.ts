@@ -194,7 +194,7 @@ test('A4: «Siempre» and «Hoy» are refused for money without amount and site 
   // A payment with an amount on a site: offered, bounded, and it works.
   const store = ask(pay(3000))
   assert.equal(store.always?.offered, true)
-  assert.match(store.always!.scope!, /Solo Faro podrá pagar.*amazon\.com.*30,00 USD/)
+  assert.match(store.always!.scope!, /^Podré pagar.*amazon\.com.*30,00 USD/)
   // Ask mode: an «enviar» click on a site; the card says it covers the whole site and that untrusted content still asks.
   const click = ask(send)
   assert.equal(click.always?.offered, true)

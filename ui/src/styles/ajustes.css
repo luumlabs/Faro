@@ -1091,49 +1091,12 @@ button.aj-line:active {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 48%, transparent);
 }
-.aj-agents-pick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 2px;
-}
-.aj-agent-chip {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  font: var(--t-small);
-  color: var(--ink-soft);
-  background: transparent;
-  transition: color var(--quick) var(--ease), border-color var(--quick) var(--ease), background var(--quick) var(--ease);
-}
-.aj-agent-chip:hover {
-  color: var(--ink);
-}
-.aj-agent-chip[aria-pressed='true'] {
-  color: var(--ink);
-  border-color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-}
 @media (max-width: 400px) {
   .aj-form fieldset {
     grid-template-columns: 1fr;
   }
 }
-@media (pointer: coarse) {
-  .aj-agent-chip {
-    position: relative;
-    min-height: 36px;
-    padding: 6px 12px;
-  }
-  /* 44 points to the finger without a taller chip: 4 px beyond its border (it is measured from inside it, hence 5). */
-  .aj-agent-chip::before {
-    content: '';
-    position: absolute;
-    inset: -5px -3px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .aj-agent-chip,
   .aj-word,
   .aj-word::after,
   .aj-go,

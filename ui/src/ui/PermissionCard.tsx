@@ -37,11 +37,11 @@ function useLastMinutes(until: string, windowMs = 120_000): number | null {
   return Number.isFinite(end) && inWindow ? Math.max(0, end - now) : null
 }
 
-/** Una fila: su nombre en el idioma de ella, el de su petición («Para» en un correo no es «Para» en un agente nuevo), y su valor entero, con lo invisible a la vista. */
-function Row({ name, value, mono, tool }: { name: string; value: string; mono?: boolean; tool?: string }) {
+/** A row: its name in the language on screen, and its whole value, with what cannot be seen made visible. */
+function Row({ name, value, mono }: { name: string; value: string; mono?: boolean }) {
   return (
     <div className="ask-row">
-      <dt>{fieldLabel(name, tool)}</dt>
+      <dt>{fieldLabel(name)}</dt>
       <dd className={mono ? 'mono' : undefined}>
         <bdi>{visible(humanValue(name, value))}</bdi>
       </dd>
@@ -189,10 +189,10 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
       {(rows.lead.length > 0 || run.length > 0) && (
         <dl className="ask-rows selectable">
           {rows.lead.map(([k, v]) => (
-            <Row key={k} name={k} value={v} tool={a.tool} />
+            <Row key={k} name={k} value={v} />
           ))}
           {run.map(([k, v, c]) => (
-            <Row key={k} name={k} value={whole || !c.more ? v : `${c.shown}…`} mono={MONO.has(k)} tool={a.tool} />
+            <Row key={k} name={k} value={whole || !c.more ? v : `${c.shown}…`} mono={MONO.has(k)} />
           ))}
         </dl>
       )}
@@ -223,7 +223,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
           {more && (
             <dl className="ask-rows selectable rise">
               {rows.technical.map(([k, v]) => (
-                <Row key={k} name={k} value={v} tool={a.tool} />
+                <Row key={k} name={k} value={v} />
               ))}
               {rows.why && <Row name={t('ui.porQue')} value={rows.why} />}
             </dl>

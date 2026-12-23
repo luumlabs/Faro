@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { platform } from '../api/platform.ts'
+import { useEffect, useState } from 'react'
 import { api, useStore } from '../api/store.ts'
 import { t } from '../i18n/index.ts'
-import { readSessions, saveSetting, signed, useLoad } from './acts.ts'
-import { browserProfilesToClear, expiryNote, lastUseWords, openSessions, parseExpiry, sentence, vaultBadges, vaultFilter, vaultWords, whereWords, whoWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
+import { saveSetting, signed, useLoad } from './acts.ts'
+import { clip, expiryNote, lastUseWords, outOfReach, parseExpiry, signedInSites, vaultBadges, vaultFilter, vaultWords, whereWords, type BrowserProfile, type LedgerEntry, type VaultItem, type VaultKindFilter, type VaultUse } from './logic.ts'
 import { Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, Word, Words } from './parts.tsx'
 import { Field, PrivateForm } from './PrivateForm.tsx'
 
@@ -92,18 +91,13 @@ function LoginForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
 }
 
 /**
- * Edición segura de una cuenta guardada: nombre, sitios, usuario, método, quién puede usarla y rotación opcional de
- * contraseña (campo no controlado `data-secret`, vacío conserva la actual). Firmado con Face ID en iPhone.
+ * A saved account, changed: its name, its sites, its user, how it signs in and, only if one is written, a new password
+ * (an uncontrolled `data-secret` field; left empty, the one it has stays). From an iPhone it is signed with Face ID.
  */
 function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: () => void; onCancel: () => void }) {
-  const agents = useStore((s) => s.agents)
-  const canEditAgents = platform !== 'mobile' && agents.length > 0
   const isPass = item.brand === 'Proton Pass'
   const prevMethod: Method = item.authMethod === 'email_code' ? 'email_code' : 'password'
   const [method, setMethod] = useState<Method>(prevMethod)
-  const [selectedAgents, setSelectedAgents] = useState<string[]>(() => item.agents ?? [])
-  const toggleAgent = (agentId: string) =>
-    setSelectedAgents((cur) => (cur.includes(agentId) ? cur.filter((id) => id !== agentId) : [...cur, agentId]))
   return (
     <PrivateForm
       action={t('ajustes.guardarCambios')}
@@ -119,7 +113,6 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
             domain: (f.domain ?? '').trim(),
             username: (f.username ?? '').trim(),
             authMethod: isPass ? undefined : method,
-            agents: canEditAgents ? selectedAgents : undefined,
             password: rotated || undefined,
           },
         )
@@ -140,21 +133,6 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
       )}
       {isPass && <Faint>{t('ajustes.protonPassNotaEditar')}</Faint>}
       {!isPass && method === 'email_code' && <Faint>{t('chat.cuentaCodigoLuego')}</Faint>}
-      {canEditAgents && (
-        <div className="aj-field wide">
-          <span>{t('ajustes.quienLaUsa')}</span>
-          <div className="aj-agents-pick" role="group" aria-label={t('ajustes.quienLaUsa')}>
-            {agents.map((ag) => {
-              const on = selectedAgents.includes(ag.id)
-              return (
-                <button key={ag.id} type="button" className="aj-agent-chip" aria-pressed={on} onClick={() => toggleAgent(ag.id)}>
-                  {ag.name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
     </PrivateForm>
   )
 }
@@ -164,11 +142,11 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
  * cuentas) y «Quitar». Solo nombres, sitios y el rastro de usos: el secreto no se pide nunca para enseñarlo.
  */
 function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => Promise<void> }) {
-  const agents = useStore((s) => s.agents)
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
   const uses = useLoad<VaultUse[]>(`/api/vault/uses?item=${encodeURIComponent(item.id)}&limit=20`)
   const [editing, setEditing] = useState(false)
-  // Lo que la pantalla no debe callar: si está guardada para otro agente o para nadie, o si caducó.
-  const notes = [whoWords(item, agents), expiryNote(item)].filter(Boolean)
+  // What the screen must not keep to itself: that Faro cannot use it, or that its day has passed.
+  const notes = [outOfReach(item, main) ? t('ajustes.nadieLaUsa') : '', expiryNote(item)].filter(Boolean)
   // De una tarjeta habla el libro de pagos; si no se pudo leer, queda su rastro de usos (cuándo, sin el importe).
   const waiting = !uses.data || (item.kind === 'card' && !ledger && !ledgerFailed)
   if (editing && item.kind === 'login') {
@@ -208,63 +186,35 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
  * puede cerrar, y todas de una vez (eso vacía el navegador entero: se dice al preguntar).
  */
 function Sessions() {
-  const agents = useStore((s) => s.agents)
-  const epoch = useStore((s) => s.connectionEpoch)
-  // El navegador va y viene con la app de la Mac: se vuelve a leer cuando aparece.
-  const live = useStore((s) => s.browser.connected)
-  const ids = agents.map((a) => a.id).join(' ')
-  const [profiles, setProfiles] = useState<{ agentId: string; profile: BrowserProfile }[]>()
-  const [failed, setFailed] = useState('')
-  const again = useRef(async () => {})
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
+  const browser = `/api/agents/${main}/browser`
+  // The browser comes and goes with the Mac's app: what it holds is read again when it does.
+  const { data, failed, reload } = useLoad<BrowserProfile>(main ? browser : null, ['browser.status'])
   const all = useSure()
-  useEffect(() => {
-    if (!ids) return
-    let alive = true
-    const read = (again.current = () =>
-      readSessions(ids.split(' '))
-        .then((p) => void (alive && (setProfiles(p), setFailed(''))))
-        .catch((e) => void (alive && setFailed(sentence(e)))))
-    void read()
-    return () => {
-      alive = false
-    }
-  }, [ids, epoch, live])
-  const reload = () => again.current()
-  const sessions = profiles ? openSessions(profiles, agents) : undefined
+  const sites = data ? signedInSites(data) : []
   return (
     <Section label={t('ajustes.sesiones')}>
-      {!sessions ? (
+      {!data ? (
         failed ? (
           <Retry onRetry={reload}>{failed}</Retry>
         ) : (
           <Faint>{t('ajustes.leyendo')}</Faint>
         )
-      ) : !sessions.connected ? (
+      ) : !data.connected ? (
         <Faint>{t('ajustes.sesionesSinMac')}</Faint>
       ) : (
         <>
-          {!sessions.list.length && <Faint>{t('ajustes.sesionesNinguna')}</Faint>}
+          {!sites.length && <Faint>{t('ajustes.sesionesNinguna')}</Faint>}
           <Faint>{t('ajustes.sesionesCobertura')}</Faint>
-          {sessions.list.map((s) => (
-            <Line key={s.key} label={s.label} detail={s.who ? t('ajustes.sesionDe', { name: s.who }) : undefined}>
-              <Remove
-                label={t('ajustes.cerrarSesion')}
-                yes={t('ajustes.siCerrar')}
-                onRemove={() => api().post(`/api/agents/${s.agentId}/browser/sign-out`, { site: s.site }).finally(reload)}
-              />
+          {sites.map((site) => (
+            <Line key={site} label={clip(site, 80)}>
+              <Remove label={t('ajustes.cerrarSesion')} yes={t('ajustes.siCerrar')} onRemove={() => api().post(`${browser}/sign-out`, { site }).finally(reload)} />
             </Line>
           ))}
           <Says>
             <div className="aj-acts">
               {all.asking ? <span className="aj-acts-say">{t('ajustes.cerrarTodasQue')}</span> : <span />}
-              <SureWords
-                sure={all}
-                label={t('ajustes.cerrarTodas')}
-                yes={t('ajustes.siCerrarTodas')}
-                onYes={async () => {
-                  for (const agentId of browserProfilesToClear(profiles ?? [])) await api().del(`/api/agents/${agentId}/browser`).finally(reload)
-                }}
-              />
+              <SureWords sure={all} label={t('ajustes.cerrarTodas')} yes={t('ajustes.siCerrarTodas')} onYes={() => api().del(browser).finally(reload)} />
             </div>
           </Says>
         </>

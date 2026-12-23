@@ -37,7 +37,7 @@ export default {
   pickNone: "Ninguna",
   removeReady: "La tarjeta del Cofre muestra exactamente qué se borraría. Termina el turno: solo su botón lo borra; no digas que ya está borrado.",
   pickReady: "La tarjeta del Cofre le deja elegir cuál borrar. Termina el turno: lo decide su botón, no tú.",
-  removeApplied: { one: "Borré del Cofre {names}: ya no está en Faro y ningún agente puede usarla.", other: "Borré del Cofre {names}: ya no están en Faro y ningún agente puede usarlas." },
+  removeApplied: { one: "Borré del Cofre {names}: ya no está en Faro y no puedo volver a usarla.", other: "Borré del Cofre {names}: ya no están en Faro y no puedo volver a usarlas." },
   removePassKept: "En Proton Pass no se borró nada.",
 
   consultarCuentas: 'Consultar cuentas del Cofre',
@@ -49,7 +49,7 @@ export default {
   chatSolicitudInvalida: 'La solicitud de guardado no es válida.',
   chatNoSeGuardo: 'No pude guardar la credencial en el Cofre. El mensaje no se guardó ni se envió al modelo; puedes volver a intentarlo.',
   chatEntrega: 'Credencial entregada al Cofre · contenido privado retirado del chat',
-  chatGuardado: 'Guardé «{label}» en el Cofre para este agente. La contraseña no quedó en el historial ni se envió al modelo.',
+  chatGuardado: 'Guardé «{label}» en el Cofre. La contraseña no quedó en el historial ni se envió al modelo.',
   pagoYaEnviado: 'Ya se envió un intento de pago para esta orden y sitio. Su resultado debe comprobarse: no envío otro cobro, aunque cambie el importe o la descripción. Un nuevo intento necesita una nueva instrucción tuya.',
   permisoPagoCambio: 'La confianza o su límite cambiaron antes de reservar el pago. No se reservó dinero.',
   noSePudoLeer: 'No se pudo leer la credencial del Cofre. Revisa su conexión antes de volver a intentarlo.',

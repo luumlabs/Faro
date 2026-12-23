@@ -95,7 +95,7 @@ test('payment trust accepts exact hosts and rejects localhost, merchant and app 
   } finally { w.close() }
 })
 
-test('Always is unavailable when her rule asks, and agentWide false creates an all-agent rule', async () => {
+test('Always is unavailable when her rule asks', async () => {
   const w = world()
   try {
     w.policy.addRule({ agentId: 'a', category: 'browser_submit', tool: 'browser_click', conditions: { domain: send.domain }, effect: 'ask', note: '' })
@@ -103,14 +103,6 @@ test('Always is unavailable when her rule asks, and agentWide false creates an a
     assert.equal(w.approvals.alwaysScope(pending.approval).offered, false)
     w.approvals.decide(pending.approval.id, 'deny', strong); await pending.decided
   } finally { w.close() }
-  const other = world()
-  try {
-    const pending = other.approvals.ask({ agentId: 'a', conversationId: null, action: send, tainted: false })
-    other.approvals.decide(pending.approval.id, 'always', strong, { agentWide: false }); await pending.decided
-    const rule = other.policy.rules()[0]!
-    assert.equal(rule.agentId, null)
-    assert.equal(other.policy.evaluate('another-agent', send, false).effect, 'allow')
-  } finally { other.close() }
 })
 
 test('a late system settlement never overwrites a decision, and expired ask/deny rules do not widen on deletion', async () => {

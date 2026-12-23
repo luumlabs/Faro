@@ -9,7 +9,7 @@ export default {
   vaultReplaceSites: 'This list will replace the current sites.',
   vaultSavedAt: 'Saved',
   vaultRemoved: 'Deleted',
-  vaultRemoveForGood: { one: 'It’s deleted from Faro for good: no agent can use it again.', other: 'They’re deleted from Faro for good: no agent can use them again.' },
+  vaultRemoveForGood: { one: 'It’s deleted from Faro for good: I won’t be able to use it again.', other: 'They’re deleted from Faro for good: I won’t be able to use them again.' },
   vaultFromPass: 'It comes from Proton Pass: it’s deleted only from Faro; it stays in Proton Pass.',
   vaultPickThis: 'Delete this one',
   vaultReview: 'Review changes',

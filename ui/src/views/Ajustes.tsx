@@ -178,14 +178,15 @@ function useWishes() {
   const rules = useLoad<Rule[]>('/api/rules', ['rule.updated'])
   // Lo demás que concedió y puede quitar: lo que hago con horario y lo que tengo apuntado para volver a mirar.
   const granted = useGranted()
-  const live = (rules.data ?? []).filter((r) => isLive(r))
+  const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
+  // A rule kept for an agent that is no longer there reaches nobody: it is not something Faro may do.
+  const live = (rules.data ?? []).filter((r) => isLive(r) && (!r.agentId || r.agentId === main))
   return { asked, prefs, rules, granted, live, count: asked.length + (prefs.data?.length ?? 0) + live.length + granted.rows.length, failed: prefs.failed || rules.failed }
 }
 type Wishes = ReturnType<typeof useWishes> & { granted: Granted }
 
 function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
   const { asked, prefs, rules, granted, live } = wishes
-  const agents = useStore((s) => s.agents)
   const host = useStore((s) => s.host)
   // What it did by itself today and what it cost, read again when what it does by itself changes.
   const rhythm = useLoad<ReviewStatus>('/api/rhythm', ['task.updated', 'check.updated', 'notification', 'settings.updated'])
@@ -208,7 +209,7 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
         </Line>
       ))}
       {live.map((r) => (
-        <Line key={r.id} label={ruleSentence(r, agents, undefined, host)}>
+        <Line key={r.id} label={ruleSentence(r, host)}>
           <Remove onRemove={() => removeRule(r).finally(rules.reload)} />
         </Line>
       ))}

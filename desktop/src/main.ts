@@ -538,7 +538,7 @@ function buildMenu() {
       ],
     },
     {
-      label: tx('main.agente'),
+      label: tx('main.conversacion'),
       submenu: [
         { label: tx('main.detener'), accelerator: 'CmdOrCtrl+.', enabled: shellState.inChat, click: () => toMain('stop') },
         { label: tx('main.conversaciones'), accelerator: 'CmdOrCtrl+Y', enabled: shellState.inChat, click: () => toMain('history') },
@@ -586,7 +586,7 @@ function refreshTray() {
       { label: paused ? tx('main.reanudarFaro') : tx('main.pausarFaro'), click: () => void togglePause() },
       ...(process.mas ? [] : [{ label: tx('main.abrirAlIniciarSesion'), type: 'checkbox' as const, checked: app.getLoginItemSettings().openAtLogin, click: () => { app.setLoginItemSettings({ openAtLogin: !app.getLoginItemSettings().openAtLogin }); refreshTray() } }]),
       { type: 'separator' },
-      { label: tx('main.salirDeFaroLosAgentesSe'), click: quitDeliberately },
+      { label: tx('main.salirDeFaroYParar'), click: quitDeliberately },
     ]),
   )
 }
@@ -1461,7 +1461,7 @@ if (primary) {
     // The license and where the source is (NOTICE.md), under the name.
     app.setAboutPanelOptions({
       applicationName: 'Faro',
-      credits: tx('main.tusAgentesSiempreVivosEnTu'),
+      credits: tx('main.vivoEnTuMac'),
       copyright: '© 2026 Luum Labs · AGPL-3.0-only · github.com/luumlabs/faro',
     })
     registerIpc()

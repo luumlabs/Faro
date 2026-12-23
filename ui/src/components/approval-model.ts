@@ -62,7 +62,7 @@ export const RUN = new Set(['Comando', 'Carpeta', 'Red', 'Internet', 'Proceso', 
  * this card, so every one of them is on it, none behind «Details». `Tope por compra` is always sent for such a
  * request and marks it.
  */
-export const TRUST_TERMS = new Set(['Compra', 'Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Caduca', 'Vale para', 'Sustituye', 'Tu orden'])
+export const TRUST_TERMS = new Set(['Compra', 'Sitio', 'Tope por compra', 'Presupuesto', 'Pagos', 'Moneda', 'Caduca', 'Sustituye', 'Tu orden'])
 const TRUST_MARK = 'Tope por compra'
 
 /**
@@ -128,7 +128,7 @@ export function clampText(text: string, lines = CLAMP_LINES, chars = CLAMP_CHARS
 // ── «Esta conversación incluye texto de…» ────────────────────────────────────────────────────────────────────
 
 /** Catalog keys (`approvalCard.*`) that name where outside text came from; `deFuera` is the general one. */
-export type OutsideKey = 'unaWeb' | 'unCorreo' | 'tusMensajes' | 'tusNotas' | 'unaConexion' | 'tuCalendario' | 'unaAppDeTuMac' | 'unProgramaDeTuMac' | 'unaConversacionAnterior' | 'otroAgente' | 'unArchivoAdjunto' | 'deFuera'
+export type OutsideKey = 'unaWeb' | 'unCorreo' | 'tusMensajes' | 'tusNotas' | 'unaConexion' | 'tuCalendario' | 'unaAppDeTuMac' | 'unProgramaDeTuMac' | 'unaConversacionAnterior' | 'unArchivoAdjunto' | 'deFuera'
 
 /** By family, so a tool added to a family is named without touching this list; anything else is «de fuera». */
 const OUTSIDE: [RegExp, OutsideKey][] = [
@@ -141,7 +141,6 @@ const OUTSIDE: [RegExp, OutsideKey][] = [
   [/^mac_/, 'unaAppDeTuMac'],
   [/^(shell_run|shortcuts_run)$/, 'unProgramaDeTuMac'],
   [/^(memory_(search|open|about)|conversation_recall)$/, 'unaConversacionAnterior'],
-  [/^(agent_|board_)/, 'otroAgente'],
   [/^attachment_/, 'unArchivoAdjunto'],
 ]
 

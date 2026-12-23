@@ -106,7 +106,7 @@ test('Ajustes opened again starts whole from what each list said last, and the r
   h.fresh()
   assert.equal(h.render(draw).health.data, undefined)
 
-  for (const path of ['/api/vault', '/api/vault/uses?item=SYNTHETIC&limit=20', '/api/ledger', '/api/ledger?since=1', '/api/pair/used']) assert.equal(keepsLast(path), false, path)
+  for (const path of ['/api/vault', '/api/vault/uses?item=SYNTHETIC&limit=20', '/api/ledger', '/api/ledger?since=1', '/api/pair/used', '/api/agents/agt_1/browser']) assert.equal(keepsLast(path), false, path)
   for (const path of ['/api/health/parts', '/api/mac/access', '/api/devices', '/api/vaulted', '/api/providers/local/catalog']) assert.equal(keepsLast(path), true, path)
 })
 
