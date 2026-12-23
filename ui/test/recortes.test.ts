@@ -8,8 +8,8 @@ import { load } from './support/render.ts'
 /*
  * What Faro found, in a page (chat/Links.tsx, the real component with react-dom's client): each thing shown as what
  * it is. A story told open on the page (its picture wide under its words; in a long list only the first, the rest a
- * small one beside theirs), what Faro says before what the page says, its words alone where there is no photo, a thing
- * as a small square with its price as a figure (test/cosas.test.ts), and a plain link as one line that opens outside.
+ * small one beside theirs), what Faro says before what the page says, its words alone where there is no photo, and a
+ * plain link as one line that opens outside. A thing has its own (test/cosas.test.ts).
  */
 
 // The component first, while node has no page: the Mac's bridges look for a window and an address as they load.
@@ -107,19 +107,6 @@ test('a story without a photo is its words alone: no blank square and no stand-i
   assert.deepEqual(photos(page), [null, 'wide'])
 })
 
-test('things to buy: each with its price as a figure and its shop under it, and no button of its own', async (t) => {
-  const thing = (n: number): LinkCard => ({ url: `https://tienda.example/cosa-${n}`, site: 'tienda.example', title: `Cosa ${n}`, kind: 'product', price: `${n}0,00 €`, note: `Nota ${n}` })
-  const three = await draw(t, [thing(1), thing(2), thing(3)])
-  assert.deepEqual(forms(three), ['product', 'product', 'product'])
-  assert.equal(three.querySelectorAll('.is-product').length, 3)
-  assert.deepEqual(texts(three, '.ac-figure'), ['10,00 €', '20,00 €', '30,00 €'])
-  assert.deepEqual(texts(three, '.ac-shop'), ['tienda.example', 'tienda.example', 'tienda.example'])
-  // The tile opens by itself (its name is the button): the row of buttons is a story's.
-  assert.equal(three.querySelectorAll('.ac-go, .ac-foot').length, 0)
-  assert.equal(three.querySelectorAll('.ac-photo-empty').length, 3)
-  assert.deepEqual(texts(three, '.ac-note'), ['Nota 1', 'Nota 2', 'Nota 3'])
-})
-
 test('a story credits its author when known and leaves full quotations and key points to the reader', async (t) => {
   const page = await draw(t, [1, 2, 3, 4].map((n) => story(n, { quote: `Cita ${n}`, highlights: [`Punto ${n}`], byline: `Autora ${n}`, note: `Nota ${n}` })))
   assert.equal(page.querySelectorAll('.ac-quote').length, 0)
@@ -154,7 +141,7 @@ test('a mix is parted into what each thing is: the stories first, then the thing
   ])
   assert.deepEqual(forms(page), ['story', 'story', 'product', 'link'])
   assert.equal(page.querySelectorAll('.ac-articles').length, 1)
-  assert.equal(page.querySelectorAll('.ac-products').length, 1)
+  assert.equal(page.querySelectorAll('.pr-list').length, 1)
   assert.equal(page.querySelectorAll('.ac-links').length, 1)
   assert.deepEqual(texts(page, '.ac-more'), ['Más enlaces'])
   // In the order they are read: the titles, as the arrows go through them.
@@ -164,9 +151,9 @@ test('a mix is parted into what each thing is: the stories first, then the thing
   flushSync(() => filters[2]!.dispatchEvent(new FakeEvent('click', { bubbles: true })))
   assert.equal(filters[2]!.getAttribute('aria-pressed'), 'true')
   assert.notEqual(page.querySelector('.ac-articles')?.getAttribute('hidden'), null)
-  assert.equal(page.querySelector('.ac-products')?.getAttribute('hidden'), null)
+  assert.equal(page.querySelector('.shelf')?.getAttribute('hidden'), null)
   assert.notEqual(page.querySelector('.ac-links')?.getAttribute('hidden'), null)
-  assert.deepEqual(texts(page, '.ac-figure'), ['10,00 €'])
+  assert.deepEqual(texts(page, '.pr-price'), ['10,00\u00a0€'])
 })
 
 test('headlines retain source and title while the photos and excerpts can be put away', async (t) => {

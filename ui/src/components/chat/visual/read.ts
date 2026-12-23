@@ -1,7 +1,7 @@
 import { articleDates } from '../../../../../shared/article-dates.ts'
-import { offerDeadline, stockState } from '../../../../../shared/product-offer.ts'
+import { readOffer } from '../../../../../shared/product-offer.ts'
 import { readHour } from '../../../../../shared/hours.ts'
-import { clockText } from '../../../fmt.ts'
+import { bound, clockText } from '../../../fmt.ts'
 import { formatDateLabel, parseIso } from './format.ts'
 import type { Bullet, Chart, Deck, FileCard, GalleryImage, GalleryMode, LinkCard, Slide, StepsChart, TimelineChart, VisualPayload } from './types.ts'
 
@@ -25,6 +25,17 @@ export function readVisual(raw: unknown): VisualPayload | undefined {
     return slides.length ? { v: 1, kind: 'deck', locale, deck: { ...(raw.deck as unknown as Deck), slides } } : undefined
   }
   return undefined
+}
+
+/** Where a visual has sentences. The rest is data, or is looked up by its words: it stays exactly as it was written. */
+const SENTENCES = new Set(['title', 'subtitle', 'caption', 'detail', 'note', 'body', 'text', 'bullets', 'sub', 'pros', 'cons', 'verdict', 'takeaway', 'quote', 'points', 'description', 'summary'])
+
+/** A visual with its sentences laid out for the page (fmt.ts `bound`), wherever they are in it. */
+export function typeset<T>(v: T, sentence = false): T {
+  if (typeof v === 'string') return (sentence ? bound(v) : v) as T
+  if (Array.isArray(v)) return v.map((x) => typeset(x, sentence)) as T
+  if (!isObject(v)) return v
+  return Object.fromEntries(Object.entries(v).map(([key, of]) => [key, typeset(of, SENTENCES.has(key))])) as T
 }
 
 /** A question slide's state, as the server adds it when the messages are listed (contract §4.2). */
@@ -92,16 +103,21 @@ export function linkCards(items: unknown): LinkCard[] {
     if (description) card.description = description
     const note = words(raw.note)
     if (note) card.note = note
-    const price = words(raw.price)
-    if (price) card.price = price
     if (raw.kind === 'product') {
-      const availability = stockState(raw.availability)
-      if (availability) card.availability = availability
-      if (typeof raw.priceValidUntil === 'string' && offerDeadline(raw.priceValidUntil)) card.priceValidUntil = raw.priceValidUntil
-      if (typeof raw.offerReadAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(raw.offerReadAt) && Number.isFinite(Date.parse(raw.offerReadAt))) card.offerReadAt = raw.offerReadAt
+      Object.assign(card, readOffer(raw))
       if (words(raw.seller)) card.seller = (raw.seller as string).slice(0, 100)
     }
+    // A card kept before the Mac read the shop's own figures says its price as it was written then.
+    const price = words(raw.price)
+    if (price) card.price ??= price
     if (isImageId(raw.image)) card.image = raw.image
+    const photos = Array.isArray(raw.photos) ? [...new Set(raw.photos.filter(isImageId))].slice(0, PHOTOS) : []
+    if (photos.length > 1) card.photos = photos
+    const name = words(raw.name)
+    if (name) card.name = name.slice(0, 300)
+    const points = Array.isArray(raw.points) ? raw.points.filter((p): p is string => !!words(p)).slice(0, POINTS) : []
+    if (points.length) card.points = points.map((p) => p.slice(0, 200))
+    if (raw.best === true) card.best = true
     // The agent showed it as a thing: said by the Mac as `true` and nothing else.
     if (raw.thing === true) card.thing = true
     readArticle(raw, card)
@@ -109,6 +125,9 @@ export function linkCards(items: unknown): LinkCard[] {
   })
 }
 
+/** The most pictures and points of a thing that are drawn (the Mac's own limits, server/src/services/product-page.ts). */
+const PHOTOS = 6
+const POINTS = 6
 const KINDS = new Set(['article', 'product', 'page'])
 const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/
 /** The earliest date a page can say it was published, and how far ahead of this clock (two days: time zones). */

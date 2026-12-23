@@ -1,12 +1,11 @@
 /*
  * Lo que Faro encontró para ella, en el chat (chat/Links.tsx, chat/Reader.tsx; docs/visual/arte-de-faro.md): las
- * historias, las cosas y los enlaces (`ac-`) y el lector (`rd-`). Papel, aguada, tinta y la luz del faro, en ese
- * orden. Cada cosa se enseña como lo que es: una historia con su foto grande (o su portada pintada), una cosa con su
- * precio, y un enlace cualquiera como una línea que se abre fuera. Lo que dice Faro, en serif (su voz); lo de la
- * página, en sans.
+ * historias y los enlaces (`ac-`) y el lector (`rd-`). Papel, aguada, tinta y la luz del faro, en ese orden. Cada cosa
+ * se enseña como lo que es: una historia, abierta en la hoja con su foto; un enlace cualquiera, como una línea que se
+ * abre fuera; un producto o un sitio, en productos.css. Lo que dice Faro, en serif (su voz); lo de la página, en sans.
  */
 
-/* ── Las historias, las cosas y los enlaces ────────────────────────────────────────────────────────────────── */
+/* ── Lo que tienen en común: la lista, el titular que la abre y el aro que la elige ─────────────────────────── */
 
 .ac {
   display: grid;
@@ -73,40 +72,13 @@
   animation-delay: calc(var(--i, 0) * 70ms);
 }
 
-/* La hoja de una historia o de una cosa: papel levantado, su filo y la sombra corta del papel. */
 .ac-card {
   position: relative;
   display: grid;
   min-width: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--paper-raised);
-  border-radius: var(--r-m);
-  box-shadow: var(--edge), var(--edge-top), var(--lift-1);
   cursor: pointer;
-  transition:
-    box-shadow var(--fluid) var(--ease),
-    transform var(--fluid) var(--spring);
-}
-@media (hover: hover) and (pointer: fine) {
-  .ac-card:hover {
-    box-shadow: inset 0 0 0 1px var(--line-strong), var(--edge-top), var(--lift-2);
-    transform: translateY(-1px);
-  }
-  .ac-card:hover .ac-img {
-    transform: scale(1.025);
-  }
-}
-@media (pointer: coarse) {
-  .ac-card:active {
-    transform: scale(0.99);
-  }
-}
-.ac-card:focus-within {
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--edge-top), var(--lift-1);
 }
 
-/* La foto: la de una historia, ancha bajo sus palabras; la de una cosa, entera en su lámina (sin foto, su aguada). */
 .ac-photo {
   position: relative;
   min-width: 0;
@@ -121,19 +93,11 @@
   transition: transform var(--slow) var(--ease-out);
   animation: appear var(--calm) var(--ease) both;
 }
-.ac-photo .wash {
-  position: absolute;
-  inset: 0;
-}
-.ac-photo .wash-layer {
-  opacity: 1;
-}
 .ac-words {
   display: grid;
   align-content: start;
   gap: 6px;
   min-width: 0;
-  padding: 14px 16px 15px;
 }
 /* De quién es y cuándo: una línea callada. El género («Reportaje») lo dijo Faro: va delante, en el sol del faro. */
 .ac-meta {
@@ -235,29 +199,21 @@
   font: var(--t-small);
 }
 
-/* Elegir y preguntar: dos discos de papel sobre la foto; aparecen al acercarse o al estar eligiendo. */
+/* El aro que la elige: con el puntero aparece al acercarse, o mientras se elige. */
 .ac-ring {
-  position: absolute;
-  top: 8px;
-  z-index: 2;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--paper-raised) 92%, transparent);
-  box-shadow: var(--edge), 0 2px 6px rgb(var(--shade) / 0.18);
   opacity: 0;
   transition:
     opacity var(--quick) var(--ease),
     transform var(--tap) var(--spring);
 }
-.ac-ring {
-  right: 8px;
-}
 .ac-ring .ex-glyph {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 .ac-ring:active {
   transform: scale(0.92);
@@ -267,26 +223,12 @@
 .ac-ring:focus-visible {
   opacity: 1;
 }
-@media (hover: hover) and (pointer: fine) {
-  .ac-card:hover .ac-ring {
-    opacity: 1;
-  }
-}
+/* Con el dedo está a la vista, callado (también se elige manteniendo pulsado). */
 @media (pointer: coarse) {
-  /* Con el dedo se elige manteniendo pulsado; el disco aparece ya elegido, o mientras se elige. */
   .ac-ring {
-    width: 36px;
-    height: 36px;
-  }
-  /* The photo belongs to the card. WebKit's image menu can cancel the long press before selection begins. */
-  .is-product .ac-photo,
-  .is-product .ac-photo * {
-    -webkit-touch-callout: none;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-  .is-product .ac-img {
-    pointer-events: none;
+    width: 44px;
+    height: 44px;
+    opacity: 0.5;
   }
 }
 
@@ -306,23 +248,13 @@
   margin-top: 10px;
   padding-top: 10px;
 }
-.ac-card.ac-story {
+.ac-story {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-items: start;
-  height: auto;
-  overflow: visible;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-  transition: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .ac-card.ac-story:hover {
-    box-shadow: none;
-    transform: none;
-  }
-  .ac-card.ac-story:hover .ac-open {
+  .ac-story:hover .ac-open {
     text-decoration: underline;
     text-decoration-color: var(--line-strong);
     text-decoration-thickness: 1px;
@@ -330,17 +262,9 @@
   }
 }
 @media (pointer: coarse) {
-  .ac-card.ac-story:active {
-    transform: none;
+  .ac-story:active {
     opacity: 0.86;
   }
-}
-.ac-card.ac-story:focus-within {
-  box-shadow: none;
-}
-.ac-story .ac-words {
-  gap: 6px;
-  padding: 0;
 }
 .ac-story .ac-title {
   font: 600 1.1875rem/1.25 var(--serif);
@@ -388,7 +312,7 @@
   max-height: 20rem;
 }
 @media (hover: hover) and (pointer: fine) {
-  .ac-card.ac-story:hover .ac-img {
+  .ac-story:hover .ac-img {
     transform: scale(1.015);
   }
 }
@@ -442,12 +366,9 @@
   background: var(--paper-sunk);
 }
 .ac-foot .ac-ring {
-  position: static;
   width: 36px;
   height: 36px;
   margin-inline-start: auto;
-  background: transparent;
-  box-shadow: none;
   opacity: 1;
 }
 @media (pointer: coarse) {
@@ -477,178 +398,10 @@
   border-bottom: none;
 }
 
-/* ── Las cosas: cuadrados pequeños con su foto, varias por fila para elegir; sin caja ni botones ──────────────────
-   Cada una es su lámina cuadrada (la cosa entera cuando el fondo es blanco, fundido con el papel; llena cuando es una
-   foto) y, debajo, su nombre en dos líneas, su precio como cifra y de quién es. Un toque la abre; el aro de la esquina
-   de su foto la elige (o mantenerla pulsada). Dos por fila en el teléfono; en ancho, las que quepan de ese tamaño. */
-.ac-products {
-  grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, calc((100% - 10px) / 2)), 1fr));
-  gap: 14px 10px;
-  align-items: start;
-}
-.ac-card.is-product {
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 7px;
-  height: auto;
-  overflow: visible;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-  transition: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .ac-card.is-product:hover {
-    box-shadow: none;
-    transform: none;
-  }
-  .ac-card.is-product:hover .ac-photo {
-    box-shadow: var(--lift-2);
-    transform: translateY(-1px);
-  }
-}
-@media (pointer: coarse) {
-  .ac-card.is-product:active {
-    transform: none;
-  }
-  .ac-card.is-product:active .ac-photo {
-    transform: scale(0.97);
-  }
-}
-.ac-card.is-product:focus-within {
-  box-shadow: none;
-}
-.is-product .ac-photo {
-  aspect-ratio: 1;
-  border-radius: var(--r-s);
-  transition:
-    box-shadow var(--fluid) var(--ease),
-    transform var(--fluid) var(--spring);
-}
-/* Su filo, por encima de la foto: el cuadrado se lee como cuadrado también con una foto clara. Elegida, de tinta. */
-.is-product .ac-photo::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: var(--edge);
-  pointer-events: none;
-}
-.is-product[data-picked] .ac-photo::after {
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
-/* Sin foto: el dibujo de Faro sobre su aguada, callado; nunca un hueco ni un letrero. */
-.ac-photo-empty {
-  display: grid;
-  place-items: center;
-  height: 100%;
-}
-.ac-photo-empty .ex-glyph {
-  width: 38%;
-  max-width: 3.25rem;
-  height: auto;
-  aspect-ratio: 1;
-  opacity: 0.72;
-}
-/* Fondo blanco: de día se funde con el papel y la cosa queda impresa en él, entera. Otro fondo es una foto: llena. */
-.ac-photo[data-cut] {
-  background: var(--paper-print);
-}
-.ac-photo[data-cut] .ac-img {
-  object-fit: contain;
-  mix-blend-mode: multiply;
-}
-/* El aro, en la esquina de su foto. Con el dedo está a la vista: elegir una entre varias es para lo que van juntas. */
-.is-product .ac-ring {
-  opacity: 1;
-  top: 5px;
-  right: 5px;
-  width: 28px;
-  height: 28px;
-}
-.is-product .ac-ring::before {
-  content: '';
-  position: absolute;
-  inset: -8px;
-}
-@media (pointer: coarse) {
-  .is-product .ac-ring {
-    width: 30px;
-    height: 30px;
-    opacity: 0.9;
-  }
-}
-.is-product .ac-words {
-  gap: 2px;
-  padding: 0 2px;
-}
-.is-product .ac-title {
-  font: 500 0.8125em/1.3 var(--sans);
-  letter-spacing: 0;
-}
-.is-product .ac-open {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.ac-offer {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  font: 400 0.75em/1.35 var(--sans);
-  color: var(--ink-faint);
-}
-.ac-figure {
-  font: 500 1.25em/1.3 var(--serif);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-}
-.ac-unknown,
-.ac-shop {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ac-state {
-  color: var(--ink-soft);
-}
-.is-product .ac-note {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  margin-top: 2px;
-  font: 400 0.8125em/1.35 var(--serif);
-}
-/* Una sola: su cuadrado a un lado y sus palabras al otro, con sitio para decir algo más. */
-.ac-products[data-n='1'] {
-  grid-template-columns: minmax(0, 22rem);
-}
-.ac-products[data-n='1'] .ac-card {
-  grid-template-columns: 6rem minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-}
-.ac-products[data-n='1'] .ac-title {
-  font-size: 0.9375em;
-}
-.ac-products[data-n='1'] .ac-open,
-.ac-products[data-n='1'] .ac-note {
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
 @supports (font: -apple-system-body) {
   @media (any-pointer: coarse) {
     .ac-story .ac-meta {
       font: -apple-system-caption1;
-      font-family: var(--sans);
-    }
-    .ac-products {
-      font: -apple-system-body;
       font-family: var(--sans);
     }
   }
@@ -671,27 +424,21 @@
 .ac-links .ac-item + .ac-item {
   border-top: 1px solid var(--line);
 }
-.ac-card.ac-link {
+.ac-link {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 11px;
-  height: auto;
   min-height: 52px;
   padding: 8px 10px 9px;
-  overflow: visible;
-  background: none;
   border-radius: calc(var(--r-m) - 4px);
-  box-shadow: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .ac-card.ac-link:hover {
+  .ac-link:hover {
     background: color-mix(in srgb, var(--paper-raised) 80%, transparent);
-    box-shadow: none;
-    transform: none;
   }
-}
-.ac-card.ac-link:focus-within {
-  box-shadow: none;
+  .ac-link:hover .ac-ring {
+    opacity: 1;
+  }
 }
 .ac-link-mark {
   display: grid;
@@ -718,7 +465,6 @@
 }
 .ac-link .ac-words {
   gap: 1px;
-  padding: 0;
 }
 .ac-link .ac-title {
   font: 500 0.9375rem/1.3 var(--sans);
@@ -741,30 +487,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ac-link .ac-ring {
-  position: static;
-  margin: 0;
-  box-shadow: var(--edge);
-}
 .ac-link .ac-out {
   width: 16px;
   height: 16px;
 }
 
-/* De noche: la luz baja en las fotos, y la cosa de fondo blanco en su lámina clara. */
+/* De noche, la luz baja en las fotos. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .ac-photo:not([data-cut]) .ac-img {
+  :root:not([data-theme='light']) .ac-photo .ac-img {
     filter: brightness(0.9) saturate(0.96);
   }
-  :root:not([data-theme='light']) .ac-photo[data-cut] .ac-img {
-    mix-blend-mode: normal;
-  }
 }
-:root[data-theme='dark'] .ac-photo:not([data-cut]) .ac-img {
+:root[data-theme='dark'] .ac-photo .ac-img {
   filter: brightness(0.9) saturate(0.96);
-}
-:root[data-theme='dark'] .ac-photo[data-cut] .ac-img {
-  mix-blend-mode: normal;
 }
 
 /* Una ventana estrecha o el teléfono (el ancho es el de la columna, no el de la ventana: el lector la estrecha). */
@@ -782,7 +517,6 @@
   .ac-img {
     animation: none;
   }
-  .ac-card,
   .ac-img {
     transition: none;
   }
@@ -1390,78 +1124,4 @@ button.rd-plate {
 }
 .rd-actions-list svg {
   flex-shrink: 0;
-}
-
-/* The product stays in the chat until the person chooses to visit the shop. */
-.ac-detail {
-  width: min(25rem, calc(100% - 28px));
-  max-width: none;
-  max-height: min(84dvh, 42rem);
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  background: var(--paper-raised);
-  color: var(--ink);
-  overflow: auto;
-  overscroll-behavior: contain;
-  box-shadow: 0 18px 64px #0003;
-}
-.ac-detail::backdrop { background: rgb(0 0 0 / .36); }
-.ac-detail-body { display: grid; position: relative; min-width: 0; }
-.ac-detail-image {
-  width: 100%;
-  height: min(28dvh, 14rem);
-  object-fit: contain;
-  background: white;
-}
-.ac-detail-copy {
-  display: grid;
-  gap: 9px;
-  padding: 20px;
-  overflow-wrap: anywhere;
-  font: 400 .92rem/1.5 var(--sans);
-}
-.ac-detail-copy h3 { margin: 0; font: 600 1.1rem/1.25 var(--sans); }
-.ac-dismiss + .ac-detail-copy h3 { padding-right: 36px; }
-.ac-detail-copy p { margin: 0; color: var(--ink-soft); }
-.ac-detail-copy .ac-shop { white-space: normal; }
-.ac-detail-copy .ac-figure { font: 600 1.14rem/1.35 var(--sans); }
-.ac-detail-actions {
-  position: sticky;
-  bottom: 0;
-  background: var(--paper-raised);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 14px 14px;
-  border-top: 1px solid var(--line);
-}
-.ac-detail button {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 1 1 auto;
-  padding: 6px 10px;
-  background: var(--paper-sunk);
-  color: var(--ink);
-  border-radius: 24px;
-  font: 500 .85rem/1.2 var(--sans);
-  cursor: pointer;
-}
-.ac-detail .ac-dismiss {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 44px;
-  border: 4px solid transparent;
-  background-clip: padding-box;
-}
-.ac-detail button .ex-glyph { width: 18px; height: 18px; flex: none; }
-.ac-detail .ac-attach { flex-basis: 100%; color: var(--paper); background: var(--ink); }
-.ac-detail button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-@media (max-height: 460px) {
-  .ac-detail-actions { position: static; }
 }

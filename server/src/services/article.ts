@@ -1,6 +1,8 @@
-import { offerDeadline, stockState, type OfferSnapshot } from '../../../shared/product-offer.ts'
 import { articleDates, calendarDate, type ArticleDates } from '../../../shared/article-dates.ts'
 import type { Run } from '../../../shared/articles.ts'
+import { amazonFacts } from './amazon-page.ts'
+import { absolute, CONTROL, decodeEntities, entries, hasType, INVISIBLE, lowerAscii, plainText, record, str, structuredNodes, type LdNode } from './page-words.ts'
+import { priced, productFacts, productOf, type ProductFacts } from './product-page.ts'
 
 /*
  * An article, read out of a page's HTML by Faro's own walk, without any library: what the page is (an article, a
@@ -22,13 +24,6 @@ import type { Run } from '../../../shared/articles.ts'
  * whose own paragraphs weigh most. What is navigation, chrome, comments, hidden or drawn (nav, aside, footer,
  * header, svg, a class that says so) is never read as text.
  */
-
-interface ProductFacts extends OfferSnapshot {
-  description?: string
-  title?: string
-  image?: string
-  price?: string
-}
 
 export interface ArticleFacts extends ArticleDates {
   product?: ProductFacts
@@ -84,53 +79,6 @@ export const ARTICLE = {
   titleChars: 300,
   bylineChars: 80,
 } as const
-
-// ── Words ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Control characters, the marks that change the direction of text and the invisible ones: none of them is a word. */
-export const NOT_WORDS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/g
-/** What is dropped from running text without leaving a space: a soft hyphen, the invisible and direction marks. */
-const INVISIBLE = /[­​-‏‪-‮⁠-⁩﻿]/g
-/** What becomes a space: control characters. */
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
-
-const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ',
-  shy: '­', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', lsquo: '‘', rsquo: '’', sbquo: '‚',
-  ldquo: '“', rdquo: '”', bdquo: '„', lsaquo: '‹', rsaquo: '›', middot: '·', bull: '•', copy: '©', reg: '®',
-  trade: '™', deg: '°', euro: '€', pound: '£', yen: '¥', cent: '¢', sect: '§', para: '¶', times: '×', divide: '÷',
-  iexcl: '¡', iquest: '¿', ordf: 'ª', ordm: 'º', frac12: '½', frac14: '¼', frac34: '¾', sup1: '¹', sup2: '²',
-  sup3: '³', micro: 'µ', prime: '′', Prime: '″', minus: '−', aelig: 'æ', AElig: 'Æ', oslash: 'ø', Oslash: 'Ø',
-  szlig: 'ß', eth: 'ð', ETH: 'Ð', thorn: 'þ', THORN: 'Þ', oelig: 'œ', OElig: 'Œ', dagger: '†', larr: '←', rarr: '→',
-  zwj: '', zwnj: '', lrm: '', rlm: '',
-}
-const MARKS: Record<string, string> = { acute: '́', grave: '̀', circ: '̂', uml: '̈', tilde: '̃', cedil: '̧', ring: '̊' }
-
-function codePoint(ref: string): string | undefined {
-  const n = /^x[0-9a-f]{1,6}$/i.test(ref) ? parseInt(ref.slice(1), 16) : /^\d{1,7}$/.test(ref) ? Number(ref) : NaN
-  return Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : undefined
-}
-
-/** `&amp;`, `&eacute;`, `&#233;`, `&#xe9;` as the characters they stand for; an unknown one stays as written. */
-export function decodeEntities(s: string): string {
-  if (!s.includes('&')) return s
-  return s.replace(/&(#?[A-Za-z0-9]{1,10});/g, (m, e: string) => {
-    if (e.startsWith('#')) return codePoint(e.slice(1)) ?? m
-    const named = ENTITIES[e]
-    if (named !== undefined) return named
-    const accented = /^([A-Za-z])(acute|grave|circ|uml|tilde|cedil|ring)$/.exec(e)
-    return accented ? (accented[1]! + MARKS[accented[2]!]!).normalize('NFC') : m
-  })
-}
-
-/** A page's words as one plain line: entities read, no control, direction or invisible characters, spaces joined. */
-export function plainText(raw: string, max: number): string {
-  const s = decodeEntities(raw.slice(0, max * 8)).replace(CONTROL, ' ').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim().normalize('NFC')
-  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
-}
-
-/** ASCII letters lowered, every index where it was (toLowerCase() can change the length of a string). */
-const lowerAscii = (s: string) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
 
 // ── Quotes: found in the text however it is spaced, quoted, hyphenated or cased ───────────────────────────
 
@@ -228,23 +176,6 @@ export function locate(blocks: readonly { t: string; runs?: { s: string }[]; s?:
 
 /** A body's text, block after block: what a card's quote is checked in. */
 export const docText = (doc: Pick<ArticleDoc, 'blocks'>) => doc.blocks.map(plainOf).join('\n')
-
-// ── Addresses ──────────────────────────────────────────────────────────────────────────────────────────────
-
-const URL_MAX = 2000
-
-/** An address made absolute against the page's, http(s) only; undefined for anything else. */
-function absolute(raw: string | undefined, base: string): string | undefined {
-  if (!raw) return undefined
-  const s = decodeEntities(raw).replace(NOT_WORDS, '').trim()
-  if (!s || s.length > URL_MAX || /^(javascript|data|vbscript|blob|file):/i.test(s)) return undefined
-  try {
-    const u = new URL(s, base)
-    return /^https?:$/.test(u.protocol) && u.href.length <= URL_MAX ? u.href : undefined
-  } catch {
-    return undefined
-  }
-}
 
 /** Names in an address or a tag that say «this is not the picture of the article»: icons, sprites, trackers, ads. */
 const NOT_THE_PICTURE = /sprite|logo|icon|avatar|pixel|spacer|blank|badge|emoji|button|banner|tracking|placeholder|\bads?\b|1x1/i
@@ -804,32 +735,6 @@ interface Described {
   lang?: string
 }
 
-const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
-
-function priced(amount: unknown, currency: unknown): string | undefined {
-  const value = typeof amount === 'number' ? String(amount) : str(amount)?.trim()
-  const code = str(currency)?.trim().toUpperCase()
-  return value && /^\d{1,14}(?:\.\d{1,8})?$/.test(value) && code && /^[A-Z]{3}$/.test(code) ? value + ' ' + code : undefined
-}
-
-type LdNode = Record<string, unknown>
-const record = (v: unknown): v is LdNode => !!v && typeof v === 'object' && !Array.isArray(v)
-const entries = (value: unknown): unknown[] => Array.isArray(value) ? value.slice(0, 200) : value == null ? [] : [value]
-const hasType = (node: LdNode, kind: string) => entries(node['@type']).some(t => typeof t === 'string' && t.replace(/^https?:\/\/schema\.org\//i, '').toLowerCase() === kind)
-
-function structuredNodes(scripts: string[]): LdNode[] {
-  const nodes: LdNode[] = []
-  for (const raw of scripts) {
-    try {
-      for (const node of entries(JSON.parse(raw)).filter(record)) {
-        nodes.push(node, ...entries(node['@graph']).filter(record))
-        if (nodes.length >= 800) return nodes.slice(0, 800)
-      }
-    } catch { /* A malformed block does not invalidate its neighbours. */ }
-  }
-  return nodes
-}
-
 function pageIdentity(value: unknown, base: string): string | undefined {
   const address = absolute(str(value), base)
   if (!address) return
@@ -883,107 +788,6 @@ function described(nodes: LdNode[], base: string, titles: (string | undefined)[]
     }
   }
   return undefined
-}
-
-/** Select the entity and its offer independently. A product family or a marketplace may list both siblings and other shops. */
-function productFacts(nodes: LdNode[], base: string): ProductFacts | 'listing' | undefined {
-  const ids = new Map<string, LdNode>()
-  for (const node of nodes) {
-    const id = absolute(str(node['@id']), base)
-    if (id) ids.set(id, node)
-  }
-  function resolve(value: unknown): LdNode | undefined {
-    if (!record(value)) return undefined
-    const id = absolute(str(value['@id']), base)
-    return !value['@type'] && id ? ids.get(id) ?? value : value
-  }
-  if (nodes.some(n => hasType(n, 'collectionpage') || hasType(n, 'searchresultspage'))) return 'listing'
-  const groups = nodes.filter(n => hasType(n, 'productgroup'))
-  const products = new Set(nodes.filter(n => hasType(n, 'product')))
-  for (const group of groups) {
-    for (const entry of entries(group.hasVariant)) {
-      const variant = resolve(entry)
-      if (variant && hasType(variant, 'product')) products.add(variant)
-    }
-  }
-
-  function pageAddress(raw: unknown) {
-    const url = absolute(str(raw), base)
-    if (!url) return undefined
-    const u = new URL(url)
-    // Some shops publish the same product with a www page and an apex offer.
-    // Never discard a variant in the path, query or fragment.
-    if (u.protocol === 'https:' && !u.port && /^www\.[^.]+\..+/i.test(u.hostname)) u.hostname = u.hostname.slice(4)
-    u.searchParams.sort()
-    return u.href
-  }
-  const here = pageAddress(base)
-  const familyAddress = here?.split(/[?#]/)[0]
-  const mainProducts = new Set<LdNode>()
-  for (const page of nodes.filter(n => hasType(n, 'webpage'))) {
-    const pageURL = page.url ? pageAddress(page.url) : pageAddress(page['@id'])?.split('#')[0]
-    if (pageURL && pageURL !== here && pageURL !== familyAddress) continue
-    for (const entry of entries(page.mainEntity)) {
-      const main = resolve(entry)
-      if (main && hasType(main, 'product')) { mainProducts.add(main); products.add(main) }
-    }
-  }
-  const offers = (node: LdNode) => entries(node.offers).map(resolve).filter((n): n is LdNode => !!n && hasType(n, 'offer'))
-  const viaOffer = [...products].filter(n =>
-    (!n.url || pageAddress(n.url) === here || pageAddress(n.url) === familyAddress) && offers(n).some(o => pageAddress(o.url) === here))
-  const exact = viaOffer.length ? viaOffer : [...products].filter(n => n.url && pageAddress(n.url) === here)
-  if (!products.size && !groups.length) return undefined
-  const main = mainProducts.size === 1 ? [...mainProducts][0] : undefined
-  const sole = products.size === 1 ? [...products][0] : undefined
-  let variant = exact.length === 1 ? exact[0] : undefined
-  if (!exact.length) {
-    if (main && (!main.url || pageAddress(main.url) === here)) variant = main
-    else if (!groups.length && sole && !sole.url) variant = sole
-  }
-  if (!variant && !groups.length) return 'listing'
-  const name = str(variant?.name) ?? str(groups.length === 1 ? groups[0]?.name : undefined)
-  const result: ProductFacts = name ? { title: plainText(name, ARTICLE.titleChars) } : {}
-  if (!variant) return result
-  const description = str(variant.description)
-  if (description) result.description = plainText(description.slice(0, 4000).replace(/<[^>]*>/g, ' '), 480)
-  // Shops often give every capacity the same name and publish the distinction as a variant property.
-  if (result.title) {
-    const attributes = [variant.size, variant.color, variant.material, variant.pattern].flatMap(v =>
-      entries(v).map(x => str(x) ?? (record(x) ? str(x.name) : undefined)).filter((x): x is string => !!x))
-    for (const p of entries(variant.additionalProperty).filter(record)) {
-      if (hasType(p, 'propertyvalue') && /^(?:capacity|storage|memory|capacidad|almacenamiento|memoria)$/i.test(str(p.name) ?? '')) {
-        const size = str(p.value) ?? (typeof p.value === 'number' ? String(p.value) : '')
-        if (size) attributes.push([size, str(p.unitText)].filter(Boolean).join(' '))
-      }
-    }
-    const sku = str(variant.sku)
-    if (!attributes.length && sku && (groups.length || variant.isVariantOf || products.size > 1)) attributes.push(sku)
-    const title = result.title.toLowerCase()
-    const parts = new Set(attributes.slice(0, 8).map(v => plainText(v, 48)).filter(v => v && !title.includes(v.toLowerCase())))
-    if (parts.size) {
-      const suffix = plainText([...parts].join(' · '), 120)
-      result.title = plainText(result.title, ARTICLE.titleChars - suffix.length - 3) + ' · ' + suffix
-    }
-  }
-  for (const value of entries(variant.image)) {
-    const address = absolute(str(value) ?? (record(value) ? str(value.contentUrl) ?? str(value.url) : undefined), base)
-    if (address) { result.image = address; break }
-  }
-  const all = offers(variant)
-  const linked = all.filter(o => pageAddress(o.url) === here)
-  const offer = linked.length === 1 ? linked[0] : all.length === 1 && !all[0]!.url ? all[0] : undefined
-  if (!offer) return result
-  const seller = resolve(offer.seller)
-  const sellerName = str(seller?.name) ?? str(offer.seller)
-  if (sellerName) result.seller = plainText(sellerName, 100)
-  const availability = stockState(str(offer.availability)?.replace(/^https?:\/\/schema\.org\//i, ''))
-  if (availability) result.availability = availability
-  const end = offer.priceValidUntil
-  if (end !== undefined && offerDeadline(end) === undefined) return result
-  if (typeof end === 'string') result.priceValidUntil = end
-  const price = priced(offer.price, offer.priceCurrency)
-  if (price) result.price = price
-  return result
 }
 
 const YEAR_1990 = Date.UTC(1990, 0, 1)
@@ -1085,7 +889,7 @@ export function extractArticle(html: string, base: string, now = Date.now(), new
   const ogType = (meta('og:type') ?? '').toLowerCase()
   const typedArticle = ld?.type === 'article' || ogType === 'article' || ogType.startsWith('article:')
 
-  const selected = typedArticle ? undefined : productFacts(nodes, base)
+  const selected = typedArticle ? undefined : amazonFacts(html, base) ?? productFacts(nodes, base)
   const product = !typedArticle && selected !== 'listing' && (!!selected || /^(og:)?product\b/.test(ogType) || !!meta('product:price:amount'))
   const title = plainText(ld?.headline || meta('og:title', 'twitter:title') || w.title || w.h1 || '', ARTICLE.titleChars)
   // «Torre de Hércules - Wikipedia, la enciclopedia libre»: a title often carries its site after a dash or a bar.
@@ -1156,9 +960,11 @@ export function extractArticle(html: string, base: string, now = Date.now(), new
     if (!selected) {
       offer.price = priced(meta('product:price:amount'), meta('product:price:currency'))
       offer.title = title || undefined
-      offer.image = absolute(meta('og:image:secure_url', 'og:image', 'twitter:image'), base)
+      offer.priceWas = priced(meta('product:original_price:amount'), meta('product:original_price:currency') ?? meta('product:price:currency'))
+      const image = absolute(meta('og:image:secure_url', 'og:image', 'twitter:image'), base)
+      if (image) offer.photos = [image]
     }
-    facts.product = { ...offer, offerReadAt: new Date(now).toISOString() }
+    facts.product = productOf({ ...offer, offerReadAt: new Date(now).toISOString() })
   }
   if (byline) facts.byline = byline
   if (facts.kind === 'article' || publicationDate || modified) Object.assign(facts, articleDates({ published: publicationDate, modified, datesVerified: true }, now))
@@ -1176,18 +982,7 @@ export function factsOf(raw: unknown): ArticleFacts | undefined {
   const facts: ArticleFacts = { kind: o.kind, readable: o.readable === true }
   if (o.kind === 'page' && o.productListing === true) facts.productListing = true
   if (o.kind === 'product' && record(o.product)) {
-    const p = o.product
-    const product: ProductFacts = {}
-    if (typeof p.description === 'string') product.description = plainText(p.description, 480)
-    if (typeof p.title === 'string') product.title = plainText(p.title, ARTICLE.titleChars)
-    if (typeof p.image === 'string' && /^https?:\/\//i.test(p.image)) product.image = absolute(p.image, p.image)
-    if (typeof p.price === 'string' && /^\d{1,14}(?:\.\d{1,8})? [A-Z]{3}$/.test(p.price)) product.price = p.price
-    if (typeof p.seller === 'string') product.seller = plainText(p.seller, 100)
-    const availability = stockState(p.availability)
-    if (availability) product.availability = availability
-    if (typeof p.priceValidUntil === 'string' && offerDeadline(p.priceValidUntil)) product.priceValidUntil = p.priceValidUntil
-    if (typeof p.offerReadAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(p.offerReadAt) && Number.isFinite(Date.parse(p.offerReadAt))) product.offerReadAt = p.offerReadAt
-    facts.product = product
+    facts.product = productOf(o.product)
   }
   if (typeof o.byline === 'string' && o.byline) facts.byline = plainText(o.byline, ARTICLE.bylineChars)
   Object.assign(facts, articleDates(o))

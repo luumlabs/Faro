@@ -333,7 +333,7 @@ test('a drawn chart in a board: its drawn controls beside the title (no loose wo
   const { keptHidden } = await load<{ keptHidden: (t: unknown) => boolean }>('src/chat/plot/Numbers.tsx')
   const { chartTable } = await import('../src/components/chat/visual/data.ts')
   const exports = shallow('chat/Visual.tsx', {
-    '../components/chat/visual/read.ts': { readVisual: (v: unknown) => v },
+    '../components/chat/visual/read.ts': { readVisual: (v: unknown) => v, typeset: (v: unknown) => v },
     '../components/chat/visual/data.ts': { chartTable },
     '../components/chat/visual/plot.ts': { asFigures },
     '../ui/Safe.tsx': { Safe: 'Safe' },

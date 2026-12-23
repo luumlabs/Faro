@@ -71,7 +71,7 @@ export const WORDS: Record<string, Words> = {
   table: { did: tx('chat.preparoUnaTabla'), many: tx('chat.preparoNTablas'), doing: tx('chat.preparandoUnaTabla'), icon: 'activity' },
   slides: { did: tx('chat.preparoUnaPresentacion'), many: tx('chat.preparoNPresentaciones'), doing: tx('chat.preparandoUnaPresentacion'), icon: 'layers' },
   links: { did: tx('chat.preparoUnosEnlaces'), doing: tx('chat.preparandoUnosEnlaces'), icon: 'globe' },
-  things: { did: tx('chat.mostroUnosProductos'), doing: tx('chat.mostrandoUnosProductos'), icon: 'globe' },
+  things: { did: tx('chat.mostroUnaOpcion'), many: tx('chat.mostroNOpciones'), doing: tx('chat.mostrandoOpciones'), icon: 'globe' },
   showimage: { did: tx('chat.mostroUnaImagen'), many: tx('chat.mostroNImagenes'), doing: tx('chat.mostrandoUnaImagen'), icon: 'camera' },
   files: { did: tx('chat.preparoUnosArchivos'), doing: tx('chat.preparandoUnosArchivos'), icon: 'attach' },
   facts: { did: tx('chat.mostroUnaFicha'), many: tx('chat.mostroNFichas'), doing: tx('chat.preparandoUnaFicha'), icon: 'edit' },
@@ -308,8 +308,8 @@ const PIECE_KIND: Record<string, string> = {
 function pieceOf(c: Chart): Piece {
   if (c.type === 'gallery') return pictureKind(c.mode, Array.isArray(c.images) ? c.images.length : 1)
   if (c.type === 'steps') return { kind: c.style === 'checklist' ? 'showchecklist' : 'showsteps', n: 1 }
-  // Links that are all things (the agent said so, or their pages are things to buy) are what she sees: products.
-  if (c.type === 'links' && Array.isArray(c.items) && c.items.length > 0 && c.items.every((i) => isProduct(i))) return { kind: 'things', n: 1 }
+  // Links that are all things (the agent said so, or their pages are things to buy) are what she sees: so many to choose from, be they products, places or books.
+  if (c.type === 'links' && Array.isArray(c.items) && c.items.length > 0 && c.items.every((i) => isProduct(i))) return { kind: 'things', n: c.items.length }
   return { kind: listed(PIECE_KIND, c.type) ?? 'chart', n: 1 }
 }
 

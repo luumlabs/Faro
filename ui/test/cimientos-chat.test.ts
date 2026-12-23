@@ -355,7 +355,7 @@ test('a slide that carries a chart draws it as a piece of the board; the slides 
 
 test('a deck\'s slides get the board\'s own piece, in the visual\'s language', () => {
   const { exports } = load('chat/Visual.tsx', {
-    '../components/chat/visual/read.ts': { readVisual: (v: unknown) => v },
+    '../components/chat/visual/read.ts': { readVisual: (v: unknown) => v, typeset: (v: unknown) => v },
     '../ui/Safe.tsx': { Safe: 'Safe' },
     '../i18n/index.ts': { t: (k: string) => k },
     './Chart.tsx': { drawn: () => true, Plot: 'Plot' },

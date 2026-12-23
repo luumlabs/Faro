@@ -1,5 +1,6 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { bound } from '../fmt.ts'
 import { fenceStep, type Fence } from './chat/prose.ts'
 
 /*
@@ -24,7 +25,13 @@ import { fenceStep, type Fence } from './chat/prose.ts'
  */
 
 marked.setOptions({ gfm: true, breaks: true })
-marked.use({ renderer: { checkbox: ({ checked }) => (checked ? '☑ ' : '☐ ') } })
+marked.use({
+  renderer: { checkbox: ({ checked }) => (checked ? '☑ ' : '☐ ') },
+  // Only words: what is written as code is copied as it is.
+  walkTokens: (token) => {
+    if (token.type === 'text' && !token.tokens) token.text = bound(token.text)
+  },
+})
 
 /** Everything a rendered answer may be made of. */
 export const PROSE_TAGS = [

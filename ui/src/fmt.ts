@@ -38,36 +38,41 @@ function numberFormat(key: string, opts: Intl.NumberFormatOptions): Intl.NumberF
 /** Thousands always grouped («1.084», «1,084»): es-ES leaves 4-digit numbers alone otherwise. */
 const ALWAYS = { useGrouping: 'always' } as unknown as Intl.NumberFormatOptions
 
-/** Parts that may wrap on a product card. Keep every decimal the shop supplied, including trailing zeroes. */
-export function shopPriceParts(price: string, fromShop: boolean): string[] {
-  const parsed = fromShop && /^(\d{1,14})(?:\.(\d{1,8}))? ([A-Z]{3})$/.exec(price)
-  const atCurrency = /(?<=\d)(?=\s+[A-Z€£$¥])|(?<=[A-Z€£$¥]\s)(?=\d)/u
+/** Currencies whose sign is theirs alone, so it says which money it is: «80 £». A dollar needs its country («248,50 US$»). */
+const OWN_SIGN = new Set(['BRL', 'GBP', 'ILS', 'INR', 'JPY', 'KRW', 'PLN', 'TRY'])
+
+/**
+ * A shop's amount as she reads them: «179,99 €» · «1.299 €» («€179.99» in English), with every decimal the shop gave
+ * but whole cents that are none. In parts, so that a very long one can wrap between its thousands and nowhere else.
+ * `read`: the Mac read it («248.00 USD»); without it, it is as the page or the model wrote it, and stays so.
+ */
+export function shopPriceParts(price: string, read: boolean): string[] {
+  const parsed = read && /^(\d{1,14})(?:\.(\d{1,8}))? ([A-Z]{3})$/.exec(price)
   if (parsed) {
-    const [, whole, fraction = '', code] = parsed
+    const [, whole, cents = '', code] = parsed
+    const fraction = /^0*$/.test(cents) ? '' : cents
     const fmt = numberFormat('offer-' + code + '-' + fraction.length, {
-      ...ALWAYS, style: 'currency', currency: code, currencyDisplay: 'code',
+      ...ALWAYS, style: 'currency', currency: code, currencyDisplay: OWN_SIGN.has(code!) ? 'narrowSymbol' : 'symbol',
       minimumFractionDigits: fraction.length, maximumFractionDigits: fraction.length,
     })
-    const groups: string[] = []
+    const parts: string[] = []
     let part = ''
     for (const token of fmt.formatToParts(BigInt(whole!))) {
       part += token.type === 'fraction' ? fraction : token.value
       if (token.type === 'group') {
-        groups.push(part)
+        parts.push(part)
         part = ''
       }
     }
-    if (part) groups.push(part)
-    return groups.flatMap(group => group.split(atCurrency))
+    return part ? [...parts, part] : parts
   }
-  // A legacy price is already formatted. Only break at a separator whose role as a grouping mark is clear.
-  return price.split(atCurrency).flatMap(word => {
-    const separator = word.match(/\d([.,’'\u00a0\u202f ])\d{3}\1\d{3}(?:\D|$)/u)?.[1] ??
-      word.match(/\d([.,’'\u00a0\u202f ])\d{3}([.,])\d{1,2}(?:\D|$)/u)?.[1]
-    if (!separator) return [word]
-    const chunks = word.split(separator)
-    return chunks.map((chunk, i) => i < chunks.length - 1 ? chunk + separator : chunk)
-  })
+  // Already written: it is broken only at a separator whose role as a grouping mark is clear, never before its currency.
+  const written = price.replace(/(?<=\d) (?=[A-Z€£$¥])|(?<=[A-Z€£$¥]) (?=\d)/gu, '\u00a0')
+  const separator = written.match(/\d([.,’'\u00a0\u202f ])\d{3}\1\d{3}(?:\D|$)/u)?.[1] ??
+    written.match(/\d([.,’'\u00a0\u202f ])\d{3}([.,])\d{1,2}(?:\D|$)/u)?.[1]
+  if (!separator) return [written]
+  const chunks = written.split(separator)
+  return chunks.map((chunk, i) => i < chunks.length - 1 ? chunk + separator : chunk)
 }
 
 /**
@@ -103,6 +108,11 @@ export function currency(amount: number, code = 'EUR', display: CurrencyDisplay 
 export function num(n: number, max = 2): string {
   return numberFormat(`num-${max}`, { ...ALWAYS, maximumFractionDigits: max }).format(n)
 }
+
+/** A figure and what it counts, with the space a person types between them. */
+const FIGURE_UNIT = /(\d) (?=(?:[€$£¥%°]|US\$|(?:EUR|USD|GBP|k?Wh?|[kcm]?m|[km]?g|m?l|h|min|s|ms|[KMGT]B|[kMG]?Hz)(?![\p{L}\d])))/gu
+/** Words as they are laid on the page: a figure never parts from its unit at the end of a line («119 €», «40 h»). */
+export const bound = (text: string): string => text.replace(FIGURE_UNIT, '$1\u00a0')
 
 /** «12 %» · «12%» (x is a fraction: 0.12). */
 export function pct(x: number): string {

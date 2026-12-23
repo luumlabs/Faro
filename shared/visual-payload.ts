@@ -464,9 +464,16 @@ export interface LinkCard extends OfferSnapshot, ArticleDates {
   description?: string
   /** The agent's line: why it shows this one. */
   note?: string
-  price?: string
   /** Its picture, kept with the conversation's (img_…). Until the tool has fetched it, nothing. */
   image?: string
+  /** A thing with several pictures: all of them, `image` first. */
+  photos?: string[]
+  /** The shop's whole name for a thing, when `title` is a shorter one. */
+  name?: string
+  /** What the shop says of it, point by point: outside content, shown as plain text. */
+  points?: string[]
+  /** Among several things, the one the agent would choose. */
+  best?: true
   // What the Mac read of the page (tools/visual-media.ts); all but `quote`, which the agent writes and the Mac checks.
   /** Its number in this visual (0…63), given once the media is filled: how the reader and her references name it. */
   ref?: number

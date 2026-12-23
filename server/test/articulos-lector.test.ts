@@ -465,12 +465,12 @@ test('variant names, images and offers belong to the product selected by the pag
   const { facts } = extractArticle(html, large.url, NOW)
   assert.equal(facts.kind, 'product')
   assert.deepEqual(facts.product, {
-    title: 'Portable recorder · 64 GB', image: 'https://shop.example/pictures/64.jpg', price: '0 CAD',
+    title: 'Portable recorder', variant: '64 GB', photos: ['https://shop.example/pictures/64.jpg'], price: '0 CAD',
     availability: 'OutOfStock', offerReadAt: new Date(NOW).toISOString(),
   })
   for (const item of [small, large]) {
     const single = '<script type="application/ld+json">' + JSON.stringify(item) + '</script>'
-    assert.equal(extractArticle(single, item.url, NOW).facts.product?.title, 'Portable recorder · ' + item.size)
+    assert.equal(extractArticle(single, item.url, NOW).facts.product?.variant, item.size)
   }
   const unmatched = extractArticle(html, family + '?size=unknown', NOW).facts.product
   assert.deepEqual(unmatched, { title: group.name, offerReadAt: new Date(NOW).toISOString() })

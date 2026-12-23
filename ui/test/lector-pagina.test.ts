@@ -339,18 +339,19 @@ test('a thing Faro shows opens its details also when its page could be read here
   ]
   const message = { id: 'msg_cosas', createdAt: '2026-12-01T10:00:00.000Z' }
   const { host } = await mount(t, createElement(VisualContext.Provider as never, { value: message }, createElement(LinkCards as never, { items: cards, label: 'Lo que encontré' })))
-  const thing = host.querySelector('.is-product .ac-open')!
+  const thing = host.querySelector('.pr-card .ac-open')!
   const story = host.querySelector('.ac-articles .ac-open')!
   assert.equal(thing.hasAttribute('data-article-open'), false)
   assert.equal(story.hasAttribute('data-article-open'), true)
   thing.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
   await settle()
   assert.equal(host.querySelector('.rd-panel'), null, 'a thing does not open the reader')
-  const detail = dom.document.body.querySelector('.ac-detail')!
-  assert.ok(detail.hasAttribute('open'))
-  detail.querySelector('.ac-dismiss')!.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
+  const sheet = () => dom.document.body.querySelector('.pd-layer')
+  assert.ok(sheet() !== null)
+  sheet()!.querySelector('.pd-close')!.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
+  await new Promise((done) => setTimeout(done, 220))
   await settle()
-  assert.equal(dom.document.body.querySelector('.ac-detail'), null)
+  assert.ok(sheet() === null)
   story.dispatchEvent(new FakeEvent('click', { bubbles: true, detail: 1 }))
   await settle()
   assert.ok(host.querySelector('.rd-panel'), 'a story does')

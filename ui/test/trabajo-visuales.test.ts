@@ -184,34 +184,33 @@ test('the names the server reads a piece by are the names the line reads it by, 
   assert.equal(said([...refused, ...fixed.map((m) => ({ ...m, seq: m.seq + 2 }))]), 'Te mostré un calendario y un paso no salió')
 })
 
-test('a piece of things is «unos productos», never «unos enlaces»: by the name the agent gave it while it is on its way, and by what its cards are once shown', () => {
+test('a piece of things is so many «opciones», never «unos enlaces»: by the name the agent gave it while it is on its way, and by what its cards are once shown', () => {
   const onItsWay = (piece: Record<string, unknown>) => describeStep({ id: 'x', name: 'show_chart', args: { charts: [piece] }, pending: true }, new Map()).title
-  for (const type of ['things', 'cosas', 'Productos', 'producto', 'anuncios', 'listings']) assert.equal(onItsWay({ type }), 'Mostrándote unos productos', type)
-  assert.equal(onItsWay({ type: 'links', as: 'productos' }), 'Mostrándote unos productos')
-  assert.equal(onItsWay({ tipo: 'enlaces', como: 'Cosas' }), 'Mostrándote unos productos')
+  for (const type of ['things', 'cosas', 'Productos', 'producto', 'anuncios', 'listings']) assert.equal(onItsWay({ type }), 'Mostrándote opciones', type)
+  assert.equal(onItsWay({ type: 'links', as: 'productos' }), 'Mostrándote opciones')
+  assert.equal(onItsWay({ tipo: 'enlaces', como: 'Cosas' }), 'Mostrándote opciones')
   // Links, and links said to be anything else, are links until the result says what they turned out to be.
   assert.equal(onItsWay({ type: 'links' }), 'Preparando unos enlaces')
   assert.equal(onItsWay({ type: 'links', as: 'articles' }), 'Preparando unos enlaces')
   const urls = ['https://tienda.example/lampara', 'https://marca.example/camara']
   const things = drawn('show_chart', { charts: [{ type: 'things', items: urls }] })
   assert.ok(things[1]!.visual, 'the server drew the things')
-  assert.equal(said(things), 'Te mostré unos productos')
-  assert.equal(stepTitle(things), 'Te mostré unos productos')
+  assert.equal(said(things), 'Te mostré 2 opciones')
+  assert.equal(stepTitle(things), 'Te mostré 2 opciones')
   const links = drawn('show_chart', { charts: [{ type: 'links', items: urls }] })
   assert.equal(said(links), 'Preparé unos enlaces')
   // Links whose pages all turned out to be things to buy are things too; with one that is not, they are links.
   const cards = (kinds: string[]) => ({ v: 1, kind: 'board', locale: 'es', charts: [{ type: 'links', items: kinds.map((kind, i) => ({ url: urls[i], site: 'tienda.example', title: `Cosa ${i}`, kind, ...(kind === 'product' ? { price: '10,00 €' } : {}) })) }] })
   const found = (kinds: string[]) => links.map((m) => (m.role === 'tool' ? { ...m, visual: cards(kinds) } : m)) as Message[]
-  assert.equal(said(found(['product', 'product'])), 'Te mostré unos productos')
+  assert.equal(said(found(['product', 'product'])), 'Te mostré 2 opciones')
   assert.equal(said(found(['product', 'article'])), 'Preparé unos enlaces')
-  // A piece of links without cards (nothing the app can draw as things) is not «unos productos».
+  // A piece of links without cards (nothing the app can draw as things) is no option.
   const none = links.map((m) => (m.role === 'tool' ? { ...m, visual: { v: 1, kind: 'board', locale: 'es', charts: [{ type: 'links', items: [] }] } } : m)) as Message[]
   assert.equal(said(none), 'Preparé unos enlaces')
   // One verb for what was shown one after another, and in English the verb before its thing.
   const calendar = drawn('show_chart', { charts: [PIECES[0]![0]] }, 'k2').map((m) => ({ ...m, seq: m.seq + 2 }))
-  assert.equal(said([...things, ...calendar]), 'Te mostré unos productos y un calendario')
-  assert.equal(tIn('en', 'chat.mostroUnosProductos'), 'Showed you some products')
-  assert.equal(tIn('en', 'chat.mostrandoUnosProductos'), 'Showing you some products…')
+  assert.equal(said([...things, ...calendar]), 'Te mostré 2 opciones y un calendario')
+  assert.deepEqual([tIn('en', 'chat.mostroUnaOpcion'), tIn('en', 'chat.mostroNOpciones', { n: 3 }), tIn('en', 'chat.mostrandoOpciones')], ['Showed you an option', 'Showed you 3 options', 'Showing you options…'])
 })
 
 test('a gallery is counted by the pictures the result shows, whatever its list was called', () => {

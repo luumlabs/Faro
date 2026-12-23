@@ -1,5 +1,5 @@
 import { articleDates } from '../../../shared/article-dates.ts'
-import { offerDeadline } from '../../../shared/product-offer.ts'
+import { offerDeadline, readOffer } from '../../../shared/product-offer.ts'
 import { execFile } from 'node:child_process'
 import { closeSync, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, type Stats } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,7 +19,9 @@ import { cleanImage, IMAGE_MAX_BYTES, IMAGE_MAX_PIXELS, rasterKind, siteName, ty
 import { convertedPicture, headOf, mediaByExt, mediaDuration } from '../services/shared-media.ts'
 import { pictureAsJpeg, type Convert } from '../services/picture-fit.ts'
 import { photoId, photosLibrary, PHOTOS_PREFIX } from './photos.ts'
+import { amazonItem } from '../services/amazon-page.ts'
 import { docText, quoteIn } from '../services/article.ts'
+import { cardName } from '../services/product-page.ts'
 
 /*
  * What a visual names without holding it is brought here, after the visual was read and before it is shown: a
@@ -466,6 +468,8 @@ export interface MediaReport {
   kept: string[]
 }
 
+/** How long a visual waits for the rest of a thing's pictures: the first of each is already there. */
+const ALBUM_MS = 4_000
 /** The downloads one visual starts at once: a slide of galleries names hundreds of addresses, each a socket and up to 5 MB. */
 const FETCHES_AT_ONCE = 6
 
@@ -499,11 +503,6 @@ export async function fillMedia(ctx: ToolContext, visual: VisualPayload, tool: s
 
 // Only links returned by this invocation are candidates. A search snippet can
 // identify a direct listing, never establish its price, availability or seller.
-function amazonItem(url: URL) {
-  if (!/^(?:www\.|m\.)?amazon\.(?:com|ca|co\.uk|com\.mx|com\.br|es|de|fr|it|nl|in|co\.jp|com\.au)$/i.test(url.hostname)) return
-  return /\/(?:gp\/product|dp)\/([a-z0-9]{10})(?:\/|$)/i.exec(url.pathname)?.[1]?.toUpperCase()
-}
-
 export async function productResults(ctx: ToolContext, result: ToolResult): Promise<ToolResult> {
   const enabled = () => has(ctx, 'web') && has(ctx, 'plugins') && has(ctx, 'visuals') && !leavesNoTrace(ctx)
     && ctx.app.db.setting<string[]>('plugins.enabled', []).includes('productos')
@@ -533,7 +532,7 @@ export async function productResults(ctx: ToolContext, result: ToolResult): Prom
       ctx.app.conversations.discardMedia(kept)
       return result
     }
-    const cards = linkCardsOf(visual).map(({ title, url, price, seller, availability }) => ({ title, url, price, seller, availability }))
+    const cards = linkCardsOf(visual).map(({ title, url, price, priceWas, rating, ratings, seller, availability }) => ({ title, url, price, priceWas, rating, ratings, seller, availability }))
     const note = 'Estas fichas ya se ven juntas en el chat. Solo los precios de las fichas se comprobaron en la tienda.'
     return { ...result, tainted: true, visual, content: note + '\n' + JSON.stringify(cards) + '\n\n' + result.content }
   } catch (e) {
@@ -561,14 +560,19 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
   let pixels = 0
   let heavy = 0
   /** A picture from the web, kept by `store`; undefined once this visual, or this turn, has had its share of them. */
-  const fromWeb = (image: Raster): string | undefined => {
+  const room = (image: Raster): string | undefined => {
     const kept = keptByTurn.get(ctx.runId) ?? 0
-    if (pixels + image.width * image.height > VISUAL_MAX_PIXELS || kept >= TURN_MAX_PICTURES) return void heavy++
+    if (pixels + image.width * image.height > VISUAL_MAX_PIXELS || kept >= TURN_MAX_PICTURES) return undefined
     pixels += image.width * image.height
     keptByTurn.delete(ctx.runId)
     keptByTurn.set(ctx.runId, kept + 1)
     if (keptByTurn.size > 200) keptByTurn.delete(keptByTurn.keys().next().value!)
     return store(image)
+  }
+  const fromWeb = (image: Raster): string | undefined => {
+    const id = room(image)
+    if (!id) heavy++
+    return id
   }
   /** After outside content, only an address that came from outside as it is. */
   const allowed = (url: string) => {
@@ -597,6 +601,8 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     })
   }
 
+  /** The things of this visual whose shop gives several pictures. */
+  const albums: { of: LinkCard; urls: string[]; seen: Buffer[] }[] = []
   /** Quotes that were not shown: not in the page as they were written, or the page could not be read to check. */
   const unquoted: string[] = []
   const card = async (item: LinkCard): Promise<LinkCard | undefined> => {
@@ -621,19 +627,19 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     const offer = page.facts?.product
     const redirected = !!final && siteOf(new URL(final).hostname) !== siteOf(new URL(item.url).hostname)
     const url = final && (product || redirected) ? final : item.url
-    const title = product ? offer?.title || page.title : item.title || page.title
-    const out: LinkCard = { ...baseItem, url, site: siteName(url), title: title || addressAsTitle(url) }
-    const description = offer?.description || page.description
+    const whole = product ? offer?.title || page.title : undefined
+    const title = whole ? cardName(whole, item.title, offer?.variant) : item.title || page.title || addressAsTitle(url)
+    const out: LinkCard = { ...baseItem, url, site: siteName(url), title }
+    if (whole && !title.startsWith(whole)) out.name = whole
+    // What Amazon writes of its own pages is for search engines: its name again, and the shelf it is on.
+    const description = offer?.description || (amazonItem(new URL(url)) ? undefined : page.description)
     if (page.ok && description) out.description = description
     if (offer) {
-      const { price, availability, priceValidUntil, offerReadAt, seller } = offer
-      if (priceValidUntil) out.priceValidUntil = priceValidUntil
-      if (offerReadAt) out.offerReadAt = offerReadAt
-      if (seller) out.seller = seller
-      if (Date.now() < (offerDeadline(priceValidUntil) ?? Infinity)) {
-        if (price) out.price = price
-        if (availability) out.availability = availability
-      }
+      Object.assign(out, readOffer({ ...offer }))
+      // An offer whose last day is over says nothing of what it costs now.
+      if (Date.now() >= (offerDeadline(offer.priceValidUntil) ?? Infinity)) for (const key of ['price', 'priceFrom', 'priceWas', 'availability'] as const) delete out[key]
+      if (offer.seller) out.seller = offer.seller
+      if (offer.points) out.points = offer.points
     }
     /** The picture the agent named for it: one of the conversation's, or one by its address. */
     const named = async () => (!explicitRef ? undefined : webAddress(explicitRef) ? picture(explicitRef) : /^img_[a-z0-9]+$/.test(explicitRef) ? explicitRef : undefined)
@@ -641,11 +647,37 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     // the agent chose for them.
     const own = product || !!page.facts?.productListing || redirected
     let image = own ? undefined : await named()
-    image ??= page.image && fromWeb(page.image)
+    if (!image && page.image) {
+      image = fromWeb(page.image)
+      if (image && !indexed && (offer?.photos?.length ?? 0) > 1) albums.push({ of: out, urls: offer!.photos!, seen: [page.image.data] })
+    }
     // …but a thing is not left blank: when its page gave no picture, the one the agent named stands in.
     if (own && item.thing) image ??= await named()
     if (image) out.image = image
     return checked(out, page)
+  }
+  /**
+   * The rest of their pictures, once every card has its first: the second of each, then the third… The fewer the
+   * things, the more of each. They come while there is room and time, and one that does not is not missed.
+   */
+  const fillAlbums = async () => {
+    const each = albums.length === 1 ? 6 : albums.length <= 3 ? 4 : 3
+    const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(ALBUM_MS)])
+    const found = albums.map((): (string | undefined)[] => [])
+    const rounds = Array.from({ length: each - 1 }, (_, n) => albums.map(({ urls, seen }, i) => slot(async () => {
+      const url = urls[n + 1]
+      if (!url || full() || signal.aborted || !allowed(url)) return
+      const image = await ctx.app.previews.picture(url, { signal, keep: keeps() })
+      if (!image || image.width < 200 || image.height < 120 || seen.some((data) => data.equals(image.data))) return
+      seen.push(image.data)
+      found[i]![n] = room(image)
+    })))
+    await Promise.all(rounds.flat())
+    ctx.signal.throwIfAborted()
+    for (const [i, { of }] of albums.entries()) {
+      const more = found[i]!.filter((id) => id !== undefined)
+      if (more.length) of.photos = [of.image!, ...more].slice(0, each)
+    }
   }
   /** The card with what the page is and the quote as the page has it, or without the quote. */
   const checked = (out: LinkCard, page?: Preview): LinkCard => {
@@ -792,6 +824,7 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
     visual.deck.slides = visual.deck.slides.filter((s) => !hollowSlide(s))
   }
   numberLinks(visual)
+  if (albums.length) await fillAlbums()
 
   const notes: string[] = []
   if (online === false) notes.push('Sin fotos ni títulos de las páginas: no tienes la web entre tus herramientas.')

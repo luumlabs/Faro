@@ -133,7 +133,9 @@ test('what was said before she opened it is simply there; only what comes while 
   await c.near('first')
   assert.equal(c.rows().length, 600)
   assert.deepEqual(rising(), [], 'nor what she reads further back')
-  await c.arrives('cnv_viaje', { id: 'v_new', seq: 9000, role: 'user', content: 'Ya tengo los billetes', createdAt: new Date().toISOString() })
+  // On the day of the last thing said: around midnight a new day would bring its date with it, and rise too.
+  const { createdAt } = c.state().messages.cnv_viaje!.at(-1)!
+  await c.arrives('cnv_viaje', { id: 'v_new', seq: 9000, role: 'user', content: 'Ya tengo los billetes', createdAt })
   assert.deepEqual(rising(), ['v_new'])
   // A stretch of then, the latest again after it, and another conversation: all of it was there.
   await c.go('cnv_viaje', 'v_20')

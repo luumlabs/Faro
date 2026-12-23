@@ -4,9 +4,9 @@ import { Sketch } from '../art/Sketch.tsx'
 import { fichaOf, saysMore, valueParts } from '../components/chat/visual/facts.ts'
 import type { FactsChart } from '../components/chat/visual/types.ts'
 import { t } from '../i18n/index.ts'
-import { hasWhiteGround, whiteGround } from './Links.tsx'
 import { Picture, PictureViewer } from './Media.tsx'
 import { usePlotEnv } from './plot/context.ts'
+import { useGround } from './print.ts'
 
 /*
  * A ficha: a subject and what is known of it, drawn as a page of a field notebook (styles/piezas-nuevas.css). Its
@@ -32,7 +32,7 @@ export function Facts({ chart }: { chart: FactsChart }) {
   // A print has its photo's own shape (within what reads well beside the words): a suitcase is not cut to a landscape.
   const [ratio, setRatio] = useState(() => (f.image ? shapes.get(f.image) : undefined))
   // A thing on a white background (a product's photo) is printed on the print's paper, whole, by day and by night.
-  const [cut, setCut] = useState(() => (f.image ? (whiteGround.get(f.image) ?? false) : false))
+  const [cut, read] = useGround(f.image)
   const print = useRef<HTMLDivElement>(null)
   const env = usePlotEnv()
   const picture = f.image ? { id: f.image, mime: '', caption: f.title } : undefined
@@ -43,14 +43,9 @@ export function Facts({ chart }: { chart: FactsChart }) {
     if (shapes.size > 200) shapes.delete(shapes.keys().next().value!)
     shapes.set(f.image, r)
     setRatio(r)
-    let white = whiteGround.get(f.image)
-    if (white === undefined) {
-      // Its shape is known when it has loaded: the picture is there to be read.
-      const img = print.current?.querySelector('img')
-      white = !!img && hasWhiteGround(img)
-      whiteGround.set(f.image, white)
-    }
-    setCut(white)
+    // Its shape is known when it has loaded: the picture is there to be read.
+    const img = print.current?.querySelector('img')
+    if (img) read(img)
   }
   return (
     <div className="pn-wrap">
@@ -60,7 +55,7 @@ export function Facts({ chart }: { chart: FactsChart }) {
           {f.subtitle && <span className="pn-facts-sub">{f.subtitle}</span>}
         </figcaption>
         {picture ? (
-          <div ref={print} className="pn-print" data-cut={cut ? '' : undefined} style={ratio ? ({ '--pn-ratio': ratio.toFixed(3) } as CSSProperties) : undefined}>
+          <div ref={print} className="pn-print" {...cut} style={{ ...cut.style, ...(ratio ? { '--pn-ratio': ratio.toFixed(3) } : {}) } as CSSProperties}>
             {/* The button says what it opens; seen large, the name goes under the picture. */}
             <Picture image={{ id: picture.id, mime: '', label: t('visual.verFoto', { name: f.title }) }} onOpen={() => setOpen(true)} onShape={shaped} />
           </div>

@@ -4,7 +4,7 @@ import { domainToUnicode } from 'node:url'
 import type { App } from '../app.ts'
 import { REFS, type RefKind, type StoredRef } from '../../../shared/articles.ts'
 import { linkByRef, webAddress } from '../tools/visual-schema.ts'
-import { NOT_WORDS } from './article.ts'
+import { NOT_WORDS } from './page-words.ts'
 import { say } from '../i18n/index.ts'
 import { sha256, UserError } from '../util.ts'
 

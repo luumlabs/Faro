@@ -147,21 +147,22 @@ test('the same article has the same watercolour wherever it falls; a card opens 
 })
 
 test('a card is an article with its title as a button, never a link around it, and nothing of the page is HTML', () => {
-  const links = readFileSync(new URL('../src/chat/Links.tsx', import.meta.url), 'utf8')
-  assert.match(links, /<article\b/)
-  // The title is one button, written once and placed in every form's heading (a story, a thing, a plain link).
-  assert.match(links, /const title = \(\s*<button/)
-  assert.equal(links.match(/<h3 className="ac-title">\{title\}<\/h3>/g)?.length, 3)
-  assert.doesNotMatch(links, /<a\s/, 'the card is not a link')
-  assert.doesNotMatch(links, /ui\/Icon/, 'its controls are drawn by hand')
+  const [card, links, things] = ['Card', 'Links', 'Products'].map((name) => readFileSync(new URL(`../src/chat/${name}.tsx`, import.meta.url), 'utf8'))
+  // The title is one button, written once and placed in every form (a story, a thing, a plain link).
+  assert.match(card!, /<h3 className="ac-title">\s*<button/)
+  assert.deepEqual([links!, things!].map((of) => [of.match(/<article\b/g)?.length, of.match(/<CardTitle\b/g)?.length]), [[2, 2], [1, 1]])
+  for (const file of [card!, links!, things!]) {
+    assert.doesNotMatch(file, /<a\s|dangerouslySetInnerHTML/, 'the card is not a link')
+    assert.doesNotMatch(file, /ui\/Icon/, 'its controls are drawn by hand')
+  }
 })
 
-test('product prices can wrap between thousands groups while preserving the shop’s precise cents', async () => {
+test('a price is written her way: its sign, no cents that are none, and only a very long one wraps, between its thousands', async () => {
   const { shopPriceParts } = await import('../src/fmt.ts')
   const legacy = '12.999.999,95 USD'
   const chunks = shopPriceParts(legacy, false)
-  assert.equal(chunks.join(''), legacy)
-  assert.ok(chunks.includes('999,95'))
+  assert.equal(chunks.join('').replaceAll('\u00a0', ' '), legacy)
+  assert.ok(chunks.some((part) => part.startsWith('999,95')))
   const exact = shopPriceParts('99999999999999.90000001 CAD', true)
   assert.equal(exact.join('').replace(/[^0-9]/g, ''), '9999999999999990000001')
   assert.ok(exact.join('').includes('CAD'))
@@ -169,7 +170,10 @@ test('product prices can wrap between thousands groups while preserving the shop
     const three = shopPriceParts('12999.125 ' + code, true)
     assert.ok(three.some(part => /999[.,]125/.test(part)))
   }
-  assert.equal(shopPriceParts('0 EUR', true).join('').replace(/[^0-9]/g, ''), '0')
+  const written = (price: string, read = true) => shopPriceParts(price, read).join('').replaceAll('\u00a0', ' ')
+  assert.deepEqual(['179.99 EUR', '1299.00 EUR', '0 EUR', '248.50 USD', '80 GBP'].map((p) => written(p)), ['179,99 €', '1.299 €', '0 €', '248,50 US$', '80 £'])
+  // What the page or the model wrote stays as it was written, its figure and its money together.
+  assert.deepEqual([shopPriceParts('80 €', false), written('desde 12,50 EUR', false)], [['80\u00a0€'], 'desde 12,50 EUR'])
 })
 
 test('a recent update and its original publication keep distinct labels across midnight', () => {

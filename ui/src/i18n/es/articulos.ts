@@ -1,10 +1,7 @@
-// Los artículos del chat: las tarjetas que se eligen, la bandeja, el lector y lo que ella señala (chat/Links.tsx,
-// chat/Reader.tsx, chat/Tray.tsx, chat/RefChips.tsx). «hoy» y «ayer» son fmt.hoy y fmt.ayer; copiar y compartir,
+// Lo que Faro encuentra, en el chat: las tarjetas que se eligen, la bandeja, el lector y lo que ella señala
+// (chat/Links.tsx, chat/Products.tsx, chat/Reader.tsx, chat/Tray.tsx, chat/RefChips.tsx). «hoy» y «ayer» son fmt.hoy y fmt.ayer; copiar y compartir,
 // chat.copiar y chat.compartir.
 export default {
-  adjuntarProducto: 'Adjuntar al chat',
-  seleccionarProducto: 'Seleccionar',
-  verEnTienda: 'Ver en tienda',
   articulos: 'Artículos',
   enlaces: 'Enlaces',
   todos: 'Todo',
@@ -35,15 +32,27 @@ export default {
   PreSale: 'En preventa',
   BackOrder: 'Bajo pedido',
   Discontinued: 'Descatalogado',
-  LimitedAvailability: 'Disponibilidad limitada',
+  LimitedAvailability: 'Quedan pocas unidades',
   OnlineOnly: 'Sólo en línea',
   InStoreOnly: 'Sólo en tienda',
   Reserved: 'Reservado',
   MadeToOrder: 'Fabricado por encargo',
-  precioSinVerificar: 'Precio sin verificar',
   ofertaCaducada: 'Oferta caducada',
   consultado: 'Consultado el {date}',
+  preciosDel: 'Precios consultados el {date}',
   sinVistaPrevia: 'Sin vista previa',
+
+  // Una cosa: un producto, un sitio, un anuncio (chat/Products.tsx).
+  verEnTienda: 'Ver en la tienda',
+  miEleccion: 'Mi elección',
+  desde: 'desde',
+  antes: 'antes',
+  precioEnLaTienda: 'Precio en la tienda',
+  estrellas: { one: '{rating} de 5 estrellas, según {n:num} opinión', other: '{rating} de 5 estrellas, según {n:num} opiniones' },
+  estrellasSolas: '{rating} de 5 estrellas',
+  opiniones: { one: '{n:num} opinión', other: '{n:num} opiniones' },
+  diceLaTienda: 'Lo que dice la tienda',
+  diceSuPagina: 'Lo que dice su página',
 
   // Elegir varias, y la bandeja.
   elegidos: { one: '{n:num} artículo', other: '{n:num} artículos' },

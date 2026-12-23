@@ -1,10 +1,7 @@
-// Articles in the chat: the cards she picks, the tray, the reader and what she points to (chat/Links.tsx,
-// chat/Reader.tsx, chat/Tray.tsx, chat/RefChips.tsx). "today" and "yesterday" are fmt.hoy and fmt.ayer; copy and share,
+// What Faro finds, in the chat: the cards she picks, the tray, the reader and what she points to (chat/Links.tsx,
+// chat/Products.tsx, chat/Reader.tsx, chat/Tray.tsx, chat/RefChips.tsx). "today" and "yesterday" are fmt.hoy and fmt.ayer; copy and share,
 // chat.copiar and chat.compartir.
 export default {
-  adjuntarProducto: 'Add to chat',
-  seleccionarProducto: 'Select',
-  verEnTienda: 'View in store',
   articulos: 'Articles',
   enlaces: 'Links',
   todos: 'All',
@@ -35,15 +32,27 @@ export default {
   PreSale: 'Pre-sale',
   BackOrder: 'Backordered',
   Discontinued: 'Discontinued',
-  LimitedAvailability: 'Limited availability',
+  LimitedAvailability: 'Only a few left',
   OnlineOnly: 'Online only',
   InStoreOnly: 'In-store only',
   Reserved: 'Reserved',
   MadeToOrder: 'Made to order',
-  precioSinVerificar: 'Price unverified',
   ofertaCaducada: 'Offer expired',
   consultado: 'Checked {date}',
+  preciosDel: 'Prices checked on {date}',
   sinVistaPrevia: 'No preview',
+
+  // A thing: a product, a place, a listing (chat/Products.tsx).
+  verEnTienda: 'See it in the shop',
+  miEleccion: 'My pick',
+  desde: 'from',
+  antes: 'was',
+  precioEnLaTienda: 'Price in the shop',
+  estrellas: { one: '{rating} out of 5 stars, from {n:num} review', other: '{rating} out of 5 stars, from {n:num} reviews' },
+  estrellasSolas: '{rating} out of 5 stars',
+  opiniones: { one: '{n:num} review', other: '{n:num} reviews' },
+  diceLaTienda: 'What the shop says',
+  diceSuPagina: 'What its page says',
 
   // Picking several, and the tray.
   elegidos: { one: '{n:num} article', other: '{n:num} articles' },

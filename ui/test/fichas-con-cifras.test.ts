@@ -111,7 +111,7 @@ test('how it looks: a report in one column, its rubric in the light\'s ink and i
   assert.match(block('.pn-fig'), /var\(--serif\)/)
   assert.ok(size(block('.pn-fig-u')) < 1, 'its % smaller than the figure')
   // By night, in both ways of saying it is night: the light's pigment only, adding light, its edge lost in the dark.
-  const nights = [block(":root:not([data-theme='light']) .pn-blot"), block(":root[data-theme='dark'] .pn-blot")]
+  const nights = [block(":root:not([data-theme='light']) :is(.pn-blot, .pr-blot)"), block(":root[data-theme='dark'] :is(.pn-blot, .pr-blot)")]
   for (const night of nights) {
     for (const tone of ['sea', 'light', 'sand', 'rose']) assert.match(night, new RegExp(`--wash-${tone}: var\\(--glow-light\\);`), tone)
     assert.match(night, /mix-blend-mode: screen;/)

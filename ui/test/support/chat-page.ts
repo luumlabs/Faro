@@ -40,7 +40,7 @@ interface ChatView {
   ApiError: new (message: string, status: number) => Error
   attachClient(c: unknown): void
   detachClient(): void
-  getState(): { messages: Record<string, { id: string; seq: number; content: string }[]>; moment: Moment | null; notes: unknown[]; versions: Record<string, number> }
+  getState(): { messages: Record<string, { id: string; seq: number; content: string; createdAt: string }[]>; moment: Moment | null; notes: unknown[]; versions: Record<string, number> }
   setState(p: object): void
   requestConversation(agentId: string, conversationId: string, card?: string, moment?: string): void
 }

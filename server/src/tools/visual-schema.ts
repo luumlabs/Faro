@@ -11,7 +11,8 @@
  */
 
 import { language } from '../i18n/index.ts'
-import { bareQuote, NOT_WORDS } from '../services/article.ts'
+import { bareQuote } from '../services/article.ts'
+import { NOT_WORDS } from '../services/page-words.ts'
 import { hhmm, readHour } from '../../../shared/hours.ts'
 import { withTotal } from '../../../shared/table-total.ts'
 import { chartTypeAlias, namesThings } from '../../../shared/visual-types.ts'
@@ -2480,6 +2481,7 @@ function readLinks(c: Checker, o: Obj, path: string): LinksChart {
     if (!isObj(item) || !url) return c.error(key(at, i), 'Cada enlace es { "url": "https://…" } con la dirección completa.')
     const card: LinkCard = { url, site: hostOf(url), title: text(pick(item, 'title', 'titulo', 'name'), 140) ?? '' }
     if (things) card.thing = true
+    if (pick(item, 'best', 'mejor', 'choice', 'eleccion', 'elección') === true && !out.items.some((other) => other.best)) card.best = true
     const note = text(pick(item, 'note', 'nota', 'why', 'reason', 'motivo'), 220)
     const detail = text(pick(item, 'detail', 'detalle'), 220)
     const desc = text(pick(item, 'description', 'descripcion', 'descripción', 'summary', 'resumen'), 280)
@@ -2573,12 +2575,18 @@ export function withoutPictures(visual: VisualPayload, gone: ReadonlySet<string>
     const { image: _, ...rest } = o
     return rest as T
   }
+  const card = (o: LinkCard): LinkCard => {
+    if (!o.photos?.some((id) => gone.has(id))) return bare(o)
+    const { photos, image: _, ...rest } = o
+    const left = photos.filter((id) => !gone.has(id))
+    return { ...rest, ...(left.length ? { image: left[0]! } : {}), ...(left.length > 1 ? { photos: left } : {}) }
+  }
   const chartWithout = (chart: Chart): Chart | undefined => {
     if (chart.type === 'gallery') {
       const images = chart.images.filter((g) => !gone.has(g.image))
       return images.length ? { ...chart, images } : undefined
     }
-    if (chart.type === 'links') return { ...chart, items: chart.items.map(bare) }
+    if (chart.type === 'links') return { ...chart, items: chart.items.map(card) }
     if (chart.type === 'facts') return bare(chart)
     if (chart.type === 'files') return { ...chart, items: chart.items.map((f) => (f.poster !== undefined && gone.has(f.poster) ? (({ poster: _, ...rest }) => rest)(bare(f)) : bare(f))) }
     return chart
@@ -2590,7 +2598,7 @@ export function withoutPictures(visual: VisualPayload, gone: ReadonlySet<string>
         return images.length ? { ...slide, images } : undefined
       }
       case 'links':
-        return { ...slide, items: slide.items.map(bare) }
+        return { ...slide, items: slide.items.map(card) }
       case 'image':
         return gone.has(slide.image) ? undefined : slide
       case 'title':

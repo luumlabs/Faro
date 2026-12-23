@@ -4,7 +4,7 @@ import { Wash } from '../art/Wash.tsx'
 import { chartTable, type DataTable } from '../components/chat/visual/data.ts'
 import { fichaOf, saysMore } from '../components/chat/visual/facts.ts'
 import { asFigures } from '../components/chat/visual/plot.ts'
-import { fileCards, galleryImages, galleryMode, linkCards, readVisual } from '../components/chat/visual/read.ts'
+import { fileCards, galleryImages, galleryMode, linkCards, readVisual, typeset } from '../components/chat/visual/read.ts'
 import type { Chart, FilesChart, GalleryChart, LinksChart } from '../components/chat/visual/types.ts'
 import { fresh, stillNow } from '../components/explore/motion.ts'
 import { t } from '../i18n/index.ts'
@@ -252,7 +252,7 @@ export function spansOf(charts: readonly Chart[]): ('full' | 'half')[] {
 }
 
 export const Visual = memo(function Visual({ visual }: { visual: unknown }) {
-  const v = useMemo(() => readVisual(visual), [visual])
+  const v = useMemo(() => typeset(readVisual(visual)), [visual])
   // What arrived moments ago draws itself in, once (components/explore/motion.ts); the history is already drawn.
   const message = useVisualMessage()
   const [arrived] = useState(() => !!message && fresh(message.id, message.createdAt) && !stillNow())

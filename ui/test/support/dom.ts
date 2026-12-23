@@ -292,7 +292,14 @@ export class FakeElement extends FakeNode {
     return this.getAttribute('class') ?? ''
   }
   get classList() {
-    return { contains: (name: string) => this.className.split(/\s+/).includes(name) }
+    const has = () => this.className.split(/\s+/).filter(Boolean)
+    return {
+      contains: (name: string) => has().includes(name),
+      toggle: (name: string, on = !has().includes(name)) => {
+        this.setAttribute('class', [...has().filter((n) => n !== name), ...(on ? [name] : [])].join(' '))
+        return on
+      },
+    }
   }
   get id() {
     return this.getAttribute('id') ?? ''
@@ -308,6 +315,11 @@ export class FakeElement extends FakeNode {
   focus() {
     this.ownerDocument.focusOn(this)
   }
+  scrollTo(to: { left?: number; top?: number }) {
+    Object.assign(this, { scrollLeft: to.left ?? this.scrollLeft, scrollTop: to.top ?? this.scrollTop })
+  }
+  /** Nothing is laid out: everything is in view. */
+  scrollIntoView() {}
   blur() {
     if (this.ownerDocument.activeElement === this) this.ownerDocument.focusOn(null)
   }

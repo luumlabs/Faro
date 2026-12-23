@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { slideSideways } from '../src/chat/sideways.ts'
+import { dragSideways, slideSideways } from '../src/chat/sideways.ts'
 
 /*
  * The row of services in the model sheet slides on the Mac as it does under a finger on the iPhone (chat/sideways.ts):
@@ -33,6 +33,8 @@ function fakeRow(scrollWidth = 600, clientWidth = 300) {
     setPointerCapture(id: number) {
       row.captured.push(id)
     },
+    setAttribute() {},
+    removeAttribute() {},
     addEventListener(type: string, fn: (e: any) => void, opts?: boolean | { capture?: boolean; once?: boolean; passive?: boolean }) {
       const o = typeof opts === 'object' ? opts : { capture: !!opts }
       heard.set(type, [...(heard.get(type) ?? []), { fn, once: !!o.once, capture: !!o.capture }])
@@ -149,4 +151,21 @@ test('the model sheet measures what it holds, and its row of services slides', (
   assert.match(css, /\.think-places \{[^}]*user-select: none;/)
   const sheet = readFileSync(new URL('../src/chat/ThinkWith.tsx', import.meta.url), 'utf8')
   assert.match(sheet, /ref=\{slideSideways\}\s+className="think-places"/)
+})
+
+test('a row of things leaves the wheel to the page, and is taken only by its pictures: its words can be selected', async () => {
+  const row = fakeRow()
+  const letGo = dragSideways(row as never, '.pr-photo')
+  const on = (what: string) => ({ target: { closest: (selector: string) => (selector === what ? {} : null) } })
+  assert.equal(row.fire('wheel', wheel(40)).prevented, false)
+  row.fire('pointerdown', mouse(200, on('.pr-words')))
+  row.fire('pointermove', mouse(120, on('.pr-words')))
+  assert.equal(row.scrollLeft, 0)
+  row.fire('pointerdown', mouse(200, on('.pr-photo')))
+  row.fire('pointermove', mouse(120, on('.pr-photo')))
+  assert.equal(row.scrollLeft, 80)
+  row.fire('pointerup', mouse(120, { buttons: 0 }))
+  letGo()
+  await nextTurn()
+  assert.equal(row.listening(), 0)
 })

@@ -28,10 +28,10 @@ const CHART_GUIDE = `{type,title?,subtitle?,caption?,format?:number|integer|deci
 - pie/donut (partes de un total): {slices:[{label,value}],centerLabel?} · flow (sankey): {"links":[{"from","to","value"}]} para reparto multinivel
 - scatter/bubble (relación x/y; size = tercera medida): {series:[{name,points:[{x,y,size?,label?}]}],xLabel,yLabel}
 - scatter3d/bar3d/line3d: como scatter con z,zLabel (3 ejes)
-- histogram (distribución): {values}|{bins:[{from,to,count}]} · heatmap (hábitos × días, patrones): {x,y,values:[[]]} · funnel (conversión por etapas): {stages:[{label,value}]}
+- histogram (distribución): {values}|{bins:[{from,to,count}]} · heatmap (hábitos × días): {x,y,values:[[]]} · funnel (conversión por etapas): {stages:[{label,value}]}
 - waterfall (saldo y cambios con signo): {steps:[{label,value,total?}]} · radar (perfiles en la misma escala): {axes:[≥3],series:[{name,values}],max?}
 - range (mín–máx por fila): {items:[{label,min,max}]} · dumbbell (antes/después por fila): {beforeLabel?,afterLabel?,items:[{label,before,after}]}
-- gauge (presupuesto o meta): {value,max,min?,target?,label?,bands?:[{to,tone:good|warning|bad}]} · progress (varias metas): {items:[{label,value,max,expected?}]}; expected = avance previsto hoy, si se conoce
+- gauge (presupuesto o meta): {value,max,min?,target?,label?,bands?:[{to,tone:good|warning|bad}]} · progress (varias metas): {items:[{label,value,max,expected?}]}; expected = avance previsto hoy
 - kpi (indicadores y variación): {items:[{label,value,format?,currency?,delta?,deltaFormat?:percent|value,deltaLabel?,goodWhen?:up|down,trend?:[]}]}
 - table: {"columns":["Producto",{"label":"Precio","format":"currency","currency":"EUR"}],"rows":[["A",12.5]],total?}
 - timeline: {events:[{date,title,detail?,done?}]} · steps: {style:numbered|checklist,items:[{title,detail?,status?:done|doing|todo|blocked}]}
@@ -42,7 +42,7 @@ const CHART_GUIDE = `{type,title?,subtitle?,caption?,format?:number|integer|deci
 - facts (ficha): {title,subtitle?,image?,facts:[{label,value,detail?}],note?}
 - weather: {place?,unit?:C|F,days:[{label|date,sky:sun|partly|cloud|rain|storm|snow|fog|wind,high?,low?,note?}]}
 - route: {stops:[{title,time?,place?,detail?,by?:walk|car|bus|train|plane|boat|bike (a la siguiente),duration?}]}
-- links (artículos que leer) · things (productos/anuncios con foto): {items:[{url,note?,title?,image?,"quote"?: frase literal de la página,highlights?:[≤4],readMinutes?}]}. things: URL de la variante para su foto y precio.
+- links (artículos que leer) · things (productos/anuncios con foto): {items:[{url,note?,title?,image?,"quote"?: frase literal de la página,highlights?:[≤4],readMinutes?,best?:true = tu elegida}]}. things: URL de la variante para su foto y precio.
 - gallery: {mode?:resource|proof|compare,images:[{image:fuente de show_image,label?,caption?,detail?}]}
 - files: {items:[{path,name?}]}
 Valores sin unidad (25=25%).`
@@ -76,7 +76,14 @@ function linksWords(items: LinkCard[]): string {
   const detail = others || quoted ? ` (${[...(others ? [pictured ? `${pictured} con foto` : 'sin foto'] : []), ...(quoted ? [`${quoted} con su cita`] : [])].join(', ')})` : ''
   // Nothing of it is something to read here: said plainly, so the next time a link is just named in the answer.
   const aside = !stories && !things ? '; ninguno es un artículo para leer aquí: un enlace suelto basta nombrarlo en tu respuesta' : ''
-  return `${parts.join(', ')}${detail}${aside}`
+  const offers = items.filter((i) => linkRole(i) === 'product').map((i, at) => `${at + 1}) ${offerWords(i)}`)
+  return `${parts.join(', ')}${detail}${aside}${things ? `. Comprobado ahora en su página, en orden: ${offers.join('; ')}` : ''}`
+}
+
+/** What a thing's page says of it now, in figures: the agent speaks from these and not from what it remembers. */
+function offerWords(i: LinkCard): string {
+  const price = i.price && `${i.priceFrom ? 'desde ' : ''}${i.price}${i.priceWas ? ` (tacha ${i.priceWas})` : ''}`
+  return [price ?? 'sin precio', i.rating && `${i.rating}/5${i.ratings ? ` de ${i.ratings}` : ''}`, i.availability].filter(Boolean).join(', ')
 }
 
 /** What one call showed, in the words the model gets back. */

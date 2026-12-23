@@ -1,4 +1,4 @@
-import { c, draw, f, k, O, R, ring, rot, seedOf, w, type Spec, type Stroke } from './marks-data.ts'
+import { c, draw, f, k, O, R, ring, rot, seedOf, star, w, type Spec, type Stroke } from './marks-data.ts'
 
 /*
  * The small drawn controls of the charts, the slides and the articles (critica.md §3.1): one family for the three,
@@ -163,6 +163,9 @@ export const CONTROLS = {
     ink('M12 12.8L12 20.4'),
     soft('M8.4 7.4L15.6 11', 0.5),
   ],
+  /** A star of what people say of a thing: its line alone, and full of ink. */
+  star: [ink(star(12, 12.9, 9, 4), 0.42)],
+  starFull: [f('ink', star(12, 12.9, 9, 4), 0.88)],
   /** A sheet's handle: one short brush stroke, quiet. */
   handle: [f('ink', brush(5, 12, 19, 12, 0.7, 0.2), 0.45)],
 } as const satisfies Record<string, readonly Spec[]>

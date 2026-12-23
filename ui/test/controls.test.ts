@@ -20,8 +20,8 @@ const ASKED: ControlName[] = [
   'down',
   // articles
   'ring', 'picked', 'quoteOpen', 'quoteClose', 'ask', 'compare', 'sum', 'size', 'bigger', 'smaller', 'web', 'handle',
-  // a thing Faro shows that has no picture of its own (chat/Links.tsx)
-  'thing',
+  // a thing Faro shows (chat/Products.tsx): one that has no picture of its own, and its stars
+  'thing', 'star', 'starFull',
 ]
 
 test('every control the three designs ask for is drawn, and there is one close and one see-all', () => {

@@ -8,7 +8,8 @@ import { articleHeaders, safeFetch } from '../tools/netguard.ts'
 import { appleGuideHeaders } from '../tools/official-docs.ts'
 import { decodeEntities, lowerAscii } from '../tools/web.ts'
 import { rasterKind } from './model-images.ts'
-import { factsOf, NOT_WORDS, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { factsOf, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { NOT_WORDS } from './page-words.ts'
 import { readArticleOffThread, type ArticleRead } from './article-reader.ts'
 
 /*
@@ -709,7 +710,7 @@ export class LinkPreviews {
     const read = !type || /html|xml/i.test(type) ? await this.readArticle(html, address, signal).catch(() => 'unread' as const) : undefined
     const product = read && read !== 'unread' && read.facts.kind === 'product' ? read.facts.product : undefined
     const listing = read && read !== 'unread' && read.facts.productListing
-    const images = product ? [...new Set([...(product.image ? [product.image] : []), ...words.images])] : listing ? [] : words.images
+    const images = product ? [...new Set([...(product.photos ?? []), ...words.images])] : listing ? [] : words.images
     let image: Raster | undefined
     for (const candidate of images) {
       if (signal.aborted) break

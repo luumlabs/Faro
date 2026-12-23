@@ -136,6 +136,7 @@
   height: 90%;
   margin: 5%;
   object-fit: contain;
+  filter: brightness(var(--lift));
 }
 .pn-print .pic-none {
   display: grid;
@@ -170,7 +171,7 @@
   align-self: center;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .pn-blot {
+  :root:not([data-theme='light']) :is(.pn-blot, .pr-blot) {
     --wash-sea: var(--glow-light);
     --wash-light: var(--glow-light);
     --wash-sand: var(--glow-light);
@@ -181,7 +182,7 @@
     mask: radial-gradient(closest-side, #000 18%, rgb(0 0 0 / 0.4) 56%, transparent 94%);
   }
 }
-:root[data-theme='dark'] .pn-blot {
+:root[data-theme='dark'] :is(.pn-blot, .pr-blot) {
   --wash-sea: var(--glow-light);
   --wash-light: var(--glow-light);
   --wash-sand: var(--glow-light);
