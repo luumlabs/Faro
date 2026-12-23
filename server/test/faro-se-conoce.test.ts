@@ -201,8 +201,6 @@ test('faro_configure changes a setting of the chat when she asks for it, and say
     assert.deepEqual({ ...activity }, { title: 'Cambió el ajuste «notificationsLevel» porque se lo pediste', agent_id: agent.id })
 
     // Models write booleans and numbers as words.
-    says('Enséñame cómo razonas.')
-    assert.equal((await faroConfigure.run({ name: 'showReasoning', value: 'true' }, ctx)).content, 'Hecho: «showReasoning» pasó de false a true.')
     // Answering out loud is off until she asks for it, and the chat can switch it either way.
     assert.equal((await faroConfigure.run({ name: 'voiceAutoSpeak', value: 'No' }, ctx)).content, '«voiceAutoSpeak» ya estaba en false: no cambió nada.')
     assert.equal((await faroConfigure.run({ name: 'voiceAutoSpeak', value: 'Sí' }, ctx)).content, 'Hecho: «voiceAutoSpeak» pasó de false a true.')
@@ -216,22 +214,22 @@ test('faro_configure changes a setting of the chat when she asks for it, and say
     assert.equal((await faroConfigure.run({ name: 'userCity', value: ' Lima ' }, ctx)).content, 'Hecho: «userCity» pasó de "" a "Lima".')
 
     // The same value again: nothing changed, and it says so.
-    const again = await faroConfigure.run({ name: 'showReasoning', value: 'true' }, ctx)
-    assert.equal(again.content, '«showReasoning» ya estaba en true: no cambió nada.')
-    assert.equal(settingsHistory(app, { name: 'showReasoning' }).length, 1)
+    const again = await faroConfigure.run({ name: 'userCity', value: 'Lima' }, ctx)
+    assert.equal(again.content, '«userCity» ya estaba en "Lima": no cambió nada.')
+    assert.equal(settingsHistory(app, { name: 'userCity' }).length, 1)
 
     // A value the setting does not take: nothing changes, and it says which ones it takes.
     const bad = await faroConfigure.run({ name: 'notificationsLevel', value: 'ninguno' }, ctx)
     assert.equal(bad.outcome, 'blocked')
     assert.equal(bad.content, 'Ese valor no vale para «notificationsLevel»: admite pocos, normal, muchos. No cambió nada.')
-    assert.match((await faroConfigure.run({ name: 'showToolData', value: 'quizá' }, ctx)).content, /admite true o false/)
+    assert.match((await faroConfigure.run({ name: 'voiceAutoSpeak', value: 'quizá' }, ctx)).content, /admite true o false/)
     assert.match((await faroConfigure.run({ name: 'attentionMaxPerDay', value: 'muchísimos' }, ctx)).content, /admite un número/)
     assert.equal(app.notifications.level(), 'pocos')
 
     // From an incognito chat the change is kept, but not where it was asked.
-    const incognito = await faroConfigure.run({ name: 'showToolData', value: 'true' }, { ...ctx, incognito: true })
+    const incognito = await faroConfigure.run({ name: 'voiceAutoSpeak', value: 'true' }, { ...ctx, incognito: true })
     assert.match(incognito.content, /^Hecho/)
-    assert.deepEqual(settingsHistory(app, { name: 'showToolData' })[0]!.origin, { by: 'agent', agentId: agent.id, conversationId: '', messageId: '' })
+    assert.deepEqual(settingsHistory(app, { name: 'voiceAutoSpeak' })[0]!.origin, { by: 'agent', agentId: agent.id, conversationId: '', messageId: '' })
   } finally {
     setLanguage('auto')
     await stop(app)

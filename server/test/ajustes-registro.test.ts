@@ -2,7 +2,7 @@ import pkg from '../package.json' with { type: 'json' }
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -76,8 +76,6 @@ function legacySettings(app: AppType) {
     voiceName: app.media.voice().tts.voice ?? '',
     voiceModel: app.media.voice().tts.model ?? '',
     paused: app.runtime.isPaused(),
-    showReasoning: app.db.setting('ui.showReasoning', false),
-    showToolData: app.db.setting('ui.showToolData', false),
     privateSearchOnly: app.db.setting('web.privateSearchOnly', false),
     autonomy: app.policy.autonomy(),
     macWhileLocked: app.db.setting<string>('mac.whileLocked', 'background') === 'stop' ? 'stop' : 'background',
@@ -112,8 +110,6 @@ function legacyPatch(app: AppType, body: any) {
   if (typeof body.userCity === 'string') app.db.setSetting('user.city', body.userCity.slice(0, 80))
   if (body.onboarding === 'started' || body.onboarding === 'done') app.db.setSetting('onboarding', body.onboarding)
   if (typeof body.voiceAutoSpeak === 'boolean') app.media.setVoice({ autoSpeak: body.voiceAutoSpeak })
-  if (typeof body.showReasoning === 'boolean') app.db.setSetting('ui.showReasoning', body.showReasoning)
-  if (typeof body.showToolData === 'boolean') app.db.setSetting('ui.showToolData', body.showToolData)
   if (body.macWhileLocked === 'background' || body.macWhileLocked === 'stop') app.db.setSetting('mac.whileLocked', body.macWhileLocked)
   const mode = body.keepAwake === 'working' || body.keepAwake === 'always' ? body.keepAwake : availabilityMode(app)
   const display = mode === 'always' && (typeof body.keepDisplayAwake === 'boolean' ? body.keepDisplayAwake : displayAwakeEnabled(app))
@@ -183,8 +179,6 @@ const CASES: { name: string; steps: any[]; who?: Principal }[] = [
   ...['Madrid', '', 'y'.repeat(200), false].map((v) => ({ name: `userCity ${String(v).slice(0, 12)}`, steps: [{ userCity: v }] })),
   ...['started', 'done', '', 'again', true].map((v) => ({ name: `onboarding ${JSON.stringify(v)}`, steps: [{ onboarding: v }] })),
   ...[true, false, 'true', 1, null].map((v) => ({ name: `voiceAutoSpeak ${JSON.stringify(v)}`, steps: [{ voiceAutoSpeak: v }] })),
-  ...[true, false, 'yes'].map((v) => ({ name: `showReasoning ${JSON.stringify(v)}`, steps: [{ showReasoning: v }] })),
-  ...[true, false, 0].map((v) => ({ name: `showToolData ${JSON.stringify(v)}`, steps: [{ showToolData: v }] })),
   ...['stop', 'background', 'sleep', null].map((v) => ({ name: `macWhileLocked ${JSON.stringify(v)}`, steps: [{ macWhileLocked: v }] })),
   { name: 'macWhileLocked back and forth', steps: [{ macWhileLocked: 'stop' }, { macWhileLocked: 'background' }] },
   ...['always', 'working', 'never', null].map((v) => ({ name: `keepAwake ${JSON.stringify(v)}`, steps: [{ keepAwake: v }] })),
@@ -203,7 +197,7 @@ const CASES: { name: string; steps: any[]; who?: Principal }[] = [
   { name: 'from a phone', steps: [{ proactivity: 'off', userCity: 'Lima', keepAwake: 'always', keepDisplayAwake: false, macWhileLocked: 'stop', memoryModel: null, language: 'en', reflectDelayMs: 30_000, onboarding: 'done' }], who: phone },
   {
     name: 'everything at once',
-    steps: [{ proactivity: 'off', attentionMaxPerDay: 9, notificationsLevel: 'pocos', memoryModel: { provider: 'p', model: 'm' }, reflectDelayMs: 1, contextBudgetTokens: 1, userName: 'Ana', userCity: 'Lima', onboarding: 'started', voiceAutoSpeak: false, showReasoning: true, showToolData: true, macWhileLocked: 'stop', keepAwake: 'always', keepDisplayAwake: true, language: 'en' }],
+    steps: [{ proactivity: 'off', attentionMaxPerDay: 9, notificationsLevel: 'pocos', memoryModel: { provider: 'p', model: 'm' }, reflectDelayMs: 1, contextBudgetTokens: 1, userName: 'Ana', userCity: 'Lima', onboarding: 'started', voiceAutoSpeak: false, macWhileLocked: 'stop', keepAwake: 'always', keepDisplayAwake: true, language: 'en' }],
   },
 ]
 
@@ -274,8 +268,6 @@ test('who may change each setting: what loosens security or privacy is never the
     voiceName: 'chat',
     voiceModel: 'chat',
     paused: 'confirm',
-    showReasoning: 'chat',
-    showToolData: 'chat',
     privateSearchOnly: 'chat',
     autonomy: 'proof',
     macWhileLocked: 'chat',
@@ -287,6 +279,18 @@ test('who may change each setting: what loosens security or privacy is never the
     model: 'chat',
     reasoning: 'chat',
   })
+})
+
+test('every setting changes something: outside the registry, somebody reads what it keeps', () => {
+  const root = new URL('../../', import.meta.url).pathname
+  const code = ['server/src', 'ui/src', 'desktop/src']
+    .flatMap((dir) => readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' }).map((file) => join(root, dir, file)))
+    .filter((file) => /\.tsx?$/.test(file) && !file.endsWith('settings/registry.ts'))
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n')
+  // By its key where it is kept, or by its name in what GET /api/settings gives the page.
+  const unread = SETTINGS.filter((e) => e.keys.length && !e.keys.some((key) => code.includes(`'${key}'`)) && !code.includes(`settings.${e.name}`))
+  assert.deepEqual(unread.map((e) => e.name), [])
 })
 
 test('Settings can limit search to one index and restore the usual search', () => {
@@ -371,7 +375,7 @@ test('the agent changes what is the chat\'s, and nothing else', () => {
 
     // A value that is not one, and a setting that does not exist.
     assert.deepEqual(refusedWith('notificationsLevel', 'todos', fromAgent), { reason: 'invalid', who: undefined, status: 400 })
-    assert.deepEqual(refusedWith('showReasoning', 'true', fromMac), { reason: 'invalid', who: undefined, status: 400 })
+    assert.deepEqual(refusedWith('voiceAutoSpeak', 'true', fromMac), { reason: 'invalid', who: undefined, status: 400 })
     for (const name of ['nope', '', 'user.name', 'capabilities.disabled', 'constructor', '__proto__']) {
       assert.deepEqual(refusedWith(name, 'x', fromAgent), { reason: 'unknown', who: undefined, status: 404 }, name)
       assert.equal(refusedWith(name, 'x', fromMac)?.reason, 'unknown', name)
@@ -389,7 +393,7 @@ test('every change leaves a row in the history: what, from what to what, who and
     applySetting(app, 'proactivity', 'off', fromAgent)
     applySetting(app, 'attentionMaxPerDay', 9, fromMac)
     applySetting(app, 'attentionMaxPerDay', 9, fromMac) // the same value: nothing changed, nothing written
-    patchSettings(app, { notificationsLevel: 'pocos', keepAwake: 'always', nope: 1, showReasoning: 'x' }, fromPhone)
+    patchSettings(app, { notificationsLevel: 'pocos', keepAwake: 'always', nope: 1, voiceAutoSpeak: 'x' }, fromPhone)
     // A screen that never sleeps is switched on at the Mac.
     patchSettings(app, { keepDisplayAwake: true }, fromMac)
     applySetting(app, 'userName', 'Ana', fromAgent)
@@ -432,11 +436,11 @@ test('a change the agent makes reaches the open apps; one from Ajustes stays as 
   const seen: string[] = []
   const stop = bus.subscribe((e) => void (e.type === 'settings.updated' && seen.push(e.type)))
   try {
-    applySetting(app, 'showReasoning', true, fromMac)
+    applySetting(app, 'voiceAutoSpeak', true, fromMac)
     assert.deepEqual(seen, [])
-    applySetting(app, 'showReasoning', false, fromAgent)
+    applySetting(app, 'voiceAutoSpeak', false, fromAgent)
     assert.deepEqual(seen, ['settings.updated'])
-    applySetting(app, 'showReasoning', false, fromAgent)
+    applySetting(app, 'voiceAutoSpeak', false, fromAgent)
     assert.deepEqual(seen, ['settings.updated'], 'nothing changed: nothing announced')
   } finally {
     stop()
@@ -458,11 +462,11 @@ test('over HTTP: the same answer as before, and the health board behind the same
   try {
     const got = (await (await call('GET', '/api/settings')).json()) as Record<string, unknown>
     assert.deepEqual(got, { ...legacySettings(app), searchCommands: { searxng: false }, lang: language().lang, locale: language().locale, languages: ['es', 'en'] })
-    const patched = (await (await call('PATCH', '/api/settings', { userCity: 'Lima', notificationsLevel: 'muchos', autonomy: 'ask', showToolData: 'x' })).json()) as Record<string, unknown>
+    const patched = (await (await call('PATCH', '/api/settings', { userCity: 'Lima', notificationsLevel: 'muchos', autonomy: 'ask', voiceAutoSpeak: 'x' })).json()) as Record<string, unknown>
     assert.equal(patched.userCity, 'Lima')
     assert.equal(patched.attentionMaxPerDay, 30)
     assert.equal(patched.autonomy, 'auto', 'the mode is not changed here')
-    assert.equal(patched.showToolData, false)
+    assert.equal(patched.voiceAutoSpeak, false)
     assert.deepEqual(settingsHistory(app).map((r) => [r.name, r.origin.by, r.origin.kind]).reverse(), [['notificationsLevel', 'api', 'desktop'], ['attentionMaxPerDay', 'api', 'desktop'], ['userCity', 'api', 'desktop']])
 
     // The open /api/health is what it was; the board needs the token.

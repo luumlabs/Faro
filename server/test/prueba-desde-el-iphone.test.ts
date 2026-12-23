@@ -473,9 +473,9 @@ test('6 · own initiative to «auto» is hers from the phone as a plain request,
   assert.equal(mode(), 'observe')
   // Her rule: Face ID is for money and for the Cofre, not for working with Faro. How much Faro does on its own
   // initiative is how she works with it: the phone's token alone switches it, both ways.
-  const up = await p.as('PATCH', '/api/settings', { proactivity: 'auto', showReasoning: true })
+  const up = await p.as('PATCH', '/api/settings', { proactivity: 'auto', voiceAutoSpeak: true })
   ok(up)
-  assert.deepEqual([mode(), up.json.proactivity, up.json.showReasoning], ['auto', 'auto', true])
+  assert.deepEqual([mode(), up.json.proactivity, up.json.voiceAutoSpeak], ['auto', 'auto', true])
   ok(await p.as('PATCH', '/api/settings', { proactivity: 'off' }))
   assert.equal(mode(), 'off')
   // A proof it did not need is not held against it.
