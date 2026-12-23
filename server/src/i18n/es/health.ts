@@ -7,7 +7,7 @@ export default {
   reachDisabled: 'La búsqueda en la web está apagada en esta base.',
   reachEnable: 'Quita FARO_DISABLE_CLI_SEARCH=1 del entorno de la base y reinicia Faro Server.',
   reachMissing: 'Falta en esta base el lector de vídeos de YouTube. La web y Reddit se buscan igual.',
-  reachFix: 'Vuelve a instalar Faro en la base. En un checkout de desarrollo, ejecuta python3 server/scripts/provision-agent-reach.py server/agent-reach.',
+  reachFix: 'Vuelve a instalar Faro en la base.',
   sandboxMissing: 'La caja de seguridad no está disponible. Esta base no puede usar herramientas de plugins, conectores locales stdio ni vídeos de YouTube.',
   sandboxGroup: 'La cuenta de Faro Server no tiene activa la pertenencia al grupo faro-sandbox.',
   sandboxGroupFix: 'Desde la cuenta de la base ejecuta sudo usermod -aG faro-sandbox "$(id -un)". Cierra todas las sesiones y vuelve a entrar. Si el gestor de usuario sigue activo, reinícialo con sudo systemctl restart "user@$(id -u).service". Esto reinicia los servicios de esa cuenta.',

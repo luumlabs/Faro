@@ -6,7 +6,7 @@ export default {
   reachDisabled: 'Web search is turned off on this base.',
   reachEnable: 'Remove FARO_DISABLE_CLI_SEARCH=1 from the base environment and restart Faro Server.',
   reachMissing: 'The reader of YouTube videos is missing from this base. The web and Reddit are searched as usual.',
-  reachFix: 'Reinstall Faro on the base. For a source checkout, run python3 server/scripts/provision-agent-reach.py server/agent-reach.',
+  reachFix: 'Install Faro again on the base.',
   sandboxMissing: 'The sandbox is unavailable. Plugin tools, local stdio connectors and YouTube videos are unavailable on this base.',
   sandboxGroup: 'The Faro Server account lacks active membership in the faro-sandbox group.',
   sandboxGroupFix: 'From the base account run sudo usermod -aG faro-sandbox "$(id -un)". Log out of all sessions and log back in. If the user manager persists, restart it with sudo systemctl restart "user@$(id -u).service". This restarts that account’s services.',
