@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { Db } from '../src/db.ts'
 import { ProviderService } from '../src/providers/service.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
+import { openAICompatModels } from '../src/providers/openai-compat.ts'
 
 const id = 'catalog-fixture'
 const base = 'https://catalog.invalid/v1'
@@ -82,6 +83,33 @@ test('a failed shared refresh retries cleanly without caching an error', async t
   assert.deepEqual(chat, { status: 'fulfilled', value: undefined })
   assert.equal((await service.models(id))[0]?.id, 'fixture')
   assert.equal(calls, 2)
+})
+
+test('a list that comes back empty, or is no list at all, does not take the place of the good one', async t => {
+  const { service, provider } = fixture(t)
+  t.mock.method(provider, 'models', openAICompatModels)
+  await service.configure(id, { apiKey: 'fixture' })
+  let now = Date.now()
+  let answer = () => Response.json({ data: [] as object[] })
+  t.mock.method(Date, 'now', () => now)
+  const asked = t.mock.method(globalThis, 'fetch', async () => answer())
+  const context = async () => (await service.models(id))[0]?.context
+  // The first answer, of a server that is starting, is kept for a minute and not for an hour.
+  assert.equal(await context(), undefined)
+  assert.equal(await context(), undefined)
+  assert.equal(asked.mock.callCount(), 1)
+  now += 60_001
+  answer = () => Response.json({ data: [{ id: 'fixture', context_window: 1000 }] })
+  assert.equal(await context(), 1000)
+  for (const odd of [Response.json({ data: [] }), Response.json({ error: { message: 'starting' } }), Response.json(null), new Response('<html></html>')]) {
+    now += 3_600_001
+    answer = () => odd.clone() as ReturnType<typeof answer>
+    assert.equal(await context(), 1000)
+    await assert.rejects(service.models(id, true), 'asked for in Settings, it is said')
+  }
+  now += 60_001
+  answer = () => Response.json({ data: [{ id: 'fixture', context_window: 2000 }] })
+  assert.equal(await context(), 2000)
 })
 
 test('a provider read overlapping a stored credential change never pairs different settings', async t => {

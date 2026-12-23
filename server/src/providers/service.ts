@@ -17,7 +17,7 @@ import { Budget } from '../services/budget.ts'
 import { embedPause, type EmbedPause } from './embed-pause.ts'
 import { noteProviderCall } from '../services/health.ts'
 import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
-import type { ChatRequest, ModelInfo, Provider, ProviderConfig, StreamEvent, Usage } from './types.ts'
+import { ProviderError, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type Usage } from './types.ts'
 import { say } from '../i18n/index.ts'
 import { OPENROUTER_FREE, isQwen4, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
 
@@ -44,6 +44,9 @@ const named = (models: ModelInfo[], model: string): ModelInfo | undefined =>
 
 type ProviderRow = { id: string; enabled: number; base_url: string | null; has_key: number; extra: string }
 type Configuration = { apiKey?: string | null; baseUrl?: string | null; enabled?: boolean }
+/** How long a provider's list of models is good for, and when it is asked for again if it could not be read. */
+const LIST_MS = 3_600_000
+const LIST_RETRY_MS = 60_000
 const connectionChanged = () => new UserError(say('service.connectionChanged'), 409, 'provider_configuration_changed')
 
 /** Provider configuration lives in SQLite; API keys live only in the Keychain. */
@@ -64,7 +67,7 @@ export class ProviderService {
 
   private readonly writes = new Map<string, Promise<void>>()
   private readonly catalogs = new Map<string, Promise<ModelInfo[]>>()
-  private modelCache = new Map<string, { at: number; models: ModelInfo[] }>()
+  private modelCache = new Map<string, { until: number; models: ModelInfo[] }>()
   /**
    * Each provider's setup as it stands, counted: a new key, address, on/off or sign-in moves it on. A model list asked
    * before a change and answered after it is not kept (the old account's list would be served for an hour), and what
@@ -344,7 +347,7 @@ export class ProviderService {
 
   async models(id: string, refresh = false): Promise<ModelInfo[]> {
     const cached = this.modelCache.get(id)
-    if (!refresh && cached && Date.now() - cached.at < 3_600_000) return cached.models
+    if (!refresh && cached && Date.now() < cached.until) return cached.models
     const p = providerById(id)
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
     const setup = this.setup(id)
@@ -364,7 +367,7 @@ export class ProviderService {
       // A failed explicit refresh is visible in Settings. Ordinary callers can keep using the
       // last good catalog and retry in a minute, but never restore an earlier connection.
       if (refresh || !cached || this.setup(id) !== setup) throw e
-      this.modelCache.set(id, { at: Date.now() - 3_600_000 + 60_000, models: cached.models })
+      this.modelCache.set(id, { until: Date.now() + LIST_RETRY_MS, models: cached.models })
       return cached.models
     }
   }
@@ -374,9 +377,11 @@ export class ProviderService {
     const cfg = await this.config(id)
     if (this.setup(id) !== setup) throw connectionChanged()
     const listed = await p.models(cfg)
+    // A server that is still starting lists nothing: that does not take the place of what it had, nor is it kept for long.
+    if (!listed.length && this.modelCache.get(id)?.models.length) throw new ProviderError(say('service.elProveedorNoDevolvioModelos'), undefined, true)
     const models = listed.map(m => ({ ...m, reasoningLevels: supportedEfforts(id, m.id, m) }))
     models.sort((a, b) => a.id.localeCompare(b.id))
-    if (this.setup(id) === setup) this.modelCache.set(id, { at: Date.now(), models })
+    if (this.setup(id) === setup) this.modelCache.set(id, { until: Date.now() + (models.length ? LIST_MS : LIST_RETRY_MS), models })
     return models
   }
 

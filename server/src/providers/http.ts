@@ -1,5 +1,6 @@
 import { ProviderError, runsOut, type StreamEvent } from './types.ts'
-import { sleep } from '../util.ts'
+import { parseJson, sleep } from '../util.ts'
+import { say } from '../i18n/index.ts'
 
 export interface SSEMessage {
   event?: string
@@ -173,11 +174,7 @@ function withTimeout(parent: AbortSignal | undefined, ms: number): AbortSignal {
 /** The body of a refusal: its JSON, or its text when it is not. */
 export async function readErrorBody(res: Response, parent?: AbortSignal): Promise<unknown> {
   const text = await readTextBounded(res, 256 * 1024, withTimeout(parent, BODY_TIMEOUT_MS)).catch(() => '')
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
-  }
+  return parseJson<unknown>(text, text)
 }
 
 export async function readTextBounded(res: Response, maxBytes: number, signal?: AbortSignal): Promise<string> {
@@ -273,14 +270,14 @@ export async function postWithRetry(
   throw new ProviderError(lastError instanceof Error ? lastError.message : 'Network error', undefined, true, reached ? undefined : 'no_connection')
 }
 
+/** What a provider says of itself (its list of models). A server that is starting, or a proxy, may say a failure with a 200 or answer with a page: neither is a list. */
 export async function getJson(url: string, headers: Record<string, string>, timeoutMs = 20_000): Promise<any> {
   const signal = AbortSignal.timeout(timeoutMs)
   const res = await fetch(url, { headers, redirect: 'error', signal })
   const text = await readTextBounded(res, MAX_JSON_BYTES, signal)
-  let body: unknown = text
-  try {
-    body = JSON.parse(text)
-  } catch {}
+  const body = parseJson<any>(text, text)
   if (!res.ok) throw new ProviderError(errorMessage(body, `HTTP ${res.status}`), res.status)
+  if (!body || typeof body !== 'object') throw new ProviderError(say('service.elProveedorNoDevolvioModelos'), undefined, true)
+  if (body.error) throw new ProviderError(errorMessage(body, say('service.elProveedorNoDevolvioModelos')), undefined, true)
   return body
 }
