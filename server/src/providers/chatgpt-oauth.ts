@@ -2,7 +2,7 @@ import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'no
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
 import { bus } from '../bus.ts'
-import { log, now, sleep, UserError } from '../util.ts'
+import { log, now, parseJson, sleep, UserError } from '../util.ts'
 import { ProviderError } from './types.ts'
 import { say } from '../i18n/index.ts'
 
@@ -220,20 +220,19 @@ export class ChatGPTAuth {
     return `provider:chatgpt:g${gen}`
   }
 
+  /** The stored session, or null when there is none. One that cannot be read now (a locked Keychain) is an error, never «none»: the next use reads it again. */
   async session(): Promise<ChatGPTSession | null> {
     if (this.cache !== undefined) return this.cache
     const gen = this.db.setting<number>('chatgpt.generation', 0)
-    let s: ChatGPTSession | null = null
-    if (gen > 0) {
-      try {
-        const raw = await this.secrets.get(this.secretName(gen))
-        s = raw ? (JSON.parse(raw) as ChatGPTSession) : null
-      } catch {
-        s = null
-      }
+    let raw: string | undefined
+    try {
+      if (gen > 0) raw = await this.secrets.get(this.secretName(gen))
+    } catch (e: any) {
+      throw friendly(new ProviderError(`ChatGPT session not read: ${e?.message ?? e}`, undefined, true), say('chatgptOauth.noPudeLeerTuSesion'))
     }
-    this.cache = s
-    return s
+    // A sign-in or a sign-out that ended meanwhile has the last word.
+    if (this.cache === undefined) this.cache = parseJson<ChatGPTSession | null>(raw, null)
+    return this.cache
   }
 
   private async save(session: ChatGPTSession) {
@@ -297,7 +296,7 @@ export class ChatGPTAuth {
     })
     if (dynamic) params.set('agent_name_hint', CHATGPT_AUTH.appName)
     else {
-      const s = await this.session()
+      const s = await this.session().catch(() => null)
       if (s?.idToken && s.clientId === clientId) params.set('id_token_hint', s.idToken)
       if (account?.email) params.set('login_hint', account.email)
       // Signed in without plan usage: ask for consent again (only then; never on every sign-in).
@@ -365,8 +364,8 @@ export class ChatGPTAuth {
 
   // ── Using the session ──
 
-  /** A valid access token, refreshed shortly before it expires. Never logged. */
-  async accessToken(): Promise<string> {
+  /** A valid access token, refreshed shortly before it expires, or now if it is the one OpenAI just `refused`. Never logged. */
+  async accessToken(refused?: string): Promise<string> {
     const s = await this.session()
     if (!s) throw friendly(new UserError(say('chatgptOauth.iniciaSesionConChatgptEn'), 412), 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA para usar tu plan.')
     if (!this.account()?.planUsage) {
@@ -374,8 +373,15 @@ export class ChatGPTAuth {
       throw friendly(new UserError(msg, 412), msg)
     }
     if (this.unsaved) await this.persist(s)
-    if (!this.needsRefresh(s)) return s.accessToken
-    return (await this.refresh()).accessToken
+    const works = s.accessToken !== refused
+    if (works && !this.needsRefresh(s)) return s.accessToken
+    try {
+      return (await this.refresh()).accessToken
+    } catch (e) {
+      // It is refreshed early: while it lasts, a refresh that cannot be made now is left to the next call.
+      if (works && e instanceof ProviderError && e.retryable && s.expiresAt - 30_000 > Date.now()) return s.accessToken
+      throw e
+    }
   }
 
   private needsRefresh(s: ChatGPTSession): boolean {
@@ -485,8 +491,8 @@ export class ChatGPTAuth {
   async signOut(): Promise<{ revoked: boolean }> {
     // A refresh in flight rotates the refresh token: it is let land first, so the token revoked is the live one.
     await this.refreshing?.catch(() => undefined)
-    const s = await this.session()
-    let revoked = !s
+    const s = await this.session().catch(() => undefined)
+    let revoked = s === null
     if (s?.refreshToken) {
       for (let attempt = 0; attempt < 3 && !revoked; attempt++) {
         try {
@@ -509,17 +515,19 @@ export class ChatGPTAuth {
   }
 
   async status() {
-    const s = await this.session()
+    // One that cannot be read now is still there.
+    const s = await this.session().catch(() => undefined)
+    const signedIn = s !== null
     const account = this.account()
     const configured = this.configuredClientId()
     return {
-      signedIn: !!s,
+      signedIn,
       email: s?.email ?? account?.email ?? null,
-      planUsage: !!s && !!account?.planUsage,
+      planUsage: signedIn && !!account?.planUsage,
       /** 'dynamic': Faro registers itself on first sign-in; 'configured': a client id set ahead of time. */
       registration: configured ? 'configured' : 'dynamic',
       registered: !!(configured || account?.clientId),
-      previousAccount: !s && account?.email ? account.email : null,
+      previousAccount: !signedIn && account?.email ? account.email : null,
       allowBackground: this.allowBackground(),
       expiresAt: s ? new Date(s.expiresAt).toISOString() : null,
     }

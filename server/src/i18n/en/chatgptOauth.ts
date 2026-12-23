@@ -21,4 +21,5 @@ export default {
   openaiNoDioPermisoPara: 'OpenAI didn’t allow keeping the session open. Try again.',
   iniciaSesionConChatgptEn: 'Sign in with ChatGPT in Settings › AI model to use your plan.',
   iniciaSesionConChatgptEn2: 'Sign in with ChatGPT in Settings › AI model.',
+  noPudeLeerTuSesion: 'I could not read your ChatGPT session right now. Try again in a moment.',
 }

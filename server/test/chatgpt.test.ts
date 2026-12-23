@@ -307,9 +307,34 @@ test('refresh: the rotated token is kept when the id token keys cannot be fetche
   cleanup()
 })
 
+test('refresh: one that cannot be made now is no failure while the token it replaces still works', async () => {
+  const { auth, cleanup } = setup()
+  tokenExpiresIn = 240
+  await signIn(auth)
+  const works = routes[CHATGPT_AUTH.token]!
+  routes[CHATGPT_AUTH.token] = () => json({ error: 'server_error' }, 503)
+  assert.equal(await auth.accessToken(), 'at-1')
+  routes[CHATGPT_AUTH.token] = works
+  assert.equal(await auth.accessToken(), 'at-refreshed-1')
+  cleanup()
+})
+
+test('a session that could not be read once is not taken for none: the next use reads it', async () => {
+  const { db, auth, secrets, cleanup } = setup()
+  await signIn(auth)
+  let locked = true
+  const started = new ChatGPTAuth(db, { ...secrets, get: async (name: string) => { if (locked) throw new Error('locked'); return secrets.get(name) }, set: secrets.set.bind(secrets), delete: secrets.delete.bind(secrets) })
+  await assert.rejects(started.accessToken(), (e: any) => e.retryable && /No pude leer tu sesión de ChatGPT/.test(e.friendly))
+  const { signedIn, planUsage } = await started.status()
+  assert.deepEqual([signedIn, planUsage], [true, true])
+  locked = false
+  assert.equal(await started.accessToken(), 'at-1')
+  cleanup()
+})
+
 test('refresh errors: a dead refresh token signs out; a network failure keeps the tokens', async () => {
   const { db, auth, cleanup } = setup()
-  tokenExpiresIn = 60
+  tokenExpiresIn = 20
   await signIn(auth)
   routes[CHATGPT_AUTH.token] = () => {
     throw new TypeError('fetch failed')
@@ -569,6 +594,27 @@ test('through Faro: the token only goes to api.openai.com, the plan costs $0 und
   await assert.rejects(providers.configure('chatgpt', { apiKey: 'sk-x' }), /iniciando sesión/)
   await providers.configure('chatgpt', { apiKey: null })
   assert.equal(providers.list().find((p) => p.id === 'chatgpt')!.configured, false)
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('through Faro: a token OpenAI turns away before its time is refreshed and the call made again, once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-chatgpt-svc-'))
+  const db = new Db(dir)
+  const providers = new ProviderService(db, createSecretStore(dir))
+  await signIn(providers.chatgpt)
+  const used: string[] = []
+  let good = 'Bearer at-refreshed-1'
+  routes['https://api.openai.com/v1/responses'] = (c) => {
+    used.push(c.headers.authorization!)
+    return c.headers.authorization === good ? sse([{ type: 'response.output_text.delta', delta: 'Hola' }, { type: 'response.completed', response: { output: [], usage: {} } }]) : json({ error: { code: 'token_expired', message: 'Token expired' } }, 401)
+  }
+  const ask = async () => (await collect(providers.get('chatgpt').chat(baseReq({ tools: [] }), await providers.config('chatgpt')))).at(-1) as Extract<StreamEvent, { type: 'done' }>
+  assert.equal((await ask()).message.content, 'Hola')
+  assert.deepEqual(used, ['Bearer at-1', 'Bearer at-refreshed-1'])
+  good = 'none'
+  await assert.rejects(ask(), (e: any) => e.status === 401 && /Vuelve a iniciar sesión/.test(e.friendly))
+  assert.equal(used.length, 4, 'asked once more, not for ever')
   db.close()
   rmSync(dir, { recursive: true, force: true })
 })

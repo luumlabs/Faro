@@ -306,6 +306,21 @@ test('the callback: checked against the API before it is kept; then a token per 
   assert.equal(calls.filter((c) => c.form.get('grant_type') === 'refresh_token').length, 1)
 })
 
+test('a refresh that cannot be made now is no failure while the token still works; one Google turned away is refreshed before its time', async (t) => {
+  const { db, secrets } = store(t)
+  const auth = new GoogleAuth(db, secrets)
+  await secrets.set('provider:google:oauth', JSON.stringify({ clientId: CLIENT, clientSecret: 'GOCSPX-secret', refreshToken: '1//refresh', savedAt: 'x' }))
+  db.setSetting('google.account', { project: '123456789012' })
+  let n = 0, down = false
+  mockGoogle(t, () => down ? { status: 503, body: {} } : { body: { access_token: `ya29.${++n}`, expires_in: 240 } })
+  assert.equal((await auth.credentials())!.accessToken, 'ya29.1')
+  down = true
+  assert.equal((await auth.credentials())!.accessToken, 'ya29.1')
+  await assert.rejects(auth.credentials('ya29.1'), (e: any) => e.retryable)
+  down = false
+  assert.equal((await auth.credentials('ya29.1'))!.accessToken, 'ya29.2')
+})
+
 test('a session Google ended is forgotten and said in words; «Desconectar» revokes and forgets', async (t) => {
   const { db, secrets } = store(t)
   const auth = new GoogleAuth(db, secrets)

@@ -21,4 +21,5 @@ export default {
   openaiNoDioPermisoPara: 'OpenAI no dio permiso para mantener la sesión abierta. Vuelve a intentarlo.',
   iniciaSesionConChatgptEn: 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA para usar tu plan.',
   iniciaSesionConChatgptEn2: 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA.',
+  noPudeLeerTuSesion: 'No pude leer tu sesión de ChatGPT ahora mismo. Inténtalo de nuevo en un momento.',
 }

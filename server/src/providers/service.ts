@@ -314,7 +314,8 @@ export class ProviderService {
     return this.configure(id, { ...input, baseUrl: input.baseUrl ? target.toString().replace(/\/$/, '') : null, enabled: true }, setup)
   }
 
-  async config(id: string): Promise<ProviderConfig> {
+  /** What a call to `id` needs. `refused`: the session's token its API just turned away, for which another is asked. */
+  async config(id: string, refused?: string): Promise<ProviderConfig> {
     const p = providerById(id)
     if (!p) throw new UserError(say('service.proveedorDesconocidoId', { id }), 404)
     while (this.writes.has(id)) await this.writes.get(id)
@@ -325,13 +326,13 @@ export class ProviderService {
     const row = this.row(id)
     // The ChatGPT session token only ever goes to OpenAI's API, whatever base URL is stored.
     if (p.auth === 'oauth') {
-      const apiKey = await this.chatgpt.accessToken()
+      const apiKey = await this.chatgpt.accessToken(refused)
       current()
       return { apiKey, baseUrl: p.defaultBaseUrl, extra: {} }
     }
     // Gemini signed in with Google: the access token goes only to Google's API, whatever base URL is stored.
     if (id === 'google') {
-      const signedIn = await this.google.credentials()
+      const signedIn = await this.google.credentials(refused)
       current()
       if (signedIn) return { baseUrl: p.defaultBaseUrl, extra: { accessToken: signedIn.accessToken, project: signedIn.project } }
     }
@@ -478,6 +479,17 @@ export class ProviderService {
     return { ...req, reasoning, localReasoning: true, ...(expand ? { maxTokens: 8192 } : {}) }
   }
 
+  /** The provider's answer. A session's token may be turned away before its time (closed elsewhere, a clock that was wrong): the call is made once more with another. */
+  private async *answer(p: Provider, req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<StreamEvent> {
+    const token = p.auth === 'oauth' ? cfg.apiKey : cfg.extra.accessToken
+    try {
+      yield* p.chat(req, cfg)
+    } catch (e) {
+      if (typeof token !== 'string' || (e as { status?: unknown }).status !== 401) throw e
+      yield* p.chat(req, await this.config(p.id, token))
+    }
+  }
+
   private async *metered(p: Provider, req: ChatRequest, cfg: ProviderConfig, info?: ModelInfo): AsyncGenerator<StreamEvent> {
     const agentId = req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     req = p.id === 'local' ? this.localRequest(req, info, agentId)
@@ -520,7 +532,7 @@ export class ProviderService {
     let sample = live
     let reason: ReturnType<typeof finishReason> = 'error'
     try {
-      for await (const ev of p.chat(req, cfg)) {
+      for await (const ev of this.answer(p, req, cfg)) {
         if (ev.type === 'usage') {
           // Some gateways only fill in the input at the end: until then there is no count.
           if (ev.usage.input) counted = { usage: ev.usage, at: performance.now() }

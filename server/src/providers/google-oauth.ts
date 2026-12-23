@@ -143,7 +143,7 @@ export class GoogleAuth {
     if (!res.ok) {
       // Google's own words about the request (invalid_client, invalid_grant…), never the values that were sent.
       const code = typeof body?.error === 'string' ? body.error.slice(0, 60) : `HTTP ${res.status}`
-      throw Object.assign(new ProviderError(say('googleOauth.googleRechazo', { code }), res.status), { oauthError: code })
+      throw Object.assign(new ProviderError(say('googleOauth.googleRechazo', { code }), res.status, res.status >= 500), { oauthError: code })
     }
     return body
   }
@@ -173,16 +173,23 @@ export class GoogleAuth {
     return email ? { email } : {}
   }
 
-  /** The token for a call (refreshed when due, one refresh at a time), or undefined when she is not signed in. */
-  async credentials(): Promise<{ accessToken: string; project: string } | undefined> {
+  /** The token for a call (refreshed when due or when it is the one Google just `refused`, one refresh at a time), or undefined when she is not signed in. */
+  async credentials(refused?: string): Promise<{ accessToken: string; project: string } | undefined> {
     const s = await this.stored()
     if (!s) return undefined
     const project = projectOf(s.clientId)
     if (!project) return undefined
-    if (this.access && this.access.expiresAt - Date.now() > REFRESH_EARLY_MS) return { accessToken: this.access.token, project }
+    const current = this.access && this.access.token !== refused ? this.access : undefined
+    if (current && current.expiresAt - Date.now() > REFRESH_EARLY_MS) return { accessToken: current.token, project }
     const mine = (this.refreshing ??= this.refresh(s, this.epoch))
     void mine.finally(() => { if (this.refreshing === mine) this.refreshing = undefined }).catch(() => undefined)
-    return { accessToken: await mine, project }
+    try {
+      return { accessToken: await mine, project }
+    } catch (e) {
+      // It is refreshed early: while it lasts, a refresh that cannot be made now is left to the next call.
+      if (current && e instanceof ProviderError && e.retryable && current.expiresAt - 30_000 > Date.now()) return { accessToken: current.token, project }
+      throw e
+    }
   }
 
   private async refresh(s: Stored, epoch: number): Promise<string> {
