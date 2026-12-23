@@ -255,9 +255,9 @@ async function world(mode: Mode, opts: { mailUsed?: boolean } = {}) {
       callTool: async (c: { name: string }) => (reached.push(`mcp:${c.name}`), { content: [{ type: 'text', text: 'De: Ana\nAsunto: Cena el jueves\n\n¿Te va bien el jueves?' }] }),
       close: async () => undefined,
     }
-    const conn = { client, tools: [] as unknown[], refreshing: false, changed: false, bundledProton, remote: row.transport !== 'stdio' }
+    const conn = { client, refreshing: false, changed: false, bundledProton, remote: row.transport !== 'stdio', drop: () => undefined }
     hub.connections.set(row.id, conn)
-    conn.tools = await hub.discoverCatalog(app.mcp.servers().find((s) => s.id === row.id), conn)
+    hub.lists.set(row.id, await hub.discoverCatalog(app.mcp.servers().find((s) => s.id === row.id), conn))
   }
   // Exactly what the bundled connector lists when every part of Proton is connected, annotations included.
   await connect(

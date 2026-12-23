@@ -13,14 +13,14 @@ function fixture(t: { after: (fn: () => Promise<void>) => void }, options: { hos
   t.after(async () => { if (app.db.raw.isOpen) await app.stop(); setLanguage('es'); rmSync(dir, { recursive: true, force: true }) })
   return app
 }
-test('C053: failed queue recovery arms no heartbeat, starts no connectors and leaves no open database', async t => {
+test('C053: failed queue recovery arms no heartbeat and leaves no connector and no open database', async t => {
   const app = fixture(t)
-  let connected = false, ticks = 0
-  app.mcp.connectAll = async () => { connected = true }
+  let closed = false, ticks = 0
+  app.mcp.closeAll = async () => { closed = true }
   ;(app as any).tick = () => { ticks++ }
   app.recoverCut = () => { assert.equal((app as any).timers.length, 0); throw new Error('synthetic full disk') }
   await assert.rejects(app.start(), /synthetic full disk/)
-  assert.equal(connected, false); assert.equal(ticks, 0); assert.equal(app.db.raw.isOpen, false)
+  assert.equal(closed, true); assert.equal(ticks, 0); assert.equal(app.db.raw.isOpen, false)
 })
 test('C053: malformed persisted collaboration does not abort the remaining recovery', async t => {
   const app = fixture(t)

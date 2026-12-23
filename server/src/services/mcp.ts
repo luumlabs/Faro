@@ -5,16 +5,16 @@ import { bankConnector, moneyConnector } from './mcp-money.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport, getDefaultEnvironment, type StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CONFIGURE } from '../../mcp/proton/src/configuration.ts'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import type { Db } from '../db.ts'
 import type { SecretStore } from '../secrets.ts'
 import type { Runtimes } from './runtimes.ts'
 import { bus } from '../bus.ts'
-import { id, log, now, parseJson, token, UserError } from '../util.ts'
+import { id, log, now, parseJson, sha256, stableJson, token, untilAborted, UserError } from '../util.ts'
 import { existsSync, lstatSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { isAbsolute, join } from 'node:path'
@@ -66,7 +66,7 @@ export interface McpTool {
   qualified: string
   description: string
   inputSchema: Record<string, unknown>
-  /** Identifies one operation in the current catalog. A refresh or reconnect invalidates it. */
+  /** This operation as its connector describes it: a list that says the same keeps it, and any change makes another. */
   binding: string
   bundledProton: boolean
   verified: boolean
@@ -90,12 +90,18 @@ function originOnly(url: string | null | undefined): string | null {
 
 interface Connection {
   client: Client
-  tools: McpTool[]
   refreshing: boolean
   changed: boolean
   bundledProton: boolean
   remote: boolean
+  /** The connection is lost: Faro goes back to the connector by itself. */
+  drop: (error: string) => void
 }
+
+/** A connection that lasted this long had really come up: if it drops, its waits start over. */
+const STEADY_MS = 60_000
+/** How long a call waits for a connector that is on its way back. */
+const REACH_MS = 20_000
 
 const MAX_CATALOG_PAGES = 16
 const MAX_CATALOG_TOOLS = 512
@@ -450,6 +456,11 @@ export class McpHub {
   }
 
   private connections = new Map<string, Connection>()
+  /**
+   * The last whole list of each connector. It outlives a connection that drops, so a turn under way keeps its tools
+   * while the connector comes back, and goes as soon as an attempt fails.
+   */
+  private lists = new Map<string, McpTool[]>()
   private errors = new Map<string, string>()
   /** Servers waiting for the person to sign in, with the URL to open. */
   private authUrls = new Map<string, string>()
@@ -457,7 +468,7 @@ export class McpHub {
   private renewals = new Map<string, Promise<boolean>>()
   private states = new Map<string, { serverId: string; expires: number }>()
   /** Identity invalidates every await of a superseded connection, including its cleanup. */
-  private connecting = new Map<string, { client: Client }>()
+  private connecting = new Map<string, { client: Client; done: Promise<void> }>()
   private closed = false
   /** Existing clear-text connection details move once; removal waits for their secret write. */
   private moving = new Map<string, Promise<{ cfg: McpServerConfig; secret: ConnectionSecret }>>()
@@ -468,8 +479,8 @@ export class McpHub {
    * A connector that failed to connect, or whose connection closed, is tried again by itself: after these waits, then
    * the last one for as long as it keeps failing (a connector that waits for her to sign in is not retried).
    */
-  retryMs = [30_000, 120_000, 600_000, 1_800_000]
-  private retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  retryMs = [2_000, 30_000, 120_000, 600_000, 1_800_000]
+  private retryTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; since: number }>()
   private retryCount = new Map<string, number>()
 
   private db: Db
@@ -526,11 +537,13 @@ export class McpHub {
       const conn = this.connections.get(c.id)
       const error = c.transport === 'stdio' && !localSandboxAvailable() ? sandboxMissing() : this.errors.get(c.id) ?? null
       const authUrl = this.authUrls.get(c.id) ?? null
-      const toolCount = conn?.tools.length ?? 0
+      const toolCount = this.lists.get(c.id)?.length ?? 0
+      // It has just dropped, and the first try to go back to it has not failed.
+      const returning = !conn && toolCount > 0
       // «Conectado» is not the same as «usable» (docs/proactividad-v3.md §6): the card says which of the four it is.
       // `ready` needs a live connection: without one (and without an error yet) its tools cannot run now.
-      const state: McpServerState = !c.enabled ? 'disabled' : authUrl || error === 'Falta iniciar sesión' ? 'needs_sign_in' : conn && toolCount === 0 ? 'connected_without_tools' : error ? 'error' : conn ? 'ready' : 'connecting'
-      return { ...c, connected: !!conn, connecting: this.connecting.has(c.id) || conn?.refreshing === true, toolCount, error: error ?? (this.busyCallbacks.has(c.id) ? say('mcp.callbackBusy', { port: this.busyCallbacks.get(c.id)! }) : null), authUrl, state }
+      const state: McpServerState = !c.enabled ? 'disabled' : authUrl || error === 'Falta iniciar sesión' ? 'needs_sign_in' : conn && toolCount === 0 ? 'connected_without_tools' : returning ? 'connecting' : error ? 'error' : conn ? 'ready' : 'connecting'
+      return { ...c, connected: !!conn, connecting: this.connecting.has(c.id) || returning || conn?.refreshing === true, toolCount, error: error ?? (this.busyCallbacks.has(c.id) ? say('mcp.callbackBusy', { port: this.busyCallbacks.get(c.id)! }) : null), authUrl, state }
     })
   }
 
@@ -627,6 +640,7 @@ export class McpHub {
 
   async remove(serverId: string) {
     const closing = this.disconnect(serverId)
+    this.lists.delete(serverId)
     // Revoke before yielding: a simultaneous reconnect cannot find a row that is being removed.
     this.db.run('DELETE FROM mcp_servers WHERE id = ?', serverId)
     this.db.run('DELETE FROM settings WHERE key = ?', `mcp.toolAliases.${serverId}`)
@@ -653,6 +667,7 @@ export class McpHub {
     this.db.run('UPDATE mcp_servers SET enabled = ? WHERE id = ?', enabled ? 1 : 0, serverId)
     if (enabled) await this.connect(serverId)
     else {
+      this.lists.delete(serverId)
       await this.disconnect(serverId)
       this.retryCount.delete(serverId)
     }
@@ -677,7 +692,12 @@ export class McpHub {
       void this.connect(serverId).catch(() => undefined)
     }, this.retryMs[Math.min(tries, this.retryMs.length - 1)]!)
     timer.unref?.()
-    this.retryTimers.set(serverId, timer)
+    this.retryTimers.set(serverId, { timer, since: Date.now() })
+  }
+
+  /** Somebody is about to need them: a connector that has been waiting a while (a Mac asleep, no network) is tried now. */
+  retryNow() {
+    for (const [serverId, { since }] of [...this.retryTimers]) if (Date.now() - since > 60_000) void this.connect(serverId).catch(() => undefined)
   }
 
   async connect(serverId: string) {
@@ -686,7 +706,9 @@ export class McpHub {
     const previousError = this.errors.get(serverId)
     const previous = this.disconnect(serverId)
     let client = newClient()
-    const attempt = { client }
+    let ended!: () => void
+    const done = new Promise<void>((resolve) => { ended = resolve })
+    const attempt = { client, done }
     this.connecting.set(serverId, attempt)
     const current = () => !this.closed && (this.connecting.get(serverId) === attempt || this.connections.get(serverId)?.client === client) && !!this.db.get('SELECT 1 FROM mcp_servers WHERE id = ? AND enabled = 1', serverId)
     bus.publish({ type: 'mcp.updated' })
@@ -816,31 +838,35 @@ export class McpHub {
       if (!current()) return
       this.authUrls.delete(serverId)
       const config = cfg
-      const conn = { client, tools: [], refreshing: false, changed: false, bundledProton, remote: cfg.transport !== 'stdio' }
-      const close = (error: string) => {
+      const since = Date.now()
+      const drop = (error: string) => {
         if (this.connections.get(serverId) !== conn) return
         this.connections.delete(serverId)
         if (!conn.remote) sandboxLaunchFailed()
-        this.errors.set(serverId, error)
-        noteConnector(this.db, config, 'failed', client)
-        bus.publish({ type: 'mcp.updated' })
+        if (Date.now() - since > STEADY_MS) this.retryCount.delete(serverId)
+        // The first try comes right away, and until it fails the connector is only on its way back. One that falls as
+        // soon as it comes up does have a problem.
+        if (this.retryCount.get(serverId)) {
+          this.lists.delete(serverId)
+          this.errors.set(serverId, error)
+          noteConnector(this.db, config, 'failed', client)
+        }
         this.scheduleRetry(serverId)
+        bus.publish({ type: 'mcp.updated' })
+        void client.close().catch(() => undefined)
       }
-      client.onclose = () => close(say('mcp.connectionClosed'))
+      const conn: Connection = { client, refreshing: false, changed: false, bundledProton, remote: cfg.transport !== 'stdio', drop }
+      client.onclose = () => drop(say('mcp.connectionClosed'))
       this.connections.set(serverId, conn)
       client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
-        void this.refreshCatalog(config, conn).catch(error => {
-          close(friendlyError(error))
-          void client.close().catch(() => undefined)
-        })
+        void this.refreshCatalog(config, conn).catch(error => drop(friendlyError(error)))
       })
       try {
         await this.refreshCatalog(config, conn)
       } catch (error) {
-        close(friendlyError(error))
+        if (this.connections.get(serverId) === conn) this.connections.delete(serverId)
         throw error
       }
-      if (this.connections.get(serverId) === conn) this.retryCount.delete(serverId)
     } catch (e: any) {
       if (!current()) return
       if (e instanceof UnauthorizedError || this.authUrls.has(serverId)) {
@@ -854,7 +880,11 @@ export class McpHub {
         this.scheduleRetry(serverId)
       }
     } finally {
-      if (this.connecting.get(serverId) === attempt) this.connecting.delete(serverId)
+      if (this.connecting.get(serverId) === attempt) {
+        this.connecting.delete(serverId)
+        if (!this.connections.has(serverId)) this.lists.delete(serverId)
+      }
+      ended()
       if (this.connections.get(serverId)?.client !== client) await client.close().catch(() => undefined)
       bus.publish({ type: 'mcp.updated' })
     }
@@ -879,7 +909,7 @@ export class McpHub {
         const tools = await this.discoverCatalog(cfg, conn)
         if (!this.live(cfg.id, conn)) return
         if (conn.changed) continue
-        conn.tools = tools
+        this.lists.set(cfg.id, tools)
         this.errors.delete(cfg.id)
         noteConnector(this.db, cfg, 'ready', undefined, this.busyCallbacks.get(cfg.id))
         log.info(`mcp ${cfg.name}: ${tools.length} tools`)
@@ -938,7 +968,6 @@ export class McpHub {
     // that one tool at most, never the catalog of the server: it is tried as the server wrote it, then in the dialect
     // the providers take, and only a tool that fails both is left out.
     const compiled = (original: Schema, portable: Schema) => {
-      claimId(original)
       try {
         return validator.getValidator(original)
       } catch {}
@@ -948,7 +977,18 @@ export class McpHub {
         return undefined
       }
     }
+    for (const t of listed) {
+      claimId(t.inputSchema)
+      if (t.outputSchema) claimId(t.outputSchema)
+    }
+    // What the list says as before stays as it was: the same tool for whoever holds it, and nothing to build again.
+    const before = new Map(this.lists.get(cfg.id)?.map(t => [t.binding, t]))
+    const epoch = signInEpoch(this.db, cfg.id)
     const tools = listed.flatMap(t => {
+      const description = String(t.description ?? t.title ?? t.name).slice(0, 1000)
+      const binding = sha256(stableJson([cfg.id, epoch, conn.bundledProton, t.name, description, t.inputSchema, t.outputSchema]))
+      const same = before.get(binding)
+      if (same) return [same]
       const inputSchema = portableSchema(t.inputSchema)
       const validateInput = compiled(t.inputSchema, inputSchema)
       if (!validateInput) {
@@ -976,8 +1016,8 @@ export class McpHub {
       const readOnly = conn.bundledProton && PROTON_READ.has(t.name)
       const organize = conn.bundledProton && PROTON_ORGANIZE.has(t.name)
       return [{
-        server: cfg.name, serverId: cfg.id, name: t.name, qualified, binding: token(18),
-        description: String(t.description ?? t.title ?? t.name).slice(0, 1000),
+        server: cfg.name, serverId: cfg.id, name: t.name, qualified, binding,
+        description,
         inputSchema,
         bundledProton: conn.bundledProton,
         verified: readOnly || organize || (conn.bundledProton && PROTON_EXTERNAL.has(t.name)),
@@ -1071,7 +1111,7 @@ export class McpHub {
     this.connecting.delete(serverId)
     this.connections.delete(serverId)
     this.authUrls.delete(serverId)
-    clearTimeout(this.retryTimers.get(serverId))
+    clearTimeout(this.retryTimers.get(serverId)?.timer)
     this.retryTimers.delete(serverId)
     for (const [state, value] of this.states) if (value.serverId === serverId) this.states.delete(state)
     const clients = new Set([conn?.client, pending?.client].filter((c): c is Client => !!c))
@@ -1080,18 +1120,33 @@ export class McpHub {
 
   tools(): McpTool[] {
     if (this.closed) return []
-    return [...this.connections.entries()].filter(([serverId]) => !!this.db.get('SELECT 1 FROM mcp_servers WHERE id = ? AND enabled = 1', serverId)).flatMap(([, c]) => c.tools).sort((a, b) => a.qualified.localeCompare(b.qualified))
+    return this.db.all<{ id: string }>('SELECT id FROM mcp_servers WHERE enabled = 1').flatMap(({ id }) => this.lists.get(id) ?? []).sort((a, b) => a.qualified.localeCompare(b.qualified))
   }
 
-  async call(expected: McpTool | string, args: Record<string, unknown>, signal?: AbortSignal, authorize?: () => void): Promise<{ text: string; images: { mime: string; data: string }[]; isError: boolean }> {
+  /** The same while `tools()` offers the same: how a turn under way sees that a connector came up, left or changed. */
+  signature(): string {
+    return this.tools().map(t => t.binding).join()
+  }
+
+  /** The live connection of a connector. One that dropped is on its way back: whoever needs it goes for it now and waits. */
+  private async reach(serverId: string, signal?: AbortSignal): Promise<Connection | undefined> {
+    const limit = AbortSignal.any([AbortSignal.timeout(REACH_MS), ...(signal ? [signal] : [])])
+    while (!this.closed && !limit.aborted && this.lists.has(serverId) && (this.connecting.has(serverId) || !this.connections.has(serverId))) {
+      await untilAborted(this.connecting.get(serverId)?.done ?? this.connect(serverId), limit).catch(() => undefined)
+    }
+    return this.connections.get(serverId)
+  }
+
+  async call(expected: McpTool | string, args: Record<string, unknown>, signal?: AbortSignal, authorize?: () => void, mended = new Set<'access' | 'session'>()): Promise<{ text: string; images: { mime: string; data: string }[]; isError: boolean }> {
     const tool = typeof expected === 'string' ? this.tools().find(t => t.qualified === expected) : expected
-    const conn = tool && this.connections.get(tool.serverId)
-    if (!tool || !conn || !this.live(tool.serverId, conn) || !conn.tools.includes(tool)) {
+    const conn = tool && await this.reach(tool.serverId, signal)
+    const offered = () => !!tool && !!conn && this.live(tool.serverId, conn) && !!this.lists.get(tool.serverId)?.some(t => t.binding === tool.binding)
+    if (!tool || !conn || !offered()) {
       throw new McpCallBlocked(say('mcp.toolUnavailable', { name: typeof expected === 'string' ? expected : expected.qualified }))
     }
     if (!tool.validateInput(args).valid) throw new McpCallBlocked(say('mcp.invalidArguments'))
     const check = () => {
-      if (signal?.aborted || !this.live(tool.serverId, conn) || !conn.tools.includes(tool)) {
+      if (signal?.aborted || !offered()) {
         throw new McpCallBlocked(say('mcp.toolUnavailable', { name: tool.qualified }))
       }
       authorize?.()
@@ -1111,18 +1166,19 @@ export class McpHub {
         if (error instanceof McpCallBlocked) throw error
         throw new McpCallBlocked(say('mcp.toolUnavailable', { name: tool.qualified }))
       }
-      if (error instanceof UnauthorizedError && this.live(tool.serverId, conn)) {
-        // A 401 means the service did not run it. An expired access token with a refresh token stored is renewed here:
-        // the connector stays, and the call, which did nothing, can be asked again.
-        if (await this.renewAccess(tool.serverId, conn)) throw new McpCallBlocked(say('mcp.accessRenewed'))
-      }
+      // The service turned the call away without running it: the access had expired, or the session was over. Either is
+      // put right here, and the call goes once more with the same checks.
+      const wrong = error instanceof UnauthorizedError ? 'access' : sessionOver(error) ? 'session' : undefined
+      if (wrong && mended.has(wrong)) throw new McpCallBlocked(say('mcp.turnedAway'))
+      if (wrong && await this.mend(wrong, tool.serverId, conn)) return this.call(tool, args, signal, authorize, mended.add(wrong))
       if (error instanceof UnauthorizedError && this.live(tool.serverId, conn)) {
         this.connections.delete(tool.serverId)
+        this.lists.delete(tool.serverId)
         this.errors.set(tool.serverId, 'Falta iniciar sesión')
         noteConnector(this.db, { id: tool.serverId, name: tool.server }, 'sign_in')
         bus.publish({ type: 'mcp.updated' })
         void conn.client.close().catch(() => undefined)
-      }
+      } else if (!signal?.aborted) void this.verify(conn)
       const message = say('mcp.callUnverified')
       throw new McpCallUnverified(!conn.remote && error instanceof Error ? sandboxWriteError(message, error.message) : message)
     }
@@ -1138,6 +1194,23 @@ export class McpHub {
     if (result.structuredContent && !texts.length) texts.push(JSON.stringify(result.structuredContent))
     const text = texts.join('\n')
     return { text: result.isError ? `Error del servidor MCP: ${conn.remote ? text : sandboxWriteError(text)}` : text, images, isError: result.isError === true }
+  }
+
+  /** Puts right what made a service turn a call away: a new access token, or a new session. False when it cannot. */
+  private async mend(wrong: 'access' | 'session', serverId: string, conn: Connection): Promise<boolean> {
+    if (wrong === 'access') return this.renewAccess(serverId, conn)
+    if (this.live(serverId, conn)) void this.connect(serverId).catch(() => undefined)
+    return true
+  }
+
+  /** After a call nobody answered: a connector that is no longer there does not go on saying it is ready. */
+  private async verify(conn: Connection) {
+    try {
+      await conn.client.ping({ timeout: 10_000 })
+    } catch (error) {
+      // Any answer will do: not every connector knows `ping`.
+      if (!answered(error)) conn.drop(friendlyError(error))
+    }
   }
 
   /** Exchanges the stored refresh token for a new access token. False when there is none or the service refuses. */
@@ -1166,7 +1239,7 @@ export class McpHub {
 
   async closeAll() {
     this.closed = true
-    for (const timer of this.retryTimers.values()) clearTimeout(timer)
+    for (const { timer } of this.retryTimers.values()) clearTimeout(timer)
     this.retryTimers.clear()
     // Invalidate all attempts synchronously, before waiting for any transport to close.
     await Promise.all([...new Set([...this.connections.keys(), ...this.connecting.keys()])].map(serverId => this.disconnect(serverId)))
@@ -1199,6 +1272,19 @@ function shouldFallbackToSse(error: unknown, hasAuthUrl: boolean): boolean {
   const msg = String((error as { message?: unknown } | null)?.message ?? error ?? '')
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed|dynamic client registration|invalid_client|unauthorized_client|access_denied/i.test(msg)) return false
   return true
+}
+
+/**
+ * How a service that restarted, or closed a session nobody was using, answers to it: with a 404 as the protocol says,
+ * or with the 400 of the servers made from its examples. It runs nothing.
+ */
+function sessionOver(error: unknown): boolean {
+  return error instanceof StreamableHTTPError && (error.code === 404 || (error.code === 400 && /session|not initialized/i.test(error.message)))
+}
+
+/** An error the connector itself answered with, not the SDK's own for a connection that closed or a wait that ended. */
+function answered(error: unknown): boolean {
+  return error instanceof McpError && !/: (Connection closed|Request timed out|Maximum total timeout exceeded)$/.test(error.message)
 }
 
 function friendlyError(e: any): string {

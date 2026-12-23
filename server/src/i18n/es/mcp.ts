@@ -11,7 +11,7 @@ export default {
   faltaLaUrlDelServidorMcp: 'Falta la URL del servidor MCP',
   conexionMcpNoEncontrada: 'Conexión MCP no encontrada',
   bundledSetupRequired: 'Configura este conector desde su ficha en Apps y servicios.',
-  connectionClosed: 'Se perdió la conexión. Vuelve a conectar para continuar.',
+  connectionClosed: 'Se perdió la conexión. Faro lo vuelve a intentar solo.',
   catalogChanged: 'La lista de acciones del conector cambió. Faro tiene que comprobarla antes de volver a usarla.',
   catalogInvalid: 'El conector publicó una lista de acciones incompleta o inválida.',
   aliasDenied: 'Dos acciones pueden compartir el nombre de una regla «Nunca». Revisa esa regla antes de reconectar.',
@@ -20,6 +20,6 @@ export default {
   soloElAgentePrincipal: 'Este conector lleva las cuentas y los movimientos de tu persona: solo su agente principal puede usarlo.',
   invalidArguments: 'Los argumentos no coinciden con lo que acepta esta acción del conector.',
   invalidResult: 'La respuesta del conector no coincide con su contrato.',
-  accessRenewed: 'El acceso del conector había caducado y ya lo renové. La acción no se ejecutó: puedes pedirla de nuevo.',
+  turnedAway: 'El conector no aceptó la llamada, ni siquiera al renovar su conexión. La acción no se ejecutó.',
   callUnverified: 'El conector no confirmó el resultado. Comprueba cómo quedó en el servicio antes de repetir la acción.',
 }

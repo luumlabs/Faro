@@ -66,7 +66,7 @@ import { removeSavedCopies } from './tools/attachments.ts'
 import { killShellGroups } from './tools/mac.ts'
 import { UPLOAD_COPY_KEEP_MS, dropUploadCopies } from './tools/upload-copies.ts'
 import { askClientCertificate } from './services/client-certificate.ts'
-import { id, log, now, sleep } from './util.ts'
+import { id, log, now, sleep, untilAborted } from './util.ts'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { language, say, setLanguage } from './i18n/index.ts'
@@ -719,8 +719,7 @@ export class App {
    * delivering results at this start writes rows of its own (A003, A016); then delegated work recovers, a forget's
    * cut turn settles and the conversation queues run.
    */
-  recoverCut() {
-    const left = this.runtime.leftover()
+  recoverCut(left = this.runtime.leftover()) {
     // Screenshots that showed a key, kept out by a turn the restart cut before it ended: they go before anything runs.
     try {
       this.conversations.sweepLeftKeyCaptures()
@@ -760,10 +759,13 @@ export class App {
       // Recovery finishes before any heartbeat can run a task from an unsettled queue.
       endIncognito(this, { all: true })
       this.sweepUploadCopies()
-      this.recoverCut()
+      // What a restart cut goes on with the tools it had, so its connectors get a moment to come up first.
+      const left = this.runtime.leftover()
+      const connectors = this.mcp.connectAll()
+      if (left.rows.length || left.steps.length) await untilAborted(connectors, AbortSignal.timeout(3_000)).catch(() => undefined)
+      this.recoverCut(left)
       recoverVaultEditContinuations(this)
       recoverVaultCreateContinuations(this)
-      void this.mcp.connectAll()
       // Copy Apple appointments into Faro while this Mac is awake, without prompting or writing to Apple.
       const calendar = internalCalendar(this)
       void calendar.warmApple().catch(() => undefined)

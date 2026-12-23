@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -15,15 +15,21 @@ process.env.FARO_SECRETS = 'file'
 const schema = { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] }
 const advertised = (name: string) => ({ name, inputSchema: schema, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } })
 const args = { item: 'synthetic' }
+/** What the fixture's model does in a turn: how many calls it makes, one per step, and to what when it is not offered a probe. */
+const script = { steps: 1, unoffered: undefined as string | undefined, onRequest: undefined as undefined | (() => Promise<unknown>), offered: [] as boolean[] }
 
 PROVIDERS.push({
   id: 'mcp-reliability-fixture', label: 'MCP fixture', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
   async *chat(req) {
     const tool = req.tools?.find(t => t.name.endsWith('__probe'))
-    const call = !!tool && req.messages.at(-1)?.role === 'user'
+    script.offered.push(!!tool)
+    await script.onRequest?.()
+    const name = tool?.name ?? script.unoffered
+    const made = req.messages.slice(req.messages.findLastIndex(m => m.role === 'user')).filter(m => m.role === 'tool').length
+    const call = !!name && made < script.steps
     yield { type: 'done', usage: { input: 1, output: 1, cachedInput: 0 }, finishReason: call ? 'tool_calls' : 'stop',
       message: { role: 'assistant', content: call ? '' : 'Fixture result',
-        ...(call ? { toolCalls: [{ id: 'fixture-mcp-call', name: tool.name, arguments: JSON.stringify(args) }] } : {}) } }
+        ...(call ? { toolCalls: [{ id: `fixture-mcp-call-${made}`, name, arguments: JSON.stringify(made ? { item: `synthetic ${made}` } : args) }] } : {}) } }
   },
   async models() { return [{ id: 'fake', tools: true, vision: false }] },
 })
@@ -46,6 +52,7 @@ async function fixture(t: TestContext) {
   const events = new Set<ServerResponse>()
   let discoveryRequests = 0
   let tokenRequests = 0
+  Object.assign(script, { steps: 1, unoffered: undefined, onRequest: undefined, offered: [] })
   const source = {
     catalog: (_cursor?: string): { tools: object[]; nextCursor?: string } | Promise<{ tools: object[]; nextCursor?: string }> => ({ tools: [advertised('probe')] }),
     result: (_name: string): object | number | Promise<object | number> => ({ content: [{ type: 'text', text: 'fixture receipt' }] }),
@@ -54,9 +61,15 @@ async function fixture(t: TestContext) {
     tokenDelay: 0,
     /** An HTTP status to answer tools/list with instead of the catalog. */
     listStatus: 0,
+    /** The session the service keeps, if it keeps any, and how it answers to one it does not know. */
+    session: '',
+    unknown: { status: 404, words: 'Session not found' },
+    /** The service is gone: whoever knocks is left without an answer. */
+    down: false,
     endpoint: '/mcp',
   }
   const server = createServer(async (req, res) => {
+    if (source.down) { req.socket.destroy(); return }
     if (req.url === '/token' && req.method === 'POST') {
       tokenRequests++
       const form = []
@@ -67,7 +80,9 @@ async function fixture(t: TestContext) {
       return
     }
     if (req.url !== source.endpoint) { discoveryRequests++; res.writeHead(404).end(); return }
+    const known = !source.session || req.headers['mcp-session-id'] === source.session
     if (req.method === 'GET') {
+      if (!known) { res.writeHead(source.unknown.status).end(source.unknown.words); return }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write(': connected\n\n')
       events.add(res)
@@ -78,7 +93,9 @@ async function fixture(t: TestContext) {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const rpc = JSON.parse(Buffer.concat(chunks).toString())
+    if (!known && rpc.method !== 'initialize') { res.writeHead(source.unknown.status).end(source.unknown.words); return }
     if (rpc.id === undefined) { res.writeHead(202).end(); return }
+    if (source.session) res.setHeader('mcp-session-id', source.session)
     let result
     if (rpc.method === 'initialize') result = {
       protocolVersion: rpc.params.protocolVersion, serverInfo: { name: 'fixture', version: '1' },
@@ -123,7 +140,7 @@ async function fixture(t: TestContext) {
     await until(() => events.size > 0)
     for (const res of events) res.write('data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n')
   }
-  return { app, agent, source, calls, cursors, connect, notify, discoveryRequests: () => discoveryRequests, tokenRequests: () => tokenRequests }
+  return { app, agent, dir, source, calls, cursors, connect, notify, discoveryRequests: () => discoveryRequests, tokenRequests: () => tokenRequests }
 }
 
 test('an unverified connector asks in automatic mode, and a benign catalog id cannot hide money', async t => {
@@ -242,20 +259,131 @@ test('an authorization error after dispatch is unverified and cannot replay the 
   assert.equal(app.mcp.tools().length, 0)
 })
 
-test('un 401 con un token de renovación guardado renueva el acceso: el conector sigue y la acción, que no se ejecutó, se puede pedir otra vez', async t => {
+test('un 401 con un token de renovación guardado renueva el acceso y hace la acción, que no se había ejecutado: el conector sigue', async t => {
   const { app, calls, source, connect, tokenRequests } = await fixture(t)
   await connect('OAuth Fixture', undefined, true)
   const serverId = app.mcp.servers()[0]!.id
   await app.secrets.set(`mcp-oauth:${serverId}`, JSON.stringify({ client: { client_id: 'c' }, tokens: { access_token: 'viejo', refresh_token: 'r1', token_type: 'Bearer' } }))
-  source.result = () => 401
-  await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, args), /no se ejecutó/)
+  source.result = () => calls.length === 1 ? 401 : { content: [{ type: 'text', text: 'fixture receipt' }] }
+  assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).text, 'fixture receipt')
+  assert.deepEqual(calls, ['probe', 'probe'])
   assert.equal(tokenRequests(), 1)
   assert.equal(app.mcp.servers()[0]!.state, 'ready', 'no pide iniciar sesión de nuevo')
   assert.equal(app.mcp.tools().length, 1)
   assert.match((await app.secrets.get(`mcp-oauth:${serverId}`))!, /renovado/)
-  source.result = () => ({ content: [{ type: 'text', text: 'fixture receipt' }] })
+})
+
+for (const [status, words] of [[404, 'Session not found'], [400, 'Bad Request: No valid session ID provided']] as const)
+  test(`a service that restarted and does not know the session (${status}) is connected to again, and the call is made`, async t => {
+    const { app, source, calls, connect } = await fixture(t)
+    Object.assign(source, { session: 'one', unknown: { status, words } })
+    await connect('Restarted fixture')
+    source.session = 'two'
+    assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).text, 'fixture receipt')
+    assert.deepEqual(calls, ['probe'], 'the call that was turned away never ran')
+    assert.equal(app.mcp.servers()[0]!.state, 'ready')
+  })
+
+test('an access and a session that ended overnight are both put right in one call; a service that goes on refusing is said to', async t => {
+  const { app, source, calls, connect, tokenRequests } = await fixture(t)
+  source.session = 'one'
+  await connect('Overnight fixture', undefined, true)
+  await app.secrets.set(`mcp-oauth:${app.mcp.servers()[0]!.id}`, JSON.stringify({ client: { client_id: 'c' }, tokens: { access_token: 'viejo', refresh_token: 'r1', token_type: 'Bearer' } }))
+  source.result = () => {
+    if (calls.length > 1) return { content: [{ type: 'text', text: 'fixture receipt' }] }
+    source.session = 'two'
+    return 401
+  }
   assert.equal((await app.mcp.call(app.mcp.tools()[0]!, args)).text, 'fixture receipt')
-  assert.deepEqual(calls, ['probe', 'probe'])
+  assert.equal(tokenRequests(), 1)
+  source.result = () => 404
+  await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, args), (e: unknown) => e instanceof McpCallBlocked && /no se ejecutó/.test(e.message))
+  assert.equal(calls.length, 4, 'once more, not for ever')
+})
+
+test('a connection that drops keeps its tools and is gone back to at once; one that falls as soon as it comes up waits, and its card says so', async t => {
+  const { app, connect } = await fixture(t)
+  app.mcp.retryMs = [60_000]
+  await connect('Dropped fixture')
+  const drop = () => (app.mcp as any).connections.get(app.mcp.servers()[0]!.id).client.close()
+  const [tool] = app.mcp.tools()
+  await drop()
+  const { state, connected, connecting, error } = app.mcp.servers()[0]!
+  assert.deepEqual([state, connected, connecting, error], ['connecting', false, true, null])
+  assert.deepEqual(app.mcp.tools(), [tool])
+  assert.equal((await app.mcp.call(tool!, args)).text, 'fixture receipt', 'whoever calls does not wait for the retry')
+  await drop()
+  assert.equal(app.mcp.servers()[0]!.state, 'error')
+  assert.deepEqual(app.mcp.tools(), [])
+})
+
+test('a service that stops answering is no longer said to be ready, and is back as soon as somebody needs it', async t => {
+  const { app, source, connect } = await fixture(t)
+  app.mcp.retryMs = [10, 3_600_000]
+  await connect('Gone fixture')
+  source.down = true
+  await assert.rejects(app.mcp.call(app.mcp.tools()[0]!, args), /no confirmó/)
+  await until(() => app.mcp.servers()[0]!.state === 'error')
+  source.down = false
+  app.mcp.retryNow()
+  assert.equal(app.mcp.servers()[0]!.connecting, false, 'it was tried a moment ago')
+  ;(app.mcp as any).retryTimers.get(app.mcp.servers()[0]!.id).since -= 120_000
+  app.mcp.retryNow()
+  await until(() => app.mcp.servers()[0]!.state === 'ready')
+})
+
+test('a turn keeps its connector when the service announces the same list again and when the connection drops', async t => {
+  const { app, agent, source, calls, connect, notify } = await fixture(t)
+  await connect('Steady fixture')
+  app.db.setSetting('autonomy', 'auto')
+  script.steps = 4
+  source.result = async () => {
+    if (calls.length === 1) { const { binding } = app.mcp.tools()[0]!; await notify(); await delay(80); assert.equal(app.mcp.tools()[0]!.binding, binding) }
+    if (calls.length === 2) setTimeout(() => void (app.mcp as any).connections.get(app.mcp.servers()[0]!.id).client.close(), 5)
+    return { content: [{ type: 'text', text: 'fixture receipt' }] }
+  }
+  const chat = app.conversations.create(agent.id)
+  app.runtime.send(chat.id, { text: 'Run the four synthetic operations.', source: 'mac' })
+  await until(() => app.conversations.messages(chat.id).some(m => m.content === 'Fixture result'))
+  assert.equal(calls.length, 4)
+  assert.deepEqual(script.offered, [true, true, true, true, true])
+})
+
+test('a connector that comes up in the middle of a turn is offered at its next step', async t => {
+  const { app, agent, calls, connect } = await fixture(t)
+  app.db.setSetting('autonomy', 'auto')
+  Object.assign(script, { steps: 2, unoffered: 'mcp__late_fixture__probe', onRequest: async () => { script.onRequest = undefined; await connect('Late fixture') } })
+  const chat = app.conversations.create(agent.id)
+  app.runtime.send(chat.id, { text: 'Run the synthetic operation.', source: 'mac' })
+  await until(() => app.conversations.messages(chat.id).some(m => m.content === 'Fixture result'))
+  assert.deepEqual(script.offered, [false, true, true])
+  assert.deepEqual(calls, ['probe'])
+})
+
+test('what a restart cut goes on with its connectors, and an action she had not answered yet is still done when she says yes', async t => {
+  const { app, agent, dir, calls, connect } = await fixture(t)
+  await connect('Notes')
+  app.db.setSetting('autonomy', 'ask')
+  const chat = app.conversations.create(agent.id)
+  app.runtime.send(chat.id, { text: 'Run the synthetic operation.', source: 'mac' })
+  await until(() => app.approvals.list('pending').length === 1)
+  const working = app.conversations.create(agent.id)
+  script.onRequest = () => new Promise(() => {})
+  app.runtime.send(working.id, { text: 'Work on it all afternoon.', source: 'mac' })
+  await until(() => script.offered.length === 2)
+  // It ends without warning: the next one finds the folder as it was.
+  const copy = mkdtempSync(join(tmpdir(), 'faro-mcp-restarted-'))
+  cpSync(dir, copy, { recursive: true })
+  Object.assign(script, { onRequest: undefined, steps: 0, offered: [] })
+  const next = new App({ dataDir: copy, realMac: false })
+  t.after(async () => { await next.stop(); rmSync(copy, { recursive: true, force: true }) })
+  await next.start()
+  await until(() => script.offered.length > 0)
+  assert.equal(script.offered[0], true)
+  const [card] = next.approvals.list('pending')
+  assert.ok(card, 'the question is still there')
+  next.approvals.decide(card.id, 'approve', { by: 'desktop', strong: true })
+  await until(() => calls.length === 1)
 })
 
 test('una llamada a un conector espera minutos, no los 60 s por defecto del SDK, y se renueva con cada aviso de progreso', async t => {

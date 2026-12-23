@@ -2006,12 +2006,14 @@ export class Runtime {
     if (!companion) void app.memory.warm().catch(() => undefined)
     let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
+    app.mcp.retryNow()
     let tools = toolsFor(app, agent)
     if (companion) {
       forgetCompanionView(conversationId)
       tools = companionMacTools(tools, companion, vision, this.active.get(conversationId)?.runId)
     }
     let toolSpecs = specs(tools, app.host)
+    let connectors = app.mcp.signature()
     const signal = opts.signal ?? new AbortController().signal
     // The memory part of the system prompt is frozen per conversation so the cached prefix survives new
     // memories; what changed since reaches the model once, at the end of this message.
@@ -2577,6 +2579,12 @@ export class Runtime {
             }
             await thinkWith(own, ownCfg)
           }
+        }
+        // A connector came up, left or changed its list since the last step: the turn goes on with what there is now.
+        if (!companion && connectors !== app.mcp.signature()) {
+          connectors = app.mcp.signature()
+          tools = toolsFor(app, agent)
+          toolSpecs = specs(tools, app.host)
         }
         if (tools.length) {
           const current = app.policy.forAgent(agent.id, nameOf, conversationId)
