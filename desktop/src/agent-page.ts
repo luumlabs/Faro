@@ -651,33 +651,42 @@ export function pageLib() {
     return refs as string[]
   }
 
-  /** The text near what is on screen (from half a screen above to two below), joined by block. */
+  /** The text around the view (from half a screen above to two below), a line to a block, in page order; what does not fit in `limit` is what is farthest from the view. */
   const visibleText = (limit: number) => {
     const BLOCK = 'p,div,li,td,th,tr,h1,h2,h3,h4,h5,h6,section,article,header,footer,nav,main,aside,form,ul,ol,table,blockquote,pre,dd,dt,figcaption,label,button,a'
-    const out: string[] = []
-    let size = 0
+    const lines: { text: string; dist: number }[] = []
     let lastBlock: Element | null = null
-    const rects = new Map<Element, boolean>()
-    const near = (el: Element) => {
-      let v = rects.get(el)
-      if (v === undefined) {
+    /** How far from the view an element is, in pixels; undefined: too far, or not drawn. */
+    const dists = new Map<Element, number | undefined>()
+    const distance = (el: Element) => {
+      if (!dists.has(el)) {
         const r = el.getBoundingClientRect()
-        v = r.width > 0 && r.height > 0 && r.bottom > -innerHeight / 2 && r.top < innerHeight * 2
-        rects.set(el, v)
+        const near = r.width > 0 && r.height > 0 && r.bottom > -innerHeight / 2 && r.top < innerHeight * 2
+        dists.set(el, near ? Math.max(0, -r.bottom, r.top - innerHeight) : undefined)
       }
-      return v
+      return dists.get(el)
     }
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n && size < limit; n = walker.nextNode()) {
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const t = norm(n.nodeValue)
       const p = n.parentElement
-      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || !near(p)) continue
+      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) continue
+      const dist = distance(p)
+      if (dist === undefined) continue
       const block = p.closest(BLOCK)
-      out.push((out.length && block !== lastBlock ? '\n' : out.length ? ' ' : '') + t)
-      size += t.length + 1
+      const line = lines.at(-1)
+      if (line && block === lastBlock) Object.assign(line, { text: line.text + ' ' + t, dist: Math.min(line.dist, dist) })
+      else lines.push({ text: t, dist })
       lastBlock = block
     }
-    return out.join('').slice(0, limit)
+    const kept = new Map<object, string>()
+    let room = limit
+    for (const line of [...lines].sort((a, b) => a.dist - b.dist)) {
+      if (room <= 0) break
+      kept.set(line, line.text.slice(0, room))
+      room -= line.text.length + 1
+    }
+    return lines.flatMap((line) => kept.get(line) ?? []).join('\n')
   }
 
   /** How long the page's DOM has been still (a MutationObserver installed on first use). */
@@ -1085,17 +1094,18 @@ export function outlineDiff(prev: Map<string, string>, next: { ref: string; line
 /**
  * Text lines that appeared since the last reading of the same page, and how many went (a message shown, a total
  * updated, an error under a field): what the element diff alone misses, so «nothing changed» is never said wrongly.
+ * Counted, not only compared: a second «Añadido al carrito» is news too.
  */
-export function textChanges(prev: string, next: string, max = 20): { added: string[]; removed: number } {
-  const lines = (t: string) => String(t ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 400)
-  const before = new Set(lines(prev))
-  const now = lines(next)
-  const after = new Set(now)
-  const added: string[] = []
-  for (const l of now) if (!before.has(l) && !added.includes(l)) added.push(l)
-  let removed = 0
-  for (const l of before) if (!after.has(l)) removed++
-  return { added: added.slice(0, max).map((l) => (l.length > 160 ? l.slice(0, 159) + '…' : l)), removed }
+export function textChanges(prev: string, next: string): { added: string[]; removed: number } {
+  const lines = (t: string) => String(t ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const left = new Map<string, number>()
+  for (const l of lines(prev)) left.set(l, (left.get(l) ?? 0) + 1)
+  const added = lines(next).filter((l) => {
+    const n = left.get(l)
+    if (n) left.set(l, n - 1)
+    return !n
+  })
+  return { added, removed: [...left.values()].reduce((sum, n) => sum + n, 0) }
 }
 
 /** What the agent was given of a page the last time it read it. */
@@ -1108,27 +1118,40 @@ export interface ReadingSeen {
   /** Where the page was scrolled to. */
   scrollY: number
   text: string
+  /** The text is only the part around the view. */
+  textWindow: boolean
 }
+
+/** The most characters of new text, and of elements, told as changes: more than this is read better whole. */
+const FEW = { text: 3000, elements: 6000 }
 
 /**
  * What changed between the last reading the agent was given and this one, when a diff says it truly: the same
  * document and, if either reading did not fit whole, the same scroll position (what is shown is then the same part
  * of the page). Compared among the lines shown; «gone» only for what is not on the page at all any more (`all`), never
  * for what is merely off the part shown. `undefined`: the readings cannot be compared, the whole one is given.
- * `few`: the changes are few enough to be given instead of the whole reading.
+ * `few`: the elements changed little enough to be told by their changes. No `text`: that one is given again whole
+ * (most of it is new, or it is another part of a long page).
  */
 export function readingChanges(
   prev: ReadingSeen | undefined,
-  next: { doc: string; shown: { ref: string; line: string }[]; all: { ref: string }[]; partial: boolean; scrollY: number; text: string },
-): { added: string[]; changed: string[]; removed: string[]; text: { added: string[]; removed: number }; unchanged: boolean; few: boolean } | undefined {
+  next: { doc: string; shown: { ref: string; line: string }[]; all: { ref: string }[]; partial: boolean; scrollY: number; text: string; textWindow: boolean },
+): { added: string[]; changed: string[]; removed: string[]; text?: { added: string[]; removed: number }; unchanged: boolean; few: boolean } | undefined {
   if (!prev || prev.doc !== next.doc) return undefined
   if ((prev.partial || next.partial) && prev.scrollY !== next.scrollY) return undefined
   const d = outlineDiff(prev.lines, next.shown)
   const here = new Set(next.all.map((l) => l.ref))
   const removed = [...prev.lines].filter(([ref]) => !here.has(ref)).map(([, line]) => line)
-  const text = textChanges(prev.text, next.text)
-  const n = d.added.length + d.changed.length + removed.length
-  return { added: d.added, changed: d.changed, removed, text, unchanged: !n && !text.added.length && !text.removed, few: n * 2 < next.shown.length || (!n && next.shown.length > 0) }
+  const samePart = prev.textWindow === next.textWindow && (!next.textWindow || prev.scrollY === next.scrollY)
+  const text = samePart || prev.text === next.text ? textChanges(prev.text, next.text) : undefined
+  const size = (lines: string[]) => lines.reduce((sum, l) => sum + l.length, 0)
+  const elements = [...d.added, ...d.changed, ...removed]
+  return {
+    added: d.added, changed: d.changed, removed,
+    text: text && size(text.added) <= FEW.text ? text : undefined,
+    unchanged: !elements.length && !!text && !text.added.length && !text.removed,
+    few: elements.length * 2 < next.shown.length && size(elements) <= FEW.elements,
+  }
 }
 
 /** Her «Listo, sigue»: what she typed by hand in this frame is given to the agent (L.HERS no longer holds it). */

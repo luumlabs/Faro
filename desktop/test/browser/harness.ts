@@ -1615,6 +1615,29 @@ async function main() {
       expect(told.includes(`[${follow}] button "Siguiendo"`), `no es el mismo botón con otro nombre: ${follow} → ${told}`)
       return `${cases.length} casos`
     })
+    await scenario('el texto nuevo llega entero: la zona a la que se desplaza un artículo largo, una respuesta larga y una frase repetida', async () => {
+      await open(`${H}/landing`)
+      const paragraph = (i: number) => `Párrafo ${i}: ${'un artículo largo que sigue con datos distintos en cada línea y no se corta '.repeat(i % 3 ? 3 : 7)}${i}.`
+      await front().webContents.executeJavaScript(`document.body.innerHTML = '<nav>' + ['Portada', 'Guías', 'Precios', 'Cuenta'].map((t) => '<a href="/landing?de=' + t + '">' + t + '</a> ').join('') + '</nav><main></main>'; document.querySelector('main').append(...${JSON.stringify(Array.from({ length: 60 }, (_, i) => paragraph(i)))}.map((t) => Object.assign(document.createElement('p'), { textContent: t }))); void 0`)
+      await snap()
+      const further = await tool('browser_scroll', { direction: 'down', pages: 3 })
+      const seen = (await front().webContents.executeJavaScript(`[...document.querySelectorAll('main p')].filter((p) => { const r = p.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }).map((p) => p.textContent)`)) as string[]
+      const missing = seen.filter((t) => !further.includes(t))
+      expect(seen.length > 3 && !missing.length, `de ${seen.length} párrafos a la vista faltan ${missing.length}: ${further.slice(0, 400)}`)
+      expect(!/link "Portada"/.test(further), 'repite los elementos, que no cambiaron')
+      expect(/Vista: pantalla \d+ de \d+/.test(further), further.slice(0, 300))
+      // The same view: only what is new in it, whole; a second equal line too.
+      const reply = `Tu pedido sale mañana, pero ${'el total cambió porque el envío urgente no estaba incluido '.repeat(9)}y hay que confirmarlo hoy.`
+      const say = (t: string) => front().webContents.executeJavaScript(`[...document.querySelectorAll('main p')].find((p) => p.getBoundingClientRect().top > 0).before(Object.assign(document.createElement('p'), { textContent: ${JSON.stringify(t)} })); void 0`)
+      await say(reply)
+      const answered = await snap({})
+      expect(answered.includes(`+ texto: «${reply}»`) && !answered.includes('## Texto'), answered.slice(0, 700))
+      await say('Añadido')
+      expect((await snap({})).includes('+ texto: «Añadido»'), 'la primera')
+      await say('Añadido')
+      expect((await snap({})).includes('+ texto: «Añadido»'), 'la segunda, igual que la primera')
+      return `${seen.length} párrafos a la vista; ${further.length} caracteres`
+    })
     await scenario('lo que la página dijo entre la lectura y el paso se cuenta con el paso: un total, un aviso y un alert', async () => {
       await open(`${H}/`)
       const wc = front().webContents

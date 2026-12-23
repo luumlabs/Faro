@@ -2935,17 +2935,20 @@ export class AgentBrowser {
         // that did not fit whole is compared too while the page stays scrolled where it was: the lines shown are then
         // the same part of it, and neither they nor an identical text are sent again (agent-page.ts readingChanges).
         const prev = s.outline
-        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial: !!(fit.up || fit.down), scrollY: main.scroll.y, text: main.text }
+        const now = { doc: String(main.doc), shown: fit.shown, all: lines, partial: !!(fit.up || fit.down), scrollY: main.scroll.y, text: main.text, textWindow: main.textWindow }
         const d = p.full ? undefined : readingChanges(prev, now)
         if (d?.unchanged) out.unchanged = true
         // A password manager is always read whole: the lines that changed come without the captions that say which
         // of them is a secret (the server hides by them: server/src/tools/browser.ts).
-        else if (d?.few && !vaultHost(main.url)) out.diff = [...d.added.map((l) => `+ ${l}`), ...d.changed.map((l) => `~ ${l}`), ...d.removed.map((l) => `- ${l}`), ...d.text.added.map((l) => `+ texto: «${l}»`), ...(d.text.removed ? [`- ${d.text.removed} línea(s) de texto ya no están`] : [])].join('\n')
+        else if (d?.few && !vaultHost(main.url)) {
+          out.diff = [...d.added.map((l) => `+ ${l}`), ...d.changed.map((l) => `~ ${l}`), ...d.removed.map((l) => `- ${l}`), ...(d.text?.added.map((l) => `+ texto: «${l}»`) ?? []), ...(d.text?.removed ? [`- ${d.text.removed} línea(s) de texto ya no se ven`] : [])].join('\n')
+          if (!d.text) out.textWhole = true
+        }
         if (p.screenshot) await this.picture(s).then((shot) => (out.screenshot = shot), (e) => (out.screenshotError = String(e?.message ?? e)))
         if (s.verificationPage) return this.outside(s)
         if (documentChanged()) throw new Error(tx('agentBrowser.documentChanged'))
         if (checkedRoute && keyRoute?.documentId === documentId && (main.url !== checkedRoute || wc.getURL() !== checkedRoute)) return awaitingRoute()
-        s.outline = { doc: now.doc, lines: new Map(fit.shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text }
+        s.outline = { doc: now.doc, lines: new Map(fit.shown.map((l) => [l.ref, l.line])), partial: now.partial, scrollY: now.scrollY, text: now.text, textWindow: now.textWindow }
         return out
       }
       case 'describe': {

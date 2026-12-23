@@ -2,7 +2,7 @@
 # placeholders that read the same in every language.
 # One per line: namespace<TAB>text (\n for a line break). Keep it short: anything she reads goes through t() or say().
 agentBrowser	+ texto: «{l}»
-agentBrowser	- {removed} línea(s) de texto ya no están
+agentBrowser	- {removed} línea(s) de texto ya no se ven
 agentBrowser	Ahí no hay un campo de archivo, y al pulsarlo no se abrió ningún selector: usa el botón de subir de la página.
 agentBrowser	Di qué texto buscar.
 agentBrowser	El campo de archivo desapareció; vuelve a leer la página

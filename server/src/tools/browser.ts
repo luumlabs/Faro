@@ -224,6 +224,8 @@ export interface Snapshot {
   elements?: string
   diff?: string
   unchanged?: boolean
+  /** With `diff`: only the elements were compared (there may be no change in them); the text is given again whole. */
+  textWhole?: boolean
   /** The text is the part around the view (the page is longer). */
   textWindow?: boolean
   /** Elements left out because they did not fit, above and below the view. */
@@ -673,15 +675,18 @@ export function snapshotText(raw: Snapshot, fullText = false, conversationId?: s
   }
   // Nothing to read on the browser's error page, and nothing is on its way: said as what it is, every time.
   if (loadFailed(r)) return `${page(r)}${pageNotes(r)}\n\n${LOAD_FAILED}`
-  if (r.unchanged) return `${page(r)}${pageNotes(r)}\n\nSin cambios desde la última lectura.`
-  if (r.diff) return `${page(r)}${pageNotes(r)}\n\n## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(r.diff, 9000)}`
-  const notes: string[] = []
+  const notes = r.scroll ? [position(r.scroll)] : []
+  const told = (...parts: string[]) => `${page(r)}${pageNotes(r)}${notes.length ? `\n${notes.join(' ')}` : ''}\n\n${parts.join('\n\n')}`
+  if (r.unchanged) return told('Sin cambios desde la última lectura.')
+  const changes = r.diff ? `## Cambios (+ nuevo, ~ cambió, - ya no está)\n${truncate(r.diff, 9000)}` : ''
+  if (changes && !r.textWhole) return told(changes)
   if (r.loading) notes.push('La página aún no muestra nada (está cargando). Espera un momento y vuelve a leerla; si sigue vacía, haz browser_screenshot.')
-  if (r.scroll) notes.push(position(r.scroll))
   if (r.textWindow) notes.push('El texto es el de la zona visible; full_text: true da todo el de la página.')
+  const text = `## Texto\n${truncate(r.text ?? '', fullText ? 20_000 : 6000)}`
+  if (r.textWhole) return told(text, changes || '## Elementos\nLos mismos que en la última lectura.')
   const om = r.omitted
   const more = om && (om.up || om.down) ? `\n… y ${[om.up ? `${om.up} más arriba` : '', om.down ? `${om.down} más abajo` : ''].filter(Boolean).join(' y ')} (fuera de la vista: desplázate con browser_scroll y vuelve a leer para verlos)` : ''
-  return `${page(r)}${pageNotes(r)}${notes.length ? `\n${notes.join(' ')}` : ''}\n\n## Texto\n${truncate(r.text ?? '', fullText ? 20_000 : 6000)}\n\n## Elementos\n${truncate(r.elements ?? '', 12_000)}${more}`
+  return told(text, `## Elementos\n${truncate(r.elements ?? '', 12_000)}${more}`)
 }
 
 /**
