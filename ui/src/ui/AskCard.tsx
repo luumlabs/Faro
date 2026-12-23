@@ -148,6 +148,12 @@ function Answers({ ask }: { ask: Ask }) {
   // Her words read as a password and did not go: the sentence that says so offers «Enviar tal cual».
   const [asWritten, setAsWritten] = useState(false)
   const [writing, setWriting] = useState(() => !!kept.get(ask.id))
+  // Left with the keys, the field gives the focus back to the answer that opened it.
+  const [left, setLeft] = useState(false)
+  const leave = (byKeys: boolean) => {
+    setLeft(byKeys)
+    setWriting(false)
+  }
   const [text, setText] = useState(() => kept.get(ask.id) ?? '')
   // An answer travels to the Mac: it goes only on a link that is confirmed (api/link.ts). On a screen still coming
   // back from the cache she can read the question and start writing; the answers wait, greyed, for the Mac.
@@ -216,7 +222,7 @@ function Answers({ ask }: { ask: Ask }) {
             if (e.key === 'Escape' && !document.querySelector(MODAL_SELECTOR)) {
               e.preventDefault()
               e.stopPropagation()
-              setWriting(false)
+              leave(true)
             }
           }}
           placeholder={t('ui.tuRespuesta')}
@@ -226,7 +232,7 @@ function Answers({ ask }: { ask: Ask }) {
         <button type="submit" className="btn primary" disabled={busy || !live || !text.trim()}>
           {t('ui.responder')}
         </button>
-        <button type="button" className="btn quiet" onClick={() => setWriting(false)}>
+        <button type="button" className="btn quiet" onClick={(e) => leave(!e.detail)}>
           {t('ui.volver')}
         </button>
         {error && (
@@ -256,7 +262,7 @@ function Answers({ ask }: { ask: Ask }) {
         ))}
         {!buttonsOnly && !review && (
           <>
-            <button type="button" className="btn quiet" disabled={busy} onClick={() => setWriting(true)}>
+            <button type="button" className="btn quiet" autoFocus={left} disabled={busy} onClick={() => setWriting(true)}>
               {t('ui.otraCosa')}
             </button>
             <button type="button" className="btn quiet" disabled={busy || !live} onClick={() => void answer({ later: true })}>

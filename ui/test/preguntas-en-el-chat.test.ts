@@ -6,7 +6,8 @@ import { t as text } from '../src/i18n/index.ts'
 import { group, answeredMark, type ChatMessage } from '../src/components/chat/turn.ts'
 import { readStretch, threadRows, type Answering } from '../src/components/chat/thread.ts'
 import { AGENT, createRoot, dom, flushSync, openChat, permission, question, view, type Said } from './support/chat-page.ts'
-import { settle } from './support/dom.ts'
+import { FakeEvent, settle } from './support/dom.ts'
+import { valueOf } from './support/fields.ts'
 
 /*
  * A doubt of Faro's in the conversation (chat/Thread.tsx, ui/AskCard.tsx), over the real store and questions, with a Mac
@@ -159,6 +160,21 @@ test('«Otra cosa»: her own words are her answer, said the same way and whole',
   assert.deepEqual(c.answers(), [{ text: LONG }])
   const rows = c.rows()
   assert.equal(c.words(rows[rows.indexOf(c.asked()) + 1]!.querySelector('.said.hers')), LONG, 'whole, not cut to a label')
+})
+
+test('left with the keys, the field for her own words gives the focus back to the answer that opened it, and keeps them', async (t) => {
+  const c = await chat(t, { asks: [table()] })
+  const other = () => c.$$('.ask.talk button').find((b) => c.words(b) === text('ui.otraCosa'))
+  await c.answer(text('ui.otraCosa'))
+  const field = c.$('form.ask-write input')
+  assert.ok(dom.document.activeElement === field)
+  await c.draft('Para cinco', field)
+  field.dispatchEvent(new FakeEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await settle()
+  assert.equal(c.$$('form.ask-write').length, 0)
+  assert.ok(other() && dom.document.activeElement === other())
+  await c.answer(text('ui.otraCosa'))
+  assert.equal(valueOf(c.$('form.ask-write input')), 'Para cinco')
 })
 
 test('an answer from before (its mark has no words) still opens Faro\'s turn with its grey line; no other mark can pose as her answer', async (t) => {

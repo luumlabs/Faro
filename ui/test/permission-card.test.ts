@@ -112,7 +112,7 @@ test('⌘↩ and Esc never answer while she writes, under a sheet, or before thi
   assert.match(card, /keyAnswer\(e, Date\.now\(\) - armedAt\.current\)/)
   // Esc in the card's own fields closes the field, not the request.
   assert.match(card, /if \(e\.key === 'Escape'\) \{\n\s*e\.preventDefault\(\)\n\s*setAlways\(false\)/)
-  assert.match(ask, /if \(e\.key === 'Escape' && !document\.querySelector\(MODAL_SELECTOR\)\) \{\n\s*e\.preventDefault\(\)\n\s*e\.stopPropagation\(\)\n\s*setWriting\(false\)/)
+  assert.match(ask, /if \(e\.key === 'Escape' && !document\.querySelector\(MODAL_SELECTOR\)\) \{\n\s*e\.preventDefault\(\)\n\s*e\.stopPropagation\(\)\n\s*leave\(true\)/)
 })
 
 test('the outcome of a decision is never lost: the state is read again and an error is said even if the card is gone', () => {
