@@ -40,8 +40,8 @@ import { questionOrder } from '../tools/request-scope.ts'
  *  - What wanted to ring and was held is not lost until tomorrow: when the hour passes it rings (redeliverHeld);
  *    what the budget held goes into a free catch-up digest («Lo que te esperaba») when she is back or by a net; what
  *    the quiet hours held goes into the digest at her waking up. A notice with a deadline that passed stops trying.
- *  - One live item per subject (thread): a newer notice replaces the unread older notices; a question is the live
- *    item of its subject, so news on it go into the question's card (and may make it ring) instead of withdrawing it.
+ *  - One live item per subject (thread): a newer notice replaces the unread older notices, but one that waits in
+ *    silence leaves an alert nobody has seen where it is; a question is the live item of its subject, so news on it go into the question's card (and may make it ring) instead of withdrawing it.
  *  - Questions (asks) have 2–4 options plus «Más tarde». One she answered lately is never asked again; one she let
  *    expire only if a device showed it to her (or she wrote in its chat). One she never saw does not expire before
  *    the digest after her next waking up carried it, and neither does an unanswered one about money or security.
@@ -129,18 +129,19 @@ export function weightOf(...texts: (string | null | undefined)[]): Weight | null
 
 const weightRank = (w: Weight | null) => (w === 'seguridad' ? 0 : w === 'dinero' ? 1 : 2)
 
-/** A subject's key: what the agent named it, or the key words of the title or question. */
-export function threadKey(asunto: unknown, fallback: string): string {
+/** A subject's key: what the agent named it, or the key words of the title or question (of its text too when it says little: «Es hoy»). */
+export function threadKey(asunto: unknown, title: string, text = ''): string {
   const named = typeof asunto === 'string' ? normalize(asunto) : ''
-  const base = named || terms(fallback).slice(0, 6).join(' ')
+  const words = terms(title)
+  const base = named || (words.length > 1 ? words : terms(`${title} ${text}`)).slice(0, 6).join(' ')
   return base.replace(/ /g, '-').slice(0, 60) || 'general'
 }
 
 // A task can mention the same subject as an unrelated decision in Main. Scope both the
 // question and subsequent notices to its room so they only replace one another there.
 // threadKey normalizes punctuation away, so a model-provided subject cannot select this prefix.
-function attentionThread(db: Db, room: string | null, subject: unknown, fallback: string) {
-  const key = threadKey(subject, fallback)
+function attentionThread(db: Db, room: string | null, subject: unknown, title: string, text: string) {
+  const key = threadKey(subject, title, text)
   const task = room && db.get(`SELECT t.origin_conversation_id, t.mandate, d.task_id AS detached FROM tasks t
     LEFT JOIN detached_task_origins d ON d.task_id = t.id
     JOIN conversations c ON c.id = t.conversation_id AND c.agent_id = t.agent_id
@@ -292,15 +293,16 @@ export function ringFacts(prior: RangToday, perDay: number, rang: boolean): stri
 
 /**
  * Older live notices on a subject (unread, not replaced, from an agent, this week) leave every device. `by` is what
- * replaced them (a notice, or a question that has none). Questions are not touched here: only a newer question on
- * a subject withdraws the older one (createAsk).
+ * replaced them (a notice, or a question that has none); `inFront`, that it rang or is on her screen: one that waits in
+ * silence never takes away an alert nobody has seen. Questions are not touched here: only a newer question on a subject
+ * withdraws the older one (createAsk).
  */
-export function supersede(app: AttentionApp, thread: string, by: string, before?: string): string[] {
+export function supersede(app: AttentionApp, thread: string, by: string, inFront: boolean, before?: string): string[] {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
   // `before`: only what is older than the replacing notice. A fact repeated returns its old notice, which must not
   // withdraw the newer ones that already replaced it.
   const ids = app.db
-    .all<{ id: string }>("SELECT id FROM notifications WHERE thread = ? AND id != ? AND read = 0 AND replaced_by IS NULL AND kind IN ('notice', 'ask') AND created_at >= ? AND created_at <= ?", thread, by, since, before ?? '9999')
+    .all<{ id: string }>(`SELECT id FROM notifications WHERE thread = ? AND id != ? AND read = 0 AND replaced_by IS NULL AND kind IN ('notice', 'ask') AND created_at >= ? AND created_at <= ?${inFront ? '' : ' AND (alert = 0 OR seen_at IS NOT NULL)'}`, thread, by, since, before ?? '9999')
     .map((r) => r.id)
   return app.notifications.replace(ids, by)
 }
@@ -355,7 +357,7 @@ export function deliverNotice(
   const deterministic = input.deterministic ?? input.agentId === null
   const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId })
   const free = freeRing(input.hers, input.tainted)
-  const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title, input.body)
   if (t.nivel === 'silencio') {
     // «Lo que vi y no te conté»: only the Bitácora.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })
@@ -419,7 +421,7 @@ export function deliverNotice(
     retry: why !== null ? { why, origin: input.origin, hers: input.hers || undefined, tainted: input.tainted || undefined, until: untilOf(input.until, at) } : undefined,
     ...(input.standIn ? { standIn: input.standIn } : {}),
   })
-  const replaced = supersede(app, thread, n.id, n.createdAt)
+  const replaced = supersede(app, thread, n.id, n.alert, n.createdAt)
   return { nivel: n.nivel ?? t.nivel, held: n.held, notification: n, replaced, ...(before ? { repeatedOf: before.createdAt } : {}) }
 }
 
@@ -950,7 +952,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
 
   // Never the same question again: not one she answered lately, not one she saw (or wrote about) and let expire.
   // One she never saw was not ignored: it may be asked again.
-  const thread = attentionThread(app.db, input.conversationId, input.asunto, question)
+  const thread = attentionThread(app.db, input.conversationId, input.asunto, question, why)
   const since = new Date(at.getTime() - IGNORED_DAYS * 86_400_000).toISOString()
   for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE created_at >= ? AND status IN ('expired', 'answered') ORDER BY created_at DESC", since)) {
     if (!sameSubject(r, { thread, question })) continue
@@ -962,6 +964,11 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     const answered = parseJson<Ask['answer']>(r.answer, null)
     if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
   }
+
+  // One live question per subject: this one takes the place of those open on it. If one of them rang and nobody has
+  // seen it, this one rings too: she would never know there was something to decide.
+  const older = app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open'").filter((r) => sameSubject(r, { thread, question }))
+  const nivel = input.nivel === 'ahora' || older.some((r) => r.nivel === 'ahora' && !r.seen_at) ? 'ahora' : 'resumen'
 
   // In her quiet hours a reason to wake her counts only if the question itself bears it out (nightJustified): what
   // defers to the morning, does nothing now or is about something else waits for her waking up.
@@ -981,7 +988,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   let notification: Notification | undefined
   if (input.foreground) delivered = 'chat'
   else {
-    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel: input.nivel === 'ahora' ? 'ahora' : 'resumen', porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId })
+    const t = triage(app.db, { subject: [input.asunto, question, why].join(' '), nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, night: nightEmergency ? night : undefined, hers: nightHeld ? false : input.hers, tainted: input.tainted, conversationId: input.originConversationId })
     held = t.held
     wanted = t.nivel === 'ahora' ? (t.why ?? '') : t.asked
     if (t.nivel === 'ahora') {
@@ -1033,10 +1040,9 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     created_at: ts,
     updated_at: ts,
   })
-  // One live question per subject: the older ones on it (same thread, or nearly the same question) are withdrawn,
-  // and so are the notices on it.
-  supersede(app, thread, notification?.id ?? askId)
-  for (const r of app.db.all<AskRow>("SELECT * FROM asks WHERE status = 'open' AND id != ?", askId)) if (sameSubject(r, { thread, question })) withdrawAsk(app, r.id)
+  // The older questions on its subject are withdrawn, and so are the notices on it.
+  supersede(app, thread, notification?.id ?? askId, delivered !== 'resumen')
+  for (const r of older) withdrawAsk(app, r.id)
   return { ask: publish(app.db, askId, 'ask.created'), delivered, held, ...(nightHeld ? { nightHeld } : {}) }
 }
 
@@ -1477,7 +1483,7 @@ export function redeliverHeld(app: AttentionApp & Pick<App, 'agents'>, at = new 
         ...(kept.standIn ? { standIn: kept.standIn } : {}),
       })
       if (n.alert) {
-        app.notifications.replace([r.id], n.id)
+        supersede(app, r.thread, n.id, true, n.createdAt)
         stopRetry(app.db, r.id, 'sonó')
         out.rang.push(n.id)
       } else app.notifications.replace([n.id], r.id)

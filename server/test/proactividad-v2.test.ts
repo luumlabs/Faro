@@ -278,6 +278,71 @@ test('one live notice per subject: a newer one replaces the unread older one; ne
   cleanup()
 })
 
+test('a quiet notice never takes away an alert nobody has seen: both stay until she sees it; what rings, or comes after she saw it, takes its place', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  const live = () => app.notifications.list().filter((n) => !n.read).map((n) => n.title).sort()
+  const tell = (title: string, body: string, nivel: 'ahora' | 'resumen', asunto?: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title, body, nivel, asunto }).notification!
+  const cancelled = tell('Vuelo IB3166 cancelado', 'Sale otro a las 21:10.', 'ahora', 'vuelo')
+  tell('Vuelo IB3166: sin cambios', 'Sigue cancelado.', 'resumen', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166 cancelado', 'Vuelo IB3166: sin cambios'])
+  assert.deepEqual(app.notifications.unseen().map((n) => n.id), [cancelled.id], 'a phone that comes back still finds it')
+  // A quiet question on it does not take it away either.
+  const card = A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question: '¿Pido el reembolso del vuelo IB3166?', options: twoOptions, asunto: 'vuelo', tainted: false, origin: 'background', foreground: false })
+  assert.equal(card.delivered, 'resumen')
+  assert.deepEqual(app.notifications.unseen().map((n) => n.id), [cancelled.id])
+  A.withdrawAsk(app, card.ask.id)
+  // Once she saw it, the newest one stands for the subject, however quiet it is.
+  app.notifications.markSeen([cancelled.id])
+  tell('Vuelo IB3166: nuevo horario', 'Sale mañana a las 9:00.', 'resumen', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166: nuevo horario'])
+  // And what rings takes the place of what was there, seen or not.
+  tell('Vuelo IB3166: embarca ya', 'Puerta K12.', 'ahora', 'vuelo')
+  tell('Vuelo IB3166: última llamada', 'Puerta K14.', 'ahora', 'vuelo')
+  assert.deepEqual(live(), ['Vuelo IB3166: última llamada'])
+  cleanup()
+})
+
+test('a held alert that rings at last takes the place of the older one on its subject', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, new Date()))
+  const tell = (title: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', tainted: true, title, body: 'Míralo.', nivel: 'ahora', asunto: 'vuelo' }).notification!
+  const first = tell('Vuelo IB3166 cancelado')
+  const second = tell('Vuelo IB3166: te dan plaza a las 21:10')
+  assert.equal(second.held, 'ya hubo un aviso en la última hora')
+  assert.equal(app.notifications.get(first.id)!.read, false, 'what rang stays while the news waits')
+  app.db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(Date.now() - 61 * 60_000).toISOString(), first.id)
+  const [rang] = A.redeliverHeld(app).rang
+  assert.deepEqual(app.notifications.list().filter((n) => !n.read).map((n) => n.id), [rang])
+  cleanup()
+})
+
+test('a question that waits in silence rings when it takes the place of one that rang and nobody saw', () => {
+  const { app, agent, chat, cleanup } = setup()
+  quietNow(app, false)
+  const ask = (question: string, nivel: 'ahora' | 'resumen') => A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question, options: twoOptions, asunto: 'hotel', nivel, tainted: false, origin: 'background', foreground: false })
+  const first = ask('¿Reservo el hotel de la plaza?', 'ahora')
+  const second = ask('El de la plaza ya no tiene sitio: ¿reservo el del puerto?', 'resumen')
+  assert.equal(A.getAsk(app.db, first.ask.id).status, 'withdrawn')
+  assert.equal(second.delivered, 'ahora')
+  assert.deepEqual(app.notifications.unseen().map((n) => n.ask?.id), [second.ask.id])
+  // One she saw leaves its place to a quiet one.
+  app.notifications.markSeen(app.notifications.unseen().map((n) => n.id))
+  assert.equal(ask('¿Reservo mejor el de la estación?', 'resumen').delivered, 'resumen')
+  cleanup()
+})
+
+test('two notices with no subject of their own and a title that says little are two subjects', () => {
+  const { app, agent, chat, cleanup } = setup()
+  const tell = (title: string, body: string) => A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, origin: 'background', title, body })
+  tell('Es hoy', 'La cita con el dentista, a las 17:30.')
+  assert.deepEqual(tell('Para hoy', 'Llega el paquete de la librería.').replaced, [])
+  assert.equal(tell('Tu paquete de la librería', 'Está en el portal.').replaced.length, 0)
+  assert.equal(tell('Tu paquete de la librería', 'Lo recogió la vecina.').replaced.length, 1)
+  cleanup()
+})
+
 // ── Questions with options ────────────────────────────────────────────────────────────────────────────────
 
 test('questions: answered once (the agent resumes once, in the card’s chat), «Más tarde», expiry, superseded, never asked twice', () => {
