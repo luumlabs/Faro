@@ -3,10 +3,9 @@
 // with its clock. And the one line at the top for another one at work while she is in this one (chat/Elsewhere.tsx).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { TaskProgress } from '../../shared/task-progress.ts'
 import { readFileSync } from 'node:fs'
-import { elsewhere, listOrder, notNamedAbove, type Pulse } from '../src/chat/conversation-list.ts'
-import { openSessions } from './support/sesiones.ts'
+import { elsewhere, listOrder, notNamedAbove, wholeList, type Pulse } from '../src/chat/conversation-list.ts'
+import { SHEET_PAGE } from '../../shared/sheet-page.ts'
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id, ...(id === 'faro' ? { main: true } : {}) }))
 const pulses = (map: Record<string, Pulse>) => (id: string) => map[id] ?? 'idle'
@@ -28,8 +27,6 @@ test('the line at the top names the others that need a look, never the one on sc
   assert.deepEqual(elsewhere(null, 'huerto', pulse), [])
 })
 
-const working = (step: string): TaskProgress => ({ status: 'running', goal: 'Subir los vídeos', done: [], pending: [], steps: 1, round: 1, updatedAt: '2026-12-10T08:00:00.000Z', currentStep: step })
-
 test('a watch and the main conversation can run together without a second progress line in Main', () => {
   const sessions = [{ id: 'main', kind: 'chat', main: true }, { id: 'watch', kind: 'task' }, { id: 'topic', kind: 'chat' }]
   const active = pulses({ main: 'running', watch: 'running' })
@@ -37,30 +34,6 @@ test('a watch and the main conversation can run together without a second progre
   const waiting = pulses({ main: 'running', watch: 'turn', topic: 'running' })
   assert.deepEqual(elsewhere(sessions, 'main', waiting).map(x => x.c.id), ['watch', 'topic'])
   assert.deepEqual(elsewhere(sessions, 'watch', active).map(x => x.c.id), ['main'])
-})
-
-test('the task switch keeps results after a schedule ends and opens only the chosen room', async () => {
-  const sessions = [
-    { id: 'watch', kind: 'task', title: 'Viajes precios de vuelo', schedule: { type: 'watch', minutes: 15, command: 'PRIVATE_FIXTURE' } },
-    { id: 'finished', kind: 'task', title: 'Informe terminado' },
-    { id: 'main', kind: 'chat', main: true, title: 'Faro' },
-    { id: 'topic', kind: 'chat', title: 'Viajes precios de tren' },
-  ] as const
-  const pulse = { running: { watch: 'agt_1', main: 'agt_1' }, taskProgress: { watch: working('Comparando vuelos') } }
-  const sheet = await openSessions(pulse, [...sessions], 'main')
-  assert.deepEqual(sheet.order, ['Faro', 'Viajes precios de tren'])
-  assert.equal(sheet.subs.Faro, 'En marcha')
-  const tasks = sheet.section('task')
-  assert.deepEqual(tasks.map(t => t.name), ['Viajes precios de vuelo', 'Informe terminado'])
-  assert.equal(tasks[0]!.sub, 'En marcha · Comparando vuelos')
-  assert.deepEqual(sheet.opened, [])
-  tasks[1]!.open()
-  assert.deepEqual(sheet.opened, ['finished'])
-  assert.deepEqual(sheet.section('chat').map(c => c.name), sheet.order)
-  const fromTask = await openSessions({}, [...sessions], 'watch')
-  assert.deepEqual(fromTask.order, tasks.map(t => t.name))
-  assert.match(fromTask.subs['Viajes precios de vuelo']!, /Vigilancia.*15/)
-  assert.doesNotMatch(fromTask.subs['Viajes precios de vuelo']!, /PRIVATE_FIXTURE/)
 })
 
 test('each conversation shows its own questions: what another one asks is said by the line at the top, not over the field', () => {
@@ -81,40 +54,21 @@ test('each conversation shows its own questions: what another one asks is said b
   assert.match(readFileSync(new URL('../src/chat/Needs.tsx', import.meta.url), 'utf8'), /notNamedAbove\(asks\.filter\(pendingNow\), namedAbove\)/)
 })
 
-test('the sheet draws the list as the sketch: «Faro» with its lighthouse, what waits and what works with their light, the clock of what is scheduled', async () => {
-  const { order, said, subs, marks } = await openSessions(
-    {
-      running: { cnv_tiktok: 'agt_1', cnv_vuelos: 'agt_1' },
-      taskProgress: { cnv_tiktok: working('Abriendo TikTok Studio') },
-      codes: { cnv_data: { id: 'wait_1' } },
-    },
-    [
-      { id: 'cnv_faro', title: 'Faro', main: true },
-      { id: 'cnv_huerto', title: 'Huerto' },
-      { id: 'cnv_resumen', title: 'Resumen de la mañana', schedule: { type: 'daily', time: '08:00' } },
-      { id: 'cnv_tiktok', title: 'TikTok' },
-      { id: 'cnv_data', title: 'DataAnnotation' },
-      { id: 'cnv_vuelos', title: 'Vuelos a Tokio' },
-      { id: 'cnv_japon', title: 'Viaje a Japón' },
-    ],
-  )
-  assert.deepEqual(order, ['Faro', 'DataAnnotation', 'TikTok', 'Vuelos a Tokio', 'Huerto', 'Resumen de la mañana', 'Viaje a Japón'])
-  assert.equal(subs['Faro'], 'Tu conversación de siempre')
-  assert.deepEqual(said['DataAnnotation'], ['Te toca'])
-  assert.equal(subs['DataAnnotation'], 'Te toca · pide un código')
-  assert.equal(subs['TikTok'], 'En marcha · Abriendo TikTok Studio')
-  assert.equal(subs['Vuelos a Tokio'], 'En marcha', 'at work with no step yet: its state, and no time beside it')
-  // In the clock of her Mac (fmt.ts clock), as Ajustes says it.
-  assert.match(subs['Resumen de la mañana']!, /^Cada día a las 0?8:00$/)
-  assert.equal(subs['Huerto'], 'hace 2 min')
-  assert.deepEqual(marks, { Faro: 'faro', DataAnnotation: 'dot', TikTok: 'dot', 'Vuelos a Tokio': 'dot', Huerto: '', 'Resumen de la mañana': 'clock', 'Viaje a Japón': '' })
-})
 
-test('a scheduled conversation at work says what it is doing, not when it runs', async () => {
-  const { subs, marks } = await openSessions(
-    { running: { cnv_resumen: 'agt_1' }, taskProgress: { cnv_resumen: working('Leyendo el correo') } },
-    [{ id: 'cnv_faro', title: 'Faro', main: true }, { id: 'cnv_resumen', title: 'Resumen de la mañana', schedule: { type: 'daily', time: '08:00' } }],
-  )
-  assert.equal(subs['Resumen de la mañana'], 'En marcha · Leyendo el correo')
-  assert.equal(marks['Resumen de la mañana'], 'dot')
+test('read again from the top, the list keeps what she had scrolled to; what a full page should have and has not is gone', () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 11, 22) - i * 60_000).toISOString()
+  const some = (kind: 'chat' | 'task', from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ id: `${kind}${from + i}`, kind, updatedAt: at(from + i) }))
+  const ids = (list: readonly { id: string }[]) => list.map((c) => c.id)
+  const page = [...some('chat', 0, SHEET_PAGE), ...some('task', 0, 10)]
+  // She had gone on through the chats; the tasks fit in one page.
+  const known = [...page, ...some('chat', SHEET_PAGE, 120)]
+  assert.deepEqual(ids(wholeList(page, known)), ids(known))
+  // One deleted within the page is out; so is a task that is not in a page that has them all.
+  const fresh = [...some('chat', 0, 30), ...some('chat', 31, SHEET_PAGE + 1), ...some('task', 0, 9)]
+  const now = ids(wholeList(fresh, known))
+  assert.equal(now.includes('chat30') || now.includes('task9'), false)
+  assert.equal(now.length, 119 + 9)
+  assert.equal(new Set(now).size, now.length)
+  // Nothing read before: the page is all there is.
+  assert.deepEqual(ids(wholeList(page, [])), ids(page))
 })

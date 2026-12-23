@@ -1,3 +1,5 @@
+import { cursorOf, SHEET_PAGE } from '../../../shared/sheet-page.ts'
+
 /**
  * Her conversations with an agent, within each section of the sheet (chat/Sessions.tsx). «Faro» first (her main one,
  * `main`), then what waits for her and what is at work (they rise with their light), then the rest as the Mac sends
@@ -19,6 +21,22 @@ export function sessionSections<C extends { id: string; kind?: string; main?: bo
   const tasks: C[] = []
   for (const row of list ?? []) (row.kind === 'task' && !row.main ? tasks : chats).push(row)
   return { chats, tasks, inTask: tasks.some(c => c.id === current) }
+}
+
+/**
+ * Her list whole: the page just read (the latest of each kind) and, under it, what she had already scrolled to. A
+ * newer one at the top may have pushed another out of a page that is full: it goes on under it. What is not in the
+ * page and should be is gone.
+ */
+export function wholeList<C extends { id: string; kind?: string; main?: boolean; updatedAt: string }>(page: readonly C[], known: readonly C[]): C[] {
+  const here = new Set(page.map((c) => c.id))
+  const rest = (['chats', 'tasks'] as const).flatMap((of) => {
+    const rows = sessionSections(page)[of]
+    const last = rows.at(-1)
+    if (!last || rows.length < SHEET_PAGE) return []
+    return sessionSections(known)[of].filter((c) => !here.has(c.id) && cursorOf(c) < cursorOf(last))
+  })
+  return [...page, ...rest]
 }
 
 /**

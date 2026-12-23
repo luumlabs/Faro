@@ -28,6 +28,8 @@ export interface DoneItem {
 /** Something she and Faro have in hand (server/src/memory/matters.ts matterView). */
 export interface Hand {
   id: string
+  /** Where it was last talked about, by the name Faro has for it («r123»). */
+  at?: string
   title: string
   /** How it stands and what is missing. */
   state: string

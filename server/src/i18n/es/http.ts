@@ -33,6 +33,7 @@ export default {
   capacidadDesconocida: 'Capacidad desconocida',
   elAgentePrincipalNoSePuede: 'El agente principal no se puede borrar; elige otro como principal primero.',
   formatoDeImagenNoSoportado: 'Formato de imagen no soportado',
+  eseMomentoYaNoEsta: 'Ese momento de la conversación ya no está.',
   imagenYaNoEsta: 'Esa imagen ya no espera aquí: envíala otra vez con el mensaje.',
   mensajeVacio: 'Mensaje vacío',
   demasiadosArchivos: 'Puedo recibir hasta {n} archivos por mensaje.',

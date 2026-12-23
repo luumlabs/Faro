@@ -1,8 +1,9 @@
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { openMoment } from '../api/moment.ts'
 import { splitProse } from '../components/chat/prose.ts'
 import { firstColumnNamesRows } from '../components/chat/table-heading.ts'
 import { closeMarkdown } from '../components/chat/steps.ts'
-import { markdownHtml } from '../components/markdown.ts'
+import { markdownHtml, momentRef } from '../components/markdown.ts'
 import { t } from '../i18n/index.ts'
 
 /*
@@ -85,11 +86,20 @@ const Part = memo(function Part({ text }: { text: string }) {
   return <div ref={part} className="prose-part" dangerouslySetInnerHTML={{ __html: html }} />
 })
 
+/** A link of Faro's to something that was said leads there, inside Faro; every other one goes out as a link does. */
+function toMoment(e: MouseEvent) {
+  const link = e.target instanceof Element ? e.target.closest('a[href]') : null
+  const ref = momentRef(link?.getAttribute('href') ?? '')
+  if (!ref) return
+  e.preventDefault()
+  void openMoment(ref)
+}
+
 /** `messageId`: the answer's own message, as `data-message`, so words she selects in it can say where they came from. */
 export const Prose = memo(function Prose({ text, writing = false, className = '', messageId }: { text: string; writing?: boolean; className?: string; messageId?: string }) {
   const parts = useMemo(() => splitProse(text), [text])
   return (
-    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId}>
+    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId} onClick={toMoment}>
       {parts.map((part, i) => (
         // A reply cut mid-word never shows raw markers («**Los…»): what it left open is closed while it is written.
         <Part key={i} text={writing && i === parts.length - 1 ? closeMarkdown(part) : part} />

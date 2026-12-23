@@ -13,6 +13,7 @@ import { join } from 'node:path'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
+const { found, listed } = await import('../src/agents/sheet.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { plainTitle } = await import('../../shared/plain-title.ts')
 
@@ -64,14 +65,14 @@ test('the sessions list never shows Markdown: a chat with no title is named by i
   const main = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'deepseek-flash' })
   const chat = app.conversations.create(main.id)
   app.conversations.add(chat.id, { role: 'assistant', content: '## Tu semana\n- **Lunes**: dentista a las `17:00`\n- Ver [el plan](https://plan.example/x)', source: 'agent' } as any)
-  const listed = app.conversations.list(main.id).find((c) => c.id === chat.id)!
-  assert.equal(listed.title, '')
-  assert.equal(listed.lastMessage, 'Tu semana Lunes: dentista a las 17:00 Ver el plan')
+  const row = listed(app.db, main.id).find((c) => c.id === chat.id)!
+  assert.equal(row.title, '')
+  assert.equal(row.lastMessage, 'Tu semana Lunes: dentista a las 17:00 Ver el plan')
   // What a search found reads the same way.
-  const [found] = app.conversations.search(main.id, 'dentista')
-  assert.ok(found)
-  assert.doesNotMatch(found.match, MARKS)
-  assert.match(found.match, /Lunes: dentista a las 17:00/)
+  const [hit] = found(app.db, main.id, 'dentista')
+  assert.ok(hit)
+  assert.doesNotMatch(hit.match, MARKS)
+  assert.match(hit.match, /Lunes: dentista a las 17:00/)
   cleanup()
 })
 
@@ -95,7 +96,6 @@ test('every title given at creation goes through the one door that makes it plai
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
   const conversations = read('../src/agents/conversations.ts')
   assert.match(conversations, /lastMessage: r\.last_message \? plainTitle\(r\.last_message\) : undefined/)
-  assert.match(conversations, /match: plainTitle\(snippet\(hit\.text, plan\.q\)\)/)
   assert.match(read('../src/app.ts'), /if \(!conversation\.title\) this\.conversations\.update\(conversation\.id, \{ title: say\('app\.conoceA', \{ agent: agent\.name \}\) \}\)/)
   // The sheet «Conversaciones» names an untitled chat by plain words too, whatever Mac it talks to.
   assert.match(read('../../ui/src/chat/Sessions.tsx'), /c\.title \|\| plainTitle\(c\.lastMessage \|\| c\.match \|\| ''\) \|\| t\('chat\.sesionNueva'\)/)

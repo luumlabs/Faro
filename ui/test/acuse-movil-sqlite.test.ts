@@ -192,6 +192,8 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   const watch = app.tasks.create({ agentId: main.id, originConversationId: other.id, createdBy: 'user',
     title: 'Vuelos de prueba', instructions: watchOrder, schedule: { type: 'watch', minutes: 30, command: 'synthetic' } })
   const room = watch.conversationId!
+  /** What says over the thread that this is a task's own room. */
+  const inTask = () => !!page.document.body.querySelector('.way-here')
   const visibleResult = () => page.document.body.querySelectorAll('.prose-part')
     .some(el => (el as unknown as { innerHTML?: string }).innerHTML?.includes(watchResult))
   assert.notEqual(room, other.id)
@@ -199,7 +201,7 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   try {
     await until(() => !!ui.getState().running[room], 'the watch has its own active run')
     assert.equal(ui.getState().running[other.id], undefined)
-    assert.equal(page.document.body.querySelector('.task-place'), null)
+    assert.equal(inTask(), false)
     assert.equal(valueOf(field()!), otherDraft)
   } finally {
     releaseWatch()
@@ -210,11 +212,11 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   assert.equal(valueOf(field()!), otherDraft)
   assert.equal(visibleResult(), false)
   ui.requestConversation(main.id, room)
-  await until(() => !!page.document.body.querySelector('.task-place') && visibleResult(), 'a tap opens the result in its task')
+  await until(() => inTask() && visibleResult(), 'a tap opens the result in its task')
   assert.ok(ui.getState().messages[room]!.some(m => m.content === watchResult), 'the task holds its own result')
   assert.equal(valueOf(field()!), '')
   assert.equal(JSON.parse(saved.get('faro.mobile.chat')!).conversationId, other.id, 'a task never replaces the remembered chat')
-  page.document.body.querySelector('.task-place button')!.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
-  await until(() => !page.document.body.querySelector('.task-place') && !!field() && valueOf(field()!) === otherDraft, 'back opens the previous chat with its unsent draft')
+  page.document.body.querySelector('.way button')!.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
+  await until(() => !inTask() && !!field() && valueOf(field()!) === otherDraft, 'back opens the previous chat with its unsent draft')
   assert.equal(visibleResult(), false)
 })

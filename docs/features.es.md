@@ -43,7 +43,7 @@
   esos dólares ni la frena el tope; a Faro se le dice cuántas hubo. Pídele en el chat que baje ese tope; subirlo o
   quitarlo lo confirmas tú. Pedirle a Faro que olvide algo también termina una mirada sobre eso.
 - **Títulos cortos para los chats.** Faro le da a cada chat un título corto después de su primera respuesta y solo lo
-  cambia cuando el tema cambia de verdad. Si le cambias el nombre a un chat en el menú de sesiones, en la Mac, el
+  cambia cuando el tema cambia de verdad. Si le cambias el nombre a un chat en el menú de conversaciones, en la Mac, el
   iPhone o el iPad, Faro ya no lo toca. Lo que le pediste olvidar, y lo que llegó de un chat de incógnito, nunca llega
   a un título.
 
@@ -115,11 +115,20 @@ te consulta antes. En Autónomo solo los pagos abren una tarjeta de autorizació
 o una regla tuya exige otra confirmación, Faro omite ese paso. Puedes autorizar una compra concreta
 al programarla. [Cómo se aplican tus límites](security-model.es.md)
 
-## Sesiones y revisiones
+## Conversaciones y revisiones
 
-- **Recupera el hilo sin perder tu borrador.** Abre *Sesiones* y busca una frase. Por ejemplo, «volcan»
-  encuentra «volcán». Toca el icono de ampliar junto a un resultado para leer el fragmento resaltado
-  y los mensajes que lo rodean. El nombre abre el chat. La búsqueda se hace en tu base y excluye los chats efímeros.
+- **Una conversación para cada cosa, y un solo Faro en todas.** Habla de lo que quieras donde quieras. Cada conversación
+  lleva su hilo y Faro no te mueve de la que tienes delante; lo que se dijo en una lo recuerda en las demás. Pregunta en
+  una nueva «¿cómo se llamaba el hotel que te gustó para mi madre?» y te contesta con un enlace al momento en que lo
+  hablasteis.
+- **Ir a un momento, y volver.** Abre el menú junto al nombre de Faro y busca unas palabras, en cualquier orden, sin
+  tildes y a medio escribir. Un toque te deja en el mensaje donde se dijeron, con la fecha encima y las palabras
+  marcadas, aunque fuera hace un año. Arriba queda el camino de vuelta a la línea que estabas leyendo. Con un modelo de
+  búsqueda en tu Mac, debajo aparece también lo que se dijo *con otras palabras*. Se busca en tu base; los chats
+  efímeros quedan fuera.
+- **Retomar donde lo dejasteis.** La lista dice en qué quedó lo que sigue abierto en cada conversación, y una nueva
+  empieza con lo que tenéis entre manos: un toque te lleva a donde se habló. Si vuelves a una después de semanas, Faro
+  sabe cuánto hace y qué hizo por su cuenta desde entonces. Tu borrador te espera en cada una.
 - **Prueba una cita con Plan B.** Tienes de 9:00 a 11:00 para terminar una entrega de 90 minutos.
   Un café de 9:45 a 10:15 deja dos huecos de 45 minutos. Faro puede sugerir las 9:00 para el café y
   las 9:30 para empezar a trabajar. Simula el cambio sin tocar el calendario.
@@ -128,24 +137,9 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   agenda local. Cuenta las citas de día completo y el descanso como tiempo ocupado. Admite plazos de
   hasta 7 días. La copia de Apple depende de la sincronización. La Bitácora muestra el compromiso
   visible más próximo del día. Los avisos dependen de la conexión, el descanso y el presupuesto.
-- **Vuelve al chat desde tu agenda.** Si el título de una cita o recordatorio coincide con una sesión
+- **Vuelve al chat desde tu agenda.** Si el título de una cita o recordatorio coincide con una conversación
   reciente, toca *Retomar* en la Bitácora. Faro compara títulos en la base, descarta empates y excluye
   conversaciones privadas, protegidas o con contenido externo marcado. Abrir el chat no envía mensajes.
-
-- **Del día a día a un proyecto.** Puedes mezclar recados y preguntas en Faro. Si profundizas en un
-  asunto, por ejemplo las estadísticas de Aula en GitHub, Faro puede proponerte una sesión para seguir.
-  En una sesión temática, un cambio de asunto puede dar lugar a una sugerencia desde el primer mensaje.
-- **Tú decides dónde seguir.** Después de responder, Faro puede sugerir retomar una sesión, abrir otra
-  o volver a Faro. Di «sí, vamos allí», elige un destino o pulsa *Quedarme aquí*. Puedes seguir hablando
-  sin contestar a la sugerencia. Al aceptar, se copian las preguntas y respuestas de texto relacionadas.
-  El chat de origen conserva el historial y las acciones realizadas quedan hechas.
-- **Cómo se elige el destino.** Un ayudante sin herramientas examina tus preguntas recientes. Para
-  proponer una conversación existente, contrasta el tema con preguntas reales de esa conversación,
-  aunque su título haya cambiado. La sugerencia muestra cuántas preguntas se copiarán. Si haces
-  un inciso durante un encargo, el informe final sigue ligado a la petición original.
-  Con Splash local y capacidad libre, el análisis puede comenzar mientras Faro responde. Si escribes
-  de nuevo, se cancela la revisión anterior. Se usa el presupuesto de memoria y se excluyen los chats
-  de incógnito y protegidos. Los adjuntos y las autorizaciones de pago se quedan en su sesión.
 - **Chats y Tareas.** Abre el menú junto al nombre de Faro y elige *Tareas* para ver un encargo programado o una
   vigilancia. Cada uno tiene su propio historial. El aviso abre el resultado y, al volver al chat anterior,
   recuperas tu borrador. También puedes preguntar cómo va el trabajo en el chat donde lo pediste.
@@ -164,7 +158,7 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
 ## Encargos largos y control
 
 - **Ayudantes en el chat.** Prueba «Compara las rutas a Valencia, busca alojamiento y revisa qué museos
-  abren el lunes». En Faro principal y en las sesiones, el modelo decide si trabaja solo, qué delega
+  abren el lunes». En cualquier conversación, el modelo decide si trabaja solo, qué delega
   y cuántos ayudantes necesita. Puede sumar otro si descubre una pregunta nueva. Los que esperan
   recursos aparecen en cola. Cada ayudante puede contrastar enlaces o investigar en la web, Reddit
   y YouTube. Al tocar su nombre ves el canal, cuántos enlaces revisó y cuántas páginas pudo leer.

@@ -14,6 +14,7 @@ import type { ChatRequest } from '../src/providers/types.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
@@ -111,7 +112,7 @@ test('«Faro» is made once, comes first in her list however long ago she wrote 
     const faro = h.app.conversations.ensureMain(h.main)
     assert.equal(h.app.conversations.ensureMain(h.main), faro)
     const garden = talk(h.app, h.main, 'Huerto de azotea', 'Tengo tomates en la azotea', 'Riega al amanecer.')
-    const list = h.app.conversations.list(h.main)
+    const list = listed(h.app.db, h.main)
     assert.equal(list[0]!.id, faro)
     assert.equal(list[0]!.main, true)
     assert.equal(list.find((c) => c.id === garden)?.main, undefined)
@@ -125,7 +126,7 @@ test('«Faro» is made once, comes first in her list however long ago she wrote 
     assert.throws(() => h.app.conversations.ensureMain(team.id))
     const theirs = h.app.conversations.create(team.id).id
     assert.equal(h.app.conversations.current(team.id).id, theirs)
-    assert.ok(h.app.conversations.list(team.id).every((c) => !c.main))
+    assert.ok(listed(h.app.db, team.id).every((c) => !c.main))
   } finally { await h.cleanup() }
 })
 
@@ -156,7 +157,7 @@ test('«Nueva» gives a blank page, the same one if she asks twice, never «Faro
     assert.notEqual(first.json.id, faro)
     const again = await h.call('POST', `/api/agents/${h.main}/conversations`)
     assert.equal(again.json.id, first.json.id, 'one blank page, not two')
-    assert.equal(h.app.conversations.list(h.main).filter((c) => c.id === first.json.id).length, 1)
+    assert.equal(listed(h.app.db, h.main).filter((c) => c.id === first.json.id).length, 1)
     // Once she writes in it, it is a conversation: the next «Nueva» is another page.
     assert.equal((await h.call('POST', `/api/conversations/${first.json.id}/messages`, { text: 'Hola', requestId: rid() })).status, 200)
     await h.idle()

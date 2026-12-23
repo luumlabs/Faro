@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readStretch, threadRows, type Row } from '../src/components/chat/thread.ts'
+import { dayMarks, readStretch, rowHas, threadRows, type Row } from '../src/components/chat/thread.ts'
 import type { ChatMessage } from '../src/components/chat/turn.ts'
 
 /*
@@ -198,4 +198,30 @@ test('what a tool showed and what is not the agent’s own voice are kept apart 
   assert.deepEqual(v.pictures, [{ id: 'img_1', mime: 'image/png' }])
   assert.deepEqual(v.plain, [receipt])
   assert.equal(v.reading.answer, 'Aquí lo tienes.')
+})
+
+test('the date is said over what begins another day; a conversation of today needs none; and over the moment she went to, from her words on', () => {
+  const now = new Date(2026, 11, 22, 18)
+  const on = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString()
+  const talk = (...when: [day: number, hour: number][]) => threadRows(when.map((_, i) => (i % 2 ? said(`respuesta ${i}`) : hers(`pregunta ${i}`))).map((m, i) => ({ ...m, createdAt: on(...when[i]!) })), { running: false }).rows
+  const dated = (rows: Row[], found?: number) => [...dayMarks(rows, found, now)].map(([key, at]) => `${rows.findIndex((r) => r.key === key)} ${new Date(at).getDate()} ${new Date(at).getHours()}h`)
+  assert.deepEqual(dated(talk([22, 9], [22, 9], [22, 12], [22, 12])), [])
+  const rows = talk([20, 9], [20, 9], [20, 23], [21, 0], [22, 8], [22, 8])
+  assert.deepEqual(dated(rows), ['0 20 9h', '3 21 0h', '4 22 8h'])
+  // Faro's answer found: when that was said goes over her words it answers. Hers found: over them.
+  assert.deepEqual(dated(rows, 5), ['0 20 9h', '3 21 0h', '4 22 8h'])
+  assert.deepEqual(dated(rows, 2), ['0 20 9h', '2 20 23h', '3 21 0h', '4 22 8h'])
+  assert.deepEqual(dated(talk([22, 9], [22, 9], [22, 12], [22, 12]), 3), ['2 22 12h'])
+  // Something of hers still on its way has no hour of the base's: it says none.
+  assert.deepEqual(dated([...rows, { kind: 'hers', key: 'local', message: hers('ya', { createdAt: '' }) }]), ['0 20 9h', '3 21 0h', '4 22 8h'])
+})
+
+test('a message is in the row that draws it, whichever of its turn it is', () => {
+  const a = hers('busca')
+  const b = said('', ['web_search'])
+  const r = result(b)
+  const c = said('Aquí tienes.')
+  const { rows } = threadRows([a, b, r, c], { running: false })
+  assert.deepEqual([a, b, r, c].map((m) => rows.findIndex((row) => rowHas(row, m.id))), [0, 1, 1, 1])
+  assert.equal(rows.some((row) => rowHas(row, 'otro')), false)
 })

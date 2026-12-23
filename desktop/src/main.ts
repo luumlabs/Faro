@@ -1165,10 +1165,11 @@ function registerIpc() {
   })
   // "Abrir en Faro": the window comes forward on that agent's conversation.
   ipcMain.on('faro:openMain', (e, target: any) => {
-    if (!isQuickPanel(e) && !isAppWindow(e)) return
+    if (!isFaroPage(e)) return
     quick?.hide()
     const t = target && typeof target === 'object' ? target : {}
-    toMain('open', { agentId: typeof t.agentId === 'string' ? t.agentId : undefined, conversationId: typeof t.conversationId === 'string' ? t.conversationId : undefined })
+    const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
+    toMain('open', { agentId: text(t.agentId), conversationId: text(t.conversationId), moment: text(t.moment) })
   })
 }
 

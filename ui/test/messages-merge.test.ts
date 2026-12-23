@@ -276,7 +276,7 @@ test('a reload of more than one page after where she went back to asks for the p
 
 // ── A reconnect ──────────────────────────────────────────────────────────────────────────────────────────
 
-import { readAgain } from '../src/api/messages-merge.ts'
+import { joined, onlyLatest, readAgain } from '../src/api/messages-merge.ts'
 
 test('a reconnect reads again the conversation on screen, one at work and one with a bubble of hers unsettled; the rest wait to be shown', () => {
   const lists = {
@@ -298,11 +298,6 @@ test('a reconnect reads again the conversation on screen, one at work and one wi
   assert.match(store, /if \(s\.connectionEpoch === epoch\) stale\.delete\(conversationId\)/)
   assert.match(store, /case 'conversation\.updated':[\s\S]*?if \(typeof e\.deleted === 'string'\) forgetConversation\(e\.deleted\)/)
   assert.match(readFileSync(new URL('../src/views/Quick.tsx', import.meta.url), 'utf8'), /if \(needsLoad\(c\.id\)\) await loadMessages\(c\.id\)/)
-  // The chat reads a conversation on every opening, so one left out is read when she goes back to it: a read already on
-  // its way since her tap (one the store did not hold) is that read; else it is read now.
-  const faro = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
-  assert.match(faro, /const words = ahead && !ahead\.incognito && !getState\(\)\.messages\[ahead\.id\] \? loadMessages\(ahead\.id\) : undefined/)
-  assert.match(faro, /rememberChat\(deviceId, openedAgent, found\)\n\s+await \(words && found\.id === ahead\?\.id \? words : loadMessages\(found\.id\)\)/)
 })
 
 test('same words and attachments on another device cannot acknowledge our request', () => {
@@ -327,4 +322,28 @@ test('paging up restores the order when one older row has arrived early over the
   const current = [...[97, 100, 101].map(row), { id: 'local:sent', seq: 100 }]
   const page = withEarlier(arriving, current, { more: true, from: 100 })
   assert.deepEqual(page.list.map(m => m.id), ['m96', 'm97', 'm98', 'm99', 'm100', 'm101', 'local:sent'])
+})
+
+// ── A stretch of long ago (api/moment.ts) ────────────────────────────────────────────────────────────────
+
+test('the stretch around a moment and the latest messages are one list once nothing is missing between them', () => {
+  const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `m${from + i}`, seq: from + i }))
+  const stretch = (from: number, to: number, over: object = {}) => ({ rows: rows(from, to), before: true, end: false, ...over })
+  const seqs = (list?: { seq: number }[]) => list && [list[0]!.seq, list.at(-1)!.seq, list.length]
+  assert.equal(joined(stretch(100, 200), rows(500, 799), { more: true }), undefined, 'months in between')
+  const met = joined(stretch(100, 520), rows(500, 799), { more: true, cursor: 500 })!
+  assert.deepEqual(seqs(met.list), [100, 799, 700], 'each once')
+  assert.deepEqual(met.reach, { more: true, from: 100 }, 'what comes earlier is asked for from there')
+  // It reached its end by itself, or began before the latest were read.
+  assert.deepEqual(seqs(joined(stretch(700, 799, { end: true }), rows(500, 799), { more: true, cursor: 500 })!.list), [500, 799, 300], 'all of it was there already')
+  assert.deepEqual(joined(stretch(1, 40, { before: false, end: true }), [], undefined), { list: rows(1, 40), reach: { more: false, from: 1 } })
+  // Hers still on its way has no place among them: it stays last.
+  assert.deepEqual(joined(stretch(1, 5, { end: true }), [...rows(4, 6), { id: 'local:a', seq: 0 }], undefined)!.list.map((m) => m.id), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'local:a'])
+})
+
+test('of what she once went back to read, only the latest page is kept when she leaves', () => {
+  const rows = Array.from({ length: PAGE + 40 }, (_, i) => ({ id: `m${i + 1}`, seq: i + 1 }))
+  assert.deepEqual(onlyLatest(rows, { more: false, from: 1 }), { list: rows.slice(40), reach: { more: true, cursor: 41 } })
+  assert.equal(onlyLatest(rows, { more: true, cursor: 1 }), undefined, 'one she never went back in')
+  assert.equal(onlyLatest(rows.slice(0, PAGE), { more: false, from: 1 }), undefined, 'one that is only a page long')
 })

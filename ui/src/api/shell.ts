@@ -132,7 +132,7 @@ export function useShell(place: Place, go: (p: Place) => void, openSettings: (le
           break
         }
         case 'open':
-          if (arg?.agentId) requestConversation(arg.agentId, arg.conversationId ?? '')
+          if (arg?.agentId) requestConversation(arg.agentId, arg.conversationId ?? '', undefined, arg.moment)
           go('faro')
           break
         case 'newConversation':

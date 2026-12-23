@@ -531,7 +531,7 @@ const known = (): Known => {
 /** There, now: the chat on that conversation, the Bitácora at that card (the phone opens its section), or Ajustes. */
 function arrive(d: Destination) {
   if (d.kind === 'settings') return void window.dispatchEvent(new CustomEvent('faro:open-settings', d.level ? { detail: { level: d.level } } : undefined))
-  if (d.kind === 'conversation') requestConversation(d.agentId, d.conversationId ?? '', d.card)
+  if (d.kind === 'conversation') requestConversation(d.agentId, d.conversationId ?? '', d.card, d.moment)
   else requestBook(d.spot)
   opener?.(d.kind === 'conversation' ? 'faro' : 'bitacora')
 }

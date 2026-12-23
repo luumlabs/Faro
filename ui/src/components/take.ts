@@ -12,6 +12,8 @@ export function plainAnswer(markdown: string): string {
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/(^|[\s(])\*(?=\S)([^*\n]*\S)\*(?=[\s).,;:!?]|$)/gm, '$1$2')
     .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)')
+    // A moment of a conversation leads somewhere only inside Faro.
+    .replace(/\[([^\]\n]+)\]\(faro:r\d+\)/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }

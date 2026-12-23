@@ -19,6 +19,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { Briefs, MORNING_BRIEF, SAID_TOOLS, doneForYou, todayView } = await import('../src/services/today.ts')
 
 import type { App as AppT } from '../src/app.ts'
@@ -102,10 +103,10 @@ test('a task conversation she answered in is among her sessions; her current cha
   app.conversations.add(brief.id, { role: 'user', content: '[Tarea programada «Resumen de la mañana»]', source: 'heartbeat' } as any)
   app.conversations.add(brief.id, { role: 'assistant', content: 'Buenos días.', source: 'agent' } as any)
   // Nobody wrote in it: it is Faro's own work, not a session of hers.
-  assert.deepEqual(app.conversations.list(agent.id).map((c) => c.id), [chat.id])
+  assert.deepEqual(listed(app.db, agent.id).map((c) => c.id), [chat.id])
 
   app.conversations.add(brief.id, { role: 'user', content: 'Sí, repasemos', source: 'iphone' } as any)
-  assert.deepEqual(app.conversations.list(agent.id).map((c) => c.id).sort(), [brief.id, chat.id].sort())
+  assert.deepEqual(listed(app.db, agent.id).map((c) => c.id).sort(), [brief.id, chat.id].sort())
   assert.equal(app.conversations.current(agent.id).id, chat.id)
 })
 

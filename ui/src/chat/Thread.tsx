@@ -8,10 +8,10 @@ import { keyedApproval } from '../components/approval-model.ts'
 import type { ToolName } from '../components/chat/steps.ts'
 import type { LoginPrefill } from '../components/chat/vault-create.ts'
 import { docRefs } from '../components/chat/attach.ts'
-import { answerKey, foldSourceLinks, readStretch, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
+import { answerKey, dayMarks, foldSourceLinks, readStretch, rowHas, sourcesOf, threadRows, type Row, type Source } from '../components/chat/thread.ts'
 import { stretchLabel, type ChatMessage, type Stretch } from '../components/chat/turn.ts'
 import { visualAsks } from '../components/chat/visual/read.ts'
-import { clock } from '../fmt.ts'
+import { clock, stamp } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 import { AskCard } from '../ui/AskCard.tsx'
 import { SafePermission } from '../ui/SafePermission.tsx'
@@ -48,7 +48,12 @@ const sameList = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length
 
 type RetryBubble = (conversationId: string, localId: string) => Promise<void>
 
-const HerBubble = memo(function HerBubble({ m, waits, conversationId, onRetry }: { m: ChatMessage; waits?: boolean; conversationId: string; onRetry: RetryBubble }) {
+/** The row of the moment she went to: `found`, a light passes over it; `back`, she has come back to where she was. */
+type Lit = 'found' | 'back'
+/** A row that was said before she opened this (useArrived): it is there, with no entrance. */
+type There = '' | undefined
+
+const HerBubble = memo(function HerBubble({ m, waits, there, found, conversationId, onRetry }: { m: ChatMessage; waits?: boolean; there?: There; found?: Lit; conversationId: string; onRetry: RetryBubble }) {
   const [busy, setBusy] = useState(false)
   // Taking a stored message out of Faro's queue acts on the Mac: only on a link that is confirmed (api/link.ts). One
   // that never left this screen goes at once; «Reintentar» waits for the link as a new message does (but for words
@@ -77,7 +82,7 @@ const HerBubble = memo(function HerBubble({ m, waits, conversationId, onRetry }:
     setBusy(false)
   }
   return (
-    <div className={`row hers${state ? ` ${state}` : ''}`}>
+    <div className={`row hers${state ? ` ${state}` : ''}`} data-there={there} data-moment={found} data-row={m.id}>
       {/* What waits for Faro is said once, over the first of them (chat.css hides it on the ones that follow). */}
       {(waits || holding) && !m.failed && (
         <p className="hers-wait">
@@ -227,7 +232,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
 const sameStretches = (a: Stretch[], b: Stretch[]) => a.length === b.length && a.every((s, i) => s.mark === b[i]!.mark && sameList(s.messages, b[i]!.messages))
 
 const AgentTurn = memo(
-  function AgentTurn({ stretches, sourceHistory, conversationId, live, isLast = false, waiting, names }: { stretches: Stretch[]; sourceHistory?: Message[] | null; conversationId: string; live: boolean; isLast?: boolean; waiting: boolean; names: Map<string, ToolName> }) {
+  function AgentTurn({ stretches, sourceHistory, conversationId, live, isLast = false, waiting, there, found, names }: { stretches: Stretch[]; sourceHistory?: Message[] | null; conversationId: string; live: boolean; isLast?: boolean; waiting: boolean; there?: There; found?: Lit; names: Map<string, ToolName> }) {
     // Only the turn at work reads the reply in flight: the rest of the conversation never hears a token.
     const draft = useStore((s) => (live ? s.drafts[conversationId] : undefined))
     const last = stretches.length - 1
@@ -238,8 +243,10 @@ const AgentTurn = memo(
       const messages = stretches.flatMap(s => s.messages as Message[])
       return sourcesOf(sourceHistory ? [...sourceHistory, ...messages] : messages)
     }, [stretches, live, sourceHistory])
+    // One she can come back to (chat/place.ts): Faro's words, which the base knows by their own name.
+    const said = stretches.flatMap((s) => s.messages).find((m) => m.role === 'assistant' && !m.hidden)?.id
     return (
-      <div className={`row his${live ? ' live' : ''}`} onClick={event => {
+      <div className={`row his${live ? ' live' : ''}`} data-there={there} data-moment={found} data-row={said} onClick={event => {
         if (!reader || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
         const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('.prose a[href]') : null
         if (!anchor || !redditCommentIdentity(anchor.href)) return
@@ -257,7 +264,7 @@ const AgentTurn = memo(
       </div>
     )
   },
-  (a, b) => a.conversationId === b.conversationId && a.live === b.live && a.isLast === b.isLast && a.waiting === b.waiting && a.names === b.names &&
+  (a, b) => a.conversationId === b.conversationId && a.live === b.live && a.isLast === b.isLast && a.waiting === b.waiting && a.found === b.found && a.names === b.names &&
     (a.sourceHistory === b.sourceHistory || (a.sourceHistory != null && b.sourceHistory != null && sameList(a.sourceHistory, b.sourceHistory))) &&
     sameStretches(a.stretches, b.stretches),
 )
@@ -314,15 +321,15 @@ function rowText(r: Row): string {
  * A question of Faro's she answered, said as it was: its words where Faro's go, then hers in her bubble. `waits`: given
  * while Faro was at work, it waits after that turn, as her words do.
  */
-function Answered({ asked, answered, waits = false }: { asked: string; answered: string; waits?: boolean }) {
+function Answered({ asked, answered, waits = false, there }: { asked: string; answered: string; waits?: boolean; there?: There }) {
   return (
     <>
-      <div className="row his asked">
+      <div className="row his asked" data-there={there}>
         <p className="prose selectable">
           <bdi>{asked}</bdi>
         </p>
       </div>
-      <div className={`row hers${waits ? ' held' : ''}`}>
+      <div className={`row hers${waits ? ' held' : ''}`} data-there={there}>
         {waits && (
           <p className="hers-wait">
             <span className="hers-wait-dot" aria-hidden="true" />
@@ -350,6 +357,26 @@ function noteWords(m: ChatMessage, agentName: (id: string) => string): string {
 
 // ── The thread ────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The rows that came while she looks, by their keys: those rise into the page. What was said before she opened it, what
+ * she reads further back and a stretch of then are simply there (chat.css `data-there`).
+ */
+function useArrived(rows: readonly Row[], read: boolean, past: boolean): ReadonlySet<string> {
+  const [seen] = useState(() => ({ read: false, keys: new Set<string>(), arrived: new Set<string>() }))
+  if (read) {
+    const last = rows.findLastIndex((r) => seen.keys.has(r.key))
+    // The latest shown again after a stretch of then have nothing in common with it: they were there too.
+    const arriving = seen.read && !past && (last >= 0 || !seen.keys.size)
+    rows.forEach((r, i) => {
+      if (seen.keys.has(r.key)) return
+      seen.keys.add(r.key)
+      if (arriving && i > last) seen.arrived.add(r.key)
+    })
+    seen.read = true
+  }
+  return seen.arrived
+}
+
 export function Thread({
   conversationId,
   agentId,
@@ -374,15 +401,21 @@ export function Thread({
   onRetry: (conversationId: string) => void
   onRetryBubble: RetryBubble
 }) {
-  const messages = useStore((s) => s.messages[conversationId])
-  const running = useStore((s) => conversationId in s.running)
+  // Far from its end, the stretch around where she is (api/moment.ts): only what was said then. What works or waits now
+  // is at the end, where the latest messages are.
+  const past = useStore((s) => (s.moment?.conversationId === conversationId ? s.moment.stretch?.rows : undefined))
+  const target = useStore((s) => (s.moment?.conversationId === conversationId ? s.moment.messageId : undefined))
+  const lit = useStore((s): Lit => (s.moment?.offset === undefined ? 'found' : 'back'))
+  const latest = useStore((s) => s.messages[conversationId])
+  const messages = past ?? latest
+  const running = useStore((s) => !past && conversationId in s.running)
   const sent = useStore((s) => s.sent)
   const error = useStore((s) => s.errors[conversationId] || '')
   const approvals = useStore((s) => s.approvals.filter((a) => a.conversationId === conversationId))
   const asks = useStore((s) => s.asks.filter((a) => a.conversationId === conversationId && pendingNow(a)))
   // What she answered here, said at once.
   const answeredHere = useStore((s) => s.asks.filter((a) => a.conversationId === conversationId && a.here && a.status === 'answered' && !!a.answer))
-  const answering = useMemo(() => answeredHere.map((a) => ({ askId: a.id, asked: a.question, answered: a.answer!.text ?? a.answer!.label, midTurn: !!a.midTurn })), [answeredHere])
+  const answering = useMemo(() => (past ? [] : answeredHere.map((a) => ({ askId: a.id, asked: a.question, answered: a.answer!.text ?? a.answer!.label, midTurn: !!a.midTurn }))), [answeredHere, past])
   const keyed = useStore((s) => keyedApproval(s.approvals)?.id)
   const agents = useStore((s) => s.agents)
   const names = useConnectorNames()
@@ -402,33 +435,43 @@ export function Thread({
   const cards = asks.filter((a) => !onSlides.has(a.id))
   const waiting = approvals.length > 0
   const lastAgentIndex = view.rows.findLastIndex((r) => r.kind === 'agent')
+  const foundAt = target ? view.rows.findIndex((r) => rowHas(r, target)) : -1
+  const days = dayMarks(view.rows, lit === 'found' ? foundAt : -1)
+  const arrived = useArrived(view.rows, messages !== undefined, !!past)
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id
-  const draw = (r: Row, index: number) => {
+  const draw = (r: Row, index: number, there: There) => {
     switch (r.kind) {
       case 'hers':
-        return <HerBubble m={r.message} conversationId={conversationId} onRetry={onRetryBubble} />
+        return <HerBubble m={r.message} there={there} found={index === foundAt ? lit : undefined} conversationId={conversationId} onRetry={onRetryBubble} />
       case 'agent':
-        return <AgentTurn stretches={r.stretches} sourceHistory={r.sourceHistory} conversationId={conversationId} live={r.live} isLast={index === lastAgentIndex} waiting={r.live && waiting} names={names} />
+        return <AgentTurn there={there} stretches={r.stretches} sourceHistory={r.sourceHistory} conversationId={conversationId} live={r.live} isLast={index === lastAgentIndex && !past} waiting={r.live && waiting} found={index === foundAt ? lit : undefined} names={names} />
       case 'error':
-        return <Oops text={r.message.content} onRetry={r.last && !running ? () => onRetry(conversationId) : undefined} />
+        return <Oops text={r.message.content} onRetry={r.last && !running && !past ? () => onRetry(conversationId) : undefined} />
       case 'note':
-        return <p className="row mark">{noteWords(r.message, agentName)}</p>
+        return <p className="row mark" data-there={there}>{noteWords(r.message, agentName)}</p>
       case 'asked':
-        return <Answered asked={r.message.asked ?? ''} answered={r.message.answered ?? ''} />
+        return <Answered there={there} asked={r.message.asked ?? ''} answered={r.message.answered ?? ''} />
     }
   }
-  // Each row on its own: one that breaks on what a message carries falls back to its words, and the rest is drawn.
-  const row = (r: Row, index: number) => (
-    <Safe key={r.key} reset={r.kind === 'agent' ? r.stretches : r.message} fallback={<RowFallback row={r} />}>
-      {draw(r, index)}
-    </Safe>
-  )
+  // Each row on its own: one that breaks on what a message carries falls back to its words, and the rest is drawn. The
+  // date over one is a line of its own beside it: a row stays the same element whether it has one or not.
+  const rows = view.rows.flatMap((r, index) => {
+    const day = days.get(r.key)
+    const there = arrived.has(r.key) ? undefined : ''
+    return [
+      ...(day ? [<p key={`day:${r.key}`} className="row thread-day" data-there={there}><time dateTime={day}>{stamp(day)}</time></p>] : []),
+      <Safe key={r.key} reset={r.kind === 'agent' ? r.stretches : r.message} fallback={<RowFallback row={r} />}>
+        {draw(r, index, there)}
+      </Safe>,
+    ]
+  })
+  if (past) return <>{rows}</>
   // One list, so a row keeps its place in the page when it changes role: her bubble that waited at the end and is
   // then taken in by Faro is the same element moving up, never one taken down and another put up.
   return (
     <>
       {[
-        ...view.rows.map(row),
+        ...rows,
         <Handoff key="handoff" conversationId={conversationId} />,
         // What waits for her: each card is marked so the line over the field can take her to it (chat/Needs.tsx).
         <SafePermission key={conversationId} approvals={approvals} keyed={keyed} inChat />,

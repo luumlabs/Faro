@@ -74,7 +74,7 @@ export function Hands({ list, now }: { list: readonly Hand[]; now: Date }) {
                 <ControlArt name={done ? 'picked' : 'ring'} />
               </button>
               {hand.agentId && hand.conversationId ? (
-                <button type="button" className="bt-hand-line" onClick={() => openTarget({ kind: 'conversation', agentId: hand.agentId!, conversationId: hand.conversationId! })}>{words}</button>
+                <button type="button" className="bt-hand-line" onClick={() => openTarget({ kind: 'conversation', agentId: hand.agentId!, conversationId: hand.conversationId!, moment: hand.at })}>{words}</button>
               ) : <div className="bt-hand-line">{words}</div>}
             </li>
           )

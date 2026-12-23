@@ -8,7 +8,8 @@ import { FakeElement, FakeEvent, type FakeDocument, type FakeWindow } from './do
  *    every key typed in a field (none is selected here);
  *  - a field keeps what it holds as a plain `value`, with `defaultValue` for what `reset()` goes back to, and its
  *    `name` and `type` are attributes;
- *  - a form lists its fields (`elements`), reads them into a `FormData`, and its fields have `dataset`.
+ *  - a form lists its fields (`elements`), reads them into a `FormData`, and its fields have `dataset`;
+ *  - what a field holds can be selected whole (`select()`): here nothing is.
  */
 
 type Field = FakeElement & { value?: unknown; defaultValue?: unknown }
@@ -19,10 +20,10 @@ export function withFields(page: { document: FakeDocument; window: FakeWindow })
   Object.assign(page.document, { oninput: null })
   Object.assign(page.window, { getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 }) })
   // `name` and `type` are properties of a field that show as attributes (react-dom sets the property).
-  const reflect = (name: string) => ({
+  const reflect = (name: string, unsaid = '') => ({
     configurable: true,
     get(this: FakeElement) {
-      return this.getAttribute(name) ?? ''
+      return this.getAttribute(name) ?? (this.tagName === 'INPUT' ? unsaid : '')
     },
     set(this: FakeElement, value: unknown) {
       this.setAttribute(name, value)
@@ -30,7 +31,7 @@ export function withFields(page: { document: FakeDocument; window: FakeWindow })
   })
   Object.defineProperties(FakeElement.prototype, {
     name: reflect('name'),
-    type: reflect('type'),
+    type: reflect('type', 'text'),
     elements: {
       configurable: true,
       get(this: FakeElement) {
@@ -45,6 +46,7 @@ export function withFields(page: { document: FakeDocument; window: FakeWindow })
         return out
       },
     },
+    select: { configurable: true, value() {} },
     reset: {
       configurable: true,
       value(this: FakeElement) {

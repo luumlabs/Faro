@@ -204,6 +204,20 @@ export interface Toast {
   learned?: string[]
 }
 
+/** A moment of a conversation she went to: what a search found, a link of Faro's, something in hand (api/moment.ts). */
+export interface Moment {
+  /** One per going there. */
+  n: number
+  conversationId: string
+  messageId: string
+  /** What she looked for, marked where it was said. */
+  words: readonly string[]
+  /** How far under the top of the thread she had it when she left it; none: where it reads best. */
+  offset?: number
+  /** The stretch around it, while it has not met the latest messages (`messages`): `before`, there is more above it; `end`, nothing below. */
+  stretch?: { rows: Message[]; before: boolean; end: boolean }
+}
+
 export interface State {
   conn: 'connecting' | 'online' | 'offline'
   /** Advances at the connection source, even when React batches multiple transitions into one render. */
@@ -231,6 +245,8 @@ export interface State {
   messages: Record<string, Message[]>
   /** How far back each conversation on screen goes: whether there is more before, and where she went back to. */
   reach: Record<string, Reach>
+  /** Where the chat stands when it is not at the end of its conversation. */
+  moment: Moment | null
   drafts: Record<string, Draft>
   errors: Record<string, string>
   browser: { connected: boolean }
@@ -290,6 +306,7 @@ const initial: State = {
   sent: {},
   messages: {},
   reach: {},
+  moment: null,
   drafts: {},
   errors: {},
   browser: { connected: false },
@@ -752,8 +769,8 @@ export async function loadMessages(conversationId: string) {
   }
 }
 
-/** «Mensajes anteriores»: the page before the first message on screen, put before it. */
-export async function loadEarlier(conversationId: string) {
+/** The page before the first message on screen, put before it once the thread can take it (`ready`: it is not gliding). */
+export async function loadEarlier(conversationId: string, ready?: () => Promise<void>) {
   if (!hasClient()) return
   const { clientEpoch, connectionEpoch } = state
   const reachBefore = state.reach[conversationId]
@@ -764,12 +781,13 @@ export async function loadEarlier(conversationId: string) {
   try {
     const path = `/api/conversations/${conversationId}/messages?limit=${PAGE}&marks=1&before=${cursor}`
     const earlier: Message[] = await api().get(path)
+    await ready?.()
     if (!hasClient() || arriving.get(conversationId) !== wait) return
     setState((s) => {
       if (s.clientEpoch !== clientEpoch || s.connectionEpoch !== connectionEpoch) return {}
       const now = s.messages[conversationId]
       const reach = s.reach[conversationId]
-      // A concurrent «Mensajes anteriores» has already advanced this cursor.
+      // Another read of the messages before has already advanced this cursor.
       if (!now || reach?.from !== reachBefore?.from) return {}
       const page = overPage(earlier, wait.got, wait.gone, wait.changed)
       const next = withEarlier(page, now, reach, earlier)
@@ -824,6 +842,14 @@ function replaceMessage(m: Message) {
       wait.changed.add(m.id)
     }
   }
+  setState((s) => {
+    const past = s.moment?.stretch
+    if (past?.rows.some((x) => x.id === m.id)) {
+      const rows = m.hidden ? past.rows.filter((x) => x.id !== m.id) : past.rows.map((x) => (x.id === m.id ? withChange(x, m) : x))
+      return { moment: { ...s.moment!, stretch: { ...past, rows } } }
+    }
+    return {}
+  })
   setState((s) => {
     const list = s.messages[m.conversationId]
     const old = list?.find((x) => x.id === m.id)
@@ -1389,7 +1415,7 @@ function forgetConversation(id: string) {
   setState(s => ({
     messages: without(s.messages, id), reach: without(s.reach, id), taskProgress: without(s.taskProgress, id),
     drafts: without(s.drafts, id), running: without(s.running, id), runStarts: without(s.runStarts, id),
-    errors: without(s.errors, id),
+    errors: without(s.errors, id), ...(s.moment?.conversationId === id ? { moment: null } : {}),
   }))
   forgetConversationDrafts(id)
   if (platform === 'mobile') forgetMobileChat(id)
@@ -1735,7 +1761,7 @@ export const pendingComposerText = () => !!composerText
  * to follow: arriving somewhere she asked for long ago would only surprise her.
  */
 const REQUEST_MS = 10 * 60_000
-let conversationRequest: { agentId: string; conversationId: string; at: number } | null = null
+let conversationRequest: { agentId: string; conversationId: string; moment?: string; at: number } | null = null
 let bookRequest: { spot: BookSpot; at: number } | null = null
 /**
  * The card a tap came for in that conversation (`apr:<id>`, `ask:<id>`, as chat/Thread.tsx marks it): a conversation
@@ -1744,19 +1770,20 @@ let bookRequest: { spot: BookSpot; at: number } | null = null
  */
 let cardWanted: { conversationId: string; card: string; at: number } | null = null
 const CARD_MS = 2 * 60_000
-export function requestConversation(agentId: string, conversationId: string, card?: string) {
-  conversationRequest = { agentId, conversationId, at: Date.now() }
+/** `moment`: the message to open it at (its id, or the name Faro has for it: «r123»); none, its end. */
+export function requestConversation(agentId: string, conversationId: string, card?: string, moment?: string) {
+  conversationRequest = { agentId, conversationId, ...(moment && conversationId ? { moment } : {}), at: Date.now() }
   cardWanted = card && conversationId ? { conversationId, card, at: Date.now() } : null
   bookRequest = null
   // A chat already on screen hears it too (it may have to switch agent): `faro:open-conversation`.
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('faro:open-conversation'))
 }
 /** The pending request, whichever agent it is for (`conversationId` '' = that agent's current one). Taken once. */
-export function takeRequest(): { agentId: string; conversationId: string } | undefined {
+export function takeRequest(): { agentId: string; conversationId: string; moment?: string } | undefined {
   const r = conversationRequest
   conversationRequest = null
   if (!r || Date.now() - r.at > REQUEST_MS) return undefined
-  return { agentId: r.agentId, conversationId: r.conversationId }
+  return { agentId: r.agentId, conversationId: r.conversationId, ...(r.moment ? { moment: r.moment } : {}) }
 }
 /** A place in the Bitácora: the section the phone opens and the card it brings into view (views/Bitacora.tsx). */
 export function requestBook(spot: BookSpot) {

@@ -1,296 +1,205 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createServer, get } from 'node:http'
-import { Db, foldText } from '../src/db.ts'
+import { createServer } from 'node:http'
 import { Tasks } from '../src/services/basics.ts'
-import { ConversationService } from '../src/agents/conversations.ts'
-import { Auth } from '../src/api/auth.ts'
-import { createApi } from '../src/api/http.ts'
+import { boot } from './support/faro.ts'
+import { searchWords, wordMarks } from '../../shared/search-words.ts'
+import { cursorOf } from '../../shared/sheet-page.ts'
 
-process.env.FARO_SECRETS = 'file'
-const { App } = await import('../src/app.ts')
+const { alike, found, listed } = await import('../src/agents/sheet.ts')
+const { packed } = await import('../src/memory/said.ts')
+const { Auth } = await import('../src/api/auth.ts')
+const { createApi } = await import('../src/api/http.ts')
 
-function later<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => { resolve = r })
-  return { promise, resolve }
-}
-const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
+/*
+ * «Conversaciones» (agents/sheet.ts): her list a page at a time, and any conversation found by what was said in it.
+ */
 
-function agent(db: Db, id: string) {
-  const at = new Date().toISOString()
-  db.insert('agents', { id, name: id, glyph: 'x', color: '#000', provider: 'fake', model: 'fake', notes: '', created_at: at, updated_at: at })
-  return id
-}
-function fixture(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-search-'))
-  const db = new Db(dir)
-  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
-  const service = new ConversationService(db, dir)
-  const owner = agent(db, 'agt_search')
-  const conversation = service.create(owner)
-  return { db, service, owner, conversation }
-}
-function messages(db: Db, cid: string, count: number, content = 'Conversación sintética sin esa palabra. '.repeat(40)) {
-  const insert = db.raw.prepare("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)")
-  db.tx(() => {
-    for (let i = 0; i < count; i++) insert.run(`msg_${cid}_${i}`, cid, content, '2026-01-01T00:00:00.000Z')
-  })
-}
-function observeReads(db: Db) {
-  const original = db.all.bind(db)
-  const read = { messages: 0, foldedInSql: 0, planKeys: [] as string[][] }
-  // Keep SQLite and all actual reads; count work rather than using a machine-dependent time threshold.
-  db.raw.function('fold', { deterministic: true }, (s) => {
-    read.foldedInSql++
-    return s == null ? s : foldText(String(s))
-  })
-  db.all = ((sql: string, ...args: any[]) => {
-    const rows = original(sql, ...args)
-    if (/FROM messages WHERE conversation_id/.test(sql)) read.messages += rows.length
-    if (/FROM conversations c/.test(sql) && !/c\.id IN/.test(sql)) read.planKeys.push(Object.keys(rows[0] ?? {}).sort())
-    return rows
-  }) as typeof db.all
-  return read
-}
+type Faro = Awaited<ReturnType<typeof boot>>
+const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
+const oldCall = '<tool_call>\n{"name":"browser_open","arguments":{"url":"https://private-destination.example"}}\n</tool_call>'
 
-const oldCall = '<tool_call>\n<function=browser_open>\n<parameter=url>\nhttps://example.org/private-destination\n</parameter>\n</function>\n</tool_call>'
+/** A room with no owner of its own to age: some lines, in turns, said that many days ago. */
+const room = (f: Faro, title: string, lines: string[], daysAgo = 0, kind = 'chat') => f.chat(title, lines, { daysAgo, kind })
 
-test('history, previews and search agree on the visible words of old assistant messages', async (t) => {
-  const { db, service, owner, conversation } = fixture(t)
-  const add = (content: string, source = 'during-work') => service.add(conversation.id, { role: 'assistant', source, content })
-  const before = add('Ya encontré la oferta.\n' + oldCall + '\nEs de esta semana.', 'agent')
-  const truncated = add(oldCall.slice(0, -8))
-  assert.equal(service.message(truncated.id)?.content, '')
-  assert.equal(service.message(before.id)?.content, 'Ya encontré la oferta.\n\nEs de esta semana.')
-  for (const compact of [true, false]) assert.equal(service.list(owner, 50, compact)[0]?.lastMessage, 'Ya encontré la oferta. Es de esta semana.')
-  for (const query of ['browser_open', 'private-destination', 'tool_call']) {
-    assert.deepEqual(service.search(owner, query), [])
-    assert.deepEqual(await service.searchAsync(owner, query), [])
+async function api(t: TestContext, f: Faro) {
+  const admin = 'a'.repeat(32)
+  const handler = createApi(f.app, new Auth(f.app.db, { admin, strong: 's'.repeat(32), bridge: 'b'.repeat(32) }), { get: () => null, set() {} })
+  const server = createServer((req, res) => void handler(req, res))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => (server.closeAllConnections(), new Promise<void>((resolve) => server.close(() => resolve()))))
+  return async (path: string) => {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as any).port}${path}`, { headers: { authorization: `Bearer ${admin}` } })
+    return { status: r.status, body: (await r.json()) as any }
   }
-  assert.equal(service.search(owner, 'oferta')[0]?.match, 'Ya encontré la oferta. Es de esta semana.')
-  assert.equal(db.get<{ content: string }>('SELECT content FROM messages WHERE id = ?', truncated.id)?.content, oldCall.slice(0, -8))
-  const example = add('~~~xml\n' + oldCall + '\n~~~')
-  assert.equal(service.message(example.id)?.content, '~~~xml\n' + oldCall + '\n~~~')
-  assert.equal(service.search(owner, 'browser_open').length, 1)
-  const mine = service.add(conversation.id, { role: 'user', content: oldCall, source: 'iphone' })
-  assert.equal(service.message(mine.id)?.content, oldCall)
-  assert.match(service.list(owner)[0]!.lastMessage!, /browser_open/)
+}
+
+test('the words of a search: any order, without accents, by how each begins, marked where they were said', () => {
+  const show = (text: string, query: string, inside = false) => wordMarks(text, searchWords(query), inside).map((m) => text.slice(m.from, m.to))
+  assert.deepEqual(searchWords('  Hotel  LISBOA, hotel '), ['hotel', 'lisboa'])
+  for (const nothing of ['', '%', '_a', ' . ']) assert.deepEqual(searchWords(nothing), [], nothing)
+  assert.deepEqual(show('El hotel de Lisbóa 🌊 está en Lisboa', 'lisb hote'), ['hote', 'Lisb', 'Lisb'])
+  assert.deepEqual(show('Llama a José Ñúñez', 'nunez jose'), ['José', 'Ñúñez'])
+  assert.deepEqual([show('Lisboa', 'boa'), show('Lisboa', 'boa', true)], [[], ['boa']])
+  assert.deepEqual(show('final ΟΣ', 'ος'), ['ΟΣ'])
 })
 
-test('a passage finds the original exchange without replaying or loading years of later messages', async t => {
-  const { db, service, owner, conversation } = fixture(t)
-  const room = conversation.id
-  const say = (content: string) => service.add(room, { role: 'assistant', content, source: 'agent' })
-  service.add(room, { role: 'user', source: 'iphone', content: '¿Qué tal el empleo?' })
-  service.add(room, { role: 'tool', content: 'internal result', toolName: 'browser_open' })
-  say(oldCall)
-  const match = say('Notas. '.repeat(180) + 'Técnico\n  biomédico en el hospital.' + ' Vacantes.'.repeat(180))
-  service.add(room, { role: 'user', content: 'internal instruction', source: 'task', hidden: true })
-  say('¿Quieres el enlace?')
-  messages(db, room, 1100)
-  const q = 'tecnico biomedico'
-  const result = await service.searchAsync(owner, q)
-  assert.equal(result[0]?.matchId, match.id)
-  const passage = service.searchPassage(owner, room, match.id, q)
-  assert.deepEqual(passage.map(m => [m.role, m.hit]), [['user', false], ['assistant', true], ['assistant', false]])
-  assert.equal(passage[0]?.text, '¿Qué tal el empleo?')
-  assert.match(passage[1]!.text, /^….*Técnico biomédico en el hospital.*…$/)
-  assert.ok(passage[1]!.text.length <= 642)
-  assert.equal(passage[2]?.text, '¿Quieres el enlace?')
-  assert.deepEqual(service.searchPassage('wrong', room, match.id, q), [])
-  assert.deepEqual(service.searchPassage(owner, service.create(owner).id, match.id, q), [])
-  assert.deepEqual(service.searchPassage(owner, room, match.id, 'changed'), [])
-  db.run('UPDATE conversations SET incognito = 1 WHERE id = ?', room)
-  assert.deepEqual(service.searchPassage(owner, room, match.id, q), [])
-  db.run('UPDATE conversations SET incognito = 0 WHERE id = ?', room)
-  db.run('UPDATE messages SET hidden = 1 WHERE id = ?', match.id)
-  assert.deepEqual(service.searchPassage(owner, room, match.id, q), [])
+test('found by its words in any order and half written; one message that says them all goes before a chat that says each somewhere', async (t) => {
+  const f = await boot(t)
+  const both = room(f, 'Viaje', ['Busco un hotel tranquilo en Lisboa para mayo', 'El Memmo Alfama tiene terraza.'], 9)
+  const apart = room(f, 'Escapada a Lisboa', ['Mira vuelos', 'Hay uno por la mañana.', 'Y luego vemos el hotel', 'Vale.'], 2)
+  room(f, 'Hotel de Roma', ['¿Qué tal el hotel de Roma?', 'Muy bien.'], 1)
+  const search = (q: string) => found(f.app.db, f.agent.id, q)
+  assert.deepEqual(ids(search('lisboa hotel')), [both, apart])
+  assert.deepEqual(ids(search('LISB hote')), [both, apart])
+  assert.match(search('lisboa hotel')[0]!.match, /^Busco un hotel tranquilo en Lisboa/)
+  // The word fewer conversations said is the one shown; a title that says the rest needs no message.
+  assert.equal(search('lisboa hotel')[1]!.match, 'Y luego vemos el hotel')
+  assert.deepEqual(search('escapada').map((c) => [c.id, c.match, c.matchId]), [[apart, '', undefined]])
+  assert.deepEqual(search('lisboa submarino'), [])
+  // In the middle of a word, only when nothing begins that way.
+  assert.deepEqual(ids(search('emmo')), [both])
+  assert.match(search('emmo')[0]!.match, /Memmo Alfama/)
 })
 
-test('C105: one 36000-message conversation yields before the whole rare-term scan finishes', async (t) => {
-  const { db, service, owner, conversation } = fixture(t)
-  messages(db, conversation.id, 36_000)
-  const read = observeReads(db)
-  let finished = false
-  const heartbeat = new Promise<{ finished: boolean; work: number }>((resolve) => {
-    setImmediate(() => resolve({ finished, work: read.messages + read.foldedInSql }))
-  })
-  const search = service.searchAsync(owner, 'hotel inexistente').then((rows) => { finished = true; return rows })
-  const during = await heartbeat
-  assert.equal(during.finished, false, 'a live socket/stream gets a turn inside this one conversation')
-  assert.ok(during.work > 0 && during.work < 36_000, `only a work page ran before the heartbeat: ${during.work}`)
-  assert.deepEqual(await search, [])
-  assert.equal(read.messages, 36_000, 'pagination scans the entire history, without a new history limit')
+test('each conversation once, by the latest that was said, the newest first, with the line that begins just before her words', async (t) => {
+  const f = await boot(t)
+  const old = room(f, 'A', ['Llama a José Núñez', 'Hecho.'], 30)
+  const long = room(f, 'B', ['Primero quiero repasar el contrato del alquiler y después llamar a José Ñúñez por lo de la reunión del jueves.', 'De acuerdo.', 'Al final José Núñez no puede', 'Lo cambio.'], 3)
+  const task = room(f, 'C', ['Pregunta a José Núñez', 'Le escribo.'], 10, 'task')
+  const rows = found(f.app.db, f.agent.id, 'jose nunez')
+  assert.deepEqual(ids(rows), [long, task, old])
+  assert.equal(rows[0]!.match, 'Al final José Núñez no puede')
+  assert.equal(rows[0]!.matchAt!.slice(0, 10), new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10))
+  assert.deepEqual(ids(found(f.app.db, f.agent.id, 'jose nunez', 1)), [long])
+  assert.match(found(f.app.db, f.agent.id, 'reunion')[0]!.match, /^…\S+ .{0,18}reunión del jueves\.$/)
 })
 
-test('C105: the plan reads only light fields; matched results keep their full conversation contract', async (t) => {
-  const { db, service, owner, conversation } = fixture(t)
-  const summary = 'Resumen sintético '.repeat(20_000)
-  db.run('UPDATE conversations SET summary = ?, memory_snapshot = ? WHERE id = ?', summary, 'snapshot '.repeat(20_000), conversation.id)
-  service.add(conversation.id, { role: 'user', content: 'Nos vemos en José Núñez', source: 'mac' })
-  const read = observeReads(db)
-  const result = await service.searchAsync(owner, 'jose nunez')
-  assert.deepEqual(read.planKeys, [['id', 'title', 'updated_at']])
-  assert.equal(result[0]!.summary, summary)
-  assert.equal(result[0]!.agentId, owner)
-  assert.match(result[0]!.match, /José Núñez/)
-  const compact = await service.searchAsync(owner, 'jose nunez', 30, undefined, true)
-  assert.deepEqual(compact, [{ ...result[0], summary: '' }])
+test('what no screen shows is not found: an incognito chat, a hidden line, a tool, another agent, a call written out', async (t) => {
+  const f = await boot(t)
+  const { db } = f.app
+  const add = (c: string, m: any) => f.app.conversations.add(c, m)
+  const other = f.app.agents.create({ template: 'main', role: 'agent', provider: 'fake-faro', model: 'm', name: 'Otra' } as any)
+  f.chat('Papagayo', ['Papagayo secreto', 'Vale'], { incognito: true })
+  f.chat('Papagayo', ['Papagayo ajeno', 'Vale'], { agentId: other.id })
+  f.chat('Papagayo', ['Papagayo encargado', 'Vale'], { kind: 'delegation' })
+  const c = room(f, 'Loros', ['Hola', 'Hola.'])
+  add(c, { role: 'tool', content: 'papagayo de una página', toolName: 'browser_open' })
+  add(c, { role: 'user', source: 'mac', content: 'papagayo escondido', hidden: true })
+  add(c, { role: 'assistant', source: 'agent', content: `Ya la abro.\n${oldCall}` })
+  for (const q of ['papagayo', 'browser_open', 'private destination', 'tool_call']) assert.deepEqual(found(db, f.agent.id, q), [], q)
+  assert.equal(found(db, f.agent.id, 'ya abro')[0]!.match, 'Ya la abro.')
+  // Her own words are hers as she wrote them; and a line hidden or changed later stops being found.
+  const mine = add(c, { role: 'user', source: 'iphone', content: oldCall })
+  assert.deepEqual(ids(found(db, f.agent.id, 'browser_open')), [c])
+  db.run('UPDATE messages SET hidden = 1 WHERE id = ?', mine.id)
+  assert.deepEqual(found(db, f.agent.id, 'browser_open'), [])
+  db.run('UPDATE conversations SET incognito = 1 WHERE id = ?', c)
+  assert.deepEqual(found(db, f.agent.id, 'ya abro'), [])
 })
 
-test('an earlier hit cannot outlive hiding its message, making its room private or changing its text while the search yields', async t => {
-  const { db, service, owner, conversation } = fixture(t)
-  const line = service.add(conversation.id, { role: 'user', source: 'mac', content: 'Este plato es especial' })
-  for (const operation of [
-    () => db.run('UPDATE messages SET hidden = 1 WHERE id = ?', line.id),
-    () => db.run('UPDATE conversations SET incognito = 1 WHERE id = ?', conversation.id),
-    () => db.run('UPDATE messages SET content = ? WHERE id = ?', 'Ha cambiado', line.id),
-  ]) {
-    const search = service.searchAsync(owner, 'especial')
-    operation()
-    assert.deepEqual(await search, [])
-    db.run('UPDATE messages SET hidden = 0 WHERE id = ?', line.id)
-    db.run('UPDATE conversations SET incognito = 0 WHERE id = ?', conversation.id)
-  }
-})
-
-test('C105: latest literal/Unicode matches, task visibility, result order and limits survive pagination', async (t) => {
-  const { db, service, owner, conversation } = fixture(t)
-  messages(db, conversation.id, 1200, 'Nada que coincida')
-  db.run('UPDATE messages SET content = ? WHERE seq = (SELECT MIN(seq) FROM messages WHERE conversation_id = ?)', 'Antigua José Núñez 50%_\\ final ΟΣ', conversation.id)
-  service.add(conversation.id, { role: 'assistant', content: 'Última José Núñez 50%_\\ final ΟΣ' })
-  service.add(conversation.id, { role: 'tool', content: 'No muestres esta José Núñez', toolName: 'fake' })
-  service.add(conversation.id, { role: 'user', content: 'Tampoco esta José Núñez', hidden: true })
-  const onlyTitle = service.create(owner, 'chat', 'José Núñez en el título')
-  const task = service.create(owner, 'task')
-  service.add(task.id, { role: 'user', content: 'José Núñez en su tarea', source: 'iphone' })
-  const invisible = [service.create(owner, 'chat', 'José Núñez', true), service.create(owner, 'task', 'José Núñez'), service.create(owner, 'delegation', 'José Núñez'), service.create(agent(db, 'agt_other'), 'chat', 'José Núñez')]
-  for (const [i, c] of [conversation, onlyTitle, task, ...invisible].entries()) db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', `2026-01-0${i + 1}T00:00:00.000Z`, c.id)
-  for (const q of ['jose nunez', 'JOSÉ NÚÑEZ', '50%_\\', 'ΟΣ', 'zz', '_a']) assert.deepEqual(await service.searchAsync(owner, q), service.search(owner, q), q)
-  const all = await service.searchAsync(owner, 'jose nunez')
-  assert.deepEqual(all.map((c) => c.id), [task.id, onlyTitle.id, conversation.id])
-  assert.equal(all[1]!.match, '')
-  assert.match(all[2]!.match, /^Última José Núñez/)
-  assert.deepEqual((await service.searchAsync(owner, 'jose nunez', 1)).map((c) => c.id), [task.id])
-  assert.deepEqual(await service.searchAsync(owner, '%'), [])
-  assert.deepEqual(await service.searchAsync(owner, 'no muestres'), [])
-  assert.deepEqual(await service.searchAsync(owner, 'tampoco esta'), [])
-  assert.deepEqual((await service.searchAsync(owner, 'antigua')).map((c) => c.id), [conversation.id], 'oldest page is still searched')
-})
-
-test('requested tasks have searchable rooms; private and background rooms stay out', async t => {
-  const { db, service, owner, conversation } = fixture(t)
+test('requested tasks have searchable rooms; private and background rooms stay out', async (t) => {
+  const { app, agent } = await boot(t)
+  const { db } = app
+  const conversation = app.conversations.create(agent.id)
   const tasks = new Tasks(db)
-  const input = { agentId: owner, originConversationId: conversation.id, title: 'Encargo sintético', instructions: 'Lee', schedule: { type: 'once' as const, at: new Date(Date.now() + 3600000).toISOString() } }
+  const input = { agentId: agent.id, originConversationId: conversation.id, title: 'Encargo sintético', instructions: 'Lee', schedule: { type: 'once' as const, at: new Date(Date.now() + 3600000).toISOString() } }
   const requested = tasks.create(input)
   assert.notEqual(requested.conversationId, conversation.id)
   assert.notEqual(tasks.create({ ...input, createdBy: 'agent', own: true }).conversationId, conversation.id)
-  // A room such a task had before tasks ran in their chat: hers, with what it did there.
   const done = tasks.create({ ...input, title: 'Encargo sintético completado' })
-  const before = service.create(owner, 'task', done.title)
+  const before = app.conversations.create(agent.id, 'task', done.title)
   db.run('UPDATE tasks SET conversation_id = ? WHERE id = ?', before.id, done.id)
-  service.add(before.id, { role: 'assistant', content: 'Resultado consultable', source: 'agent' })
-  tasks.ran(done.id, 'Resultado consultable', before.id)
+  app.conversations.add(before.id, { role: 'assistant', content: 'Resultado consultable', source: 'agent' })
   tasks.create({ ...input, enabled: true, createdBy: 'suggested' })
   tasks.create({ ...input, incognito: true })
   tasks.create({ ...input, originConversationId: null, createdBy: 'agent' })
-  const hiddenRoom = service.create(owner, 'task', 'Encargo sintético del vigía')
-  service.add(hiddenRoom.id, { role: 'assistant', source: 'agent', content: 'Resultado consultable' })
-  const otherOwner = agent(db, 'agt_search_other')
-  tasks.create({ ...input, agentId: otherOwner, originConversationId: service.create(otherOwner).id })
+  const hiddenRoom = app.conversations.create(agent.id, 'task', 'Encargo sintético del vigía')
+  app.conversations.add(hiddenRoom.id, { role: 'assistant', source: 'agent', content: 'Resultado consultable' })
   const rooms = [before.id, requested.conversationId].sort()
-  assert.deepEqual(service.list(owner).filter(room => room.kind === 'task').map(room => room.id).sort(), rooms)
-  assert.deepEqual(service.list(owner, 1, true).map(room => room.kind), ['chat', 'task'])
-  assert.deepEqual((await service.searchAsync(owner, 'encargo sintetico')).map(room => room.id).sort(), rooms)
-  assert.deepEqual((await service.searchAsync(owner, 'resultado consultable')).map(room => room.id), [before.id])
-  assert.equal(service.messages(conversation.id).length, 0, 'nothing is written in her chat before it runs')
+  assert.deepEqual(ids(listed(db, agent.id, { kind: 'task' })).sort(), rooms)
+  assert.deepEqual(ids(found(db, agent.id, 'encargo sintetico')).sort(), rooms)
+  assert.deepEqual(ids(found(db, agent.id, 'resultado consultable')), [before.id])
 })
 
-test('C105: replacing a search aborts at a work boundary, without reading more pages', async (t) => {
-  const { db, service, owner, conversation } = fixture(t)
-  messages(db, conversation.id, 4000)
-  const read = observeReads(db)
-  const cancelled = new AbortController()
-  const abort = turn().then(() => cancelled.abort())
-  const old = service.searchAsync(owner, 'consulta reemplazada', 30, cancelled.signal)
-  await assert.rejects(old, { name: 'AbortError' })
-  await abort
-  const stoppedAt = read.messages
-  assert.ok(stoppedAt > 0 && stoppedAt < 4000)
-  await turn()
-  assert.equal(read.messages, stoppedAt)
-  service.add(conversation.id, { role: 'user', content: 'Quijote de la búsqueda nueva', source: 'mac' })
-  assert.deepEqual((await service.searchAsync(owner, 'quijote')).map((c) => c.id), [conversation.id])
-  const preAborted = new AbortController()
-  preAborted.abort()
-  const before = read.messages
-  await assert.rejects(service.searchAsync(owner, 'quijote', 30, preAborted.signal), { name: 'AbortError' })
-  assert.equal(read.messages, before, 'an already cancelled search does no DB scan')
-})
-
-test('C105: a disconnected real HTTP caller cancels its actual scan; a completed response keeps its signal live', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'faro-search-http-'))
-  const app = new App({ dataDir: dir })
-  const owner = agent(app.db, 'agt_search_http')
-  const conversation = app.conversations.create(owner)
-  messages(app.db, conversation.id, 12_000)
-  const read = observeReads(app.db)
-  const admin = 'a'.repeat(32)
-  const auth = new Auth(app.db, { admin, strong: 's'.repeat(32), bridge: 'b'.repeat(32), proxy: 'p'.repeat(43) })
-  const handle = createApi(app, auth, { get: () => null, set() {} })
-  const started = later<{ signal?: AbortSignal; scan: Promise<unknown> }>()
-  const aborted = later<number>()
-  const search = app.conversations.searchAsync.bind(app.conversations)
-  let completedSignal: AbortSignal | undefined
-  app.conversations.searchAsync = (id, q, limit, signal) => {
-    const scan = search(id, q, limit, signal)
-    if (q === 'abandonada') {
-      signal?.addEventListener('abort', () => aborted.resolve(read.messages), { once: true })
-      started.resolve({ signal, scan })
-    } else completedSignal = signal
-    return scan
+test('the list goes on page after page to the very first conversation, each once, «Faro» only at the top', async (t) => {
+  const f = await boot(t)
+  const { db } = f.app
+  const main = f.app.conversations.ensureMain(f.agent.id)
+  const all = Array.from({ length: 23 }, (_, i) => room(f, `Charla ${i}`, ['Hola', 'Hola.'], 1 + Math.floor(i / 3)))
+  f.age(main, 400)
+  const seen: string[] = []
+  let page = listed(db, f.agent.id, { kind: 'chat', limit: 5 })
+  assert.equal(page[0]!.id, main)
+  for (let n = 0; page.length && n < 20; n++) {
+    seen.push(...ids(page))
+    page = listed(db, f.agent.id, { kind: 'chat', limit: 5, before: cursorOf(page.at(-1)!) })
   }
-  const server = createServer((req, res) => void handle(req, res))
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    app.db.close()
-    rmSync(dir, { recursive: true, force: true })
+  assert.equal(seen.length, 24)
+  assert.deepEqual([...seen].sort(), [main, ...all].sort())
+  // The first page brings both kinds, so many watches never push her chats out.
+  room(f, 'Encargo', ['Hazlo', 'Hecho.'], 0, 'task')
+  assert.deepEqual(listed(db, f.agent.id, { limit: 1 }).map((c) => c.kind), ['chat', 'task'])
+  assert.deepEqual(listed(db, f.agent.id, { before: 'nada' }).length, 25)
+})
+
+test('by what it means, with a model on this Mac: only what the words did not find, and her words sent nowhere', async (t) => {
+  const f = await boot(t)
+  const { db } = f.app
+  const dog = room(f, 'Trufa', ['La perra se ha comido un calcetín', 'Llama al veterinario.'])
+  const tax = room(f, 'Renta', ['¿Cuándo acaba la declaración?', 'El 30 de junio.'])
+  const vector = (x: number, y: number) => Float32Array.of(x, y)
+  for (const [c, v] of [[dog, vector(1, 0)], [tax, vector(0, 1)]] as const) {
+    const [first, last] = f.app.conversations.messages(c)
+    db.run('INSERT INTO said_vectors (seq, conversation_id, to_seq, model, embedding) VALUES (?, ?, ?, ?, ?)', first!.seq, c, last!.seq, 'local/m', packed(v))
+  }
+  const asked: boolean[] = []
+  f.app.memory.questionVector = async (_q, _a, _s, remote) => (asked.push(!!remote), { model: 'local/m', vector: vector(1, 0) })
+  assert.deepEqual((await alike(f.app, f.agent.id, 'mascota enferma', new Set())).map((c) => [c.id, c.match]), [[dog, 'La perra se ha comido un calcetín']])
+  assert.deepEqual(await alike(f.app, f.agent.id, 'mascota enferma', new Set([dog])), [])
+  assert.deepEqual(asked, [false, false])
+})
+
+test('over the API: each row says how what is open in it stands, a search opens at its moment, and a moment has a name', async (t) => {
+  const f = await boot(t)
+  const call = await api(t, f)
+  const c = room(f, 'Lisboa', Array.from({ length: 300 }, (_, i) => (i === 40 ? 'El hotel que me gusta es el Memmo' : `Línea ${i}`)), 5)
+  const other = room(f, 'Varios', ['Falta comprar las peonías de mamá', 'Las encargo.'], 1)
+  const first = (id: string) => f.app.conversations.messages(id)[0]!
+  const hand = (id: string, title: string, state: string) => f.app.matters.keep({ news: [{ id: null, title, state, turn: 'person', dueAt: null, status: 'open', evidence: '', seq: first(id).seq, newsAt: first(id).createdAt, category: null }], gone: [], dropped: [] }, { agentId: f.agent.id, conversationId: id, tainted: false, bank: 0 })
+  hand(c, 'Hotel de Lisboa', 'Falta reservar')
+  hand(other, 'Regalo de mamá', 'Encargadas las peonías')
+  const rows = (await call(`/api/agents/${f.agent.id}/conversations`)).body
+  assert.deepEqual(rows.map((r: any) => [r.title, r.stands]), [['Varios', 'Regalo de mamá · Encargadas las peonías'], ['Lisboa', 'Falta reservar']])
+  const [hit] = (await call(`/api/agents/${f.agent.id}/conversations?q=memmo%20hotel`)).body
+  assert.equal(hit.id, c)
+  // Far from the end, only its stretch is read; and on from there, in order.
+  const stretch = (await call(`/api/conversations/${c}/messages?around=${hit.matchId}&limit=60`)).body
+  assert.equal(stretch.find((m: any) => m.id === hit.matchId).content, 'El hotel que me gusta es el Memmo')
+  assert.deepEqual([stretch[0].content, stretch.at(-1).content, stretch.length], ['Línea 0', 'Línea 100', 101])
+  const on = (await call(`/api/conversations/${c}/messages?first=1&limit=2&after=${stretch.at(-1).seq}`)).body
+  assert.deepEqual(on.map((m: any) => m.content), ['Línea 101', 'Línea 102'])
+  // By the name Faro has for it, it is the same stretch.
+  assert.deepEqual((await call(`/api/conversations/${c}/messages?around=r${stretch[40].seq}&limit=60`)).body.map((m: any) => m.id), stretch.map((m: any) => m.id))
+  assert.deepEqual((await call(`/api/moments/r${stretch[40].seq}`)).body, { agentId: f.agent.id, conversationId: c, messageId: hit.matchId })
+  // One of another conversation, one hidden since or one that never was: said, never another in its place.
+  assert.equal((await call(`/api/conversations/${other}/messages?around=${hit.matchId}`)).status, 404)
+  f.app.db.run('UPDATE messages SET hidden = 1 WHERE id = ?', hit.matchId)
+  for (const path of [`/api/conversations/${c}/messages?around=${hit.matchId}`, `/api/moments/r${stretch[40].seq}`, '/api/moments/r999999', '/api/moments/nada']) assert.equal((await call(path)).status, 404, path)
+})
+
+test('years of talk are searched while she types', async (t) => {
+  const f = await boot(t)
+  const { db } = f.app
+  const rooms = Array.from({ length: 200 }, (_, i) => f.app.conversations.create(f.agent.id, 'chat', `Charla ${i}`).id)
+  const insert = db.raw.prepare("INSERT INTO messages (id, conversation_id, role, source, content, created_at) VALUES (?, ?, 'user', 'mac', ?, ?)")
+  db.tx(() => {
+    for (let i = 0; i < 40_000; i++) insert.run(`msg_${i}`, rooms[i % 200]!, i === 7 ? 'El quijote de la búsqueda' : `Una conversación cualquiera sobre el jardín, la cena y el número ${i}`, new Date(1.7e12 + i * 1000).toISOString())
   })
-  const port = (server.address() as { port: number }).port
-  const path = `/api/agents/${owner}/conversations?q=`
-  const request = get(`http://127.0.0.1:${port}${path}abandonada`, { headers: { authorization: `Bearer ${admin}` } })
-  request.on('error', () => {}) // Expected ECONNRESET from this test's explicit disconnect.
-  const running = await started.promise
-  assert.ok(running.signal, 'the HTTP route passes its disconnect signal')
-  const rejection = assert.rejects(running.scan, { name: 'AbortError' })
-  request.destroy()
-  const stoppedAt = await aborted.promise
-  await rejection
-  assert.ok(stoppedAt > 0 && stoppedAt < 12_000)
-  assert.equal(read.messages, stoppedAt)
-  app.conversations.add(conversation.id, { role: 'user', content: 'Quijote', source: 'mac' })
-  const answer = await fetch(`http://127.0.0.1:${port}${path}quijote`, { headers: { authorization: `Bearer ${admin}` } })
-  assert.equal(answer.status, 200)
-  const results = await answer.json() as any[]
-  assert.deepEqual(results.map((c) => c.id), [conversation.id])
-  const excerpt = await fetch(`http://127.0.0.1:${port}/api/agents/${owner}/conversations/${conversation.id}/passage/${results[0].matchId}?q=quijote`, { headers: { authorization: `Bearer ${admin}` } })
-  assert.equal(excerpt.status, 200)
-  assert.deepEqual((await excerpt.json() as any[]).at(-1), { role: 'user', text: 'Quijote', hit: true })
-  await turn()
-  assert.ok(completedSignal)
-  assert.equal(completedSignal.aborted, false, 'normal response close is detached, not mistaken for cancellation')
-  const task = app.tasks.create({ agentId: owner, originConversationId: conversation.id, title: 'Documento pericial', instructions: 'Prueba', schedule: { type: 'interval', minutes: 15 } })
-  const url = `http://127.0.0.1:${port}/api/agents/${owner}/conversations`
-  const headers = { authorization: `Bearer ${admin}` }
-  assert.notEqual(task.conversationId, conversation.id)
-  const listed = await fetch(url, { headers }).then(r => r.json()) as { id: string; kind: string }[]
-  assert.ok(listed.some(c => c.id === conversation.id))
-  assert.ok(listed.some(c => c.kind === 'task' && c.id === task.conversationId))
-  assert.deepEqual((await fetch(`${url}?q=pericial`, { headers }).then(r => r.json()) as { id: string }[]).map(r => r.id), [task.conversationId])
+  for (const [q, n] of [['quijote', 1], ['jardin cena', 30], ['de', 1], ['no lo dije nunca', 0]] as const) {
+    const at = performance.now()
+    assert.equal(found(db, f.agent.id, q).length, n, q)
+    const ms = performance.now() - at
+    assert.ok(ms < 700, `«${q}» took ${Math.round(ms)} ms`)
+  }
 })

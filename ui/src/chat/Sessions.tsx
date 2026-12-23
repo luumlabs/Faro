@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, useStore, type Agent, type TaskProgress } from '../api/store.ts'
 import { ownWords } from '../api/failed.ts'
@@ -11,16 +11,22 @@ import { ago } from '../fmt.ts'
 import { t, type Key } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
 import { plainTitle } from '../../../shared/plain-title.ts'
-import { listOrder, sessionSections } from './conversation-list.ts'
+import { searchWords, wordMarks } from '../../../shared/search-words.ts'
+import { cursorOf, SHEET_PAGE } from '../../../shared/sheet-page.ts'
+import { listOrder, sessionSections, wholeList } from './conversation-list.ts'
+import { Edge } from './Edge.tsx'
 
 /*
  * «Conversaciones»: the compact sheet behind the name at the top. Chats and tasks have separate lists. Within each,
- * what waits for her and what is at work comes first, with «Faro» pinned in Chats. Search reaches both lists.
- * Open one, start a new one or an
- * ephemeral one, rename one in its own line, delete one after a second tap. Titles are the server's: Faro gives each
- * chat a short one, and the name she gives one is hers for good (server/src/agents/titles.ts). Every screen hears a new
- * one (conversation.updated). One with no title yet is named by its last line or the line a search found, as plain
- * words (an older Mac sends an agent's line with its Markdown).
+ * what waits for her and what is at work comes first, with «Faro» pinned in Chats; each says how what is open in it
+ * stands. The list goes on as she scrolls. Open one, start a new one or an ephemeral one, rename one in its own line,
+ * delete one after a second tap. Titles are the server's: Faro gives each chat a short one, and the name she gives one
+ * is hers for good (server/src/agents/titles.ts). Every screen hears a new one (conversation.updated). One with no
+ * title yet is named by its last line or the line a search found, as plain words.
+ *
+ * The search looks in everything that was said, in both lists, as she types: each result shows the words that brought
+ * it and when they were said, and a tap opens that conversation right there. Under them, those that spoke of it in
+ * other words.
  *
  * A compact popover under the name, even on the phone. Only the conversation list scrolls.
  * it takes the keyboard while it is open (Tab stays inside, Esc closes it) and gives the focus back when it goes.
@@ -35,9 +41,12 @@ export interface Conversation {
   tainted?: boolean
   updatedAt: string
   lastMessage?: string
-  /** A search's hit: the bit of the session that has her words. */
+  /** How what she and Faro have open in it stands. */
+  stands?: string
+  /** What a search found in it: the bit that says her words, whose message it is and when it was said. */
   match?: string
   matchId?: string
+  matchAt?: string
   /** Structured progress persisted on the conversation (C3). */
   taskProgress?: TaskProgress
   /** Her main agent's permanent conversation («Faro»): first in her list, where Faro speaks unprompted. */
@@ -48,24 +57,20 @@ export interface Conversation {
 
 export type SessionPulse = 'turn' | 'running' | 'idle'
 
-interface PassageLine { role: 'user' | 'assistant'; text: string; hit: boolean }
-
-// Keep the original spelling, accents and emoji. Offsets in the folded text
-// are not necessarily offsets in the original string.
-function highlighted(text: string, query: string) {
-  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  const needle = fold(query.trim().replace(/\s+/g, ' ').slice(0, 100))
-  const at = fold(text).indexOf(needle)
-  if (at < 0 || !needle) return text
-  let start = 0, end = 0, position = 0
-  for (const ch of text) {
-    const width = fold(ch).length
-    if (position >= at + needle.length && width) break
-    end += ch.length
-    position += width
-    if (position <= at) start = end
-  }
-  return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>
+/** A line of what was found, with her words marked in it. */
+function Marked({ text, words }: { text: string; words: readonly string[] }) {
+  const begun = wordMarks(text, words)
+  let from = 0
+  return (
+    <>
+      {(begun.length ? begun : wordMarks(text, words, true)).map((m) => {
+        const before = text.slice(from, m.from)
+        from = m.to
+        return <Fragment key={m.from}>{before}<mark>{text.slice(m.from, m.to)}</mark></Fragment>
+      })}
+      {text.slice(from)}
+    </>
+  )
 }
 
 export interface SessionPulseState {
@@ -233,7 +238,8 @@ export function Sessions({
   agent: Agent
   /** The conversation on screen. */
   current: string | undefined
-  onOpen: (c: Conversation) => void
+  /** `found`: where in it what she looked for was said. */
+  onOpen: (c: Conversation, found?: { moment: string; words: readonly string[] }) => void
   onNew: () => void
   /** A page that is not kept and from which nothing is learned. */
   onNewIncognito: () => void
@@ -265,16 +271,18 @@ export function Sessions({
   const [renaming, setRenaming] = useState<string>()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
-  // Her search over this agent's conversations: what she typed, and what the Mac found for it.
+  // Her search over this agent's conversations: what she typed, and what the Mac found for it. What it found for the
+  // words before stays until it answers for these: the list never blinks as she types.
   const [query, setQuery] = useState('')
   const clientEpoch = useStore(s => s.clientEpoch)
-  const [results, setFound] = useState<{ q: string; owner: string; clientEpoch: number; rows: Conversation[] } | null>(null)
-  const found = results?.owner === agent.id && results.clientEpoch === clientEpoch && results.q === query.trim() ? results : null
-  const searching = query.trim().length >= 2 && !found
-  const [expanded, setExpanded] = useState<string>()
-  const [passage, setPassage] = useState<{ id: string; lines?: PassageLine[] }>()
-  const match = expanded ? found?.rows.find(c => c.matchId === expanded) : undefined
-  const passageBox = useRef<HTMLDivElement>(null)
+  const [results, setFound] = useState<{ q: string; owner: string; clientEpoch: number; rows: Conversation[]; alike: Conversation[] } | null>(null)
+  const q = query.trim()
+  const looking = searchWords(q).length > 0
+  const found = looking && results?.owner === agent.id && results.clientEpoch === clientEpoch ? results : null
+  const searching = looking && !found
+  // Which of the two lists has been read to its end.
+  const [ended, setEnded] = useState<Record<'chat' | 'task', boolean>>({ chat: false, task: false })
+  const box = useRef<HTMLUListElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
@@ -286,7 +294,7 @@ export function Sessions({
     setConfirming(undefined)
     setActions(undefined)
   }
-  close.current = actions || confirming || renaming ? dismissRow : match ? () => setExpanded(undefined) : onClose
+  close.current = actions || confirming || renaming ? dismissRow : onClose
   useEffect(() => {
     if (!returnTo.current) return
     const row = panel.current?.querySelector<HTMLElement>(`[data-session="${returnTo.current}"] .sheet-more`)
@@ -299,8 +307,9 @@ export function Sessions({
   // did not go said (a read already on its way when she pressed may land after it).
   const readFailed = useRef('')
   const readWent = useCallback(() => {
-    setFailed((f) => (f && f === readFailed.current ? '' : f))
+    const words = readFailed.current
     readFailed.current = ''
+    if (words) setFailed((f) => (f === words ? '' : f))
   }, [])
   const readFailedNow = useCallback((e: unknown) => {
     const words = ownWords(e, 'chat.noPudeLasSesiones')
@@ -318,7 +327,7 @@ export function Sessions({
     asked.then(
       (read) => {
         if (!alive) return
-        setList(withChangesSince(agent.id, read.since, read.list))
+        setList((rows) => wholeList(withChangesSince(agent.id, read.since, read.list), rows ?? []))
         readWent()
       },
       (e) => alive && readFailedNow(e),
@@ -329,62 +338,31 @@ export function Sessions({
   }, [agent.id, readWent, readFailedNow])
   useEffect(() => load(version), [load, version])
 
-  // Asked a moment after she stops typing; what comes back for an older query is not shown.
+  // Asked as she types, a breath after each key; then, once she has stopped, for what spoke of it in other words.
   useEffect(() => {
-    const q = query.trim()
-    if (q.length < 2) return setFound(null)
+    if (!searchWords(q).length) return setFound(null)
     let alive = true
     const cancelled = new AbortController()
+    const ask = (like: string) => api().get<Conversation[]>(`/api/agents/${agent.id}/conversations?q=${encodeURIComponent(q)}${like}`, cancelled.signal)
     const wait = window.setTimeout(async () => {
       try {
-        const rows = await api().get<Conversation[]>(`/api/agents/${agent.id}/conversations?q=${encodeURIComponent(q)}`, cancelled.signal)
-        if (alive) {
-          setFound({ q, owner: agent.id, clientEpoch, rows: Array.isArray(rows) ? rows : [] })
-          readWent()
-        }
+        const rows = await ask('')
+        if (!alive) return
+        // Asked again for the same words (something new was said somewhere): what is under the results stays meanwhile.
+        setFound((f) => ({ q, owner: agent.id, clientEpoch, rows: Array.isArray(rows) ? rows : [], alike: f?.q === q ? f.alike : [] }))
+        readWent()
+        const alike = await ask('&like=1').catch(() => undefined)
+        if (alive && Array.isArray(alike)) setFound((f) => (f?.q === q ? { ...f, alike } : f))
       } catch (e) {
         if (alive) readFailedNow(e)
       }
-    }, 250)
+    }, 120)
     return () => {
       alive = false
       clearTimeout(wait)
       cancelled.abort()
     }
-  }, [query, agent.id, clientEpoch, version])
-  // Peek without switching sessions, disturbing a draft or loading every page
-  // between a very old result and the live end of the chat.
-  useEffect(() => {
-    if (!match?.matchId || !found) return setPassage(undefined)
-    const id = match.matchId
-    const cancelled = new AbortController()
-    const path = `/api/agents/${agent.id}/conversations/${match.id}/passage/${id}?q=${encodeURIComponent(found.q)}`
-    const read = async () => {
-      try {
-        const lines = await api().get<PassageLine[]>(path, cancelled.signal)
-        if (!cancelled.signal.aborted) setPassage({ id, lines })
-      } catch {
-        if (!cancelled.signal.aborted) setPassage({ id })
-      }
-    }
-    void read()
-    return () => cancelled.abort()
-  }, [agent.id, clientEpoch, match?.id, match?.matchId, found?.q, version])
-  useEffect(() => {
-    const box = passageBox.current
-    if (!box || !passage) return
-    const hit = box.querySelector('[data-hit]') ?? box
-    const list = box.closest('.sheet-list')
-    const row = box.closest('.sheet-row')
-    const mark = hit.querySelector('mark') ?? hit
-    // Preserve the session name and the collapse button when they fit above the match.
-    if (list && row && mark.getBoundingClientRect().bottom - row.getBoundingClientRect().top <= list.clientHeight) {
-      row.scrollIntoView({ block: row.clientHeight <= list.clientHeight ? 'nearest' : 'start' })
-    } else {
-      const target = hit.clientHeight <= (list?.clientHeight ?? 0) ? hit : mark
-      target.scrollIntoView({ block: 'nearest' })
-    }
-  }, [passage?.id])
+  }, [q, agent.id, clientEpoch, version])
   // «Faro» is known by the list (a search's rows do not say it): in a search it is a result like any other, there when
   // her words are in it, with the line that has them.
   const mainId = list?.find((c) => c.main)?.id
@@ -398,9 +376,26 @@ export function Sessions({
     setShowTasks(tasks)
   }
   const working = tasks.some(c => sessionStatus(c.id, pulseState) !== 'idle')
-  const split = !!(tasks.length && chats.length) && !searching && !found
+  const split = !!(tasks.length && chats.length) && !looking
   // Search spans both lists.
-  const rows = found || searching ? found?.rows ?? [] : listOrder(taskList ? tasks : chats, id => sessionStatus(id, pulseState))
+  const rows = looking ? [...(found?.rows ?? []), ...(found?.alike ?? [])] : listOrder(taskList ? tasks : chats, id => sessionStatus(id, pulseState))
+  const kind = taskList ? 'task' : 'chat'
+  const listedNow = taskList ? tasks : chats
+  // The latest come first: the last row read says where the next page begins.
+  const last = listedNow.at(-1)
+  const goesOn = !looking && !ended[kind] && listedNow.length >= SHEET_PAGE && !!last
+  const readOlder = useCallback(async () => {
+    if (!last) return
+    const page = await api().get<Conversation[]>(`/api/agents/${agent.id}/conversations?kind=${kind}&before=${encodeURIComponent(cursorOf(last))}`)
+    if (page.length < SHEET_PAGE) setEnded((e) => ({ ...e, [kind]: true }))
+    setList((rows) => [...(rows ?? []), ...page.filter((c) => !rows?.some((r) => r.id === c.id))])
+  }, [agent.id, kind, last?.id, last?.updatedAt])
+  const open = (c: Conversation) => {
+    // Found by what was said in it: there, with her words marked. By its name alone: at its end, as ever.
+    if (found && c.matchId) onOpen(c, { moment: c.matchId, words: searchWords(found.q) })
+    else if (c.id === current) onClose()
+    else onOpen(c)
+  }
 
   // It takes the screen while it is open: the rest is inert, Esc closes it, and the focus starts inside.
   useEffect(() => {
@@ -438,8 +433,9 @@ export function Sessions({
     try {
       await api().del(`/api/conversations/${id}`)
       editShownLast(agent.id, (rows) => rows.filter((c) => c.id !== id))
-      setList((rows) => rows?.filter((c) => c.id !== id) ?? rows)
-      setFound((f) => (f ? { ...f, rows: f.rows.filter((c) => c.id !== id) } : f))
+      const drop = (rows: Conversation[]) => rows.filter((c) => c.id !== id)
+      setList((rows) => rows && drop(rows))
+      setFound((f) => f && { ...f, rows: drop(f.rows), alike: drop(f.alike) })
       setConfirming(undefined)
       onDeleted(id)
     } catch (e) {
@@ -465,8 +461,8 @@ export function Sessions({
       const named = typeof saved?.title === 'string' ? saved.title : title
       const put = (rows: Conversation[]) => rows.map((c) => (c.id === id ? { ...c, title: named } : c))
       editShownLast(agent.id, put)
-      setList((rows) => (rows ? put(rows) : rows))
-      setFound((f) => (f ? { ...f, rows: put(f.rows) } : f))
+      setList((rows) => rows && put(rows))
+      setFound((f) => f && { ...f, rows: put(f.rows), alike: put(f.alike) })
       setFailed('')
       stopRename()
     } catch (e) {
@@ -483,7 +479,7 @@ export function Sessions({
         <section aria-labelledby="sheet-sessions">
           <div className="sheet-head">
             <h2 id="sheet-sessions" className={split ? 'sr' : 'sheet-label'}>
-              {t(taskList && !found && !searching ? 'chat.tareasMenu' : 'chat.sesionesMenu')}
+              {t(taskList && !looking ? 'chat.tareasMenu' : 'chat.chatsMenu')}
             </h2>
             {split && <div className="sheet-sections" role="group" aria-label={t('chat.conversaciones')}>
               <button type="button" aria-pressed={!taskList} onClick={() => switchList(false)}>{t('chat.chatsMenu')}</button>
@@ -518,24 +514,30 @@ export function Sessions({
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              onChange={(e) => { setExpanded(undefined); setActions(undefined); setConfirming(undefined); setRenaming(undefined); setQuery(e.target.value) }}
-              // Esc empties the box first; with nothing in it, the sheet closes as always.
+              onChange={(e) => { setActions(undefined); setConfirming(undefined); setRenaming(undefined); setQuery(e.target.value) }}
+              // Esc empties the box first; with nothing in it, the sheet closes as always. Enter opens the first
+              // result, once it is the one for these words; ↓ goes into the list.
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && query) {
                   e.preventDefault()
                   e.stopPropagation()
-                  setExpanded(undefined)
                   setQuery('')
+                } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && found?.q === q && rows[0]) {
+                  e.preventDefault()
+                  open(rows[0])
+                } else if (e.key === 'ArrowDown' && rows.length) {
+                  e.preventDefault()
+                  box.current?.querySelector<HTMLElement>('.sheet-item')?.focus()
                 }
               }}
             />
           ) : null}
-          {list && !list.length && !failed && !found && <p className="sheet-quiet">{t('chat.sinSesiones')}</p>}
+          {list && !list.length && !failed && !looking && <p className="sheet-quiet">{t('chat.sinSesiones')}</p>}
           <p className="sheet-quiet" aria-live="polite">
-            {searching && !failed ? t('chat.buscandoSesiones') : found && !found.rows.length ? t('chat.nadaCon', { q: found.q }) : ''}
+            {searching && !failed ? t('chat.buscandoSesiones') : found?.q === q && !found.rows.length ? t('chat.nadaCon', { q }) : ''}
           </p>
           {rows.length > 0 && (
-            <ul className="sheet-list" key={found ? 'search' : taskList ? 'tasks' : 'chats'} onKeyDown={e => {
+            <ul ref={box} className="sheet-list" key={looking ? 'search' : kind} onKeyDown={e => {
               if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
               if ((e.target as HTMLElement).tagName === 'INPUT') return
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.sheet-item'))
@@ -545,7 +547,7 @@ export function Sessions({
               setActions(undefined)
               items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
             }}>
-              {rows.map((c) => {
+              {rows.map((c, i) => {
                 const main = isMain(c)
                 const shownName = c.incognito ? t('chat.efimero') : c.title || plainTitle(c.lastMessage || c.match || '') || t('chat.sesionNueva')
                 if (confirming === c.id)
@@ -601,18 +603,22 @@ export function Sessions({
                 const why = status === 'turn' ? turnWhy(c.id, pulseState) : undefined
                 // What runs on a schedule says when, with its clock, while it rests.
                 const when = status === 'idle' && c.schedule ? scheduleWords(c.schedule) : ''
-                // At work or waiting for her, its state says when: no time beside it, only what it does or asks.
-                const detail = c.match && found ? highlighted(c.match, found.q) : status !== 'idle' ? step || (why ? t(why) : '') : when || (main ? t('chat.tuConversacion') : ago(c.updatedAt))
-                const peek = !!found && !!c.matchId && actions !== c.id
-                const showing = peek && match?.id === c.id
-                const label = showing ? t('chat.cerrarPasaje') : t('chat.abrirPasaje', { title: shownName })
+                // Found, it says her words and when they were said. At rest, how what is open in it stands, and since
+                // when. At work or waiting for her, its state says when: only what it does or asks.
+                const words = found
+                  ? c.match && <Marked text={c.match} words={searchWords(q)} />
+                  : status !== 'idle' ? step || (why ? t(why) : '') : when || c.stands || (main ? t('chat.tuConversacion') : '')
+                const time = found ? ago(c.matchAt ?? c.updatedAt) : status !== 'idle' || when || main ? '' : ago(c.updatedAt)
                 return (
-                  <li key={c.id} data-session={c.id} data-peek={peek || undefined} data-edit={actions === c.id || undefined} className={`sheet-row${status === 'running' ? ' is-live' : status === 'turn' ? ' is-turn' : ''}${main ? ' is-main' : ''}`}>
-                    <button type="button" className="sheet-item" aria-current={c.id === current ? 'true' : undefined} onClick={() => (c.id === current ? onClose() : onOpen(c))}>
+                  <Fragment key={c.id}>
+                  {!!found?.alike.length && i === found.rows.length && <li className="sheet-group">{t('chat.parecidas')}</li>}
+                  <li data-session={c.id} data-edit={actions === c.id || undefined} className={`sheet-row${status === 'running' ? ' is-live' : status === 'turn' ? ' is-turn' : ''}${main ? ' is-main' : ''}`}>
+                    <button type="button" className="sheet-item" aria-current={c.id === current ? 'true' : undefined} onClick={() => open(c)}>
                       <span className="sheet-mark" aria-hidden="true">
                         {main ? <Lighthouse size={22} /> : status !== 'idle' ? <span className="sheet-dot" /> : when || c.kind === 'task' ? <Icon name="clock" size={16} /> : null}
                       </span>
-                      <span className="sheet-name">{shownName}</span>
+                      <span className="sheet-name">{found ? <Marked text={shownName} words={searchWords(q)} /> : shownName}</span>
+                      {time && <span className="sheet-when">{time}</span>}
                       <span className="sheet-sub">
                         {found && c.kind === 'task' && <>{t('chat.sesionTarea')} · </>}
                         {!found && c.kind === 'task' && when && c.schedule?.type === 'watch' && <>{t('chat.sesionVigilancia')} · </>}
@@ -622,16 +628,12 @@ export function Sessions({
                             {t(status === 'turn' ? 'chat.sesionTeToca' : 'chat.sesionActiva')}
                           </span>
                         )}
-                        {status !== 'idle' && detail ? ' · ' : ''}
-                        {detail}
+                        {status !== 'idle' && words ? ' · ' : ''}
+                        {words}
                       </span>
                     </button>
-                    {peek && <button type="button" className="sheet-peek" aria-expanded={showing} aria-label={label} title={label}
-                      onClick={() => { setActions(undefined); setExpanded(showing ? undefined : c.matchId) }}>
-                      <Icon name={showing ? 'down' : 'expand'} size={17} />
-                    </button>}
                     <button type="button" className="sheet-more" aria-label={t('chat.opcionesSesion', { title: shownName })}
-                      aria-expanded={actions === c.id} onClick={() => { setExpanded(undefined); setActions(actions === c.id ? undefined : c.id) }}>
+                      aria-expanded={actions === c.id} onClick={() => setActions(actions === c.id ? undefined : c.id)}>
                       {actions === c.id ? <Icon name="close" size={14} /> : (
                         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
                           <circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" />
@@ -653,16 +655,11 @@ export function Sessions({
                     >
                       <Icon name="trash" size={18} />
                     </button>
-                    {showing && <div className="sheet-passage" ref={passageBox} aria-live="polite">
-                      {passage?.id !== c.matchId ? '…' : !passage?.lines ? t('chat.pasajeError') : !passage.lines.length ? t('chat.pasajeCambio') :
-                        passage.lines.map((line, i) => <p key={i} data-hit={line.hit || undefined}>
-                          <strong>{line.role === 'user' ? t('chat.pasajeTu') : agent.name}</strong>
-                          {line.hit ? highlighted(line.text, query) : line.text}
-                        </p>)}
-                    </div>}
                   </li>
+                  </Fragment>
                 )
               })}
+              {goesOn && live && <li className="sheet-more-rows"><Edge scroller={box} from={last?.id} onNear={readOlder} /></li>}
             </ul>
           )}
         </section>

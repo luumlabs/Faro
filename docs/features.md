@@ -41,7 +41,7 @@
   is not in those dollars and the cap does not hold it; Faro is told how many there were. Ask it in the chat to lower
   that cap; raising or removing it is yours to confirm. Asking Faro to forget something also ends a look about it.
 - **Short chat titles.** Faro gives each chat a short title after its first answer and changes it only when the topic
-  really changes. Rename a chat in the sessions menu, on the Mac, the iPhone or the iPad, and Faro leaves the name
+  really changes. Rename a chat in the conversations menu, on the Mac, the iPhone or the iPad, and Faro leaves the name
   alone. What you asked it to forget, and anything from an incognito chat, never reaches a title.
 
 ## Faro on Screen
@@ -111,11 +111,18 @@ Careful checks with you first. In Autonomous, only payments open approval cards.
 if access is missing or your rules require a separate confirmation. You can authorize a specific
 purchase when scheduling it. [How your limits work](security-model.md)
 
-## Sessions and reviews
+## Conversations and reviews
 
-- **Find a conversation without losing your draft.** Open *Chats* and search for a phrase. For example, “cafe”
-  finds “café”. Tap the expand icon beside a result to read the highlighted passage and the messages around it.
-  Tap the name to open the chat. Search runs on your base and excludes ephemeral chats.
+- **A conversation for each thing, and one Faro in all of them.** Talk about anything anywhere. Each conversation keeps
+  its own thread and Faro never moves you out of the one you are in; what was said in one, it remembers in the rest. Ask
+  in a new one “what was that hotel you liked for my mother?” and the answer links to the moment you talked about it.
+- **Go to a moment, and back.** Open the menu beside Faro’s name and search for a few words, in any order, without
+  accents and half written. One tap puts you at the message where they were said, with its date above it and the words
+  marked, even if that was a year ago. At the top, the way back to the line you were reading. With a search model on your
+  Mac, what was said *in other words* appears below. The search runs on your base; ephemeral chats stay out.
+- **Pick up where you left off.** The list says how what is still open in each conversation stands, and a new one begins
+  with what the two of you have in hand: one tap takes you to where it was talked about. Come back to one after weeks,
+  and Faro knows how long it has been and what it did by itself since. Your draft waits for you in each.
 - **Try a meeting with Plan B.** You have from 9:00 to 11:00 for a 90-minute draft.
   Coffee from 9:45 to 10:15 leaves two 45-minute gaps. Faro can suggest coffee at 9:00
   and starting work at 9:30. Trying this out leaves your calendar untouched.
@@ -124,24 +131,9 @@ purchase when scheduling it. [How your limits work](security-model.md)
   changes. All-day events and quiet hours count as busy. The deadline can be up to 7 days away.
   Apple copies depend on sync. The logbook shows the nearest visible commitment for the day.
   Alerts depend on connectivity, quiet hours and budget.
-- **Return to a chat from your agenda.** If an appointment or reminder title matches a recent session,
+- **Return to a chat from your agenda.** If an appointment or reminder title matches a recent conversation,
   tap *Resume* in the logbook. Faro compares titles on the base, drops ties and excludes private,
   protected and externally flagged chats. Opening the chat sends no messages.
-
-- **From daily questions to a project.** Mix errands and questions in Faro. When you start exploring a
-  subject in depth, such as a project's GitHub traffic, Faro can suggest a dedicated chat. Inside a
-  focused chat, a change of subject can prompt a suggestion as early as the first unrelated message.
-- **Choose where to continue.** After replying, Faro can suggest an existing chat, a new chat, or
-  returning to Faro. Say “Yes, take me there”, choose a destination, or tap *Stay here*. You can also keep
-  talking and ignore the suggestion. Accepting copies the relevant text questions and answers. The
-  original history stays in place and completed actions never run again as part of the move.
-- **How Faro picks a destination.** A helper without tools reviews your recent questions. To suggest
-  an existing chat, it checks actual questions from that chat, even if its title has changed. The
-  suggestion shows how many questions will be copied. When you ask a side question during a job,
-  the final report stays with the original request.
-  With local Splash and spare capacity, review can start while Faro replies. New messages interrupt
-  the previous review. This uses the memory budget and excludes incognito and protected chats.
-  Attachments and payment approvals stay in their original chat.
 - **Chats and Tasks.** Open the menu beside Faro’s name and choose *Tasks* to see a scheduled job or watch.
   Each keeps its own history. An alert opens the result. Return to the previous chat to pick up your draft.
   You can ask about progress in the chat where you scheduled the work.
@@ -158,7 +150,7 @@ purchase when scheduling it. [How your limits work](security-model.md)
 ## Long jobs and handing over control
 
 - **Helpers in the chat.** Try “Compare routes to Valencia, look for accommodation and check which museums
-  open on Monday.” In the main chat and in sessions, the model decides whether to work alone, what
+  open on Monday.” In any conversation, the model decides whether to work alone, what
   to delegate and how many helpers to use. It can add another as new questions come up. Helpers
   waiting for resources appear as queued. Each helper can compare links or research the web, Reddit
   and YouTube. Tap a name to see its search channel, links checked and pages read.

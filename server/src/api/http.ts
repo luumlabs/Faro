@@ -27,6 +27,7 @@ import { PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofOf } from '../../../sh
 import { agentPatchWidens, aloneCapRaised } from '../../../shared/widening.ts'
 import { ALONE_DAILY_USD } from '../services/budget.ts'
 import { createConversation, publicPage } from '../agents/conversations.ts'
+import { alike, found, listed, momentAt } from '../agents/sheet.ts'
 import { approvalMessage, autonomyMessage, ruleDeleteMessage, ruleMessage, STRONG_RULE_CATEGORIES, verifyDeviceSignature, type Decision } from '../gate/approvals.ts'
 import { endConversation, endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
 import { staysOnMac } from '../services/side-providers.ts'
@@ -39,7 +40,7 @@ import { guestDesktopRoutes } from './guest-desktop.ts'
 import { CATEGORIES } from '../gate/policy.ts'
 import { matterView } from '../memory/matters.ts'
 import { taskView } from '../services/basics.ts'
-import { comingView, learnedIn, todayView } from '../services/today.ts'
+import { comingView, inHand, learnedIn, todayView } from '../services/today.ts'
 import { answerAsk, assertSafeAskChatReply, getAsk, laterAsk, listAsks } from '../services/attention.ts'
 import { withChoiceState } from '../tools/visuals.ts'
 import { baseGroups, toolsFor } from '../tools/registry.ts'
@@ -307,6 +308,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // What the reflections behind a line of «Aprendí…» learned: read when she rests on that line or touches it.
   on('GET', '/api/today/learned', ({ query }) => learnedIn(app, (query.get('ids') ?? '').split(',').filter(Boolean)))
 
+  // What she and Faro have in hand, the most pressing first (a page she has not written on yet offers to go on with it).
+  on('GET', '/api/matters', () => inHand(app))
   // One of the things in hand, from where she sees them: done, open again, somebody else's move, another date.
   on('POST', '/api/matters/:id', ({ params, body }) =>
     matterView(app.matters.set(params.id!, { ...(body.status !== undefined ? { status: body.status } : {}), ...(body.turn !== undefined ? { turn: body.turn } : {}), ...(body.dueAt !== undefined ? { dueAt: body.dueAt } : {}) })))
@@ -676,33 +679,28 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     { desktopOnly: true, maxBody: COMPANION_FRAME_BODY })
 
   // ── Conversations ──
-  // Each row says whether it is Faro's own (`main`).
-  // `q`: her sessions with this agent that mention those words, with the bit that does (the sessions sheet's search).
-  on('GET', '/api/agents/:id/conversations', async ({ req, res, params, query }) => {
-    const q = query.get('q')
-    if (!q) return app.conversations.list(params.id!, 50, true)
-    const cancelled = new AbortController()
-    const cancel = () => cancelled.abort()
-    req.once('aborted', cancel)
-    res?.once('close', cancel)
-    try {
-      if (req.destroyed || res?.destroyed) cancel()
-      return await app.conversations.searchAsync(params.id!, q, 30, cancelled.signal, true)
-    } catch (error) {
-      if (!cancelled.signal.aborted) throw error
-      return null // The caller left; an aborted read is not a server failure.
-    } finally {
-      req.off('aborted', cancel)
-      res?.off('close', cancel)
+  // Her list, a page at a time: `before`, where the last one ended (agents/sheet.ts cursorOf), of one `kind`. Each row
+  // says whether it is Faro's own (`main`) and how what is open in it stands. With `q`, the ones where those words were
+  // said, with the bit that says them; with `like` too, those that spoke of it in other words.
+  on('GET', '/api/agents/:id/conversations', async ({ res, params, query }) => {
+    const q = query.get('q')?.trim()
+    if (q) {
+      const byWords = found(app.db, params.id!, q)
+      if (!query.get('like')) return byWords
+      const left = new AbortController()
+      res?.once('close', () => left.abort())
+      return alike(app, params.id!, q, new Set(byWords.map((c) => c.id)), left.signal)
     }
+    const kind = query.get('kind')
+    const rows = listed(app.db, params.id!, { ...(kind === 'chat' || kind === 'task' ? { kind } : {}), before: query.get('before') ?? undefined })
+    const stands = app.matters.standing(params.id!, rows)
+    return rows.map((c) => (stands.has(c.id) ? { ...c, stands: stands.get(c.id) } : c))
   })
   on('GET', '/api/agents/:id/current', ({ params }) => {
     const agent = app.agents.get(params.id!)
     // Faro's own conversation is always there to come back to; another agent's is its most recent chat.
     return agent.role === 'main' ? app.conversations.get(app.conversations.ensureMain(agent.id)) : app.conversations.current(agent.id)
   })
-  on('GET', '/api/agents/:id/conversations/:room/passage/:message', ({ params, query }) =>
-    app.conversations.searchPassage(params.id!, params.room!, params.message!, query.get('q') ?? ''))
   on('POST', '/api/agents/:id/conversations', ({ params }) => {
     const agent = app.agents.get(params.id!)
     // Starting another conversation with this agent ends its incognito one: it is not kept (gate/privacy.ts).
@@ -729,8 +727,18 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const afterSeq = intParam(query.get('after'), 0, 0, Number.MAX_SAFE_INTEGER)
     const beforeSeq = intParam(query.get('before'), 0, 0, Number.MAX_SAFE_INTEGER) || undefined
     const limit = intParam(query.get('limit'), 200, 1, 1000)
-    const rows = app.conversations.messages(room.id, { afterSeq, beforeSeq, limit, marks: query.get('marks') === '1' })
+    // `around`: the stretch where one of them was said, to open there however long ago it was; `first`: on from there.
+    const around = query.get('around')
+    const at = around ? momentAt(app.db, around, room.id) : undefined
+    if (around && !at) throw new UserError(say('http.eseMomentoYaNoEsta'), 404)
+    const rows = at ? app.conversations.around(room.id, at.seq, Math.min(limit, 200)) : app.conversations.messages(room.id, { afterSeq, beforeSeq, limit, marks: query.get('marks') === '1', first: query.get('first') === '1' })
     return publicPage(rows).map((m) => (m.hidden ? m : withChoiceState(app.db, m)))
+  })
+  // Where something was said, by the name Faro has for it («r123», memory/reread.ts): a link in its answer leads there.
+  on('GET', '/api/moments/:ref', ({ params }) => {
+    const { agentId, conversationId, messageId } = momentAt(app.db, params.ref!) ?? {}
+    if (!messageId) throw new UserError(say('http.eseMomentoYaNoEsta'), 404)
+    return { agentId, conversationId, messageId }
   })
   /**
    * Her message, sent again under the key of its first try (`requestId`): the Mac had it, but the answer was lost on

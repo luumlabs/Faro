@@ -218,6 +218,7 @@ protectedSetup	recover
 conexiones	Falta iniciar sesión
 conexiones	https://
 faro	End
+faro	after
 faro	Home
 format	number
 logic	enter

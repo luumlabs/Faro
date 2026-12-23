@@ -287,9 +287,17 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
       e.preventDefault()
       done.current()
     }
+    // Android's back button closes it before it moves the chat under it (views/Faro.tsx).
+    const onBack = (e: Event) => {
+      if (e.defaultPrevented || (modal && !topModal(el))) return
+      e.preventDefault()
+      done.current()
+    }
     document.addEventListener('keydown', onKey)
+    window.addEventListener('faro:back', onBack, true)
     return () => {
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('faro:back', onBack, true)
       release?.()
     }
   }, [modal, suspended])

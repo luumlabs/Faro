@@ -9,19 +9,23 @@ import { forgetConversationDrafts, isDraftBlocked, keepUnsent, releaseUnsent } f
 import { cameSince, newestStored, pictureOf } from '../api/held.ts'
 import { useLink } from '../api/link.ts'
 import { chatDevice, forgetMobileChat, readMobileChat, rememberMobileChat } from '../api/mobile-chat.ts'
+import { goToMoment, leaveMoment, left, meetTheLatest, readBeyond } from '../api/moment.ts'
 import { api, consumeComposerFocus, dropLocal, getState, loadEarlier, loadMessages, lookForCodeOnce, rememberUnsent, sendCode, sendMessage, setTaskProgress, takeComposerText, takeRequest, unsentPayload, useStore, type Agent, type SendHow, type State } from '../api/store.ts'
 import { speak, stopSpeaking } from '../api/voice.ts'
-import { Lighthouse } from '../art/Lighthouse.tsx'
 import { PlaceArt } from '../art/PlaceArt.tsx'
 import { SkyBirds } from '../art/SkyBirds.tsx'
 import { ControlArt } from '../art/ControlArt.tsx'
+import { Beginnings } from '../chat/Beginnings.tsx'
 import { Composer, type ComposerHandle, type Outgoing } from '../chat/Composer.tsx'
+import { Edge } from '../chat/Edge.tsx'
 import { Elsewhere, useElsewhere } from '../chat/Elsewhere.tsx'
 import { Needs } from '../chat/Needs.tsx'
 import { FollowContext, useFollowEnd } from '../chat/follow.ts'
 import { HeldControlBar } from '../chat/Handoff.tsx'
 import { GuestDesktopButton } from '../chat/GuestDesktop.tsx'
 import { clearPicks } from '../chat/picks.ts'
+import { readingAt, useStandAt } from '../chat/place.ts'
+import { atEndOf, leaving, without, writingIn, type Place, type Trail } from '../chat/trail.ts'
 import { ReaderHost } from '../chat/Reader.tsx'
 import { readSheetAhead, sessionStatus, Sessions, type Conversation } from '../chat/Sessions.tsx'
 import { Thread } from '../chat/Thread.tsx'
@@ -48,6 +52,10 @@ const NOT_SAVED = { missing: 'chat.secretoFalta', changed: 'chat.secretoAhoraNo'
  * paper; what it does meanwhile is one calm line that opens. Above, its name: behind it, her conversations («Faro», her
  * main one, first). Below, the field. What she writes goes to the conversation on screen, always, and «Detener» stops
  * this one and nothing else; another one at work, or waiting for her, is one line at the top (chat/Elsewhere.tsx).
+ *
+ * Each conversation is its own, and nothing moves her between them but her. When something she touches is said
+ * elsewhere (what a search found, a link of Faro's, something in hand, one that waits for her) it opens at that very
+ * moment, however long ago it was, and one line at the top takes her back to where she was, as she had it.
  *
  * This file holds which conversation is on screen and what leaves it (a message, a stop, a retry). The thread is
  * chat/Thread.tsx, the field chat/Composer.tsx, the sheet chat/Sessions.tsx; what each row means is decided in
@@ -99,7 +107,23 @@ interface Login {
   saved?: boolean
 }
 
-const IDEAS = ['chat.idea1', 'chat.idea2', 'chat.idea3'] as const
+/** How a conversation is opened. */
+interface Going {
+  /** The conversation as the list she tapped knows it. */
+  shown?: Conversation
+  /** The message to stand at (its id, or the name Faro has for it: «r123»); none, its end. */
+  moment?: string
+  /** What she looked for, marked there. */
+  words?: readonly string[]
+  /** Where on screen she had it. */
+  offset?: number
+  /** Something takes her there from what she was at: the way back is kept. */
+  aside?: boolean
+  /** The way back that is left. */
+  trail?: Trail
+}
+
+const nameOf = (c: Conversation, agentName: string) => (c.incognito ? t('chat.efimero') : c.title?.trim() || (c.main ? agentName : t('chat.sesionNueva')))
 
 /** The agent a conversation opens with when nothing says otherwise. */
 const mainOf = (list: Agent[]) => list.find((a) => a.role === 'main') ?? list[0]
@@ -166,16 +190,22 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const scopeNow = useRef(id)
   scopeNow.current = id
   const loaded = useStore((s) => (id ? !!s.messages[id] : false))
+  // The moment she went to in it, if any; and, until it meets the latest messages, the stretch of then (api/moment.ts).
+  const moment = useStore((s) => (id && s.moment?.conversationId === id ? s.moment : null))
+  const past = moment?.stretch
+  /** On her way to a moment of another conversation, not here yet: nothing of its end is shown meanwhile. */
+  const [onWay, setOnWay] = useState(false)
+  const [trail, setTrail] = useState<Trail>([])
   const running = useStore((s) => (id ? id in s.running : false))
   const inTask = conversation?.kind === 'task'
   const taskState = useStore(s => inTask && id ? sessionStatus(id, s) : 'idle')
-  // Nothing said yet and nothing waiting on her here: the lighthouse and three ways to begin.
+  // Nothing said yet and nothing waiting on her here: the lighthouse and what to begin with (chat/Beginnings.tsx).
   const blank = useStore((s) => {
     if (!id || !s.messages[id]) return false
     if (id in s.running || s.messages[id]!.some((m) => !m.hidden || isMark(m))) return false
     return !s.approvals.some((a) => a.conversationId === id) && !s.asks.some((a) => a.conversationId === id && pendingNow(a)) && !pendingHandoff(s, id) && !s.codes[id]
   })
-  const empty = blank && !login
+  const empty = blank && !login && !past
   const locked = useStore((s) => lockedHere(s, id))
   // The conversation on screen whose own card shows a hold of hers (a turn at work, a «Te toca» waiting): the strip
   // above leaves it to it (chat/Handoff.tsx HeldControlBar).
@@ -195,55 +225,54 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const tail = useRef<HTMLDivElement>(null)
   const who = useRef<HTMLButtonElement>(null)
   const composer = useRef<ComposerHandle>(null)
-  const { atEnd, follow, onScroll, herInput } = useFollowEnd({ scroller, content, tail, hold: running, resetKey: `${id ?? ''}:${loaded}:${empty}` })
+  const latestFirst = useStore((s) => (id ? s.messages[id]?.[0]?.id : undefined))
+  const firstId = past ? past.rows[0]?.id : latestFirst
+  const { atEnd, follow, onScroll, herInput } = useFollowEnd({ scroller, content, tail, hold: running && !past, resetKey: moment ? `${id}:at:${moment.n}` : `${id ?? ''}:${loaded}:${empty}`, firstKey: firstId, past: !!past })
+  useStandAt(scroller, follow, moment)
+  // Its latest messages may come in after the stretch that already reaches them.
+  useLayoutEffect(() => {
+    if (past && loaded) meetTheLatest()
+  }, [past, loaded, latestFirst])
 
-  // ── What came before the first page ──
+  // ── What was said before and after what is on screen: read as she comes near it (chat/Edge.tsx) ──
 
   const more = useStore((s) => (id ? !!s.reach[id]?.more : false))
-  const [fetching, setFetching] = useState(false)
-  /** How far from the end she was when she asked: the rows she was reading stay where they are when the earlier ones come in above. */
-  const fromEnd = useRef<{ id: string; distance: number } | null>(null)
-  const firstId = useStore((s) => (id ? s.messages[id]?.[0]?.id : undefined))
-  const earlier = async () => {
-    const el = scroller.current
-    if (!id || !el || fetching) return
-    follow.letGo()
-    const request = { id, distance: el.scrollHeight - el.scrollTop }
-    fromEnd.current = request
-    setFetching(true)
-    try {
-      await loadEarlier(id)
-    } catch {
-      // Keep the current messages and allow another try.
-    } finally {
-      if (fromEnd.current === request) setFetching(false)
-    }
-  }
-  useLayoutEffect(() => {
-    const el = scroller.current
-    const anchor = fromEnd.current
-    if (!anchor) return
-    if (el && anchor.id === id) el.scrollTop = el.scrollHeight - anchor.distance
-    fromEnd.current = null
-    setFetching(false)
-  }, [id, firstId])
-  // Nothing came (there was nothing before), or she went to another conversation meanwhile: no place is owed.
+  const before = past ? past.before : more
+  const readEarlier = useCallback(() => (past ? readBeyond('before', follow.keep) : id ? loadEarlier(id, follow.keep) : Promise.resolve()), [past, id, follow])
+  const readLater = useCallback(() => readBeyond('after'), [])
+
+  const returnToList = useRef(false)
+  const closeSheet = useCallback(() => {
+    returnToList.current = true
+    setSheet(false)
+  }, [])
   useEffect(() => {
-    if (!fetching) fromEnd.current = null
-  }, [fetching, id])
+    if (sheet || !returnToList.current) return
+    returnToList.current = false
+    who.current?.focus({ preventScroll: true })
+  }, [sheet])
 
   // ── Which conversation ──
 
   const attempt = useRef(0)
-  /** The conversation the last opening asked for: «Reintentar» asks for that one again, not for the agent's current. */
-  const asked = useRef<string | undefined>(undefined)
+  /** What the last opening asked for: «Reintentar» asks for that again, not for the agent's current one. */
+  const asked = useRef<{ id?: string; how?: Going }>({})
+  /** Where she is now, to come back to it. */
+  const place = useRef<() => Place | undefined>(() => undefined)
+  place.current = () => {
+    if (!conversation || !agent) return undefined
+    const at = scroller.current && (past || !atEnd) ? readingAt(scroller.current) : undefined
+    return { agentId: agent.id, conversation, ...(at ? { at } : {}) }
+  }
+  const trailNow = useRef(trail)
+  trailNow.current = trail
   /**
-   * `shown`: the conversation as a list she tapped knows it. What is known of where she goes is on screen at once (a
-   * row of her list, the line of another one at work) with whatever of it was read before, never a blank page first;
-   * it is read again behind, and what was missing goes in as it lands. With no conversation named, the agent's
-   * current one: for her main agent, «Faro».
+   * What is known of where she goes is on screen at once (a row of her list, the line of another one at work) with
+   * whatever of it was read before, never a blank page first; it is read again behind, and what was missing goes in as
+   * it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
    */
-  const open = useCallback(async (toAgent: string, conversationId?: string, shown?: Conversation) => {
+  const open = useCallback(async (toAgent: string, conversationId?: string, how: Going = {}) => {
+    const { shown } = how
     const mine = ++attempt.current
     const { clientEpoch } = getState()
     const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
@@ -251,14 +280,30 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     const restoring = saved && saved.agentId === toAgent && saved.conversationId === conversationId
     const stillOpening = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
     const ahead = !restoring && shown && shown.id === conversationId && (shown.agentId || toAgent) === toAgent ? shown : null
-    asked.current = conversationId
+    const here = !!conversationId && shownId.current === conversationId
+    const was = trailNow.current
+    const from = how.aside && (!here || how.moment) ? place.current() : undefined
+    const way = how.trail ?? (how.aside ? leaving(was, from) : [])
+    asked.current = { id: conversationId, how: { ...how, aside: false, trail: way } }
+    setTrail(way)
     setProblem('')
     setSheet(false)
     setAgentId(toAgent)
     setConversation((c) => (conversationId && c?.id === conversationId ? c : ahead))
     // Its words start on their way with it, not after it (an incognito one's only once the base has said it is hers to open).
-    const words = ahead && !ahead.incognito && !getState().messages[ahead.id] ? loadMessages(ahead.id) : undefined
+    const words = conversationId && !ahead?.incognito && !getState().messages[conversationId] ? loadMessages(conversationId) : undefined
     words?.catch(() => undefined)
+    // So does the moment she goes to. Its end is not shown first, unless it is what she already has in front.
+    const going = conversationId && how.moment ? goToMoment(conversationId, how.moment, how) : undefined
+    setOnWay(!!going && !here)
+    if (!going) leaveMoment(conversationId)
+    void going
+      ?.catch((e) => {
+        if (!stillOpening()) return
+        composer.current?.say(failedWords(e, 'chat.noPudeIrAEseMomento'))
+        if (here) setTrail(was)
+      })
+      .finally(() => stillOpening() && setOnWay(false))
     try {
       let found: Conversation | undefined
       // A conversation that is gone (deleted on the other device: the server says 404) falls back to the agent's
@@ -280,17 +325,41 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       }
       found ??= await api().get<Conversation>(`/api/agents/${targetAgent}/current`)
       if (!stillOpening()) return
-      asked.current = found.id
+      if (found.id !== conversationId) {
+        // The agent's current one: it may be the one she was already in.
+        const back = atEndOf(way, found.id)
+        asked.current = { id: found.id, how: { trail: back } }
+        setTrail(back)
+        leaveMoment(found.id)
+      }
       const openedAgent = found.agentId || targetAgent
       setAgentId(openedAgent)
       setConversation(found)
       if (found.taskProgress) setTaskProgress(found.id, found.taskProgress)
       rememberChat(deviceId, openedAgent, found)
-      await (words && found.id === ahead?.id ? words : loadMessages(found.id))
+      await (words && found.id === conversationId ? words : loadMessages(found.id))
     } catch (e) {
       if (stillOpening()) setProblem(failedWords(e, 'chat.noPudeAbrirla'))
     }
   }, [])
+
+  // Of a conversation she leaves, her place in it goes, and what she had gone back to read.
+  useEffect(() => () => { if (id) left(id) }, [id])
+
+  // Back at the end of the conversation she had jumped within, or at a moment of it that is in view from there: she is
+  // where she was. Asked of the page itself, which going to the moment has just moved.
+  const atItsEnd = atEnd && !past && !onWay
+  useEffect(() => {
+    if (atItsEnd && follow.endInView()) setTrail((way) => atEndOf(way, id))
+  }, [atItsEnd, id, moment?.n, follow])
+
+  /** Where she was before something took her here, as she had it. */
+  const goBack = () => {
+    const to = trail.at(-1)
+    if (!to) return
+    void haptic('selection')
+    void open(to.agentId, to.conversation.id, { shown: to.conversation, moment: to.at?.messageId, offset: to.at?.offset, trail: trail.slice(0, -1) })
+  }
 
   const returnFromTask = () => {
     const state = getState()
@@ -305,13 +374,29 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     }
   }
 
+  // Android's back button (mobile/): what is open over the chat closes, then the way back that is on screen.
+  const goesBack = useRef<() => boolean>(() => false)
+  goesBack.current = () => {
+    if (!selected) return false
+    if (sheet) closeSheet()
+    else if (trail.length) goBack()
+    else if (inTask) returnFromTask()
+    else return false
+    return true
+  }
+  useEffect(() => {
+    const onBack = (e: Event) => { if (!e.defaultPrevented && goesBack.current()) e.preventDefault() }
+    window.addEventListener('faro:back', onBack)
+    return () => window.removeEventListener('faro:back', onBack)
+  }, [])
+
   // On opening: what a notice or the Mac's menu asked for, else where she was, else the main agent's conversation.
   useEffect(() => {
     const requested = () => {
       const r = takeRequest()
       if (!r) return false
       const known = getState().agents.some((a) => a.id === r.agentId)
-      void open(known ? r.agentId : (mainOf(getState().agents)?.id ?? r.agentId), known ? r.conversationId || undefined : undefined)
+      void open(known ? r.agentId : (mainOf(getState().agents)?.id ?? r.agentId), known ? r.conversationId || undefined : undefined, { moment: r.moment, aside: true })
       return true
     }
     if (!requested()) {
@@ -343,7 +428,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   useEffect(() => {
     if (online && problem && agent && retriedEpoch.current !== epoch) {
       retriedEpoch.current = epoch
-      void open(agent.id, asked.current)
+      void open(agent.id, asked.current.id, asked.current.how)
     }
   }, [online, epoch, problem, agent, open])
 
@@ -456,6 +541,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       if (!id) return false
       spokenTo.delete(id)
       stopSpeaking()
+      // What she says is said now, at its end.
+      leaveMoment(id)
+      setTrail((way) => writingIn(way, id))
       // What she says next ends the offer under a whole login the Cofre took: that message is no longer her last one.
       if (loginNow.current?.saved) setLogin(null)
       // A page or an app waits for a verification code and this can be nothing but one: it goes straight there, never
@@ -687,7 +775,8 @@ export function Faro({ selected = true }: { selected?: boolean }) {
         if (!c.incognito) throw new Error(t('chat.noPudeAbrirla'))
       }
       if (!stillCreating()) return
-      asked.current = c.id
+      asked.current = { id: c.id }
+      setTrail([])
       setConversation(c)
       rememberChat(deviceId, agent.id, c)
       await loadMessages(c.id)
@@ -739,17 +828,6 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return () => window.clearTimeout(ahead)
   }, [sheetAgent, live, running, id, version])
 
-  const returnToList = useRef(false)
-  const closeSheet = useCallback(() => {
-    returnToList.current = true
-    setSheet(false)
-  }, [])
-  useEffect(() => {
-    if (sheet || !returnToList.current) return
-    returnToList.current = false
-    who.current?.focus({ preventScroll: true })
-  }, [sheet])
-
   // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
   useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
 
@@ -759,10 +837,12 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   // Its name at the top: her main agent's conversations by their own name («Faro», «TikTok»); another agent's after
   // the agent's («Ana · Viaje»). An ephemeral one says so; a new one, until Faro names it, says it is new.
   const agentName = agent?.name ?? 'Faro'
-  const ownName = conversation ? (conversation.incognito ? t('chat.efimero') : conversation.title?.trim() || (conversation.main ? agentName : t('chat.sesionNueva'))) : ''
+  const ownName = conversation ? nameOf(conversation, agentName) : ''
   const byName = agent?.role === 'main' || !conversation
   const title = byName ? ownName || agentName : agentName
   const after = byName ? '' : ownName
+  const back = trail.at(-1)
+  const backTo = back && (back.conversation.id === id ? t('chat.dondeEstabas') : nameOf(back.conversation, agents.find((a) => a.id === back.agentId)?.name ?? agentName))
   return (
     <FollowContext.Provider value={follow}>
       {/* An article she opens from a card is read here (chat/Reader.tsx): beside the chat on a wide window, over it on a narrow one. */}
@@ -785,18 +865,20 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               {id && guestDesktop && <GuestDesktopButton key={id} conversation={id} connected={live} />}
             </TopSlot>
             <div className="chat-top">
-              {inTask && <div className="task-place">
-                <button type="button" onClick={returnFromTask}>
+              {(back || inTask) && <div className="way">
+                <button type="button" aria-label={backTo && t('chat.volverA', { name: backTo })} onClick={back ? goBack : returnFromTask}>
                   <Icon name="back" size={15} />
-                  {t('chat.vivoVolverAlChat')}
+                  <span>{backTo ?? t('chat.vivoVolverAlChat')}</span>
                 </button>
-                <span role="status">
-                  <Icon name="clock" size={14} />
-                  {t('chat.sesionTarea')}
-                  {live && taskState !== 'idle' && <> · {t(taskState === 'turn' ? 'chat.sesionTeToca' : 'chat.sesionActiva')}</>}
-                </span>
+                {inTask && (
+                  <span className="way-here" role="status">
+                    <Icon name="clock" size={14} />
+                    {t('chat.sesionTarea')}
+                    {live && taskState !== 'idle' && <> · {t(taskState === 'turn' ? 'chat.sesionTeToca' : 'chat.sesionActiva')}</>}
+                  </span>
+                )}
               </div>}
-              {agent && <Elsewhere shown={others} onGo={(c) => void open(c.agentId || agent.id, c.id, c)} />}
+              {agent && <Elsewhere shown={others} onGo={(c) => void open(c.agentId || agent.id, c.id, { shown: c, aside: true })} />}
               <HeldControlBar currentConversationId={id} shownHere={cardsHere} />
             </div>
 
@@ -820,44 +902,30 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                       {t('chat.noPudeAbrirla')}
                     </p>
                     {problem !== t('chat.noPudeAbrirla') && <p className="chat-why selectable">{problem}</p>}
-                    <button type="button" className="btn" onClick={() => agent && void open(agent.id, asked.current)}>
+                    <button type="button" className="btn" onClick={() => agent && void open(agent.id, asked.current.id, asked.current.how)}>
                       {t('ui.reintentar')}
                     </button>
                   </div>
-                ) : !id || !loaded ? null : empty && inTask ? (
+                ) : !id || !(loaded || past) || (onWay && !moment) ? null : empty && inTask ? (
                   <div className="chat-empty rise-in">
                     <Icon name="clock" size={24} />
                     <p>{t('chat.sinResultadoTarea')}</p>
                   </div>
                 ) : empty ? (
-                  <div className="chat-empty rise-in">
-                    <Lighthouse size={104} />
-                    <h1>{name ? t('chat.enQueTeAyudoNombre', { name }) : t('chat.enQueTeAyudo')}</h1>
-                    <div className="chat-ideas">
-                      {IDEAS.map((k) => (
-                        <button key={k} type="button" className="idea" onClick={() => { void haptic('soft'); composer.current?.fill(t(k)) }}>
-                          {t(k)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <Beginnings name={name} incognito={!!conversation?.incognito} onIdea={(words) => { void haptic('soft'); composer.current?.fill(words) }} />
                 ) : (
                   <div ref={content} className="thread-in">
-                    {/* A long conversation opens on its last page; what came before is one press away. */}
-                    {more && (
-                      <button type="button" className="thread-earlier" disabled={fetching} onClick={() => void earlier()}>
-                        {t('chat.mensajesAnteriores')}
-                      </button>
-                    )}
+                    {before && live && <Edge scroller={scroller} from={firstId} onNear={readEarlier} />}
                     <ActivityAnnouncements key={id} visible={active}>
                       <Thread conversationId={id} agentId={conversation?.agentId || agent?.id || ''} login={loginView} onLoginClose={() => setLogin(null)} onLoginAsWritten={() => void asWritten()} onRetry={retry} onRetryBubble={retryBubble} />
                     </ActivityAnnouncements>
+                    {past && !past.end && live && <Edge scroller={scroller} from={past.rows.at(-1)?.id} onNear={readLater} />}
                   </div>
                 )}
                 <div ref={tail} className="thread-tail" aria-hidden="true" />
               </div>
               {!atEnd && !empty && (
-                <button type="button" className="round to-end" aria-label={t('chat.irAlFinal')} title={t('chat.irAlFinal')} onClick={() => { void haptic('soft'); follow.toEnd(true) }}>
+                <button type="button" className="round to-end" aria-label={t('chat.irAlFinal')} title={t('chat.irAlFinal')} onClick={() => { void haptic('soft'); past ? leaveMoment(id) : follow.toEnd(true) }}>
                   {/* Drawn, as every control over a piece or a slide is (art/controls.ts), not a stock chevron. */}
                   <ControlArt name="down" />
                 </button>
@@ -873,9 +941,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               <Sessions
                 agent={agent}
                 current={id}
-                onOpen={(c) => {
+                onOpen={(c, found) => {
                   void haptic('selection')
-                  void open(c.agentId || agent.id, c.id, c)
+                  void open(c.agentId || agent.id, c.id, { shown: c, ...(found ? { ...found, aside: true } : {}) })
                 }}
                 onNew={() => {
                   void haptic('selection')
@@ -887,6 +955,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                 }}
                 onDeleted={(gone) => {
                   void haptic('medium')
+                  setTrail((way) => without(way, gone))
                   if (gone === id) {
                     if (inTask) returnFromTask()
                     else void open(agent.id)

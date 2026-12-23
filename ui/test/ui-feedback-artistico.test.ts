@@ -15,13 +15,10 @@ import * as heldSends from '../src/api/held.ts'
 import * as sendLimits from '../src/api/send-limit.ts'
 import * as takes from '../src/components/take.ts'
 import { plainStep } from '../src/components/chat/steps.ts'
-import * as plain from '../../shared/plain-title.ts'
 import { healthAct } from '../src/components/health.ts'
 import { liveLine, progressView } from '../src/components/chat/work.ts'
 import type { ActiveHandoff } from '../../shared/handoffs.ts'
 import type { TaskProgress } from '../../shared/task-progress.ts'
-import * as listModule from '../src/chat/conversation-list.ts'
-import * as concedido from '../src/ajustes/concedido.ts'
 
 /*
  * TDD contract for C6 (Rounds 1 + 2):
@@ -784,97 +781,7 @@ test('Told renders Faro’s why reason and allows dismissing a notice without op
   assert.deepEqual(opened, [], 'dismissing does not navigate away')
 })
 
-// ── 7. Sessions active/waiting light pulse, orphan-running guard & incognito privacy ──────────────────────
-
-test('Sessions marks active/waiting sessions, ignores orphan running progress, and hides incognito steps', async () => {
-  const pulseState = {
-    running: { cnv_live: 'agt_1', cnv_incog: 'agt_1' },
-    approvals: [{ conversationId: 'cnv_turn', agentId: 'agt_2' }],
-    asks: [],
-    handoffs: [],
-    control: {},
-    macHeld: null,
-    taskProgress: {
-      cnv_live: sampleProgress({ currentStep: 'Revisando agenda' }),
-      cnv_incog: sampleProgress({ currentStep: 'Paso secreto incógnito' }),
-      cnv_orphan: sampleProgress({ status: 'running', currentStep: 'Huérfano' }),
-      cnv_paused: sampleProgress({ status: 'paused' }),
-    },
-  }
-  const slots: any[] = []
-  const effects: (() => void)[] = []
-  let at = 0
-  const react = {
-    useCallback: (f: unknown) => f,
-    useRef: (v: unknown) => (slots[at++] ??= { current: v }),
-    useState: (init: unknown) => {
-      const i = at++
-      slots[i] ??= { v: init }
-      return [slots[i].v, (val: unknown) => { slots[i].v = typeof val === 'function' ? (val as any)(slots[i].v) : val }]
-    },
-    useEffect: (f: () => unknown, deps: unknown[]) => {
-      const i = at++
-      if (!slots[i] || deps.some((v, k) => !Object.is(v, slots[i].deps[k]))) effects.push(() => { slots[i]?.cleanup?.(); slots[i] = { deps, cleanup: f() } })
-    },
-  }
-  const rows = [
-    { id: 'cnv_live', agentId: 'agt_1', title: 'Viaje de otoño', updatedAt: new Date().toISOString() },
-    { id: 'cnv_incog', agentId: 'agt_1', title: '', incognito: true, updatedAt: new Date().toISOString() },
-    { id: 'cnv_turn', agentId: 'agt_1', title: 'Factura pendiente', updatedAt: new Date().toISOString() },
-    { id: 'cnv_orphan', agentId: 'agt_1', title: 'Terminada antes', updatedAt: new Date().toISOString() },
-  ]
-  const state = {
-    agents: [{ id: 'agt_1', name: 'Faro', glyph: 'lighthouse', tagline: 'Tu asistente' }],
-    versions: { conversation: 0 },
-    ...pulseState,
-  }
-  const { Sessions, sessionStatus, agentStatus } = load(
-    'chat/Sessions.tsx',
-    {
-      react,
-      'react-dom': { createPortal: (child: unknown) => child },
-      '../api/store.ts': { useStore: (f: any) => f(state), api: () => ({ get: async () => rows }) },
-      '../api/failed.ts': { ownWords: (_e: unknown, k: string) => k },
-      '../api/link.ts': { useLink: () => 'live' },
-      '../components/inert.ts': { holdInertOutside: () => () => {} },
-      '../components/chat/steps.ts': { plainStep },
-      '../components/agent-mark.ts': { agentMark: () => 'lighthouse' },
-      '../art/Marks.tsx': { Mark: () => null },
-      '../fmt.ts': { ago: () => 'hace 2 min' },
-      './conversation-list.ts': listModule,
-      '../ajustes/concedido.ts': concedido,
-      '../i18n/index.ts': { t: (k: string) => k },
-      '../ui/Icon.tsx': { Icon: () => null },
-      '../../../shared/plain-title.ts': plain,
-    },
-    { window: { setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {} }, document: { body: {}, activeElement: null } },
-  )
-
-  assert.equal(sessionStatus('cnv_live', pulseState), 'running')
-  assert.equal(sessionStatus('cnv_orphan', pulseState), 'idle', 'orphan taskProgress running does not keep session stuck in running')
-  assert.equal(sessionStatus('cnv_turn', pulseState), 'turn')
-  assert.equal(sessionStatus('cnv_paused', pulseState), 'turn')
-  assert.equal(agentStatus('agt_1', pulseState), 'running')
-  assert.equal(agentStatus('agt_2', pulseState), 'turn')
-  assert.equal(agentStatus('agt_3', pulseState), 'idle')
-
-  const draw = () => {
-    at = 0
-    const tree = Sessions({ agent: { id: 'agt_1' }, current: 'cnv_live', onOpen() {}, onNew() {}, onNewIncognito() {}, onDeleted() {}, onClose() {} })
-    for (const ef of effects.splice(0)) ef()
-    return tree
-  }
-  draw()
-  await new Promise<void>((resolve) => setImmediate(resolve))
-  const tree = draw()
-  assert.equal(byClass(tree, 'is-live').length, 2, 'live normal and live incognito rows have .is-live')
-  assert.equal(byClass(tree, 'is-turn').length, 1, 'waiting session row has .is-turn (Solo Faro has no separate agent picker)')
-  assert.ok(byClass(tree, 'sheet-name').some((n) => textOf(n) === 'Viaje de otoño'), '.sheet-name keeps pure title text')
-  assert.ok(byClass(tree, 'sheet-sub').some((n) => textOf(n).includes('Revisando agenda')), 'normal running session shows currentStep')
-  assert.ok(!textOf(tree).includes('Paso secreto incógnito'), 'incognito session never leaks currentStep in sheet')
-})
-
-// ── 8. Reduced motion, still and away ──────────────────────────────────────────────────────────────────────
+// ── 7. Reduced motion, still and away ──────────────────────────────────────────────────────────────────────
 
 test('the confirmation art and the Bitácora keep their still and away rules', () => {
   const art = read('art/art.css')

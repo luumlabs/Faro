@@ -21,6 +21,7 @@ import { until } from './support/wait.ts'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { selfTools } = await import('../src/tools/self.ts')
@@ -1248,7 +1249,7 @@ test('5: an incognito chat ships neither its goal nor its step titles in the ses
     script = (_req, idx) => (idx === 1 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'ok' })
     app.runtime.send(c.id, { text: 'Busca información privada sobre mi diagnóstico de prueba y guárdala en secreto', source: 'mac' })
     await until(() => idle(app, c.id) && requests.length >= 2)
-    const row = app.conversations.list(agent.id).find((x) => x.id === c.id)!
+    const row = listed(app.db, agent.id).find((x) => x.id === c.id)!
     assert.equal(row.title, '')
     assert.equal(row.lastMessage, undefined)
     assert.equal(row.taskProgress?.goal, undefined)

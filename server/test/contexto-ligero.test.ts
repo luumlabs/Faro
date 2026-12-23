@@ -20,6 +20,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { found } = await import('../src/agents/sheet.ts')
 const { withoutOldOutlines, OLD_OUTLINE } = await import('../src/agents/conversations.ts')
 const { snapshotText } = await import('../src/tools/browser.ts')
 
@@ -170,19 +171,20 @@ test('her sessions can be searched: by what was said or the title, newest first,
     const secret = app.conversations.create(main.id, 'chat', '')
     app.conversations.update(secret.id, { incognito: true })
     app.conversations.add(secret.id, { role: 'user', content: 'algo de Lima en incógnito', source: 'mac' })
-    const found = app.conversations.search(main.id, 'lima')
-    assert.deepEqual(found.map((c) => c.id).sort(), [one.id, two.id].sort())
-    assert.equal(found.find((c) => c.id === one.id)!.match, 'Mira vuelos a Lima para el martes, el más barato que salga por la mañana.')
-    assert.equal(found.find((c) => c.id === two.id)!.match, '', 'found by its title')
+    const search = (q: string) => found(app.db, main.id, q)
+    const lima = search('lima')
+    assert.deepEqual(lima.map((c) => c.id).sort(), [one.id, two.id].sort())
+    assert.equal(lima.find((c) => c.id === one.id)!.match, 'Mira vuelos a Lima para el martes, el más barato que salga por la mañana.')
+    assert.equal(lima.find((c) => c.id === two.id)!.match, '', 'found by its title')
     // Without accents nor case, both ways; and the bit shown starts just before the words, at a word.
     const three = app.conversations.create(main.id, 'chat', 'Cita')
     app.conversations.add(three.id, { role: 'user', content: 'Primero quiero repasar el contrato del alquiler y después llamar a José Ñúñez por lo de la reunión del jueves.', source: 'iphone' })
-    for (const q of ['jose', 'JOSÉ', 'nunez', 'reunion']) assert.deepEqual(app.conversations.search(main.id, q).map((c) => c.id), [three.id], q)
-    assert.match(app.conversations.search(main.id, 'jose')[0]!.match, /^…[^ ]* ?[\s\S]{0,20}José Ñúñez/)
-    assert.ok(app.conversations.search(main.id, 'reunion')[0]!.match.indexOf('reunión') < 25)
+    for (const q of ['jose', 'JOSÉ', 'nunez', 'reunion']) assert.deepEqual(search(q).map((c) => c.id), [three.id], q)
+    assert.match(search('jose')[0]!.match, /^…[^ ]* ?[\s\S]{0,20}José Ñúñez/)
+    assert.ok(search('reunion')[0]!.match.indexOf('reunión') < 25)
     // Wildcards are words, not patterns; too short is nothing.
-    assert.deepEqual(app.conversations.search(main.id, '%'), [])
-    assert.deepEqual(app.conversations.search(main.id, '_a'), [])
+    assert.deepEqual(search('%'), [])
+    assert.deepEqual(search('_a'), [])
   } finally {
     await app.stop().catch(() => undefined)
   }

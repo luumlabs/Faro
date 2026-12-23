@@ -28,7 +28,7 @@ Faro revisa el correo y el calendario que conectes y respeta tu descanso. Ponte 
 
 ## Sigue hablando mientras Faro trabaja
 
-Pregunta por hoteles mientras otros agentes comparan vuelos y trenes. Mira cómo van, cambia el plan o acepta la sugerencia de Faro de abrir un chat para el viaje.
+Pregunta por hoteles mientras otros agentes comparan vuelos y trenes. Mira cómo van o cambia el plan. Si vuelves al viaje dentro de un mes, Faro recuerda en qué quedó y te lleva al mensaje donde lo hablasteis.
 
 ![Cuatro agentes preparan un viaje a Japón. Se ven las fuentes consultadas y una propuesta para abrir otra conversación.](.github/media/preview/helpers-es.webp)
 

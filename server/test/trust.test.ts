@@ -9,6 +9,7 @@ import { Policy, ruleExpiry, type Action } from '../src/gate/policy.ts'
 import { Approvals, approvalMessage, verifyDeviceSignature } from '../src/gate/approvals.ts'
 import { eraseData, eraseMessage, erasePhraseOk, exportData } from '../src/gate/privacy.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
+import { listed } from '../src/agents/sheet.ts'
 import { PAUSED_REPLY, Runtime } from '../src/agents/runtime.ts'
 
 function fresh() {
@@ -183,7 +184,7 @@ test('pause: a message gets the pause note without any model call, and scheduled
   assert.deepEqual(msgs.map((m) => [m.role, m.content]), [['user', '¿Qué tiempo hace?'], ['assistant', PAUSED_REPLY]])
   assert.equal(runtime.running().length, 0)
   await runtime.runTask({ id: 'tsk_1', agentId: 'agt_1', title: 'Resumen', instructions: 'x', schedule: { type: 'daily', time: '08:00' } } as any)
-  assert.equal(conversations.list('agt_1').length, 1)
+  assert.equal(listed(db, 'agt_1').length, 1)
   db.setSetting('paused', false)
   assert.equal(runtime.isPaused(), false)
   cleanup()

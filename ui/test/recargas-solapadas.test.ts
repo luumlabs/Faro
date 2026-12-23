@@ -1,6 +1,6 @@
 // Reads of a chat while the Mac changes it (ui/src/api/store.ts loadMessages): two reads on their way at once keep
 // every change for the one that lands last; and a change to a message older than the page (a forget cleaning an old
-// step) is not put after it, where «Mensajes anteriores» would then leave a hole. Invented data only.
+// step) is not put after it, where reading further back would then leave a hole. Invented data only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Base, loadApp, net, until, wait } from './support/fake-base.ts'
@@ -61,7 +61,7 @@ test('a change to a message older than the first page, while it is on its way, l
   const seqs = list.map((m) => m.seq)
   store.detachClient()
   assert.ok(seqs.every((s, i) => i === 0 || s >= seqs[i - 1]), 'in seq order')
-  assert.ok(!list.some((m) => m.id === first.id), 'the old message stays where it is: before the page, read with «Mensajes anteriores»')
+  assert.ok(!list.some((m) => m.id === first.id), 'the old message stays where it is: before the page, read as she goes further back')
 })
 
 test('reconnecting restores the exact stretch across three server pages in order', async t => {

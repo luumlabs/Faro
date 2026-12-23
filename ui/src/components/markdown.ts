@@ -17,7 +17,8 @@ import { fenceStep, type Fence } from './chat/prose.ts'
  *  - `align` on <th>/<td> (a table's `:--:` columns) and `start` on <ol> (a list that starts at 3);
  *  - `href` on <a>, for absolute http(s) and mailto links only; every link opens outside. Its `title` is never the
  *    answer's: it is written here, and it is the real destination. A link whose words name another address shows
- *    where it really goes (`linkText`).
+ *    where it really goes (`linkText`). One more leads inside: to a moment of a conversation (`faro:r123`), by its
+ *    number and nothing else (api/moment.ts opens it).
  * A task list's box is drawn as a character (☐ ☑), so no <input> is ever needed. What Prose adds afterwards for its
  * note calls and tables (classes, data-n, data-label) is the app's own, written after this door.
  */
@@ -35,8 +36,11 @@ export const PROSE_TAGS = [
 /** One line of Memoria: emphasis, code and links, nothing that makes a block. */
 export const INLINE_TAGS = ['code', 'em', 'strong', 'del', 'a', 'br'] as const
 
-/** A link an answer may carry: absolute, to the web or to a mail address. Nothing relative (it would resolve inside the app). */
-export const safeHref = (href: string) => /^(https?:\/\/|mailto:)/i.test(href.trim())
+/** The name Faro has for something that was said («r123»), when a link leads there. */
+export const momentRef = (href: string) => /^faro:(r\d{1,15})$/.exec(href.trim())?.[1]
+
+/** A link an answer may carry: absolute, to the web or to a mail address, or to a moment of a conversation. Nothing relative (it would resolve inside the app). */
+export const safeHref = (href: string) => /^(https?:\/\/|mailto:)/i.test(href.trim()) || !!momentRef(href)
 
 /** Whether an attribute survives on a tag: the short list above, each on its own tag, and nothing else. */
 export function keepsAttr(tag: string, name: string, value: string): boolean {
@@ -56,6 +60,8 @@ export function keepsAttr(tag: string, name: string, value: string): boolean {
 }
 
 const ATTRS = ['href', 'class', 'align', 'start']
+/** DOMPurify asks this of every attribute's value, a column's side included; `keepsAttr` is what says which links stay. */
+const URIS = /^(?:(?:https?|mailto|faro):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
 
 const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 // Characters with no width or no face of their own, and the dots that look like «.» (and that the URL parser reads as one).
@@ -125,6 +131,7 @@ if (DOMPurify.isSupported)
       if (shown !== before) node.textContent = shown
       // Hovering says where it goes, in the app's words, never the answer's.
       if (hostOf(href)) node.setAttribute('title', href.trim().slice(0, 300))
+      if (momentRef(href)) return
       node.setAttribute('target', '_blank')
       node.setAttribute('rel', 'noopener noreferrer')
     }
@@ -135,7 +142,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 function clean(html: string, text: string, tags: readonly string[]): string {
   // With no DOM to sanitize in (a test, a worker) nothing passes as HTML: the words, escaped.
   if (!DOMPurify.isSupported) return escapeHtml(text)
-  return DOMPurify.sanitize(html, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: ATTRS, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false }) as string
+  return DOMPurify.sanitize(html, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: ATTRS, ALLOWED_URI_REGEXP: URIS, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false }) as string
 }
 
 /**

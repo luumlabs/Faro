@@ -11,6 +11,7 @@ import { until } from './support/wait.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { attachSockets } = await import('../src/api/ws.ts')
@@ -195,7 +196,7 @@ test('private guide reads only the front window, converts Retina coordinates and
   const f = await fixture(t)
   const desktop = await f.connect()
   const mobile = await f.connect(f.phone)
-  assert.ok(!f.app.conversations.list(f.agent.id).some(c => c.id === f.id))
+  assert.ok(!listed(f.app.db, f.agent.id).some(c => c.id === f.id))
   assert.notEqual((await f.http('companion/sessions', {})).id, f.id)
   await f.http(f.path + '/messages', undefined, f.phone, 'GET', 403)
   await f.http(f.path + '/messages', { text: 'Mira' }, ADMIN, 'POST', 400)

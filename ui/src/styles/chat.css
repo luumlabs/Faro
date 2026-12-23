@@ -23,27 +23,44 @@
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
-.task-place {
+/* La vuelta a donde estaba, cuando algo la trajo aquí: a la izquierda, adónde; a la derecha, qué está viendo ahora
+   (cuándo se dijo, o que es una tarea). */
+.way {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
   width: min(100%, var(--measure));
+  min-width: 0;
   margin: 0 auto;
   padding-inline: var(--gutter);
   font: var(--t-small);
   color: var(--instrument-secondary-ink);
+  animation: appear var(--calm) var(--ease) both;
 }
-.task-place > * {
+.way > * {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
-.task-place button {
+.way button {
   min-height: 44px;
+  margin-left: -4px;
   color: var(--ink);
 }
-.task-place button:hover { color: var(--lamp-ink); }
+.way button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.way button > svg { flex: none; transition: translate var(--quick) var(--spring); }
+.way button:hover > svg { translate: -2px 0; }
+.way-here {
+  flex: none;
+  white-space: nowrap;
+}
 /*
  * De qué conversación se trata: en la franja de arriba, a la izquierda (ui/TopSlots.tsx). Un título que se pulsa:
  * detrás están sus conversaciones, «Faro» la primera.
@@ -118,6 +135,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Lo que está leyendo lo sostiene chat/follow.ts, no el navegador: los dos a la vez lo moverían dos veces. */
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
@@ -147,6 +166,10 @@
 .row {
   min-width: 0;
   animation: rise var(--calm) var(--ease-out) both;
+}
+/* Lo que ya estaba dicho está, sin más: solo sube lo que llega mientras mira (Thread.tsx). */
+.row[data-there] {
+  animation: none;
 }
 
 /* Lo suyo. */
@@ -1614,25 +1637,59 @@ button.work-line:focus-visible,
   box-shadow: 0 0 0 1px var(--line);
 }
 
-/* Volver al final. */
-/* «Mensajes anteriores», over the first row of a long conversation: quiet, and as wide as a thumb needs. */
-.thread-earlier {
-  display: block;
-  margin: 0 auto 6px;
-  padding: 10px 16px;
-  border: 0;
-  background: none;
+/* El día en que se dijo lo que sigue. */
+.thread-day {
+  margin: 6px 0 -6px;
   font: var(--t-small);
   color: var(--ink-faint);
-  cursor: pointer;
+  text-align: center;
 }
-.thread-earlier:hover {
+/* Lo que hay antes (o después) se lee solo al acercarse (chat/Edge.tsx): un punto de luz, si llega antes que ello. */
+.thread-edge {
+  display: grid;
+  place-items: center;
+  height: 6px;
+}
+.thread-edge.reading::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp);
+  animation: appear var(--calm) var(--ease) 400ms both, breathe 2.6s steps(8, end) 900ms infinite;
+}
+:root[data-away] .thread-edge::after { animation-play-state: paused; }
+
+/*
+ * El momento al que la llevó una búsqueda, un enlace de Faro o algo que tiene entre manos (chat/place.ts): el haz pasa
+ * una vez por ahí y se va, y sus palabras quedan subrayadas en su luz.
+ */
+.row[data-moment='found'] {
+  position: relative;
+  isolation: isolate;
+}
+.row[data-moment='found']::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--found-at, 0px) - 26px) -22px auto;
+  height: 84px;
+  border-radius: 26px;
+  background: linear-gradient(100deg, transparent 30%, var(--mark-wash-light) 50%, transparent 70%) 130% 0 / 300% 100% no-repeat;
+  animation: beam-passes 1.9s 260ms var(--ease) both;
+  pointer-events: none;
+}
+@keyframes beam-passes {
+  from { background-position: 130% 0; opacity: 0; }
+  25%, 60% { opacity: 1; }
+  to { background-position: -30% 0; opacity: 0; }
+}
+::highlight(faro-found) {
+  background: var(--mark-wash-light);
   color: var(--ink);
 }
-.thread-earlier:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+
+/* Volver al final. */
 .to-end {
   position: absolute;
   left: 50%;
@@ -2432,6 +2489,26 @@ html.kb-landed .composer-wrap {
 .idea:active {
   transform: scale(0.985);
 }
+/* Lo que tiene entre manos con Faro, en la hoja en blanco: qué es y en qué quedó. */
+.chat-hands {
+  width: min(100%, 26rem);
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-hands .idea {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  border-radius: 18px;
+}
+.chat-hands small {
+  overflow: hidden;
+  font: var(--t-small);
+  color: var(--instrument-secondary-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* The same anchored popover on a phone, a tablet and the desktop. Keep the active chat in view. */
 .sheet-layer {
@@ -2585,7 +2662,7 @@ html.kb-landed .composer-wrap {
 }
 .sheet-item {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   column-gap: 12px;
   row-gap: 1px;
   align-items: center;
@@ -2645,7 +2722,14 @@ html.kb-landed .composer-wrap {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* De cuándo es, a la derecha de su nombre; debajo, en qué quedó (o lo que encontró la búsqueda), a todo lo ancho. */
+.sheet-when {
+  font: var(--t-small);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
 .sheet-sub {
+  grid-column: 2 / -1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2692,11 +2776,12 @@ html.kb-landed .composer-wrap {
 /* One thumb-sized overflow control per row. Editing never opens another modal. */
 .sheet-row { position: relative; }
 .sheet-row .sheet-item {
+  align-content: center;
   padding: 7px 48px 7px 8px;
   column-gap: 8px;
   min-height: 52px;
 }
-.sheet-more, .sheet-del, .sheet-ren, .sheet-peek {
+.sheet-more, .sheet-del, .sheet-ren {
   position: absolute;
   right: 0;
   top: 50%;
@@ -2708,36 +2793,15 @@ html.kb-landed .composer-wrap {
   color: var(--ink-faint);
   border-radius: var(--r-s);
 }
-.sheet-more:hover, .sheet-del:hover, .sheet-ren:hover, .sheet-peek:hover { color: var(--ink); background: var(--line); }
-.sheet-row[data-peek] .sheet-item { padding-right: 90px; }
-.sheet-row[data-peek] .sheet-sub {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.sheet-row[data-peek] .sheet-mark:empty { display: none; }
-.sheet-row[data-peek] .sheet-mark:empty ~ span { grid-column: 1 / -1; }
-.sheet-row[data-peek] .sheet-more, .sheet-peek { top: 4px; margin-top: 0; }
-.sheet-peek { right: 44px; color: var(--instrument-secondary-ink); }
-.sheet-peek[aria-expanded='true'] { color: var(--lamp-ink); }
-.sheet-row:not(.is-live, .is-turn):has(.sheet-peek[aria-expanded='true']) .sheet-sub { display: none; }
-.sheet-passage {
-  margin: 3px 10px 12px 19px;
-  padding: 2px 0 2px 19px;
-  border-left: 1px solid var(--line-strong);
-  color: var(--instrument-secondary-ink);
+.sheet-more:hover, .sheet-del:hover, .sheet-ren:hover { color: var(--ink); background: var(--line); }
+.sheet-row mark { background: var(--mark-wash-light); color: var(--ink); border-radius: 3px; }
+/* Las que hablaron de lo mismo sin decirlo con sus palabras, debajo de las que sí. */
+.sheet-group {
+  padding: 10px 8px 4px;
   font: var(--t-small);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  user-select: text;
+  color: var(--instrument-secondary-ink);
 }
-.sheet-passage p { margin: 0; }
-.sheet-passage p + p { margin-top: 11px; }
-.sheet-passage strong { display: block; font-weight: 600; }
-.sheet-passage [data-hit] { color: var(--ink); scroll-margin-block: 12px; }
-.sheet-row mark { background: var(--beam-soft); color: var(--ink); font-weight: 600; border-radius: 3px; }
+.sheet-more-rows { padding: 4px 0; }
 .sheet-row:not([data-edit]) .sheet-ren, .sheet-row:not([data-edit]) .sheet-del { display: none; }
 .sheet-row[data-edit] .sheet-item { padding-right: 134px; }
 .sheet-row[data-edit].is-main .sheet-item { padding-right: 90px; }
@@ -2856,7 +2920,7 @@ html.kb-landed .composer-wrap {
     color var(--quick) var(--ease),
     translate var(--slow) var(--ease-out);
 }
-.chat[data-reading] .task-place,
+.chat[data-reading] .way,
 .chat[data-reading] .elsewhere {
   translate: calc(var(--reader-w) / -2) 0;
 }

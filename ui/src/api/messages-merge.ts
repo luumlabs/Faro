@@ -111,7 +111,7 @@ export function withArrivals<M extends { id: string; seq?: number }>(loaded: rea
   const page = loaded.filter((m) => !gone.has(m.id)).map((m) => latest.get(m.id) ?? m)
   const onPage = new Set(page.map((m) => m.id))
   // One older than the page (a change to an old step, as a forget makes) is not on this screen yet: put after the
-  // page, it would leave a hole before it that «Mensajes anteriores» could never fill.
+  // page, it would leave a hole before it that no earlier page could ever fill.
   const first = loaded[0]?.seq
   return inSequence([...page, ...got.filter((m) => !onPage.has(m.id) && !gone.has(m.id) && (first === undefined || m.seq === undefined || m.seq >= first))])
 }
@@ -144,7 +144,7 @@ export function withChange<M extends { queued?: boolean; steering?: string; read
   return { ...old, ...m, queued: m.queued, steering: m.steering, readAfter: m.readAfter, visual: m.visual }
 }
 
-/** How many messages a conversation shows at first, and how many more each «Mensajes anteriores» brings. */
+/** How many messages a conversation shows at first, and how many more each page before them brings. */
 export const PAGE = 300
 /** The most a reload brings back of what she had asked to see earlier (the server's own limit). */
 export const RELOAD_MAX = 1000
@@ -203,6 +203,30 @@ export function withEarlier<M extends { id: string; seq: number }>(earlier: read
   const have = new Set(current.map((m) => m.id))
   const add = earlier.filter((m) => !have.has(m.id))
   return { list: inSequence([...add, ...current]), reach: { more: raw.length >= PAGE, from: raw[0]?.seq ?? reach?.from } }
+}
+
+/**
+ * A stretch of long ago (a moment she went to: api/moment.ts) that reaches the latest messages, and these: one list,
+ * read on from the one into the other. What both have is as the latest say it (one taken back since stays out).
+ * Undefined while there are messages between the two that this screen has not read.
+ */
+export function joined<M extends { id: string; seq: number }>(stretch: { rows: readonly M[]; before: boolean; end: boolean }, current: readonly M[], reach: Reach | undefined): { list: M[]; reach: Reach } | undefined {
+  const first = current.find((m) => !isLocal(m))?.seq
+  const last = stretch.rows.at(-1)?.seq
+  if (last === undefined || (!stretch.end && (first === undefined || last < first))) return undefined
+  const earlier = first === undefined ? stretch.rows : stretch.rows.filter((m) => m.seq < first)
+  if (!earlier.length) return { list: [...current], reach: reach ?? { more: stretch.before } }
+  return { list: [...earlier, ...current], reach: { more: stretch.before, from: earlier[0]!.seq } }
+}
+
+/**
+ * A conversation she has left keeps its latest page: the far stretch she had gone back to is read again if she goes
+ * back to it, and never with every return of the iPhone.
+ */
+export function onlyLatest<M extends { id: string; seq: number }>(list: readonly M[], reach: Reach | undefined): { list: M[]; reach: Reach } | undefined {
+  if (!reach?.from || list.length <= PAGE) return undefined
+  const kept = list.slice(-PAGE)
+  return { list: kept, reach: { more: true, cursor: kept.find((m) => !isLocal(m))?.seq } }
 }
 
 /**

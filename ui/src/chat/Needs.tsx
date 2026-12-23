@@ -3,7 +3,7 @@ import { pendingNow } from '../api/asks.ts'
 import { goToCard } from '../api/notifications.ts'
 import type { Tap } from '../api/notices/rules.ts'
 import { haptic } from '../api/platform.ts'
-import { forgetWantedCard, getState, useStore, wantedCard } from '../api/store.ts'
+import { forgetWantedCard, getState, requestConversation, useStore, wantedCard } from '../api/store.ts'
 import { stillNow } from '../components/explore/motion.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from '../ui/Icon.tsx'
@@ -100,7 +100,10 @@ export function Needs({ scroller, namedAbove }: { scroller: RefObject<HTMLElemen
   const go = () => {
     void haptic('soft')
     const card = [...(scroller.current?.querySelectorAll<HTMLElement>('[data-needs]') ?? [])].find((el) => el.dataset.needs === first.key)
+    const at = first.tap.target
     if (card) show(card, true)
+    // Far back in this same conversation (api/moment.ts): its cards are at its end.
+    else if (at.kind === 'conversation' && at.conversationId && at.conversationId === getState().moment?.conversationId) requestConversation(at.agentId, at.conversationId, first.key)
     else goToCard(first.tap, first.key)
   }
   return (

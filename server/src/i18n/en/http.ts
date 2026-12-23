@@ -33,6 +33,7 @@ export default {
   capacidadDesconocida: 'Unknown capability',
   elAgentePrincipalNoSePuede: 'The main agent can’t be deleted; make another one the main agent first.',
   formatoDeImagenNoSoportado: 'Image format not supported',
+  eseMomentoYaNoEsta: 'That moment of the conversation is no longer there.',
   imagenYaNoEsta: 'That picture is no longer waiting here: send it again with the message.',
   mensajeVacio: 'Empty message',
   demasiadosArchivos: 'I can take up to {n} files per message.',

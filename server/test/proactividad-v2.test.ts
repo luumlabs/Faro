@@ -15,6 +15,7 @@ import { createServer, type Server } from 'node:http'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bus } = await import('../src/bus.ts')
 const R = await import('../src/services/rhythm.ts')
@@ -432,7 +433,7 @@ test('vigía: «NADA» leaves no trace; a pass that told her something stays; ne
   const conversationId = V.backgroundConversation(app, agent.id)
   assert.equal(app.conversations.messages(conversationId, { includeHidden: true }).length, 0, 'nothing left in the vigía’s conversation')
   assert.equal(app.activity.list(500).length, activity)
-  assert.equal(app.conversations.list(agent.id).some((c) => c.id === conversationId), false, 'never listed as a chat')
+  assert.equal(listed(app.db, agent.id).some((c) => c.id === conversationId), false, 'never listed as a chat')
   assert.equal(await V.maybeVigia(app, new Date(now.getTime() + 60_000)), null, 'every three hours')
 
   // A pass that tells her something stays, so the next one knows.

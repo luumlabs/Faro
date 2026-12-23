@@ -294,6 +294,23 @@ export class Matters {
       .sort(byPress(at))
   }
 
+  /**
+   * How what is open in each conversation stands, as her list says it under its name (agents/sheet.ts): the most
+   * pressing one of each, named too when the conversation is called something else.
+   */
+  standing(agentId: string, rooms: readonly { id: string; title: string }[]): Map<string, string> {
+    const out = new Map<string, string>()
+    const names = new Map(rooms.map((r) => [r.id, wordsOf(r.title)]))
+    for (const m of this.open(agentId)) {
+      const name = names.get(m.conversationId)
+      if (!name || out.has(m.conversationId)) continue
+      const named = subjectRoots(m.title).some((r) => saysRoot(r, name))
+      const words = named ? m.state : [m.title, m.state].filter(Boolean).join(' · ')
+      if (words) out.set(m.conversationId, words)
+    }
+    return out
+  }
+
   find(matterId: string): Matter | undefined {
     const r = this.app.db.get('SELECT * FROM matters WHERE id = ?', matterId)
     return r && toMatter(r)
@@ -442,4 +459,4 @@ export const mattersSection = (list: readonly Matter[], outside: boolean): strin
   list.length ? `## Asuntos entre manos\n${list.map((m) => `[${m.id}] ${m.title}${m.state && (!m.tainted || outside) ? `: ${m.state}` : ''} (${{ person: 'le toca a PERSONA', faro: 'le toca al agente', other: 'depende de otro' }[m.turn]}${m.dueAt ? `; para ${m.dueAt}` : ''})`).join('\n')}` : ''
 
 /** What the app shows. */
-export const matterView = (m: Matter) => ({ id: m.id, title: m.title, state: m.state, turn: m.turn, dueAt: m.dueAt, status: m.status, newsAt: m.newsAt, resting: resting(m) })
+export const matterView = (m: Matter) => ({ id: m.id, at: `r${m.seq}`, title: m.title, state: m.state, turn: m.turn, dueAt: m.dueAt, status: m.status, newsAt: m.newsAt, resting: resting(m) })

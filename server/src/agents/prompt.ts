@@ -233,13 +233,15 @@ export function toldOnce(context: string, chars = 1500, total = 8000): string[] 
  * `heldBack`: what stayed out of the turn because it carries more of her bank data than the conversation
  * (services/bank-context.ts heldBackLine).
  * `host`: who runs this base (App.host), so the channel names what she wrote from.
+ * `quiet`: since when nothing was said in this conversation, once that is long: one goes on differently after a month.
  * `beside`: the agent's other conversations that are working right now (agents/at-work.ts).
  */
-export function contextBlock(input: { source: string; host?: App['host']; memories: Memory[]; pendingApprovals: number; corrections?: string[]; past?: string; inbox?: string[]; boards?: string[]; heldBack?: string; skillsNote?: string; proactive?: string[]; macNote?: string; taskProgress?: string; beside?: string }): string {
+export function contextBlock(input: { source: string; host?: App['host']; quiet?: string; memories: Memory[]; pendingApprovals: number; corrections?: string[]; past?: string; inbox?: string[]; boards?: string[]; heldBack?: string; skillsNote?: string; proactive?: string[]; macNote?: string; taskProgress?: string; beside?: string }): string {
   // On a Faro Server base the desktop-kind caller is its Base Faro window, not a Mac.
   const desk = input.host === 'server' ? 'Base Faro' : 'Mac'
   const via: Record<string, string> = { iphone: 'iPhone', mac: desk, desktop: desk, heartbeat: 'tarea programada', web: 'navegador' }
   const lines = [`Ahora: ${localNow()}`, `Canal: ${via[input.source] ?? input.source}`]
+  if (input.quiet) lines.push(`Lo último que se dijo aquí: ${input.quiet}`)
   if (input.macNote?.trim()) lines.push(input.macNote.trim())
   if (input.taskProgress?.trim()) lines.push(input.taskProgress.trim())
   if (input.corrections?.length) lines.push('Cambió lo que sabes de tu persona:', ...input.corrections.map((c) => `- ${c}`))

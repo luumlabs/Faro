@@ -44,7 +44,7 @@ test('Ola 3: Faro.tsx speaks only where she wrote, shows a new page only if she 
   const faro = read('views/Faro.tsx')
   assert.match(faro, /if \(failed\.outdated && scopeNow\.current === id\) composer\.current\?\.say\(t\('chat\.llegoAlgo'\)\)/)
   assert.match(faro, /const stillCreating = \(\) => mine === attempt\.current && getState\(\)\.clientEpoch === clientEpoch && \(!deviceId \|\| deviceId === chatDevice\(getState\(\)\.me\)\)/)
-  assert.match(faro, /if \(!stillCreating\(\)\) return\s+asked\.current = c\.id\s+setConversation\(c\)/)
+  assert.match(faro, /if \(!stillCreating\(\)\) return\s+asked\.current = \{ id: c\.id \}\s+setTrail\(\[\]\)\s+setConversation\(c\)/)
   assert.match(faro, /prev\.id === id && prev\.running && !running/)
 })
 

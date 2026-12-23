@@ -1,5 +1,7 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { platform } from '../api/platform.ts'
 import { followsEnd, HER_INPUT_MS, keepsPlace, LOOSE_MS } from '../components/chat/turn.ts'
+import { rowsInSight } from './place.ts'
 
 /*
  * How the conversation follows its last words. Layout work only; the rule of when to let go is turn.ts `followsEnd`
@@ -16,6 +18,8 @@ import { followsEnd, HER_INPUT_MS, keepsPlace, LOOSE_MS } from '../components/ch
  *    goes away (its browser, the Mac) are not kept a place for, nor is anything once the work is over: the tail
  *    takes the difference in the same frame, so nothing jumps, and closes slowly (a CSS transition). The page
  *    comes down; it never stays up over a blank. The rule is turn.ts `keepsPlace`.
+ *  - Staying. A moment she went to (api/moment.ts), or the row she is reading as the messages before it come in, keeps
+ *    its place on screen whatever comes in around it or takes its size, until she moves the page herself.
  */
 
 export interface Follow {
@@ -23,11 +27,24 @@ export interface Follow {
   letGo: () => void
   /** To the end now: at once, or with a smooth scroll («↓»). */
   toEnd: (smooth?: boolean) => void
+  /** The end is in view as the page stands right now. */
+  endInView: () => boolean
   /** What is about to fold is not kept a place for, even at work: she folded it herself, or a picture went away. */
   release: () => void
+  /** Something stays in its place on screen until she moves the page: `off`, how far from it that is now. */
+  stay: (off: () => number | undefined) => void
+  /** What she is reading stays where it is over what is about to come in above it: resolved once that can come in. */
+  keep: () => Promise<void>
 }
 
 export const FollowContext = createContext<Follow | null>(null)
+
+/** A page that has not moved for this long has stopped gliding. */
+const REST_MS = 120
+/** Less than this left under the view is the end. */
+const NEAR_END = 80
+/** The phone and the tablet: a page there glides on after the finger leaves it. */
+const touch = platform === 'mobile'
 
 const still = () => typeof document !== 'undefined' && ('still' in document.documentElement.dataset || matchMedia('(prefers-reduced-motion: reduce)').matches)
 
@@ -37,6 +54,8 @@ export function useFollowEnd({
   tail,
   hold,
   resetKey,
+  firstKey,
+  past = false,
 }: {
   scroller: RefObject<HTMLElement | null>
   /** The rows (without the tail). */
@@ -46,6 +65,10 @@ export function useFollowEnd({
   hold: boolean
   /** A new conversation (or its first messages): start at the end again. */
   resetKey: string
+  /** The first message of what is on screen: another one, and rows came in above. */
+  firstKey?: string
+  /** What is on screen is a stretch of long ago: its last row is not the end of the conversation, and is not followed. */
+  past?: boolean
 }): { atEnd: boolean; follow: Follow; onScroll: () => void; herInput: () => void } {
   const stick = useRef(true)
   const lastTop = useRef(0)
@@ -55,6 +78,12 @@ export function useFollowEnd({
   const loose = useRef(0)
   const holding = useRef(hold)
   holding.current = hold
+  const far = useRef(past)
+  far.current = past
+  const pinned = useRef<(() => number | undefined) | null>(null)
+  /** Her finger is on the page, and when it last moved: WebKit loses the glide, or the place, of a page moved meanwhile. */
+  const finger = useRef(false)
+  const moved = useRef(0)
   const [atEnd, setAtEnd] = useState(true)
 
   const closing = useRef(0)
@@ -73,12 +102,17 @@ export function useFollowEnd({
       end.style.transition = slowly ? '' : 'none'
       end.style.height = `${Math.max(0, height)}px`
     }
+    if (pinned.current) {
+      const off = pinned.current()
+      if (off) el.scrollTop += off
+      lastTop.current = el.scrollTop
+    }
     if (!stick.current) {
       // She is reading above: nothing to hold, and where the end is does not matter to her.
       cancelAnimationFrame(closing.current)
       floor.current = natural
       setTail(0, false)
-      setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+      setAtEnd(!far.current && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END)
       return
     }
     const now = performance.now()
@@ -102,15 +136,17 @@ export function useFollowEnd({
   // Another conversation: at its end, with no floor left from the one before.
   useLayoutEffect(() => {
     stick.current = true
+    pinned.current = null
     floor.current = 0
     setAtEnd(true)
     settle()
   }, [resetKey, settle])
 
-  // The work ended (or began): the floor is let go of, or starts from where the page is.
+  // The work ended (or began): the floor is let go of, or starts from where the page is. And rows that came in above
+  // are made room for as they are drawn, before she can move the page over them.
   useLayoutEffect(() => {
     settle()
-  }, [hold, settle])
+  }, [hold, firstKey, settle])
 
   useEffect(() => {
     const el = scroller.current
@@ -119,7 +155,14 @@ export function useFollowEnd({
     const ro = new ResizeObserver(settle)
     ro.observe(rows)
     ro.observe(el)
-    return () => ro.disconnect()
+    const onTouch = (e: TouchEvent) => { finger.current = e.touches.length > 0 }
+    const touches = ['touchstart', 'touchend', 'touchcancel'] as const
+    for (const name of touches) el.addEventListener(name, onTouch, { passive: true })
+    return () => {
+      ro.disconnect()
+      finger.current = false
+      for (const name of touches) el.removeEventListener(name, onTouch)
+    }
   }, [scroller, content, settle, resetKey])
 
   const onScroll = useCallback(() => {
@@ -129,34 +172,60 @@ export function useFollowEnd({
     if (el.scrollLeft !== 0) el.scrollLeft = 0
     const top = el.scrollTop
     const gap = el.scrollHeight - top - el.clientHeight
+    moved.current = performance.now()
     const next = followsEnd({ stuck: stick.current, gap, top, lastTop: lastTop.current, hers: performance.now() - input.current < HER_INPUT_MS })
     lastTop.current = top
-    stick.current = next
-    setAtEnd(next || gap < 80)
+    stick.current = next && !pinned.current && !far.current
+    setAtEnd(!far.current && (next || gap < NEAR_END))
   }, [scroller])
 
   const herInput = useCallback(() => {
     input.current = performance.now()
+    pinned.current = null
   }, [])
 
   const follow = useMemo<Follow>(
     () => ({
       letGo: () => {
         stick.current = false
+        pinned.current = null
       },
       toEnd: (smooth = false) => {
         const el = scroller.current
         if (!el) return
         stick.current = true
+        pinned.current = null
         setAtEnd(true)
         if (smooth && !still()) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
         else el.scrollTop = el.scrollHeight
       },
+      endInView: () => {
+        const el = scroller.current
+        return !!el && !far.current && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END
+      },
       release: () => {
         loose.current = performance.now() + LOOSE_MS
       },
+      stay: (off) => {
+        stick.current = false
+        pinned.current = off
+        settle()
+      },
+      keep: async () => {
+        while (touch && (finger.current || performance.now() - moved.current < REST_MS)) await new Promise((again) => setTimeout(again, REST_MS / 2))
+        const el = scroller.current
+        if (!el || stick.current || pinned.current) return
+        const top = () => el.getBoundingClientRect().top
+        // A turn whose beginning comes in is drawn anew, and the first row there was can go on as another one: the next
+        // of those in sight that is still what it was stands for them.
+        const seen = rowsInSight(el).map((row) => ({ row, of: row.dataset.row, at: row.getBoundingClientRect().top - top() }))
+        pinned.current = () => {
+          const still = seen.find((s) => s.row.isConnected && s.row.dataset.row === s.of)
+          return still && still.row.getBoundingClientRect().top - top() - still.at
+        }
+      },
     }),
-    [scroller],
+    [scroller, settle],
   )
   return { atEnd, follow, onScroll, herInput }
 }

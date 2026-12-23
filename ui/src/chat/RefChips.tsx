@@ -1,4 +1,5 @@
 import { useContext } from 'react'
+import { openMoment } from '../api/moment.ts'
 import { openExternal } from '../api/platform.ts'
 import { ChatIcon } from '../ui/ChatIcon.tsx'
 import { Lighthouse } from '../art/Lighthouse.tsx'
@@ -49,11 +50,11 @@ export function FieldChips({ refs, onRemove }: { refs: readonly StoredRef[]; onR
   )
 }
 
-/** The light passes once over words of Faro's she pointed to, where they are in the conversation. */
+/** The light passes once over words of Faro's she pointed to, where they are: in sight of her, or wherever they were said. */
 function showAnswer(message: string, letGo?: () => void) {
   const el = document.querySelector<HTMLElement>(`.prose[data-message="${CSS.escape(message)}"]`)
   const s = el?.closest<HTMLElement>('.thread')
-  if (!el || !s) return
+  if (!el || !s) return void openMoment(message)
   letGo?.()
   s.scrollTo({ top: s.scrollTop + el.getBoundingClientRect().top - s.getBoundingClientRect().top - s.clientHeight / 3, behavior: stillNow() ? 'auto' : 'smooth' })
   el.removeAttribute('data-pointed')

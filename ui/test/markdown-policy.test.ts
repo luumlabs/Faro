@@ -6,7 +6,8 @@
  *  2. An allow-list of Markdown's own tags: no form control, image, frame, SVG, style or script can come out.
  *  3. No `class`, `id`, `style`, `data-*`, `aria-*` or handler survives — an answer cannot wear the app's CSS (a fake
  *     permission card or button). The only class kept is `language-…` on <code>, which `marked` writes itself.
- *  4. Links are absolute http(s) or mailto; nothing relative, nothing with another scheme.
+ *  4. Links are absolute http(s) or mailto, or lead to a moment of a conversation (`faro:r123`); nothing relative,
+ *     nothing with another scheme.
  *  5. Without a DOM to sanitize in, nothing passes as HTML.
  *
  * Node has no DOM, so the sanitizer's verdicts are checked through the policy it runs on every attribute
@@ -18,7 +19,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { marked } from 'marked'
-import { INLINE_TAGS, PROSE_TAGS, inlineMarkdownHtml, keepsAttr, markdownHtml, safeHref } from '../src/components/markdown.ts'
+import { INLINE_TAGS, PROSE_TAGS, inlineMarkdownHtml, keepsAttr, markdownHtml, momentRef, safeHref } from '../src/components/markdown.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
 const src = fileURLToPath(new URL('../src', import.meta.url))
@@ -96,6 +97,14 @@ test('links: absolute http(s) or mailto, only on <a>', () => {
     assert.equal(keepsAttr('a', 'href', bad), false, bad)
   }
   assert.equal(keepsAttr('code', 'href', 'https://example.com'), false)
+})
+
+test('one link leads inside: to something that was said, by its number and nothing else', () => {
+  assert.equal(momentRef('faro:r123'), 'r123')
+  assert.equal(keepsAttr('a', 'href', 'faro:r123'), true)
+  for (const bad of ['faro:r', 'faro:123', 'faro:rabc', 'faro:r12/../x', 'faro:r12?go=1', 'faro://r123', 'faro:pair', 'FARO:r123', `faro:r${'9'.repeat(16)}`, 'https://faro.example/r123'])
+    assert.equal(momentRef(bad), undefined, bad)
+  assert.equal(keepsAttr('a', 'href', 'faro:pair?d=x'), false)
 })
 
 test('text marked cannot parse (thousands of nesting markers on one line) is shown as its words, never thrown', () => {

@@ -14,6 +14,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { ProviderError } = await import('../src/providers/types.ts')
 const { readSSE } = await import('../src/providers/http.ts')
@@ -202,7 +203,7 @@ function setup(opts: { autonomy?: 'ask' | 'auto'; dir?: string } = {}) {
   }
   const web = fakeBrowser()
   ;(app.bridge as any).call = web.call
-  const c = app.conversations.list(agent.id)[0] ?? app.conversations.create(agent.id)
+  const c = listed(app.db, agent.id)[0] ?? app.conversations.create(agent.id)
   const ctx = (extra: Record<string, unknown> = {}): any => ({ app, agent, conversationId: c.id, runId: 'run_t', tainted: false, signal: new AbortController().signal, background: false, depth: 0, ...extra })
   let k = 0
   const exec = (name: string, args: unknown, x = ctx()) => (app.runtime as any).execute({ id: `t${++k}`, name, arguments: JSON.stringify(args) }, toolsFor(app, app.agents.get(agent!.id)), x) as Promise<{ content: string }>
@@ -467,7 +468,7 @@ test('H5: a long task reaches the ceiling and goes on in the same conversation, 
   assert.deepEqual(shown.filter((m) => /^Sigo con ello/.test(m.content)).map((m) => m.content), ['Sigo con ello: llevo 12 pasos.'])
   assert.deepEqual(e.app.conversations.messages(e.c.id, { includeHidden: true }).filter((m) => /^Sigo con ello/.test(m.content)).map((m) => m.content), ['Sigo con ello: llevo 6 pasos.', 'Sigo con ello: llevo 12 pasos.'])
   assert.equal(shown.at(-1)!.content, 'Hecho: los 9 correos resumidos.')
-  assert.equal(e.app.conversations.list(e.agent.id).length, 1, 'no conversation of its own')
+  assert.equal(listed(e.app.db, e.agent.id).length, 1, 'no conversation of its own')
   assert.equal(e.app.tasks.list().length, 0)
   const hidden = e.app.conversations.messages(e.c.id, { includeHidden: true }).filter((m) => m.hidden).map((m) => m.content).join('\n')
   assert.doesNotMatch(hidden, /task_schedule/)

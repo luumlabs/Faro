@@ -150,7 +150,7 @@ export interface DesktopBridge {
   quickHide?(): void
   quickWorking?(working: boolean): void
   quickResize?(height: number): void
-  openMain?(target?: { agentId?: string; conversationId?: string }): void
+  openMain?(target?: { agentId?: string; conversationId?: string; moment?: string }): void
   onQuickShown?(cb: () => void): () => void
 }
 

@@ -319,6 +319,7 @@ test('a target from outside (a notification, the Mac, the schedule) is read, nev
   assert.deepEqual(readTarget({ kind: 'settings', section: 'connections' }), { kind: 'settings' })
   assert.deepEqual(readTarget({ kind: 'conversation', agentId: 'faro', conversationId: null }), { kind: 'conversation', agentId: 'faro' })
   assert.deepEqual(readTarget({ kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', live: true, extra: 1 }), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', live: true })
+  assert.deepEqual(readTarget({ kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', moment: 'r41' }), { kind: 'conversation', agentId: 'faro', conversationId: 'cnv_1', moment: 'r41' })
   // Without an agent there is no conversation to open.
   for (const bad of [undefined, null, 'x', 7, {}, { kind: 'conversation' }, { kind: 'conversation', agentId: 5 }, { kind: 'conversation', agentId: '../../x y' }, { kind: 'https://evil.example' }]) assert.deepEqual(readTarget(bad), { kind: 'today' })
   assert.deepEqual(readTap({ noticeId: 'ntf_1', askId: 'ask_1', approvalId: {}, askOptionIds: ['o1'], replyPolicy: 'choice_only', target: { kind: 'conversation', agentId: 'faro' } }), { noticeId: 'ntf_1', askId: 'ask_1', target: { kind: 'conversation', agentId: 'faro' } })

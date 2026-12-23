@@ -88,8 +88,8 @@ export const readNotices = (raw: unknown): Notice[] => (Array.isArray(raw) ? raw
 
 export type SettingsLevel = 'modelo' | 'conexiones' | 'iphone' | 'cofre' | 'mac'
 
-/** `live`: that conversation's page, to take over (a handoff). */
-export type Target = { kind: 'today' } | { kind: 'conversation'; agentId: string; conversationId?: string; live?: boolean } | { kind: 'settings'; level?: SettingsLevel }
+/** `live`: that conversation's page, to take over (a handoff). `moment`: the message it opens at (its id, or «r123»). */
+export type Target = { kind: 'today' } | { kind: 'conversation'; agentId: string; conversationId?: string; live?: boolean; moment?: string } | { kind: 'settings'; level?: SettingsLevel }
 
 /** What a notice's line or notification carries to its tap: which notice, permission or question, and where. */
 export interface Tap {
@@ -107,7 +107,7 @@ const SETTINGS_LEVELS: readonly SettingsLevel[] = ['modelo', 'conexiones', 'ipho
  * and anything unknown land on the Bitácora or on Ajustes.
  */
 export function readTarget(raw: any): Target {
-  if (raw?.kind === 'conversation' && id(raw.agentId)) return { kind: 'conversation', agentId: raw.agentId, ...(id(raw.conversationId) ? { conversationId: raw.conversationId } : {}), ...(raw.live === true ? { live: true } : {}) }
+  if (raw?.kind === 'conversation' && id(raw.agentId)) return { kind: 'conversation', agentId: raw.agentId, ...(id(raw.conversationId) ? { conversationId: raw.conversationId } : {}), ...(raw.live === true ? { live: true } : {}), ...(id(raw.moment) ? { moment: raw.moment } : {}) }
   if (raw?.kind === 'settings') return SETTINGS_LEVELS.includes(raw.level) ? { kind: 'settings', level: raw.level } : { kind: 'settings' }
   return { kind: 'today' }
 }
@@ -153,7 +153,7 @@ export interface BookSpot {
  * one), a place in the Bitácora, or Ajustes.
  */
 export type Destination =
-  | { kind: 'conversation'; agentId: string; conversationId?: string; card?: string }
+  | { kind: 'conversation'; agentId: string; conversationId?: string; card?: string; moment?: string }
   | { kind: 'book'; spot: BookSpot }
   | { kind: 'settings'; level?: SettingsLevel }
 
@@ -188,7 +188,7 @@ export function destinationOf(tap: Tap, k: Known): Destination {
   if (target.kind === 'today' || (tap.askId && (!target.conversationId || k.background(target.conversationId)))) return { kind: 'book', spot: { panel: 'attention' } }
   // A notice the vigía sent from its own pass leads to the agent's chat, never to the pass.
   const conversationId = target.conversationId && !k.background(target.conversationId) ? target.conversationId : undefined
-  return { kind: 'conversation', agentId: target.agentId, ...(conversationId ? { conversationId } : {}) }
+  return { kind: 'conversation', agentId: target.agentId, ...(conversationId ? { conversationId, ...(target.moment ? { moment: target.moment } : {}) } : {}) }
 }
 
 /** Where each destination is among the two places and the sheet of Ajustes. */

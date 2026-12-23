@@ -20,6 +20,7 @@ import type { Tool, ToolContext, ToolQuestion, ToolResult } from '../tools/types
 import { toolResultMessage } from '../tools/types.ts'
 import { handsFor, recollect } from '../memory/recollect.ts'
 import { handsBlock, recollectionBlock, type Told } from '../memory/told.ts'
+import { agoWords } from '../memory/when.ts'
 import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
 import { toolsFor, specs, isCommsTool, missingToolNote, switchedOffNote } from '../tools/registry.ts'
 import { isSkillTool } from '../skills/tools.ts'
@@ -115,6 +116,8 @@ export function mayPass(e: unknown): boolean {
   const err = e as { retryable?: unknown; name?: unknown } | null
   return !!err && err.name !== 'BudgetError' && (err.retryable === true || streamBroke(e)) && runsOut(e) !== 'out'
 }
+/** Nothing said in a chat for longer than this: the turn is told since when. */
+const QUIET_MS = 6 * 3_600_000
 /** Default quiet window (0ms for single idle messages so turns start immediately; configured or multi-queued bursts wait). */
 const DEFAULT_BURST_MS = 0
 const DEFAULT_QUEUED_BURST_MS = 40
@@ -1938,14 +1941,15 @@ export class Runtime {
     let untried: { placed: { provider: string; model: string }; first: { e: any; label: string; provider: string; model: string } } | undefined
     /** Her own chat, with her in it: where a line about a stand-in is said. */
     const hers = conversation.kind === 'chat' && opts.depth === 0 && !opts.background && !opts.pass && !privately
-    // When the conversation last moved, before her words below count as movement (the prompt cache's warmth).
-    const lastActive = app.conversations.lastActivity(conversationId)
     // Her words are on screen before anything slow (the model's details, her memory, A2): stored first, and completed
     // with their <contexto> and what was recalled before the model reads them.
     const inputs = batch?.length ? batch.map((b) => b.input) : input.coalesced?.length ? input.coalesced : [input]
     const openedList = inputs.map((inp) => this.keep(conversationId, inp))
     if (companion) for (const m of openedList) rememberScreenLine(app, m)
     const opened = openedList.at(-1)!
+    // When the conversation last moved before these (they are stored as she sends them, before the turn begins): how
+    // warm the prompt's cache can be, and how long nothing was said here.
+    const lastActive = app.conversations.lastActivity(conversationId, openedList.map((m) => m.id))
     // The turn is known by the first message that opened it. What it writes to itself between steps, the words of hers
     // it reads on the way and the rest of a burst carry that seq (meta.turnOf), so a turn's rows are told from another's.
     // Marked in place, as bookkeeping (db.ts): her screens have nothing new to show, and nothing she said changed.
@@ -2079,7 +2083,7 @@ export class Runtime {
     if (pass) pass.took = { inbox: inbox.map((m) => m.id), boards: boards.read }
     // What this agent is doing or did by itself outside this chat since she last wrote here (services/vigia.ts): the
     // chat that is asked «¿por fin lo hiciste?» knows, instead of doing it again.
-    const own = conversation.kind === 'chat' && opts.depth === 0 && !conversation.incognito && !opts.incognito ? ownWork(app, conversationId, agent.id, opened.seq) : { lines: [], tainted: false, bank: 0 }
+    const own = conversation.kind === 'chat' && opts.depth === 0 && !conversation.incognito && !opts.incognito ? ownWork(app, conversationId, agent.id, openedList[0]!.seq) : { lines: [], tainted: false, bank: 0 }
     // What is remembered is told once per window: an earlier message of this window that already tells it is read again
     // with its <contexto> (conversations.ts), so writing it again only repeats it. A summary leaves it out, and then it
     // is told again.
@@ -2138,6 +2142,7 @@ export class Runtime {
     const context = contextBlock({
       source: input.source,
       host: app.host,
+      quiet: hers && lastActive && Date.now() - Date.parse(lastActive) > QUIET_MS ? agoWords(lastActive) : undefined,
       memories,
       past: [past, companion && screenContinuity(app, conversationId, openedList[0]!.seq)].filter(Boolean).join('\n\n') || undefined,
       corrections: frozen.corrections,

@@ -28,7 +28,7 @@ Faro checks your connected inbox and calendar and respects quiet hours. Catch up
 
 ## Keep talking while Faro works
 
-Ask about hotels while helpers compare flights and trains. Check their progress, change the plan or take Faro’s suggestion to give the trip its own chat.
+Ask about hotels while helpers compare flights and trains. Check their progress or change the plan. Come back to the trip a month later and Faro remembers how it stood, with a link to the message where you talked about it.
 
 ![Four helpers working on a Japan trip, a progress report with sources and a suggestion to start a dedicated conversation.](.github/media/preview/helpers-en.webp)
 

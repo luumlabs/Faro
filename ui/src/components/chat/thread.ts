@@ -64,6 +64,32 @@ export interface ThreadView {
   empty: boolean
 }
 
+/** When what a row says was said (its first message's hour); none while nothing of it is stored. */
+const saidAt = (r: Row) => (r.kind === 'agent' ? (r.stretches[0]?.mark?.createdAt ?? r.stretches[0]?.messages[0]?.createdAt) : r.message.createdAt) || undefined
+
+/**
+ * The rows that begin another day, by their key, with their hour: the thread says it over them. The first row only
+ * when its day is not today: a conversation of this morning needs no date. `found`: the row of the moment she went
+ * to: when that was said is over it too, from her words on when it is Faro's answer to them.
+ */
+export function dayMarks(rows: readonly Row[], found = -1, now = new Date()): Map<string, string> {
+  const marks = new Map<string, string>()
+  const exchange = rows[found]?.kind === 'agent' && rows[found - 1]?.kind === 'hers' ? found - 1 : found
+  let before = now.toDateString()
+  rows.forEach((r, i) => {
+    const at = saidAt(r)
+    const day = at && new Date(at).toDateString()
+    if (!day || day === 'Invalid Date') return
+    if (day !== before || i === exchange) marks.set(r.key, at)
+    before = day
+  })
+  return marks
+}
+
+/** Whether a message is in this row. */
+export const rowHas = (r: Row, messageId: string): boolean =>
+  r.kind === 'agent' ? r.stretches.some((s) => s.mark?.id === messageId || s.messages.some((m) => m.id === messageId)) : r.message.id === messageId
+
 export function threadRows(
   list: ChatMessage[],
   {

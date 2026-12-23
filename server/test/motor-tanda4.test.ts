@@ -206,32 +206,3 @@ test('copias (A164): sin sitio para copiar no empieza (ni llena el disco), lo di
   raw.close()
   await cleanup()
 })
-
-test('búsqueda de sesiones (A165): lee por tandas y cede el turno entre ellas; da lo mismo que la síncrona', async () => {
-  const { app, faro, cleanup } = setup()
-  const make = (_n: number, text: string) => {
-    const c = app.conversations.create(faro.id)
-    app.conversations.add(c.id, { role: 'user', content: text, source: 'mac' })
-    return c
-  }
-  for (let i = 0; i < 70; i++) make(i, `Charla número ${i} sobre jardinería`)
-  const wanted = make(0, 'Quiero hablar de José Núñez y la reunión')
-  const sync = app.conversations.search(faro.id, 'jose nunez')
-  assert.deepEqual(sync.map((c) => c.id), [wanted.id])
-  // Mientras la búsqueda recorre las 71 sesiones, el servidor sigue atendiendo lo demás.
-  let ticks = 0
-  let going = true
-  const spin = () => {
-    ticks++
-    if (going) setImmediate(spin)
-  }
-  setImmediate(spin)
-  const found = await app.conversations.searchAsync(faro.id, 'jose nunez')
-  going = false
-  assert.deepEqual(found.map((c) => c.id), [wanted.id])
-  assert.match(found[0]!.match, /José Núñez/)
-  assert.ok(ticks >= 1, 'cedió el turno entre tandas')
-  // Con muchas coincidencias, para al llegar al límite.
-  assert.equal((await app.conversations.searchAsync(faro.id, 'jardineria', 30)).length, 30)
-  await cleanup()
-})

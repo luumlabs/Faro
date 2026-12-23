@@ -14,6 +14,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { eraseAll, eraseData, endIncognito, exportData, ERASED_TABLES, KEPT_TABLES } = await import('../src/gate/privacy.ts')
 const { applyOperations } = await import('../src/skills/manage.ts')
@@ -126,7 +127,7 @@ test('incognito: not previewed in the history, not the «current» chat, not in 
   const c = app.conversations.create(agent.id)
   app.conversations.update(c.id, { incognito: true, title: 'Mi diagnóstico' })
   app.conversations.add(c.id, { role: 'user', content: 'Me diagnosticaron algo' })
-  const row = app.conversations.list(agent.id).find((x) => x.id === c.id)!
+  const row = listed(app.db, agent.id).find((x) => x.id === c.id)!
   assert.equal(row.lastMessage, undefined)
   assert.equal(row.title, '')
   assert.equal(app.conversations.current(agent.id).id, normal.id)
@@ -161,7 +162,7 @@ test('incognito: the history list carries neither the summary nor the goal and s
   app.conversations.setTaskProgress(c.id, progress)
   app.conversations.setTaskProgress(normal.id, progress)
   app.conversations.update(c.id, { summary: '- Marta habló del oncólogo de prueba.' })
-  const list = app.conversations.list(agent.id)
+  const list = listed(app.db, agent.id)
   assert.equal(list.find((x) => x.id === c.id)!.summary, '', 'nor does it carry the summary of what was said')
   assert.deepEqual(list.find((x) => x.id === c.id)!.taskProgress, { status: 'running', done: [], pending: [], steps: 2, round: 1, updatedAt: '2026-11-23T10:00:00.000Z' })
   assert.doesNotMatch(JSON.stringify(list.find((x) => x.id === c.id)), /oncólogo|clínica|informe/)

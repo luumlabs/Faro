@@ -15,16 +15,16 @@ import { plainTitle } from '../../../shared/plain-title.ts'
 import { commentCitations } from '../tools/reddit-citations.ts'
 import type { RedditCommentCitation } from '../../../shared/reddit-comment.ts'
 import { localSwiftCitations } from '../tools/swift-local.ts'
-import { foldText } from '../db.ts'
 import { forModel, rasterKind } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
 import type { ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
-import { normalizeTaskProgress, parseTaskProgress, progressWithoutWords, readProgressNotes, withoutClosedProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
+import { normalizeTaskProgress, parseTaskProgress, readProgressNotes, withoutClosedProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { stillInView } from './in-view.ts'
+import { IS_MAIN } from './sheet.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
 import { unsay } from '../memory/told.ts'
 
@@ -125,7 +125,7 @@ export interface Message {
   createdAt: string
 }
 
-function toConversation(r: any): Conversation {
+export function toConversation(r: any): Conversation {
   const taskProgress = parseTaskProgress(r.task_progress)
   return {
     id: r.id,
@@ -306,42 +306,9 @@ function withoutSecret(v: unknown, value: string, mask: string): unknown {
 /** What a page of a conversation shows of its messages: a hidden one is only a mark. */
 export const publicPage = (messages: Message[]) => messages.map((m) => (m.hidden ? publicMark(m) : publicMessage(m)))
 
-/** Whether a conversation (the row `c`) is Faro's own. Only her main agent has one: an agent that no longer is keeps its chat. */
-const IS_MAIN = "(c.is_main = 1 AND EXISTS (SELECT 1 FROM agents a WHERE a.id = c.agent_id AND a.role = 'main'))"
 const MAIN_TITLE = 'Faro'
 /** Per agent, once its «Faro» was made or adopted: from then on a missing one comes back blank (ensureMain). */
 const MAIN_MADE = 'conversations.mainMade.'
-
-/** A work page, never a history/result limit: even one long session gives the server turns while it is searched. */
-// Both the picker and its search show the same rooms. A background pass becomes personal only
-// when she writes in it. A task she requested has its own entry from the start.
-const PERSONAL_SESSION = `(c.kind = 'chat' OR (c.kind = 'task' AND (
-  EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.role = 'user' AND h.source IN ('mac', 'iphone'))
-  OR (c.incognito = 0 AND EXISTS (SELECT 1 FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
-    AND (t.origin_conversation_id IS NOT NULL OR EXISTS (SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id))
-    AND t.incognito = 0 AND t.own = 0 AND t.mandate IS NULL AND t.created_by IN ('user', 'agent')))
-)))`
-
-// Search and browse expose the same timing, with any watch command stripped by listedSchedule.
-const LISTED_SCHEDULE = `CASE WHEN c.incognito = 0 AND c.kind = 'task' THEN
-  (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
-     AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END`
-
-const SEARCH_MESSAGES = 200
-
-// An old response can end in a serialized call. Strip it before clipping or
-// matching, without moving ordinary messages across the SQLite/JS boundary.
-const visibleSql = (text: string) => `CASE WHEN role = 'assistant' AND
-  (instr(${text}, '<tool_call>') OR instr(${text}, 'DSML')) THEN visible_reply(content) ELSE content END`
-const PREVIEW_TEXT = visibleSql('substr(content, 1, 160)')
-const SEARCH_TEXT = visibleSql('content')
-const SESSION_FIELDS = (compact: boolean) => `c.id, c.agent_id, c.title, c.kind,
-  ${compact ? "''" : 'c.summary'} AS summary, c.summary_until, c.reflected_until, c.tainted, c.bank,
-  c.incognito, c.thread_id, c.handoff_from, c.task_progress, c.created_at, c.updated_at`
-type SearchResult = Conversation & { match: string; matchId?: string }
-const searchWords = (value: string) => foldText(value.replace(/\s+/g, ' ').trim().slice(0, 100))
-const containsWords = (text: string, words: string) =>
-  foldText(words.includes(' ') ? text.replace(/\s+/g, ' ') : text).includes(words)
 
 /** A message as it will be stored, with the secrets hidden from its conversation replaced by their masks. */
 function hiding<M extends { content: string; reasoning?: string; context?: string; toolCalls?: unknown; meta?: unknown }>(m: M, hid: { value: string; mask: string }[]): M {
@@ -419,149 +386,6 @@ export class ConversationService {
        WHERE c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 AND c.bank = 0 AND c.tainted = 0
          AND c.is_main = 0 AND length(c.title) BETWEEN 3 AND 180
        ORDER BY c.updated_at DESC, c.id LIMIT 60`, agentId)
-  }
-
-  /**
-   * Her sessions with an agent: its chats, the tasks she requested there, and a room she has written in (she opened the
-   * morning summary from the Bitácora and answered there: it is a conversation of hers now, and she can find it).
-   * An incognito chat shows neither its title nor its last line, nor its summary, nor the goal and steps of its task
-   * (it is gone when it ends): only that it is working, and how far. The agent's permanent conversation comes first,
-   * however long ago she wrote there (`main`); the rest, the most recent first. A conversation a task of hers will run
-   * in again says when (`schedule`); «Faro» keeps its own line.
-   */
-  list(agentId: string, limit = 50, compact = false): Conversation[] {
-    // Do not pull snapshots, potentially long summaries or history into an idle list refresh.
-    const fields = SESSION_FIELDS(compact)
-    const page = (kind?: 'chat' | 'task') => this.db.all(
-        `SELECT ${fields}, ${IS_MAIN} AS main, CASE WHEN c.incognito = 1 THEN NULL ELSE (
-           SELECT substr(${PREVIEW_TEXT}, 1, 140) AS preview FROM messages m WHERE m.conversation_id = c.id
-             AND m.hidden = 0 AND m.role != 'tool' AND m.content != '' AND preview != '' ORDER BY seq DESC LIMIT 1
-         ) END AS last_message,
-           ${LISTED_SCHEDULE} AS task_schedule
-         FROM conversations c
-         WHERE c.agent_id = ? AND c.id NOT GLOB 'cmp_*' AND ${PERSONAL_SESSION} ${kind ? 'AND c.kind = ?' : ''}
-         ORDER BY main DESC, c.updated_at DESC LIMIT ?`,
-        agentId,
-        ...(kind ? [kind] : []), limit,
-      )
-    // A busy set of watches must not evict recent conversations from the device picker.
-    return (compact ? [...page('chat'), ...page('task')] : page())
-      .map(toConversation)
-      .map((c) => (c.incognito ? { ...c, title: '', summary: '', ...(c.taskProgress ? { taskProgress: progressWithoutWords(c.taskProgress) } : {}) } : c))
-  }
-
-  /**
-   * Her sessions with this agent where something she or the agent said, or the title, has these words (the ones the
-   * sessions sheet lists; never an incognito one). Each with the bit of the latest message that has them, so she
-   * sees why it came up. Newest first.
-   */
-  search(agentId: string, query: string, limit = 30): SearchResult[] {
-    const work = this.searchPages(agentId, query, limit)
-    for (;;) {
-      const page = work.next()
-      if (page.done) return page.value
-    }
-  }
-
-  /**
-   * The same search for the server: a page of messages at a time, including within a single long session. A search
-   * she replaced or disconnected stops at the next page instead of continuing to read her whole history.
-   */
-  async searchAsync(agentId: string, query: string, limit = 30, signal?: AbortSignal, compact = false): Promise<SearchResult[]> {
-    const work = this.searchPages(agentId, query, limit, compact)
-    for (;;) {
-      signal?.throwIfAborted()
-      const page = work.next()
-      if (page.done) return page.value
-      await new Promise<void>((resolve) => setImmediate(resolve))
-    }
-  }
-
-  private searchPlan(agentId: string, query: string) {
-    const q = searchWords(query)
-    if (q.length < 2) return { q, rows: [] as { id: string; title: string; updated_at: string }[] }
-    const rows = this.db.all<{ id: string; title: string; updated_at: string }>(
-      `SELECT c.id, c.title, c.updated_at FROM conversations c
-       WHERE c.agent_id = ? AND c.incognito = 0 AND ${PERSONAL_SESSION}
-       ORDER BY c.updated_at DESC`,
-      agentId,
-    )
-    return { q, rows }
-  }
-
-  private *searchPages(agentId: string, query: string, limit: number, compact = false): Generator<void, SearchResult[]> {
-    const plan = this.searchPlan(agentId, query)
-    const found: { id: string; seq?: number }[] = []
-    for (const r of plan.rows) {
-      if (found.length >= limit) break
-      let before: number | undefined
-      let hit: number | undefined
-      for (;;) {
-        // Page before matching: a WHERE fold(content) LIKE ... LIMIT would still scan every non-matching message
-        // synchronously. Include hidden/tool seqs in the cursor too, without reading their text.
-        const page: { seq: number; content: string | null }[] = this.db.all(
-          `SELECT seq, CASE WHEN hidden = 0 AND role != 'tool' THEN ${SEARCH_TEXT} ELSE NULL END AS content
-           FROM messages WHERE conversation_id = ? ${before === undefined ? '' : 'AND seq < ?'} ORDER BY seq DESC LIMIT ?`,
-          r.id,
-          ...(before === undefined ? [] : [before]),
-          SEARCH_MESSAGES,
-        )
-        for (const m of page) {
-          // Literal words, without accents nor case: «jose» finds «José»; % and _ are not wildcards.
-          if (m.content !== null && containsWords(m.content, plan.q)) {
-            hit = m.seq
-            break
-          }
-        }
-        if (hit !== undefined || page.length < SEARCH_MESSAGES) break
-        before = page[page.length - 1]!.seq
-        yield
-      }
-      if (hit !== undefined || containsWords(r.title, plan.q)) {
-        found.push({ id: r.id, seq: hit })
-      }
-      if (found.length < limit) yield
-    }
-    // Earlier hits can have been edited, hidden or deleted while another room
-    // was being searched. Resolve only those few rows after the final yield.
-    const results: SearchResult[] = []
-    for (const { id, seq } of found) {
-      const current = this.db.get(`SELECT ${SESSION_FIELDS(compact)}, ${IS_MAIN} AS main, ${LISTED_SCHEDULE} AS task_schedule
-        FROM conversations c WHERE c.id = ? AND c.agent_id = ? AND c.incognito = 0 AND ${PERSONAL_SESSION}`, id, agentId)
-      if (!current) continue
-      const room = toConversation(current)
-      const hit = seq === undefined ? undefined : this.db.get<{ id: string; text: string }>(
-        `SELECT id, ${SEARCH_TEXT} AS text FROM messages WHERE seq = ? AND conversation_id = ? AND hidden = 0 AND role != 'tool'`, seq, id)
-      if (hit && containsWords(hit.text, plan.q)) {
-        results.push({ ...room, match: plainTitle(snippet(hit.text, plan.q)), matchId: hit.id })
-      } else if (containsWords(room.title, plan.q)) results.push({ ...room, match: '' })
-    }
-    return results
-  }
-
-  /** Read only the visible lines next to a search hit. Recheck the room and hit on
-   * every expansion, even when the sheet already has an older search result. */
-  searchPassage(agentId: string, room: string, messageId: string, query: string) {
-    const q = searchWords(query)
-    if (q.length < 2 || !this.db.get(`SELECT 1 FROM conversations c WHERE c.id = ? AND c.agent_id = ?
-      AND c.incognito = 0 AND ${PERSONAL_SESSION}`, room, agentId)) return []
-    type Line = { role: 'user' | 'assistant'; words: string; seq: number }
-    const visible = `SELECT role, seq, ${SEARCH_TEXT} AS words FROM messages
-      WHERE conversation_id = ? AND hidden = 0 AND role IN ('user', 'assistant') AND content != ''`
-    const row = this.db.get<Line>(`${visible} AND id = ?`, room, messageId)
-    if (!row || !containsWords(row.words, q)) return []
-    const nearby = (earlier: boolean) => this.db.get<Line>(
-      `${visible} AND seq ${earlier ? '<' : '>'} ? AND words != ''
-        ORDER BY seq ${earlier ? 'DESC' : 'ASC'} LIMIT 1`, room, row.seq)
-    const lines = [nearby(true), row, nearby(false)]
-    return lines.flatMap(line => {
-      if (!line) return []
-      const hit = line === row
-      const text = hit ? snippet(line.words, q, 170, 640)
-        : line.words.length <= 210 ? line.words
-        : line.seq < row.seq ? '…' + line.words.slice(-210) : line.words.slice(0, 210) + '…'
-      return [{ role: line.role, text: plainTitle(text), hit }]
-    })
   }
 
   find(conversationId: string): Conversation | undefined {
@@ -947,12 +771,13 @@ export class ConversationService {
     return out
   }
 
-  messages(conversationId: string, opts: { afterSeq?: number; beforeSeq?: number; limit?: number; includeHidden?: boolean; marks?: boolean } = {}): Message[] {
+  messages(conversationId: string, opts: { afterSeq?: number; beforeSeq?: number; limit?: number; includeHidden?: boolean; marks?: boolean; first?: boolean } = {}): Message[] {
     // `marks`: the hidden entries that open a stretch of a turn come too (the chat draws them as a hairline).
     // `beforeSeq`: the last `limit` before that one (what the chat shows when she asks for what came earlier).
+    // `first`: the first `limit` after `afterSeq`, not the last (reading on from a moment of long ago).
     const visible = opts.includeHidden ? '' : opts.marks ? `AND (hidden = 0 OR (role = 'user' AND (source IN (${MARK_SOURCES.map(() => '?').join(', ')}) OR source LIKE 'agent:%')))` : 'AND hidden = 0'
     const rows = this.db.all(
-      `SELECT * FROM (SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq < ? ${visible} ORDER BY seq DESC LIMIT ?) ORDER BY seq`,
+      `SELECT * FROM (SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq < ? ${visible} ORDER BY seq ${opts.first ? 'ASC' : 'DESC'} LIMIT ?) ORDER BY seq`,
       conversationId,
       opts.afterSeq ?? 0,
       opts.beforeSeq ?? Number.MAX_SAFE_INTEGER,
@@ -960,6 +785,11 @@ export class ConversationService {
       opts.limit ?? 100_000,
     )
     return rows.map(toMessage)
+  }
+
+  /** The stretch around one of its messages, as many before as after: what she sees when she goes back to a moment. */
+  around(conversationId: string, seq: number, each: number): Message[] {
+    return [...this.messages(conversationId, { beforeSeq: seq + 1, limit: each, marks: true }), ...this.messages(conversationId, { afterSeq: seq, limit: each, marks: true, first: true })]
   }
 
   /** The id of her latest direct message (directHuman) in the conversation, found by the database without loading the chat. */
@@ -1329,8 +1159,8 @@ export class ConversationService {
   }
 
   /** When the conversation last had a message: the prompt cache is warm only shortly after. */
-  lastActivity(conversationId: string): string | undefined {
-    return this.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1', conversationId)?.created_at
+  lastActivity(conversationId: string, but: readonly string[] = []): string | undefined {
+    return this.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id = ? AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY seq DESC LIMIT 1', conversationId, JSON.stringify(but))?.created_at
   }
 
   /**
@@ -1624,20 +1454,4 @@ export function pairToolCalls(messages: ChatMessage[]): ChatMessage[] {
     }
   })
   return out
-}
-
-/**
- * Where a text says `folded` (db.ts foldText), on one line and starting just before it, at a word: the sessions
- * sheet shows about 45 characters, so the words she searched for come first: «…billete a Lima el martes…».
- */
-function snippet(text: string, folded: string, before = 18, room = 120): string {
-  const flat = text.normalize('NFC').replace(/\s+/g, ' ').trim()
-  // Accents fold one to one in what people write: the place in the folded text is the place in the text.
-  const at = foldText(flat).indexOf(folded)
-  if (at < 0) return flat.slice(0, room)
-  let from = Math.max(0, at - before)
-  if (from > 0) from = flat.indexOf(' ', from) + 1 || from
-  if (from > at) from = at
-  const to = Math.min(flat.length, from + room)
-  return `${from > 0 ? '…' : ''}${flat.slice(from, to).trim()}${to < flat.length ? '…' : ''}`
 }

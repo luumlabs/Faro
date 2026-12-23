@@ -7,7 +7,8 @@ import en from '../src/i18n/en/index.ts'
 /*
  * A request from the chat that does not get through (opening a conversation, «Rehacer», a new one): what she reads is
  * the server's own sentence when it answered (already in her language), else the chat's — never what the browser says
- * of a request that never arrived («Load failed», «The operation was aborted.»), in English, as the only message.
+ * of a request that never arrived («Load failed», «The operation was aborted.»), in English, as the only message. What
+ * opening one that is gone, or that could not be read, does: momentos-en-el-chat.test.ts.
  */
 
 const faro = readFileSync(new URL('../src/views/Faro.tsx', import.meta.url), 'utf8')
@@ -20,13 +21,4 @@ test('the chat says the server\'s sentence or its own, never the browser\'s', ()
   // No other error's own words are put on screen here.
   assert.doesNotMatch(faro, /e instanceof Error && e\.message \? e\.message/)
   for (const cat of [es, en] as any[]) for (const key of ['noPudeAbrirla', 'noPudeReintentar']) assert.ok(cat.chat[key], `chat.${key}`)
-})
-
-test('a conversation she asked for is replaced by the agent\'s current one only when the server says it is gone', () => {
-  // Only a 404 is «gone»; a timeout, a network failure or a 500 shows the problem instead of another conversation.
-  assert.match(faro, /e instanceof ApiError && e\.status === 404\) return undefined\s+throw e/)
-  assert.doesNotMatch(faro, /conversations\/\$\{conversationId\}`\)\s*\.catch\(\(\) => undefined\)/)
-  // «Reintentar» asks for the same conversation again.
-  assert.match(faro, /asked\.current = conversationId/)
-  assert.match(faro, /void open\(agent\.id, asked\.current\)/)
 })

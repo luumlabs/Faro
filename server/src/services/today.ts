@@ -875,6 +875,31 @@ export async function comingView(app: App, opts: { now?: Date; reminders?: Agend
   return { days: [...days].map(([date, list]) => ({ date, items: list })), pending: live.pending }
 }
 
+/** The vigía's and the checks' own rooms, which work out of sight (services/vigia.ts). */
+const passes = (app: App) => new Set(Object.values(app.db.setting<Record<string, string>>('vigia.conversations', {})))
+
+/**
+ * Where a line of the Bitácora leads: the conversation it came from, while it is still there (and is one she can read:
+ * not a pass of the vigía, not an incognito chat).
+ */
+function opensIn(app: App, conversationId: string | null | undefined, background: ReadonlySet<string>): { conversationId: string; agentId: string } | undefined {
+  if (!conversationId || background.has(conversationId)) return undefined
+  try {
+    const c = app.conversations.get(conversationId)
+    return c.incognito ? undefined : { conversationId: c.id, agentId: c.agentId }
+  } catch {
+    return undefined
+  }
+}
+
+/** What she and Faro have in hand, the most pressing first; what nobody has spoken of for long, at the end. */
+export function inHand(app: App) {
+  const background = passes(app)
+  return app.matters.open(undefined, { all: true })
+    .map((m) => ({ ...matterView(m), ...opensIn(app, m.conversationId, background) }))
+    .sort((x, y) => Number(x.resting) - Number(y.resting))
+}
+
 /** A task that is a moment in her day (a reminder, a daily one): not a watch or an interval that looks every few minutes. Faro's own housekeeping is never proposed or scheduled (followupProblem), so her reminders are not judged by their words. */
 function isAppointment(t: { schedule: { type: string } }) {
   return t.schedule.type !== 'watch' && t.schedule.type !== 'interval'
@@ -908,19 +933,8 @@ export async function todayView(app: App, opts: { refresh?: boolean; desktop?: b
   const activity = app.activity.list(80)
   const pending = app.approvals.list('pending').filter(a => opts.desktop !== false || !isCompanion(a.conversationId))
   const waiting = new Set(pending.map((a) => a.conversationId).filter(Boolean))
-  // The vigía and the checks work out of sight (services/vigia.ts): they are not «Trabajando en…».
-  const background = new Set(Object.values(app.db.setting<Record<string, string>>('vigia.conversations', {})))
-  // Where a line of «He hecho» or the day's headline leads: the conversation it came from, while it is still there
-  // (and is one she can read: not a pass of the vigía, not an incognito chat).
-  const opens = (conversationId: string | null | undefined): { conversationId: string; agentId: string } | undefined => {
-    if (!conversationId || background.has(conversationId)) return undefined
-    try {
-      const c = app.conversations.get(conversationId)
-      return c.incognito ? undefined : { conversationId: c.id, agentId: c.agentId }
-    } catch {
-      return undefined
-    }
-  }
+  const background = passes(app)
+  const opens = (conversationId: string | null | undefined) => opensIn(app, conversationId, background)
 
   return {
     brief: brief
@@ -974,8 +988,7 @@ export async function todayView(app: App, opts: { refresh?: boolean; desktop?: b
           return { conversationId: c }
         }
       }),
-    // What she and Faro have in hand, the most pressing first; what nobody has spoken of for long, at the end.
-    matters: app.matters.open(undefined, { all: true }).map((m) => ({ ...matterView(m), ...opens(m.conversationId) })).sort((a, b) => Number(a.resting) - Number(b.resting)),
+    matters: inHand(app),
     upcoming: tasks.filter((t) => t.enabled && t.nextRunAt).sort((a, b) => (a.nextRunAt! < b.nextRunAt! ? -1 : 1)).slice(0, 6),
     suggested,
     activity: activity.slice(0, 15),

@@ -73,10 +73,10 @@ test('one that could not be saved goes back as it was, and says so', async (t) =
   assert.equal(host.querySelectorAll('[role="alert"]')[0]!.textContent, 'Ese asunto ya no está')
 })
 
-test('the line leads to where it was talked about; without a confirmed link the ring waits', async (t) => {
-  const { host, press, draw } = await mount(t, [hand('a')])
+test('the line leads to the very moment it was talked about; without a confirmed link the ring waits', async (t) => {
+  const { host, press, draw } = await mount(t, [hand('a', { at: 'r41' })])
   await press('.bt-hand-line')
-  assert.deepEqual(opened, [{ kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_a' }])
+  assert.deepEqual(opened, [{ kind: 'conversation', agentId: 'agt_1', conversationId: 'cnv_a', moment: 'r41' }])
   link = 'settling'
   await draw([hand('a')])
   assert.ok((host.querySelectorAll('.bt-hand-tick') as any)[0].disabled || (host.querySelectorAll('.bt-hand-tick') as any)[0].getAttribute('disabled') !== null)

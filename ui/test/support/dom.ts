@@ -211,6 +211,9 @@ export class FakeNode extends FakeTarget {
     for (const c of [...this.childNodes]) this.removeChild(c)
     if (v) this.appendChild(this.ownerDocument.createTextNode(String(v)))
   }
+  get isConnected(): boolean {
+    return this.getRootNode() === this.ownerDocument
+  }
   getRootNode(): FakeNode {
     let n: FakeNode = this
     while (n.parentNode) n = n.parentNode
@@ -287,6 +290,9 @@ export class FakeElement extends FakeNode {
   }
   get className() {
     return this.getAttribute('class') ?? ''
+  }
+  get classList() {
+    return { contains: (name: string) => this.className.split(/\s+/).includes(name) }
   }
   get id() {
     return this.getAttribute('id') ?? ''

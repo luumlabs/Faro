@@ -22,6 +22,7 @@ import { zip } from './support/zip.ts'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { listed } = await import('../src/agents/sheet.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
@@ -233,8 +234,8 @@ test('refused messages leave her new conversation blank and her list intact befo
   assert.equal(page.status, 200)
   const fresh = page.json.id as string
   assert.notEqual(fresh, main)
-  const listed = () => app.conversations.list(agent.id).map(c => c.id)
-  const original = listed()
+  const shown = () => listed(app.db, agent.id).map(c => c.id)
+  const original = shown()
   const retry = { requestId: 'fresh-photo-retry' }
   for (const bad of [
     { text: '' },
@@ -244,7 +245,7 @@ test('refused messages leave her new conversation blank and her list intact befo
   ]) {
     const refused = await call('POST', `/api/conversations/${fresh}/messages`, { ...retry, ...bad })
     assert.ok(refused.status >= 400 && refused.status < 500)
-    assert.deepEqual(listed(), original)
+    assert.deepEqual(shown(), original)
     assert.equal(app.conversations.messages(fresh).length, 0)
   }
   const body = { ...retry, text: 'Un tema nuevo sobre el huerto' }
@@ -255,7 +256,7 @@ test('refused messages leave her new conversation blank and her list intact befo
   assert.equal(replay.json.duplicate, true)
   await until(() => !app.runtime.isRunning(fresh))
   assert.deepEqual(app.conversations.messages(fresh).filter(m => m.role === 'user').map(m => m.content), ['Un tema nuevo sobre el huerto'])
-  assert.deepEqual(listed().sort(), original.sort())
+  assert.deepEqual(shown().sort(), original.sort())
   // An answer is pointed at where it is: one from another of her conversations is refused here.
   const answer = app.conversations.add(main, { role: 'assistant', content: 'Riega las plantas al amanecer.', source: 'agent' })
   const ref = [{ kind: 'answer', message: answer.id, quote: 'Riega las plantas al amanecer.' }]

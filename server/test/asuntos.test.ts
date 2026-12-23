@@ -215,6 +215,9 @@ test('the Bitácora shows them with the way to their chat, and there she closes 
   keep(f, f.chat('Barco', ['Tengo que vender el barco', 'Vale.'], { daysAgo: 40 }), 'Vender el barco')
   const listed = async () => (await call('GET', '/api/today')).body.matters.map((x: any) => [x.title, x.turn, x.dueAt, x.resting, x.conversationId === c])
   assert.deepEqual(await listed(), [['Azulejos del baño', 'person', day(2), false, true], ['Vender el barco', 'person', null, true, false]])
+  // A new page asks for them alone; each says the very moment it was last talked about.
+  const [first] = (await call('GET', '/api/matters')).body
+  assert.deepEqual([first.title, first.at, (await call('GET', `/api/moments/${first.at}`)).body.conversationId], ['Azulejos del baño', `r${m.seq}`, c])
   assert.equal((await call('POST', `/api/matters/${m.id}`, { status: 'done' })).body.status, 'done')
   assert.deepEqual((await listed()).map((x: any) => x[0]), ['Vender el barco'])
   assert.equal((await call('POST', `/api/matters/${m.id}`, { status: 'open', turn: 'faro', dueAt: null })).body.turn, 'faro')
