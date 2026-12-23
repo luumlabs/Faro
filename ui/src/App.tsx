@@ -148,7 +148,7 @@ function DevConnect() {
 }
 
 export function App() {
-  const { phase, retry, tailnet, leave } = useBoot()
+  const { phase, failure, retry, tailnet, leave } = useBoot()
   const ready = useStore((s) => s.ready)
   const conn = useStore((s) => s.conn)
   const syncing = useStore((s) => s.syncing)
@@ -306,7 +306,7 @@ export function App() {
   if (phase === 'tailnet') return <TailnetNeeds status={tailnet} onRetry={retry} onLeave={leave} />
   if (phase === 'failed')
     return (
-      <Waiting line={t('ui.sinConexion')} onRetry={retry}>
+      <Waiting line={failure || t('ui.sinConexion')} onRetry={retry}>
         <OtherMac onLeave={leave} />
       </Waiting>
     )

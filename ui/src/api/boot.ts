@@ -3,6 +3,7 @@ import { FaroClient, type Refusal } from './client.ts'
 import { forgetMobileChat } from './mobile-chat.ts'
 import { FaroTailscale, forgetRefusedPairing, keychainClosed, platform, resetTailnetPort, resolveConnection, savedPairing } from './platform.ts'
 import { api, attachClient, detachClient, hasClient } from './store.ts'
+import { t } from '../i18n/index.ts'
 
 /*
  * Getting to the server, whatever Faro runs in:
@@ -13,6 +14,9 @@ import { api, attachClient, detachClient, hasClient } from './store.ts'
  * `phase` is all a screen needs to know: still getting there, there, or what is missing.
  */
 export type Phase = 'boot' | 'ready' | 'dev' | 'unpaired' | 'tailnet' | 'failed'
+
+/** What this phone lacks to get to the base, when that is why it did not; nothing when the base is what did not answer. */
+const lacking = (e: unknown) => (keychainClosed(e) ? (e as Error).message : navigator.onLine === false ? t('ui.telefonoSinConexion') : '')
 
 export function useBoot() {
   const [phase, setPhase] = useState<Phase>('boot')
@@ -41,6 +45,7 @@ export function useBoot() {
     if (stale()) return
     statusSub.current = null
     setPhase('boot')
+    setFailure('')
     try {
       const conn = await resolveConnection()
       if (stale()) return
@@ -73,7 +78,7 @@ export function useBoot() {
         if (snapshot && events === before) update(snapshot)
       } else if (platform === 'mobile' && (savedPairing() || keychainClosed(e))) {
         // Paired, but something failed on the way (the private network, the Mac asleep): keep the pairing, offer a retry.
-        setFailure(e?.message || '')
+        setFailure(lacking(e))
         setPhase('failed')
         // Opened with no network, the private network's start gives up after a minute while the node goes on trying:
         // when it comes to run, Faro boots by itself (before, it waited for her to leave the app and come back). Only

@@ -68,6 +68,7 @@ export default {
   conectando: 'Lighting the lighthouse…',
   reconectando: 'Faro connecting…',
   sinConexion: 'I can’t reach your Faro base.',
+  telefonoSinConexion: 'This {device} has no connection.',
   conectadoDeNuevo: 'Connected again.',
   reintentar: 'Try again',
   unirConOtraMac: 'Pair with another base',

@@ -68,6 +68,7 @@ export default {
   conectando: 'Encendiendo el faro…',
   reconectando: 'Faro conectándose…',
   sinConexion: 'No llego a tu base Faro.',
+  telefonoSinConexion: 'Este {device} no tiene conexión.',
   conectadoDeNuevo: 'Conectado de nuevo.',
   reintentar: 'Reintentar',
   unirConOtraMac: 'Conectar con otra base',
