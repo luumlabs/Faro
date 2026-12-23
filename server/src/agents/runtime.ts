@@ -39,8 +39,10 @@ import { directHuman } from '../services/payment-trust.ts'
 import type { Memory } from '../memory/memory.ts'
 import { isMoney, type Action } from '../gate/policy.ts'
 import type { Approval, AskInput } from '../gate/approvals.ts'
-import { passRefusal } from '../gate/background.ts'
+import { notInAPass, passRefusal } from '../gate/background.ts'
 import { noNewsResult, PASS_CEILING, passStats, runMark, type UnattendedKind } from '../services/pass.ts'
+import { PassHand } from '../services/pass-tools.ts'
+import type { AtHand } from '../tools/at-hand.ts'
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
@@ -1922,6 +1924,8 @@ export class Runtime {
     let conversation = app.conversations.get(conversationId)
     /** She called Faro over the window she has in front (services/companion-live.ts). */
     const panel: Beside | undefined = opts.depth || opts.background || opts.pass ? undefined : beside(app, conversationId)
+    /** A few of its tools at hand and the rest a step away: beside her, and when it looks by itself. */
+    const hand: AtHand | undefined = panel ?? (opts.pass ? new PassHand(opts.alone) : undefined)
     // Her own model again, once its time has come after it ran out and another took over (agents/relief.ts).
     safely(() => backToHers(app))
     // A private chat, and work born in one, thinks with her own model even while another stands in for it: its
@@ -1997,8 +2001,8 @@ export class Runtime {
     let reasoning = effort()
     this.reasoningUsed.set(conversationId, reasoning)
     app.mcp.retryNow()
-    const reach = () => panel ? panel.tools(toolsFor(app, agent), vision) : toolsFor(app, agent)
-    const reachNow = () => `${app.mcp.signature()}|${panel?.reach ?? ''}`
+    const reach = () => hand ? hand.tools(toolsFor(app, agent), vision) : toolsFor(app, agent)
+    const reachNow = () => `${app.mcp.signature()}|${hand?.reach ?? ''}`
     let tools = reach()
     let toolSpecs = specs(tools, app.host)
     let connectors = reachNow()
@@ -2007,7 +2011,7 @@ export class Runtime {
     let frozen = freezeMemory(app, conversation, agent, tools, lastActive)
     /** What of her bank data the system prompt was built for: when the chat takes in more during the turn, it is built again. */
     let promptBank = bankCarried(app.db, conversationId)
-    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, beside: panel?.here })
+    const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: panel?.here ? 'beside' : opts.pass ? 'look' : undefined })
     let system = prompt(promptBank)
     // Her mode and rules as this prompt says them: a change in Ajustes during a long turn rebuilds it at the next step
     // (the gate applies it at once anyway; this keeps what the agent reads true).
@@ -2545,12 +2549,12 @@ export class Runtime {
           }
         }
         // A connector came up, left or changed its list since the last step: the turn goes on with what there is now.
-        // Beside her it also asks for more of its tools; and when she closes the panel it has them all.
+        // With a few at hand it also asks for more of them; and when she closes the panel it has them all.
         if (connectors !== reachNow()) {
           connectors = reachNow()
           tools = reach()
           toolSpecs = specs(tools, app.host)
-          if (panel) system = prompt(bankNow)
+          if (hand) system = prompt(bankNow)
           if (panel && !panel.here && !left) {
             left = true
             this.note(conversationId, '(Tu persona cerró el panel y sigue con lo suyo. Termina el encargo por tu cuenta, con todas tus herramientas. Lo que digas lo leerá en este chat.)', turnOf)
@@ -3029,7 +3033,7 @@ export class Runtime {
             ? { content: 'Ya terminó la búsqueda disponible para esta petición. Puedes leer con web_fetch un enlace compartido por la persona o ya verificado en este chat.', outcome: 'blocked', effect: 'none', next: 'report' }
             : visualsPaused && visualToolNames.has(call.name)
             ? { content: VISUAL_TEXT_REPLY, outcome: 'blocked', effect: 'none', next: 'report' }
-            : await this.execute(call, panel?.named(tools, call.name) ?? tools, callCtx, stepProgress(call), newerInputWaits)
+            : await this.execute(call, hand?.named(tools, call.name) ?? tools, callCtx, stepProgress(call), newerInputWaits)
         }
         const ran = new Map<ToolCall, ReturnType<typeof run>>()
         for (const [at, call] of message.toolCalls.entries()) {
@@ -3339,6 +3343,7 @@ export class Runtime {
     const app = this.app
     const tool = tools.find((t) => t.name === call.name)
     // Marked as not done: the line she reads must never say «usé…» for a tool that was not there to run.
+    if (!tool && ctx.pass && toolsFor(app, ctx.agent).some((t) => t.name === call.name)) return { content: notInAPass(app, call.name) }
     if (!tool) return { content: missingToolNote(app, ctx.agent, call.name), outcome: 'blocked', effect: 'none' }
     // The list is the one the turn started with: a group she switched off in Ajustes since is off from this step on.
     const off = switchedOffNote(app, ctx.agent, tool)

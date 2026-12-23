@@ -552,7 +552,7 @@ export class Policy {
    * she asked to be asked about. The agent loop compares it at every step and rebuilds the prompt when it changed
    * (agents/runtime.ts), so a change in Ajustes reaches the next step of a long turn too.
    */
-  forAgent(agentId: string, agentName: (id: string) => string | undefined, conversationId?: string): string {
+  forAgent(agentId: string, agentName: (id: string) => string | undefined, conversationId?: string, looking = false): string {
     const mode = this.autonomy()
     const ts = now()
     const mine = this.rules().filter((r) =>
@@ -560,6 +560,8 @@ export class Policy {
         (!!conversationId && this.scheduledPurchase(r.conditions.purchase, agentId, conversationId))) &&
       (!r.agentId || r.agentId === agentId) && !(r.expiresAt && r.expiresAt < ts))
     const own = mine.map((r) => ruleWords(r, agentName, mode, this.host))
+    // A look by itself (services/pass.ts) has no errand to complete: of this, only her rules.
+    if (looking) return own.length ? ['# Reglas de tu persona', ...own].join('\n') : ''
     // The tools define how to act. Only the person's own preferences and actual capabilities
     // belong here. The server decides whether the operation can run.
     if (mode === 'auto') return [

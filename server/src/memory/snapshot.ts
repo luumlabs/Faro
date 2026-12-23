@@ -7,7 +7,7 @@ import { terms } from './memory.ts'
 import { authenticationAnswerIn, withoutAuthenticationAnswers } from './authentication.ts'
 import { bankCarried, bankLevel, notebookFor } from '../services/bank-context.ts'
 import { indexDescriptions } from '../skills/format.ts'
-import { NAMES_ONLY_NOTE, SKILLS_BACK_IN_SYNC, SKILLS_GUIDANCE, SKILLS_INDEX_HEAD, SKILLS_INDEX_TAIL, skillsDeltaNote } from '../skills/prompts.ts'
+import { NAMES_ONLY_NOTE, SKILLS_BACK_IN_SYNC, SKILLS_GUIDANCE, SKILLS_INDEX_HEAD, SKILLS_INDEX_TAIL, SKILLS_TO_USE, skillsDeltaNote } from '../skills/prompts.ts'
 
 /*
  * Frozen memory per conversation. The profile, pinned memories and the agent's notebook live in the system
@@ -73,16 +73,18 @@ export function memorySection(app: App, agent: Agent, opts: { bank?: number } = 
 }
 
 /**
- * «# Tus habilidades»: only for an agent with skill_manage. Without skills, the guidance alone; with them, the index
- * (name + when, by category), cut to INDEX_MAX by dropping the descriptions of the least used, never a name. `bank`:
- * what the conversation carries of her bank data; a skill written where more was read shows its name only.
+ * «# Tus habilidades»: only for an agent that can write or read them. Without skills, the guidance alone (nothing, if it
+ * cannot write any); with them, the index (name + when, by category), cut to INDEX_MAX by dropping the descriptions of
+ * the least used, never a name. `bank`: what the conversation carries of her bank data; a skill written where more was
+ * read shows its name only.
  */
 export function skillsSection(app: App, agent: Agent, tools: Tool[], bank = 0): string {
-  if (!tools.some((t) => t.name === 'skill_manage')) return ''
+  const writes = tools.some((t) => t.name === 'skill_manage')
+  if (!writes && !tools.some((t) => t.name === 'skill_view')) return ''
   const frame = SKILLS_INDEX_HEAD.length + SKILLS_INDEX_TAIL.length + NAMES_ONLY_NOTE.length + '<habilidades></habilidades>'.length + 8
   const index = app.skills.store.index(agent.id, frame, bank)
-  if (!index.count) return SKILLS_GUIDANCE
-  return `${SKILLS_INDEX_HEAD}\n\n<habilidades>\n${index.rows}\n</habilidades>${index.namesOnly ? `\n${NAMES_ONLY_NOTE}` : ''}\n\n${SKILLS_INDEX_TAIL}`
+  if (!index.count) return writes ? SKILLS_GUIDANCE : ''
+  return `${writes ? SKILLS_INDEX_HEAD : SKILLS_TO_USE}\n\n<habilidades>\n${index.rows}\n</habilidades>${index.namesOnly ? `\n${NAMES_ONLY_NOTE}` : ''}${writes ? `\n\n${SKILLS_INDEX_TAIL}` : ''}`
 }
 
 /**

@@ -132,7 +132,8 @@ export interface MatterPlan {
   dropped: { reason: string }[]
 }
 
-const TURNS: Record<string, Turn> = { persona: 'person', person: 'person', faro: 'faro', agente: 'faro', agent: 'faro', otro: 'other', other: 'other' }
+/** Whose move it is, in the words a model uses. */
+export const TURNS: Record<string, Turn> = { persona: 'person', person: 'person', faro: 'faro', agente: 'faro', agent: 'faro', otro: 'other', other: 'other' }
 
 function clip(v: unknown, max: number): string {
   const t = typeof v === 'string' ? withoutAuthenticationAnswers(v).replace(/\s+/g, ' ').trim() : ''

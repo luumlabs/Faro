@@ -38,12 +38,14 @@ export function passRefusal(tool: Pick<Tool, 'name' | 'group'>, args: any, actio
     (['mac', 'mac_sensitive'].includes(action.category) && action.tier <= 2 && ['navegar', 'buscar', 'entrar'].includes(args?.efecto)) ||
     (tool.name === 'browser_fill_login' && verdict.effect === 'allow' && !!action.vaultItem && !!action.domain)
   if (verdict.effect !== 'ask' && (own || looks)) return null
-  if (autonomyOf(ctx?.app) === 'auto') {
-    const scope = verdict.effect === 'ask' ? 'no le pido permisos, solo miro' : 'solo miro'
-    return `${PASS_REFUSAL} ${scope}. No hice «${action.title}». Continúa con lo disponible sin pedir autorización. Si afecta al resultado, indícalo en el resumen.`
-  }
-  if (verdict.effect === 'ask') {
-    return `${PASS_REFUSAL} no le pido permisos: no hice «${action.title}». Si hace falta, propónselo con ask_person (en entonces, lo que harás) y lo harás en su chat cuando responda.`
-  }
-  return `${PASS_REFUSAL} solo miro: no hice «${action.title}». Si conviene hacerlo, propónselo con ask_person (en entonces, lo que harás) y lo harás en su chat cuando responda; si no hace falta que decida, cuéntaselo en el resumen con notify_user.`
+  return refusal(ctx?.app, action.title, verdict.effect === 'ask')
+}
+
+/** The same for a tool a pass is not even given (services/pass-tools.ts). */
+export const notInAPass = (app: ToolContext['app'], name: string): string => refusal(app, name, false)
+
+function refusal(app: ToolContext['app'] | undefined, what: string, asks: boolean): string {
+  if (autonomyOf(app) === 'auto') return `${PASS_REFUSAL} ${asks ? 'no le pido permisos, solo miro' : 'solo miro'}. No hice «${what}». Continúa con lo disponible sin pedir autorización. Si afecta al resultado, dilo en tu apunte.`
+  if (asks) return `${PASS_REFUSAL} no le pido permisos: no hice «${what}». Si hace falta, propónselo con ask_person (en entonces, lo que harás) y lo harás en su chat cuando responda.`
+  return `${PASS_REFUSAL} solo miro: no hice «${what}». Si conviene hacerlo, propónselo con ask_person (en entonces, lo que harás) y lo harás en su chat cuando responda; si no hace falta que decida, cuéntaselo con notify_user.`
 }

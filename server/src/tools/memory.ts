@@ -1,7 +1,7 @@
 import { MEMORY_KINDS, containedIn, detectStoredSecret, terms } from '../memory/memory.ts'
 import { forgetSummary } from '../memory/forget.ts'
 import { memoryProvenance, type MemorySource } from '../memory/provenance.ts'
-import { howItStands, type Matter } from '../memory/matters.ts'
+import { howItStands, TURNS, type Matter } from '../memory/matters.ts'
 import { inHand, recollect } from '../memory/recollect.ts'
 import { quotedFrom } from '../memory/reflect.ts'
 import { open } from '../memory/reread.ts'
@@ -356,7 +356,7 @@ function whence(ctx: ToolContext, memoryId: string): ToolResult {
   }
 }
 
-const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: boolean; expired?: boolean; forget?: boolean; share?: string; con?: string[] } & MemorySource>({
+const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: boolean; expired?: boolean; toca?: string; forget?: boolean; share?: string; con?: string[] } & MemorySource>({
   name: 'memory_update',
   group: 'memory',
   description:
@@ -370,6 +370,7 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
       source_message_id: str('Mensaje fuente de este chat (humano/tool)'),
       supersede: bool('false solo para corregir una errata (sin historia)'),
       expired: bool('true si dejó de ser cierto sin reemplazo; de un asunto, si ya está hecho'),
+      toca: str('De un asunto, a quién le toca ahora', { enum: ['persona', 'faro', 'otro'] }),
       forget: bool('true para olvidarlo del todo'),
       share: str('Solo si pide que otro agente lo sepa: sus palabras literales'),
       con: { type: 'array', items: { type: 'string' }, description: 'Con share: los agentes que nombró (vacío = todos)' },
@@ -428,12 +429,15 @@ function inHandHere(ctx: ToolContext, id: string): Matter {
 }
 
 /** What the two have in hand, put right: how it stands now, done, or not to be kept. */
-function changeMatter(ctx: ToolContext, a: { id: string; content?: string; expired?: boolean; forget?: boolean }): ToolResult {
+function changeMatter(ctx: ToolContext, a: { id: string; content?: string; expired?: boolean; forget?: boolean; toca?: string }): ToolResult {
   const m = inHandHere(ctx, a.id)
   if (a.forget) return ctx.app.matters.drop(m.id), { content: `Quitado: ya no consta «${m.title}» entre lo que tenéis entre manos.` }
   refuseInIncognito(ctx)
-  if (!a.content && !a.expired) throw new ToolError('Falta en qué queda, o expired si ya está hecho.')
-  const next = ctx.app.matters.set(m.id, { ...(a.content ? { state: a.content } : {}), ...(a.expired ? { status: 'done' as const } : {}) }, !!ctx.tainted)
+  const turn = TURNS[a.toca ?? '']
+  if (!a.content && !a.expired && !turn) throw new ToolError('Falta en qué queda, a quién le toca, o expired si ya está hecho.')
+  // What it has read by itself says how things stand, not that they are over: an email could close what she has pending.
+  if (a.expired && ctx.alone && ctx.tainted) throw new ToolError('Con lo que has leído fuera no lo des por hecho: di en content cómo está y a quién le toca. Se cierra cuando ella lo diga.')
+  const next = ctx.app.matters.set(m.id, { ...(a.content ? { state: a.content } : {}), ...(turn ? { turn } : {}), ...(a.expired ? { status: 'done' as const } : {}) }, !!ctx.tainted)
   return { content: `Apuntado: ${howItStands(next, true)}` }
 }
 

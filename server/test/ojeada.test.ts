@@ -103,7 +103,7 @@ test('on a quiet day a model paid by use is asked in a few words whether to look
   const { app, go } = await setup(t)
   await go(15 * HOUR, 5 * MINUTE)
   assert.deepEqual([model.passes.length, model.glances.length], [1, 3])
-  assert.ok(model.glances.every((g) => g.size * 10 < model.passes[0]!.size), `${model.glances.map((g) => g.size)} against ${model.passes[0]!.size}`)
+  assert.ok(model.glances.every((g) => g.size * 8 < model.passes[0]!.size), `${model.glances.map((g) => g.size)} against ${model.passes[0]!.size}`)
   assert.match(model.glances[1]!.told[0]!, /Toca revisión\. Tu última mirada a fondo fue hace 6 h/)
   // The day's line for her counts the times it worked, and all that it cost.
   assert.equal(passesToday(app.db).runs, 1)

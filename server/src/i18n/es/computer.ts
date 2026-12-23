@@ -6,7 +6,6 @@ export default {
   companionEnded: 'El panel ya se había cerrado.',
   companionControl: 'El control de esta Mac no está disponible. Revisa Ajustes › Conexiones.',
   companionSecret: 'Introduce las claves y los códigos directamente en la aplicación.',
-  companionMore: 'Traer más herramientas',
   companionPoint: 'Señalar en pantalla',
   guestObserve: 'Ver el escritorio de trabajo de esta conversación',
   guestAct: 'Usar el escritorio de trabajo de esta conversación',

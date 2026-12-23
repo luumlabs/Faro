@@ -9,9 +9,10 @@ import { say } from '../i18n/index.ts'
 import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel } from '../providers/types.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
+import { AtHand } from '../tools/at-hand.ts'
 import { MacToolError, macContextLine, nativeComputerEngine, panelTools, readPanel, type LightAt, type PanelView } from '../tools/computer.ts'
 import { toolsFor } from '../tools/registry.ts'
-import { defineTool, obj, specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
+import { specs, ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
 import { id, log, sleep, UserError } from '../util.ts'
 import { looksLikeCard, privateAsWritten } from '../../../shared/as-written.ts'
 import { asksHer, asksToStop, atIt, onlyNod } from '../../../shared/companion-words.ts'
@@ -353,7 +354,7 @@ async function prime(app: App, panel: Panel) {
   const history: ChatMessage[] = chat ? await app.conversations.providerHistory(chat, false, Infinity, agent.provider, 'work', new Map()) : []
   const request = {
     model: agent.model,
-    system: systemPrompt(app, agent, tools, memory.text, memory.skills, { conversationId: panel.chat, bank: 0, beside: true }),
+    system: systemPrompt(app, agent, tools, memory.text, memory.skills, { conversationId: panel.chat, bank: 0, hand: 'beside' }),
     messages: [...history, { role: 'user' as const, content: '…' }],
     tools: chatSpecs(specs(tools, app.host), { storeWeb: app.storeWeb, attachments: false, incognito: false, privateSearch: app.db.setting('web.privateSearchOnly', false), parallelWork: false }),
     reasoning: quick(agent, app.runtime.reasoningFor(agent, info, false), info),
@@ -367,17 +368,20 @@ async function prime(app: App, panel: Panel) {
 
 // ── One turn beside her ──
 
-/** What a turn has of the panel. It keeps what it saw when the panel closes, and goes on with everything it can do. */
-export class Beside {
+/**
+ * What a turn has of the panel: what acts on the window they are in, and the rest a step away. It keeps what it saw
+ * when the panel closes, and goes on with everything it can do.
+ */
+export class Beside extends AtHand {
   private seen = new Seen()
   private view: PanelView = {}
-  private all: Tool[] = []
   /** Why the window in front could not be read, as the model was last told. */
   private unread?: string
   private app: App
   private panel: Panel
 
   constructor(app: App, panel: Panel) {
+    super(panel.groups)
     this.app = app
     this.panel = panel
   }
@@ -386,33 +390,30 @@ export class Beside {
     return panels.get(this.app) === this.panel
   }
 
-  /** Moves when what it can use here does. */
-  get reach(): string {
-    return this.here ? [...this.panel.groups].join() : 'away'
+  override get reach(): string {
+    return this.here ? super.reach : 'away'
   }
 
-  /** What acts on the window they are in, and the rest of what it can do a step away: a short list answers sooner. */
-  tools(all: Tool[], vision: boolean): Tool[] {
-    this.all = all
-    if (!this.here) return all
+  protected near(all: Tool[], vision: boolean): Tool[] {
     const { app, panel } = this
-    const mine = panelTools(all, {
+    return panelTools(all, {
       view: this.view, vision,
       settled: (ctx, windowId) => settled(app, ctx, windowId),
       hers: () => panel.hands?.window,
       light: (at, why, guide) => light(app, panel, at, why, guide),
     })
-    const others = [...new Set(all.map((t) => t.group))].filter((g) => g !== 'mac')
-    const closed = others.filter((g) => !panel.groups.has(g))
-    return [...mine, ...all.filter((t) => t.group !== 'mac' && panel.groups.has(t.group)), ...(closed.length ? [moreTools(panel, closed)] : [])]
   }
 
-  /** One it knows by its name and calls before asking for its group: it is there, like any of its own. */
-  named(tools: Tool[], name: string): Tool[] {
-    const tool = this.here && !tools.some((t) => t.name === name) ? this.all.find((t) => t.name === name && t.group !== 'mac') : undefined
-    if (!tool) return tools
-    this.panel.groups.add(tool.group)
-    return [...tools, tool]
+  protected far(all: Tool[]): Tool[] {
+    return all.filter((t) => t.group !== 'mac')
+  }
+
+  override tools(all: Tool[], vision: boolean): Tool[] {
+    return this.here ? super.tools(all, vision) : all
+  }
+
+  override named(tools: Tool[], name: string): Tool[] {
+    return this.here ? super.named(tools, name) : tools
   }
 
   /** The window she has in front, as a line that stays in the chat. Nothing when it is as the model already knows it. */
@@ -455,23 +456,6 @@ export class Beside {
     return this.here ? latestFrame(this.app, this.panel.chat, agent, vision) : undefined
   }
 }
-
-const GROUPS: Partial<Record<ToolGroup, string>> = {
-  memory: 'memoria', tasks: 'agenda, recordatorios y rutinas', notify: 'avisos y preguntas', web: 'buscar y leer en la web', browser: 'tu propio navegador',
-  credentials: 'Cofre', payments: 'pagos', files: 'archivos', apps: 'calendario y recordatorios de Apple', mail: 'correo', contacts: 'contactos', notes: 'notas',
-  shortcuts: 'atajos', messages: 'mensajes', images: 'crear imágenes', visuals: 'gráficas y presentaciones', plugins: 'extensiones', shell: 'terminal', mcp: 'conectores',
-}
-const moreTools = (panel: Panel, closed: ToolGroup[]) => defineTool<{ groups: ToolGroup[] }>({
-  name: 'more_tools', group: 'mac',
-  description: `Trae otras herramientas tuyas, para lo que no se hace en la ventana: ${closed.map((g) => `${g} (${GROUPS[g] ?? g})`).join(', ')}.`,
-  parameters: obj({ groups: { type: 'array', minItems: 1, items: { type: 'string', enum: closed } } }, ['groups']),
-  describe: () => ({ tool: 'more_tools', category: 'mac', tier: 0, title: say('computer.companionMore'), details: {} }),
-  async run({ groups }) {
-    const wanted = closed.filter((g) => Array.isArray(groups) && groups.includes(g))
-    for (const g of wanted) panel.groups.add(g)
-    return { content: wanted.length ? 'Ya las tienes.' : `Elige entre: ${closed.join(', ')}.` }
-  },
-})
 
 /** The panel, for a turn of the chat it is on. */
 export function beside(app: App, conversationId: string): Beside | undefined {

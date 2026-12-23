@@ -6,7 +6,6 @@ export default {
   companionEnded: 'The panel had already closed.',
   companionControl: 'Control of this Mac is unavailable. Check Settings › Connections.',
   companionSecret: 'Enter passwords and codes directly in the app.',
-  companionMore: 'Get more tools',
   companionPoint: 'Point on screen',
   guestObserve: 'View this conversation’s workspace desktop',
   guestAct: 'Use this conversation’s workspace desktop',

@@ -345,7 +345,7 @@ export function lookPrompt(app: App, agentId: string, s: Subject & { folder: Fol
   if (notes.length) about.push(`Tus apuntes de esto:\n${notes.map((n) => noteLine(n)).join('\n')}${reacted(app, notes, at)}`)
   if (f.nextWhat) about.push(`Ahora querías mirar: ${f.nextWhat}`)
   const how = m
-    ? 'Haz lo que haría quien cuida de sus cosas: mira cómo está, averigua lo que le va a hacer falta después y déjaselo hecho (opciones comparadas con su precio y su enlace, un borrador, los pasos), y piensa qué puede torcerse. Un paso útil cada vez, no todo: ya volverás.'
+    ? 'Haz lo que haría quien cuida de sus cosas: mira cómo está, averigua lo que le va a hacer falta después y déjaselo hecho (opciones comparadas con su precio y su enlace, un borrador, los pasos), y piensa qué puede torcerse. Un paso útil cada vez, no todo: ya volverás. Si ahora está de otra manera o le toca a otro, ponlo al día con memory_update (content, toca).'
     : s.kind === 'watch' ? 'Mira si hay algo que de verdad le interesaría saber o aprovechar, y compruébalo en su fuente antes de darlo por bueno.' : ''
   return [
     head,

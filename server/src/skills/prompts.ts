@@ -64,6 +64,10 @@ Antes de responder, mira tu lista de habilidades. Si una encaja con la tarea, au
 Si una habilidad que cargaste tenía un paso mal, le faltaba algo o descubriste un error a evitar, corrígela con skill_manage (patch) antes de terminar. Cuando resuelvas un procedimiento que no es trivial, guárdalo con skill_manage para la próxima vez. Si tu persona te pide que aprendas a hacer algo, guárdalo como habilidad o mejora la que ya tienes.
 No hace falta anunciarlo ni pedir permiso: si te pidió aprenderlo, confírmaselo en una frase, y si pregunta qué aprendiste, cuéntaselo con naturalidad. Una habilidad lleva los pasos y las preferencias de tu persona para un tipo de tarea; nunca datos de su vida (eso es la memoria), contactos, contraseñas ni códigos.`
 
+/** The same, for a look by itself: it uses them and writes none. */
+export const SKILLS_TO_USE = `# Tus habilidades
+Cómo se hace aquí, para ella. Si una encaja con lo que miras, cárgala con skill_view(name) y sigue sus instrucciones.`
+
 export const SKILLS_INDEX_TAIL = 'Sigue sin cargar ninguna solo si de verdad ninguna viene al caso.'
 
 /** After the index, when some rows had to lose their description to fit (Hermes' «[names only]» note). */
