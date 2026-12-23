@@ -10,6 +10,7 @@ import { noteProviderResponse } from '../services/model-usage-state.ts'
 
 const BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 4096, high: 8000, xhigh: 16000, max: 24000 }
 const EPHEMERAL = { type: 'ephemeral' }
+const THINKING = new Set(['thinking', 'redacted_thinking'])
 // How a reply ends when the prompt plus its room to answer filled the model's window (newer models answer up to it).
 const WINDOW_FULL = 'model_context_window_exceeded'
 
@@ -20,16 +21,16 @@ function userBlocks(m: ChatMessage): any[] {
   return blocks
 }
 
-function assistantBlocks(m: ChatMessage): any[] {
+function assistantBlocks(m: ChatMessage, thinking: boolean): any[] {
   const raw = m.meta?.anthropic_content
   if (Array.isArray(raw) && raw.length) {
     // The verbatim blocks are replayed only as far as the message still stands: a tool_use the turn let go (a closing
     // reply after endTurn, agents/runtime.ts) has no tool_result after it, and the API rejects the whole request.
     const called = new Set((m.toolCalls ?? []).map((c) => c.id))
-    const kept = raw.filter((b: any) => b?.type !== 'tool_use' || called.has(b.id))
-    if (kept.length === raw.length) return raw
+    // Always a new list: the messages that follow in the same role are added to it, never to the stored one.
+    const kept = raw.filter((b: any) => (b?.type !== 'tool_use' || called.has(b.id)) && (thinking || !THINKING.has(b?.type)))
     // Thinking alone is not a reply: without words or calls left, the plain message below is sent instead.
-    if (kept.some((b: any) => b?.type === 'text' || b?.type === 'tool_use')) return kept
+    if (kept.length === raw.length || kept.some((b: any) => b?.type === 'text' || b?.type === 'tool_use')) return kept
   }
   const blocks: any[] = []
   if (m.content) blocks.push({ type: 'text', text: m.content })
@@ -44,7 +45,8 @@ function assistantBlocks(m: ChatMessage): any[] {
   return blocks
 }
 
-function toWire(messages: ChatMessage[]): any[] {
+/** `thinking: false` leaves out the thinking blocks of earlier replies. */
+function toWire(messages: ChatMessage[], thinking = true): any[] {
   const out: { role: 'user' | 'assistant'; content: any[] }[] = []
   const push = (role: 'user' | 'assistant', blocks: any[]) => {
     const last = out[out.length - 1]
@@ -53,7 +55,7 @@ function toWire(messages: ChatMessage[]): any[] {
   }
   for (const m of messages) {
     if (m.role === 'user') push('user', userBlocks(m))
-    else if (m.role === 'assistant') push('assistant', assistantBlocks(m))
+    else if (m.role === 'assistant') push('assistant', assistantBlocks(m, thinking))
     else push('user', [{ type: 'tool_result', tool_use_id: m.toolCallId, content: m.content || ' ' }])
   }
   const lastUser = [...out].reverse().find((m) => m.role === 'user')
@@ -89,17 +91,24 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
       ...(i === req.tools.length - 1 ? { cache_control: EPHEMERAL } : {}),
     }))
   }
+  const endpoint = opts.endpoint ?? `${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`
+  const providerId = opts.providerId ?? 'anthropic'
+  const headers: Record<string, string> = opts.headers ?? { 'content-type': 'application/json', 'x-api-key': cfg.apiKey ?? '', 'anthropic-version': '2023-06-01' }
+
   const adaptive = /claude-(opus|sonnet|haiku|fable|mythos)-5|claude-(opus|sonnet)-4-[6-9]/.test(req.model)
   if (adaptive && budget) {
     payload.thinking = { type: 'adaptive' }
     payload.output_config = { effort: req.reasoning === 'max' && !/opus|fable|mythos/.test(req.model) ? 'high' : req.reasoning }
+    // The newest models take back what they thought only while everything before it stands as it was, and a chat's past
+    // changes: it is summed up, old window readings are cut. What no longer fits is dropped instead of refused. Asked
+    // only of Anthropic itself: a gateway may not know the option.
+    if (!opts.headers) {
+      payload.thinking.block_binding = { prefix_mismatch_behavior: 'drop_block' }
+      headers['anthropic-beta'] = 'thinking-binding-controls-2026-08-01'
+    }
   } else if (budget) payload.thinking = { type: 'enabled', budget_tokens: budget }
 
-  const endpoint = opts.endpoint ?? `${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`
-  const providerId = opts.providerId ?? 'anthropic'
-  const headers = opts.headers ?? { 'content-type': 'application/json', 'x-api-key': cfg.apiKey ?? '', 'anthropic-version': '2023-06-01' }
-
-  const res = await postWithRetry(
+  const send = () => postWithRetry(
     endpoint,
     {
       headers,
@@ -110,6 +119,17 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     },
     req.onRetry,
   )
+  let res: Response
+  try {
+    res = await send()
+  } catch (e) {
+    // What it refused is the thinking it was sent back, or how it was asked to treat it. Without either the chat goes on.
+    if (!(e instanceof ProviderError) || e.status !== 400 || !/thinking/i.test(e.message)) throw e
+    payload.messages = toWire(req.messages, false)
+    payload.thinking = adaptive ? { type: 'adaptive' } : undefined
+    delete headers['anthropic-beta']
+    res = await send()
+  }
   if (!res.body) throw new ProviderError('Respuesta vacía de Anthropic')
 
   const blocks: any[] = []
