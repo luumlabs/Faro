@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts'
+import { ERASE } from '../services/erase.ts'
 import { bankCarried, bankLevel } from '../services/bank-context.ts'
 import { fromMinutes, isQuiet, validTime } from '../services/rhythm.ts'
 import { id, now, parseJson } from '../util.ts'
@@ -69,8 +70,8 @@ export function topicMuted(db: Db, subject: string, at: Date) {
 
 export class Preferences {
   private db: Db
-  /** A standing instruction was withdrawn: the copies of faro.db that still hold it are replaced (app.ts). */
-  afterDelete?: () => void
+  /** A standing instruction was withdrawn: it leaves the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
   readonly purgedRemoved: boolean
 
   constructor(db: Db) {
@@ -117,8 +118,8 @@ export class Preferences {
   remove(preferenceId: string): Preference | undefined {
     const r = this.db.get('SELECT * FROM standing_instructions WHERE id = ? AND removed_at IS NULL', preferenceId)
     if (!r) return undefined
-    this.db.run('DELETE FROM standing_instructions WHERE id = ?', preferenceId)
-    this.afterDelete?.()
+    ERASE.standing_instructions(this.db, preferenceId)
+    this.afterDelete?.(preferenceId)
     return toPreference(r)
   }
 

@@ -10,6 +10,7 @@ import { auth, UnauthorizedError, type OAuthClientProvider } from '@modelcontext
 import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import type { Db } from '../db.ts'
+import { ERASE } from './erase.ts'
 import type { SecretStore } from '../secrets.ts'
 import type { Runtimes } from './runtimes.ts'
 import { bus } from '../bus.ts'
@@ -459,8 +460,8 @@ export class McpHub {
   private secrets: SecretStore
   private runtimes?: Runtimes
   private protonEnvironment?: () => Promise<Record<string, string>>
-  /** A connector was removed on purpose: the copies of faro.db that still hold its row (url, args, keys) are replaced (app.ts). */
-  afterDelete?: () => void
+  /** A connector was removed on purpose: its row (url, args, keys) leaves the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
 
   constructor(db: Db, secrets: SecretStore, runtimes?: Runtimes, protonEnvironment?: () => Promise<Record<string, string>>) {
     this.db = db
@@ -614,20 +615,15 @@ export class McpHub {
     const closing = this.disconnect(serverId)
     this.lists.delete(serverId)
     // Revoke before yielding: a simultaneous reconnect cannot find a row that is being removed.
-    this.db.run('DELETE FROM mcp_servers WHERE id = ?', serverId)
-    this.db.run('DELETE FROM settings WHERE key = ?', `mcp.toolAliases.${serverId}`)
-    this.db.run('DELETE FROM settings WHERE key = ?', `mcp.money.${serverId}`)
-    this.db.run('DELETE FROM settings WHERE key = ?', `mcp.bank.${serverId}`)
+    ERASE.mcp_servers(this.db, serverId)
+    this.afterDelete?.(serverId)
     await closing
     await this.moving.get(serverId)?.catch(() => undefined)
-    this.db.shrinkWal()
-    this.afterPrivateChange?.()
     this.retryCount.delete(serverId)
     if (/^[A-Za-z0-9_-]+$/.test(serverId)) rmSync(this.box(serverId), { recursive: true, force: true })
     await this.secrets.delete(`mcp:${serverId}`)
     await this.secrets.delete(`mcp-oauth:${serverId}`)
     this.authUrls.delete(serverId)
-    this.afterDelete?.()
     bus.publish({ type: 'mcp.updated' })
   }
 

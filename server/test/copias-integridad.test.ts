@@ -99,6 +99,48 @@ function searchesWhole(db: InstanceType<typeof Db>) {
 
 // ── B008 / B054: a copy that is not good never replaces the good ones ───────────────────────────────────────────
 
+test('what is deleted while faro.db has a damaged page leaves the good copies all the same', async () => {
+  const dir = tmp()
+  const app = new App({ dataDir: dir, realMac: false })
+  try {
+    const agent = app.agents.create({ template: 'main', role: 'main', provider: 'ollama', model: 'm' })
+    const room = app.conversations.create(agent.id)
+    const root = addFiller(app.db)
+    const good = (await app.backups.backup('buena'))!
+    damageLeaf(dir, root)
+    app.db.raw.exec('PRAGMA shrink_memory')
+    app.conversations.delete(room.id)
+    await app.backups.refresh()
+    assert.equal(app.backups.owes(), false)
+    assert.deepEqual(copies(dir), [good.split('/').pop()])
+    const copy = new DatabaseSync(good, { readOnly: true })
+    assert.equal(copy.prepare('SELECT 1 FROM conversations WHERE id = ?').get(room.id), undefined)
+    copy.close()
+  } finally {
+    await app.backups.stop()
+    app.db.close()
+  }
+})
+
+test('an update that does not go through, tried at every start, leaves the copies of other days there', async () => {
+  const dir = tmp(), db = new Db(dir), backups = new Backups(db, dir)
+  try {
+    const days: string[] = []
+    for (const ago of [3, 2, 1]) {
+      const copy = (await backups.backup('diaria'))!
+      const at = new Date(Date.now() - ago * 86_400_000)
+      utimesSync(copy, at, at)
+      days.unshift(copy.split('/').pop()!)
+    }
+    let last = ''
+    for (let i = 0; i < 5; i++) last = snapshotSync(db.raw, dir, 'antes-v999')!.split('/').pop()!
+    assert.deepEqual(copies(dir), [last, ...days])
+  } finally {
+    await backups.stop()
+    db.close()
+  }
+})
+
 test('a page of the running faro.db goes bad: the copy of it is thrown away, the good copies stay, the debt stays owed and she is told once', async () => {
   const dir = tmp()
   const app = new App({ dataDir: dir, realMac: false })

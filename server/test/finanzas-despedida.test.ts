@@ -552,10 +552,10 @@ test('a stop between a change and the copies\' refresh still refreshes them at t
   }
   await financeFarewell(f.app, f.deps)
   assert.equal(flag(f.app).refresh, true, 'the refresh owed is on disk')
-  assert.equal(f.app.backups.owes(), false)
+  assert.equal(f.app.db.setting('backups.refreshOwed', null), null)
   f.app.backups.refreshSoon = refreshSoon
   await financeFarewell(f.app, f.deps)
-  assert.equal(f.app.backups.owes(), true)
+  assert.ok(f.app.db.setting('backups.refreshOwed', null))
   assert.equal(flag(f.app).refresh, false)
   f.app.db.close()
 })

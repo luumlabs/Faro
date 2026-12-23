@@ -1,9 +1,10 @@
 import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from '../db.ts'
 import { log } from '../util.ts'
-import { checkFile, scrub } from './backup-scrub.ts'
+import { checkFile, scrub, type CopyJob } from './backup-scrub.ts'
+import type { Erased } from './erase.ts'
 export { checkFile }
 import { Worker } from 'node:worker_threads'
 
@@ -13,8 +14,9 @@ import { Worker } from 'node:worker_threads'
  * - A rotating online copy (SQLite's backup API, page by page while Faro keeps working) at most once a day, one
  *   right after migrations ran, and one before migrations touch the only copy (VACUUM INTO, synchronous).
  * - Only the newest KEEP copies stay, in <data>/backups (0700, like the data folder). faro.db is a few MB.
- * - A copy never keeps what Faro promised not to keep: incognito chats are taken out of it, and after something is
- *   deleted on purpose (a forgotten memory, a deleted conversation) the copies are replaced by a fresh one.
+ * - A copy never keeps what Faro promised not to keep: incognito chats are taken out of it, and what is deleted on
+ *   purpose (a conversation, a routine, a Cofre item) leaves the copies of other days too. A forgotten memory was told
+ *   in many places: a fresh copy takes the place of them all.
  * - «Borrar todo» deletes every copy.
  * - A damaged file set aside when a copy replaced it is erased by itself once a newer good copy exists (she is told,
  *   app.ts). One set aside because no copy was good (Faro started empty) stays until «Borrar todo»: a newer copy of an
@@ -32,15 +34,16 @@ const KEEP = 4
 const DAY_MS = 24 * 3_600_000
 /** Written inside a damaged folder when no copy replaced it: no newer copy erases it, only «Borrar todo». */
 const NO_COPY_MARK = '.sin-copia'
-/** After a deletion the copies are refreshed, at most this often (a burst of deletions makes one copy). */
+/** After a deletion the copies are put right, at most this often (a burst of deletions is one pass). */
 const REFRESH_DELAY_MS = 30_000
 /** A refresh that failed (disk full, a write error) is tried again after this. */
 const REFRESH_RETRY_MS = 5 * 60_000
 /**
- * Kept in faro.db: a deletion was made on purpose and the copies that still hold it have not been replaced yet. It
- * survives a quit; the next start, a retry or the hourly check pays it.
+ * Kept in faro.db: what the copies are owed. OWED, a fresh one in the place of them all; ERASED, the rows deleted that
+ * they may still have (Erased[]). It survives a quit; the next start, a retry or the hourly check pays it.
  */
 const OWED = 'backups.refreshOwed'
+const ERASED = 'backups.erased'
 
 export interface BackupFile {
   file: string
@@ -388,6 +391,8 @@ export function snapshotSync(raw: DatabaseSync, dataDir: string, label: string):
     syncPath(tmp)
     renameSync(tmp, dest)
     syncPath(dir)
+    // An update that does not go through makes this copy at every start: the last one is enough, and the other days stay.
+    for (const b of listBackups(dataDir)) if (b.file !== dest && b.name.endsWith(`-${label}.db`)) rmSync(b.file, { force: true })
     prune(dataDir, KEEP, dest)
     return dest
   } catch (e: any) {
@@ -424,15 +429,15 @@ const SCRUB_WORKER = new URL(import.meta.url.endsWith('.ts') ? './backup-scrub.t
 /** The copy was made, but it does not pass quick_check: a page of the running faro.db went bad before it was copied. */
 class DamagedCopy extends Error {}
 
-/** The same scrub (and the check of the copy) on a worker thread: the server keeps answering while a large copy is compacted. */
-function scrubOffThread(path: string, onWorker?: (w: Worker) => void): Promise<void> {
+/** A job on a copy, and the check of what it made, on a worker thread: the server keeps answering meanwhile. False when there was nothing to do. */
+function offThread(copyJob: CopyJob, onWorker?: (w: Worker) => void): Promise<boolean> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(SCRUB_WORKER, { workerData: { scrubBackup: path } })
+    const worker = new Worker(SCRUB_WORKER, { workerData: { copyJob } })
     onWorker?.(worker)
     let answered = false
-    worker.once('message', (m: { ok: boolean; error?: string; damaged?: boolean; errcode?: number }) => {
+    worker.once('message', (m: { ok: boolean; changed?: boolean; error?: string; damaged?: boolean; errcode?: number }) => {
       answered = true
-      if (m.ok) resolve()
+      if (m.ok) resolve(!!m.changed)
       else if (m.damaged) reject(new DamagedCopy(m.error))
       else reject(Object.assign(new Error(m.error ?? 'no se pudo limpiar la copia'), { errcode: m.errcode }))
     })
@@ -468,13 +473,15 @@ export class Backups {
   private db: Db
   private dataDir: string
   private running?: Promise<string | undefined>
+  /** What was deleted is being taken out of the copies: no copy is made meanwhile. */
+  private clearing?: Promise<BackupFile[]>
   private refreshTimer?: NodeJS.Timeout
   private stopped = false
   /** Bumped by «Borrar todo»: a copy that was being made of what was just erased is thrown away. */
   private generation = 0
   /** Makes each debt written down distinct: a refresh clears it only if no deletion was owed while it ran. */
   private owedCount = 0
-  /** The copy being made: its temporary file and the worker that scrubs it, for a quit that cannot wait for it. */
+  /** The copy being made or put right: its temporary file and its worker, for a quit that cannot wait for it. */
   private current?: { tmp: string; worker?: Worker }
   /** A quit cut the copy being made: it goes no further. */
   private aborted = false
@@ -536,6 +543,7 @@ export class Backups {
   backup(label = 'diaria'): Promise<string | undefined> {
     if (this.running) return this.running
     const run = (async () => {
+      if (this.clearing) await this.clearing
       if (this.stopped || !this.db.raw.isOpen) return undefined
       const generation = this.generation
       const dir = backupDir(this.dataDir)
@@ -552,7 +560,7 @@ export class Backups {
           if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
           if (this.aborted) throw new Error('Faro se cerró mientras se copiaba')
           // Scrubbed and checked off the server's thread. A copy that is not good never takes a place: the older ones stay.
-          await scrubOffThread(tmp, (worker) => {
+          await offThread({ scrub: tmp }, (worker) => {
             if (this.current) this.current.worker = worker
           })
           if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')
@@ -609,13 +617,13 @@ export class Backups {
 
   /** The daily copy: only if the newest is older than a day (or `force`, right after migrations). */
   async maybeDaily(force = false, at = Date.now()): Promise<string | undefined> {
-    // The running faro.db is damaged and a copy of it was just thrown away: not another full copy before its wait ends.
-    if (!force && this.damagedUntil > at) return undefined
     // A deletion whose refresh was lost (a quit, a failed copy) is paid here, once an hour at most.
     if (this.owes()) {
       await this.refresh()
       if (this.owes()) return undefined
     }
+    // The running faro.db is damaged and a copy of it was just thrown away: not another full copy before its wait ends.
+    if (!force && this.damagedUntil > at) return undefined
     // A copy dated in the future (a clock that was ahead) is not the newest: the daily copy does not wait for its date.
     const newest = listBackups(this.dataDir, at)[0]
     if (!force && newest && !newest.future && at - newest.at.getTime() < DAY_MS) return undefined
@@ -624,17 +632,27 @@ export class Backups {
 
   /** Whether a deletion is still owed to the copies (kept in faro.db, so a quit does not forget it). */
   owes(): boolean {
-    return this.owed() !== undefined
+    return this.owed() !== undefined || this.toErase().length > 0
   }
 
   /**
-   * Something was deleted or revoked on purpose: the copies that still hold it are replaced by one fresh copy (made
-   * first, so there is always one good copy), shortly after, once per burst. The debt is written down first and
-   * cleared only when that copy is made.
+   * Words were taken out of many places of faro.db (a forgotten memory), or an agent was let go: one fresh copy takes
+   * the place of the copies (made first, so there is always a good one), shortly after, once per burst. The debt is
+   * written down first and cleared only when that copy is made.
    */
-  refreshSoon(delayMs = REFRESH_DELAY_MS) {
-    // Written down first: a quit, an update or a crash inside the delay must not let the copies keep what she deleted.
-    this.owe()
+  refreshSoon(delayMs?: number) {
+    this.note(() => this.db.setSetting(OWED, `${new Date().toISOString()}.${++this.owedCount}`))
+    this.soon(delayMs)
+  }
+
+  /** One thing was deleted (erase.ts): it leaves the log of faro.db now, and the copies of other days shortly after. */
+  erased(...what: Erased) {
+    this.note(() => this.db.setSetting(ERASED, [...this.toErase(), what]))
+    this.db.shrinkWal()
+    this.soon()
+  }
+
+  private soon(delayMs = REFRESH_DELAY_MS) {
     if (this.stopped) return
     clearTimeout(this.refreshTimer)
     this.refreshTimer = setTimeout(() => void this.refresh(), delayMs)
@@ -646,27 +664,68 @@ export class Backups {
     this.refreshTimer = undefined
     await this.running?.catch(() => undefined)
     const owed = this.owed()
+    const erased = this.toErase()
     const generation = this.generation
-    // A damaged page made the last copy fail: it stays owed, and is tried again when the wait for it is over.
-    const wait = this.damagedUntil - Date.now()
-    if (wait > 0) {
-      if (owed !== undefined && !this.stopped) this.refreshSoon(wait)
-      return
+    const over = () => this.stopped || generation !== this.generation
+    // Those a fresh copy replaces: all of them, or the ones that what was deleted could not be taken out of.
+    const stale = owed !== undefined ? this.list() : await this.takeOut(erased)
+    if (over()) return
+    if (owed !== undefined || stale.length) {
+      // A damaged page made the last copy fail: it stays owed, and is tried again when the wait for it is over.
+      const fresh = this.damagedUntil > Date.now() ? undefined : await this.backup('al-dia')
+      if (over()) return
+      if (!fresh) return this.soon(this.damagedUntil > Date.now() ? this.damagedUntil - Date.now() : REFRESH_RETRY_MS)
+      for (const old of stale) if (old.file !== fresh) rmSync(old.file, { force: true })
     }
-    const fresh = await this.backup('al-dia')
-    if (!fresh) {
-      // Not made: it stays owed, and it is tried again (not when Faro stopped, or «Borrar todo» erased the copies).
-      if (owed !== undefined && !this.stopped && generation === this.generation) this.refreshSoon(Math.max(REFRESH_RETRY_MS, this.damagedUntil - Date.now()))
-      return
-    }
-    for (const old of this.list()) if (old.file !== fresh) rmSync(old.file, { force: true })
-    // Only what was owed when this copy began: a deletion made while it was being taken is still owed.
-    if (this.owed() === owed) this.settle()
+    // Only what was owed when this began: a deletion made meanwhile is still owed.
+    this.note(() => {
+      if (this.owed() === owed) this.db.run('DELETE FROM settings WHERE key = ?', OWED)
+      const since = this.toErase().slice(erased.length)
+      if (since.length) this.db.setSetting(ERASED, since)
+      else this.db.run('DELETE FROM settings WHERE key = ?', ERASED)
+    })
+  }
+
+  /**
+   * What was deleted leaves each copy that still has it, which stays the copy of its day; the others are not touched.
+   * Returns the ones that would not let it go: damaged, or made by a Faro too old.
+   */
+  private takeOut(erased: Erased[]): Promise<BackupFile[]> {
+    const generation = this.generation
+    const over = () => this.stopped || generation !== this.generation
+    const run = (async () => {
+      const stale: BackupFile[] = []
+      for (const copy of erased.length ? this.list() : []) {
+        if (over()) break
+        const tmp = join(this.dataDir, BACKUP_DIR, `.${copy.name}.tmp`)
+        this.current = { tmp }
+        try {
+          const changed = await offThread({ takeOut: copy.file, to: tmp, erased }, (worker) => {
+            if (this.current) this.current.worker = worker
+          })
+          if (over()) break
+          if (!changed) continue
+          utimesSync(tmp, copy.at, copy.at)
+          syncPath(tmp)
+          renameSync(tmp, copy.file)
+        } catch (e: any) {
+          if (over()) break
+          log.warn(`no pude quitar de la copia ${copy.name} lo que se borró; la sustituye una nueva: ${e?.message ?? e}`)
+          stale.push(copy)
+        } finally {
+          for (const suffix of ['', ...SIDECARS]) rmSync(tmp + suffix, { force: true })
+          this.current = undefined
+        }
+      }
+      return stale
+    })()
+    this.clearing = run.finally(() => (this.clearing = undefined))
+    return this.clearing
   }
 
   /** At startup: a refresh that Faro was stopped before making is made now. */
   resumeOwed(delayMs = 5_000) {
-    if (this.owed() !== undefined) this.refreshSoon(delayMs)
+    if (this.owes()) this.soon(delayMs)
   }
 
   private owed(): string | undefined {
@@ -677,19 +736,20 @@ export class Backups {
     }
   }
 
-  private owe() {
+  private toErase(): Erased[] {
     try {
-      if (!this.db.raw.isOpen) return
-      this.db.setSetting(OWED, `${new Date().toISOString()}.${++this.owedCount}`)
-    } catch (e: any) {
-      log.warn(`no pude anotar que faltan copias por renovar: ${e?.message ?? e}`)
+      return this.db.setting<Erased[]>(ERASED, [])
+    } catch {
+      return []
     }
   }
 
-  private settle() {
+  private note(write: () => void) {
     try {
-      this.db.run('DELETE FROM settings WHERE key = ?', OWED)
-    } catch {}
+      if (this.db.raw.isOpen) write()
+    } catch (e: any) {
+      log.warn(`no pude anotar qué les falta a las copias: ${e?.message ?? e}`)
+    }
   }
 
   /**
@@ -724,7 +784,7 @@ export class Backups {
   /** «Borrar todo»: every copy and every damaged file kept aside. */
   eraseAll() {
     this.generation++
-    this.settle()
+    this.note(() => this.db.run('DELETE FROM settings WHERE key IN (?, ?)', OWED, ERASED))
     clearTimeout(this.refreshTimer)
     this.refreshTimer = undefined
     const dir = join(this.dataDir, BACKUP_DIR)
@@ -742,7 +802,7 @@ export class Backups {
   async stop(waitMs = STOP_WAIT_MS) {
     this.stopped = true
     clearTimeout(this.refreshTimer)
-    const running = this.running
+    const running = this.running ?? this.clearing
     if (!running) return
     let timer: NodeJS.Timeout | undefined
     const ended = await Promise.race([running.then(() => true, () => true), new Promise<boolean>((r) => (timer = setTimeout(() => r(false), waitMs)))])

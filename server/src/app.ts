@@ -254,7 +254,7 @@ export class App {
     // Her choice of provider holds for memory search too (services/side-providers.ts).
     this.memory.remoteFor = (agentId) => !this.mainOnDevice() && !(agentId && staysOnMac(this, { agentId }))
     this.memory.embedPolicy = (model, onDevice) => embedPolicy(this, model, onDevice)
-    // What she deleted on purpose does not live on in the copies (they are replaced by a fresh one), nor in a skill
+    // What she forgot on purpose does not live on in the copies (they are replaced by a fresh one), nor in a skill
     // review or curator pass that already read it (they stop).
     this.memory.afterForget = () => {
       this.db.shrinkWal()
@@ -321,21 +321,13 @@ export class App {
       if (active.length) bus.publish({ type: 'task.updated' })
       this.runtime.forgetCompanion(id)
       this.reflection.cancel(id)
-      this.db.shrinkWal()
-      this.backups.refreshSoon()
+      this.backups.erased('conversations', id)
     }
-    // What she revoked (a rule, a phone, an agent) does not come back with a restored copy either.
-    this.policy.afterDelete = () => this.backups.refreshSoon()
-    // The same for what she removes from the other places: a Cofre item, a connector, a routine, a standing
-    // instruction. The log of the database forgets it too, like for a conversation.
-    const removed = () => {
-      this.db.shrinkWal()
-      this.backups.refreshSoon()
-    }
-    this.vault.afterDelete = removed
-    this.mcp.afterDelete = removed
-    this.tasks.afterDelete = removed
-    this.preferences.afterDelete = removed
+    this.policy.afterDelete = (id) => this.backups.erased('rules', id)
+    this.vault.afterDelete = (id) => this.backups.erased('vault_items', id)
+    this.mcp.afterDelete = (id) => this.backups.erased('mcp_servers', id)
+    this.tasks.afterDelete = (id) => this.backups.erased('tasks', id)
+    this.preferences.afterDelete = (id) => this.backups.erased('standing_instructions', id)
     if (this.preferences.purgedRemoved) this.backups.refreshSoon()
     this.conversations.filesGone = removeSavedCopies
     // A browser handoff that ends: its notice goes, and «Listo, sigue» lets the agent go on (services/handoff.ts).

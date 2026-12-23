@@ -28,7 +28,7 @@ import { herWord } from '../../../shared/her-words.ts'
 import { stillInView } from './in-view.ts'
 import { IS_MAIN } from './sheet.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
-import { unsay } from '../memory/told.ts'
+import { ERASE } from '../services/erase.ts'
 
 type HistoryPurpose = 'work' | 'learning' | 'interlude'
 
@@ -620,8 +620,8 @@ export class ConversationService {
 
   /**
    * Deletes a conversation and its images, screenshots and attached files in media/ (unless another conversation
-   * still shows the same one). Rows are overwritten in the file (secure_delete); backups are refreshed by whoever
-   * listens.
+   * still shows the same one). Rows are overwritten in the file (secure_delete); whoever listens takes it out of the
+   * copies too.
    */
   delete(conversationId: string) {
     this.db.setSetting('memory.continuity.revision', this.db.setting('memory.continuity.revision', 0) + 1)
@@ -629,20 +629,11 @@ export class ConversationService {
     const agentId = this.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)?.agent_id
     const attached: Pick<StoredFile, 'id' | 'name'>[] = this.db.all<{ files: string }>('SELECT files FROM messages WHERE conversation_id = ? AND files IS NOT NULL', conversationId).flatMap((r) => parseJson<StoredFile[]>(r.files, []))
     for (const r of this.db.all(`SELECT id, tool_name FROM messages WHERE ${LONG_ANSWER}`, conversationId)) attached.push({ id: r.id, name: answerName(r.tool_name) })
-    // Standing instructions remain until she removes them; the deleted chat's quote and references do not. What they
-    // carry of her bank data was kept on each when it was said (gate/preferences.ts).
-    this.db.run("UPDATE standing_instructions SET quote = '', conversation_id = NULL, message_id = NULL WHERE conversation_id = ?", conversationId)
-    // A payment made from an incognito chat is never told afterwards (services/own-activity.ts): its row keeps that the
-    // chat was incognito once the chat is gone.
-    this.db.run('UPDATE ledger SET incognito = 1 WHERE conversation_id = ? AND EXISTS (SELECT 1 FROM conversations WHERE id = ? AND incognito = 1)', conversationId, conversationId)
-    let steps: string[] = []
-    this.db.tx(() => {
-      // What the other conversations were told of this one (memory/told.ts).
-      steps = unsay(this.db, conversationId)
+    const steps = this.db.tx(() => {
       // A private handoff can originate in a kept chat whose current turn saw incognito content. Its message
       // belongs to the private destination too, whether it expires or she deletes that destination herself.
       this.db.run("DELETE FROM agent_messages WHERE incognito = 1 AND type = 'handoff' AND json_valid(data) AND json_extract(data, '$.handoffConversationId') = ?", conversationId)
-      this.db.run('DELETE FROM conversations WHERE id = ?', conversationId)
+      return ERASE.conversations(this.db, conversationId)
     })
     // What the other conversations still show, read once (not one scan of the table per picture).
     const used = images.size || attached.length ? this.mediaReferenced() : new Set<string>()

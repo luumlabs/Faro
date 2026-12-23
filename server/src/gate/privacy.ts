@@ -440,7 +440,7 @@ export const ERASED_SETTING_PREFIXES = [
 export const KEPT_SETTINGS: Record<string, string> = {
   'attention.maxAlertsPerDay': 'her setting',
   'autonomy': 'her setting',
-  'backups.refreshOwed': 'a flag for the backup scheduler',
+  'backups.refreshOwed': 'a flag for the backup scheduler', 'backups.erased': 'the ids of what the copies still have to lose (they go with the copies)',
   'backup.checkFirst': 'a flag for the backup scheduler',
   'memory.observationsCanonicalized': 'completed receipt migration; independent of the erased contents',
   'browser.legacyJarAgent': 'which agent owns the old shared browser profile',

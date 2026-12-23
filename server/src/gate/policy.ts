@@ -1,6 +1,7 @@
 import type { App } from '../app.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import type { Db } from '../db.ts'
+import { ERASE } from '../services/erase.ts'
 import { bus } from '../bus.ts'
 import { z } from 'zod'
 import { id, now, parseJson, UserError } from '../util.ts'
@@ -459,20 +460,18 @@ export class Policy {
     return r.effect !== 'allow' && !(r.expiresAt && r.expiresAt < now())
   }
 
-  /** A rule was deleted on purpose (app.ts: the copies of faro.db, which still hold it, are replaced). */
-  afterDelete?: () => void
+  /** A rule was deleted on purpose: it leaves the copies of faro.db too (app.ts). */
+  afterDelete?: (id: string) => void
 
   deleteRule(ruleId: string) {
     this.db.tx(() => {
-      // Filled cards may already have charged: retain their reservations in history.
-      this.db.run("UPDATE ledger SET status = CASE WHEN status = 'filled' THEN 'submitted' ELSE 'void' END WHERE rule_id = ? AND status IN ('authorized', 'filled')", ruleId)
-      this.db.run('DELETE FROM rules WHERE id = ?', ruleId)
+      ERASE.rules(this.db, ruleId)
       this.db.setSetting('policy.revision', this.revision() + 1)
     })
     bus.publish({ type: 'rule.updated' })
     bus.publish({ type: 'ledger.updated' })
     try {
-      this.afterDelete?.()
+      this.afterDelete?.(ruleId)
     } catch {}
   }
 

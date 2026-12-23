@@ -129,7 +129,7 @@ export class HeadlessBase {
         if (req.method === 'DELETE' && id) {
           if (!auth.devices().some(device => device.id === id)) return reply(404, { error: 'Unknown device.' })
           auth.revoke(id)
-          app.backups.refreshSoon()
+          app.backups.erased('devices', id)
           return reply(200, { revoked: id })
         }
         return reply(404, { error: 'Unknown owner command.' })
