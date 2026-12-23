@@ -15,7 +15,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { Db } = await import('../src/db.ts')
 const { createSecretStore } = await import('../src/secrets.ts')
-const { gemini, toContents, toSchema, thinkingConfig, geminiPrice, UNSIGNED } = await import('../src/providers/gemini.ts')
+const { gemini, toContents, toSchema, thinkingConfig, UNSIGNED } = await import('../src/providers/gemini.ts')
 const { GoogleAuth, GOOGLE_AUTH, projectOf } = await import('../src/providers/google-oauth.ts')
 const { ProviderService } = await import('../src/providers/service.ts')
 const { withoutToolCalls } = await import('../src/providers/types.ts')
@@ -148,7 +148,7 @@ test('a tool\'s parameters are cut down to what Gemini accepts', () => {
   assert.deepEqual(toSchema(undefined), { type: 'object', properties: {} })
 })
 
-test('how much to think, in each family\'s words; what is offered to her; prices that follow the announced dates', () => {
+test('how much to think, in each family\'s words, and what is offered to her', () => {
   assert.deepEqual(thinkingConfig('gemini-4-carbon', 'off'), { thinkingLevel: 'low', includeThoughts: true })
   assert.deepEqual(thinkingConfig('gemini-3.8-flash', 'minimal'), { thinkingLevel: 'low', includeThoughts: true })
   assert.deepEqual(thinkingConfig('gemini-3.5-flash-lite', 'off'), { thinkingLevel: 'minimal', includeThoughts: true })
@@ -160,10 +160,6 @@ test('how much to think, in each family\'s words; what is offered to her; prices
   assert.deepEqual(supportedEfforts('google', 'gemini-3.5-flash-lite'), ['off', 'low', 'medium', 'high'])
   assert.equal(resolveEffort('google', 'gemini-3.8-flash', 'off'), 'low')
   assert.equal(cacheMode('google', 'gemini-3.8-flash'), 'automatic')
-  assert.deepEqual(geminiPrice('gemini-3.8-flash', new Date('2026-11-10')), { input: 0.75, cachedInput: 0.075, output: 3.75 })
-  assert.deepEqual(geminiPrice('gemini-3.8-flash', new Date('2027-01-02')), { input: 1.5, cachedInput: 0.15, output: 7.5 })
-  assert.deepEqual(geminiPrice('gemini-4-carbon', new Date('2026-12-01')), { input: 4, cachedInput: 0.2, output: 20 })
-  assert.equal(geminiPrice('gemini-unknown'), undefined)
 })
 
 // ── On the wire ──
@@ -221,7 +217,7 @@ test('a stream that just stops is cut, a refusal says so, and an error from Goog
   await assert.rejects(run(request(), { apiKey: 'K', baseUrl: bad.baseUrl, extra: {} }), (e: any) => e.status === 400 && /API key not valid/.test(e.message))
 })
 
-test('the models offered are the ones that hold a conversation, with their prices', async (t) => {
+test('the models offered are the ones that hold a conversation', async (t) => {
   const g = await fakeGoogle(t, (req) => ({ json: req.url.includes('pageToken=p2')
     ? { models: [{ name: 'models/gemini-4-argon', displayName: 'Gemini 4 Argon', inputTokenLimit: 1_000_000, supportedGenerationMethods: ['generateContent'] }] }
     : { nextPageToken: 'p2', models: [
@@ -233,7 +229,7 @@ test('the models offered are the ones that hold a conversation, with their price
       ] } }))
   const list = await gemini.models({ apiKey: 'K', baseUrl: g.baseUrl, extra: {} })
   assert.deepEqual(list.map((m) => m.id), ['gemini-3.8-flash', 'gemini-4-argon'])
-  assert.equal(list[0]!.label, 'Gemini 3.8 Flash'); assert.equal(list[0]!.context, 1_000_000); assert.ok(list[0]!.pricing?.input)
+  assert.equal(list[0]!.label, 'Gemini 3.8 Flash'); assert.equal(list[0]!.context, 1_000_000)
   assert.equal(g.seen[0]!.headers['x-goog-api-key'], 'K')
 })
 

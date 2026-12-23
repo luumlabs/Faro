@@ -279,23 +279,6 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   }
 }
 
-/**
- * List prices in USD per million tokens (ai.google.dev/gemini-api/docs/pricing, read 10 Nov 2026), so a spending cap
- * can count these models. Google announced introductory prices with an end date: before it, the lower one applies.
- * The free tier costs nothing, but there Google may use what is sent to improve its products.
- */
-const PRICES: { match: RegExp; price: NonNullable<ModelInfo['pricing']>; intro?: { until: string; price: NonNullable<ModelInfo['pricing']> } }[] = [
-  { match: /^gemini-4-(carbon|argon)/, price: { input: 4, cachedInput: 0.2, output: 20 }, intro: { until: '2026-12-01', price: { input: 2, cachedInput: 0.1, output: 10 } } },
-  { match: /^gemini-3\.[68]-flash(?!-lite)/, price: { input: 1.5, cachedInput: 0.15, output: 7.5 }, intro: { until: '2027-01-01', price: { input: 0.75, cachedInput: 0.075, output: 3.75 } } },
-  { match: /^gemini-3\.5-flash-lite/, price: { input: 0.3, cachedInput: 0.03, output: 2.5 } },
-]
-
-export function geminiPrice(model: string, at = new Date()): ModelInfo['pricing'] {
-  const row = PRICES.find((p) => p.match.test(model))
-  if (!row) return undefined
-  return row.intro && at.toISOString() < row.intro.until ? row.intro.price : row.price
-}
-
 // Text models that hold a conversation with tools; the rest of the family (images, voice, live, embeddings) is not for this.
 const NOT_CHAT = /image|tts|live|audio|embedding|transcribe|robotics|computer-use|omni|veo|imagen|aqa|gemma/
 
@@ -309,8 +292,7 @@ async function models(cfg: ProviderConfig): Promise<ModelInfo[]> {
     for (const m of body.models ?? []) {
       const id = String(m.name ?? '').replace(/^models\//, '')
       if (!/^gemini-/.test(id) || NOT_CHAT.test(id) || !(m.supportedGenerationMethods ?? []).includes('generateContent')) continue
-      const pricing = geminiPrice(id)
-      out.push({ id, label: m.displayName ?? id, context: m.inputTokenLimit, vision: true, tools: true, reasoning: !/^gemini-2\.0/.test(id), ...(pricing ? { pricing } : {}) })
+      out.push({ id, label: m.displayName ?? id, context: m.inputTokenLimit, vision: true, tools: true, reasoning: !/^gemini-2\.0/.test(id) })
     }
     pageToken = typeof body.nextPageToken === 'string' ? body.nextPageToken : ''
     if (!pageToken) break

@@ -88,6 +88,8 @@ const FREE_SOURCES = new Set(['subscription', 'free'])
 export interface SpendTotals {
   /** Settled calls with a known cost. */
   spentUsd: number
+  /** Of what was spent, what is counted at the price of a model's nearest listed version (providers/prices.ts). */
+  estimatedUsd: number
   /** In flight, kept after a failure, or settled without token counts: their reservation still counts. */
   heldUsd: number
   /** What the cap compares against: spent + held. */
@@ -165,6 +167,7 @@ export class Budget {
     const r = this.db.get(
       `SELECT
          COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL THEN cost_usd ELSE 0 END), 0) AS spent,
+         COALESCE(SUM(CASE WHEN price_source = 'sibling' THEN cost_usd ELSE 0 END), 0) AS estimated,
          COALESCE(SUM(CASE WHEN cost_usd IS NULL THEN reserved_usd ELSE 0 END), 0) AS held,
          COALESCE(SUM(unknown), 0) AS unknown,
          COUNT(*) AS calls
@@ -173,7 +176,7 @@ export class Budget {
     )
     const spent = Number(r?.spent ?? 0)
     const held = Number(r?.held ?? 0)
-    return { spentUsd: spent, heldUsd: held, committedUsd: spent + held, unknownCalls: Number(r?.unknown ?? 0), calls: Number(r?.calls ?? 0) }
+    return { spentUsd: spent, estimatedUsd: Number(r?.estimated ?? 0), heldUsd: held, committedUsd: spent + held, unknownCalls: Number(r?.unknown ?? 0), calls: Number(r?.calls ?? 0) }
   }
 
   /** The day's cap on what Faro spends by itself, in US$ (0: none). */

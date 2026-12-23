@@ -21,7 +21,6 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS, providerById } = await import('../src/providers/catalog.ts')
 const { usageFrom } = await import('../src/providers/openai-compat.ts')
 const { buildBody } = await import('../src/providers/chatgpt.ts')
-const { geminiPrice } = await import('../src/providers/gemini.ts')
 const { costOf, seedPrice, catalogPrice } = await import('../src/providers/prices.ts')
 const { cacheTtlMs } = await import('../src/memory/snapshot.ts')
 const { coreTools } = await import('../src/tools/core.ts')
@@ -478,8 +477,7 @@ test('streaming: each adapter reads the cached tokens its provider reports, and 
   reports.google = { promptTokenCount: 10_000, cachedContentTokenCount: 7000, candidatesTokenCount: 50 }
   const gemini = (await wire('google', 'gemini-3.8-flash', req)).usage
   assert.deepEqual(pick(gemini), { input: 10_000, cachedInput: 7000, cacheWrite: undefined, output: 50 })
-  const price = geminiPrice('gemini-3.8-flash', new Date('2027-06-01'))!
-  near(costOf(gemini, { input: price.input!, output: price.output!, cachedInput: price.cachedInput }), (3000 * 1.5 + 7000 * 0.15 + 50 * 7.5) / 1e6, 'Gemini')
+  near(costOf(gemini, seedPrice('google', 'gemini-3.8-flash')!), (3000 * 1.5 + 7000 * 0.15 + 50 * 7.5) / 1e6, 'Gemini')
 
   // OpenAI through Responses (the only route that is not a local stand-in: fetch itself answers here).
   const completed = { type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }], usage: { input_tokens: 10_000, input_tokens_details: { cached_tokens: 9000, cache_write_tokens: 500 }, output_tokens: 100 } } }

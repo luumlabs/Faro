@@ -6,12 +6,13 @@ import type { ChatRequest, ModelInfo, Usage } from './types.ts'
  * What a model call costs, in US$. Prices come from three places, in this order, and none is invented:
  *   1. the person's own price for that model, where one is stored (`prices.overrides`), because they see the bill;
  *   2. the provider's catalog (Venice, OpenRouter and DeepSeek publish prices with their model list);
- *   3. the seed table in prices.json (list prices with the date they were checked, shown as «≈»).
+ *   3. the seed table in prices.json (list prices with the date they were checked); a version newer than the ones it
+ *      lists costs what the nearest of them does ('sibling', shown as «≈»), until its own price is written there.
  * A plan (ChatGPT) and a local model cost 0 and say why. Anything else is UNKNOWN: shown as unknown, never as
  * $0, and refused while a spending cap is on (services/budget.ts).
  */
 
-export type PriceSource = 'person' | 'catalog' | 'seed' | 'subscription' | 'free'
+export type PriceSource = 'person' | 'catalog' | 'seed' | 'sibling' | 'subscription' | 'free'
 
 /** US$ per million tokens. */
 export interface Price {
@@ -51,8 +52,10 @@ interface SeedProvider {
 }
 
 const SEED = (seed as unknown as { providers: Record<string, SeedProvider> }).providers
-/** A dated snapshot or alias of a seeded id is the same model; another variant (gpt-5-pro) is not. */
-const SAME_MODEL_SUFFIX = /^-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|latest)$/
+/** A dated snapshot, preview or alias of a seeded id is the same model; another variant (gpt-5-pro) is not. */
+const SNAPSHOT = /-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|latest|preview(-\d{2}-\d{4})?)$/
+/** The version in an id («5-6» of claude-opus-5-6, «6.2» of gpt-6.2-astra), never a size (120b) nor a name (4o). */
+const VERSION = /\d+(?:[.-]\d+)*(?![\da-z])/i
 
 /** Output tokens a reservation assumes when the request sets no limit. */
 export const DEFAULT_MAX_OUTPUT = 32_000
@@ -90,18 +93,25 @@ export function seedPrice(provider: string, model: string): Price | undefined {
   if (flat) return flat
   const p = SEED[provider]
   const models = p?.models ?? {}
-  let row = Object.hasOwn(models, model) ? models[model] : undefined
-  if (!row) {
-    for (const [key, value] of Object.entries(models)) {
-      if (model.startsWith(key) && SAME_MODEL_SUFFIX.test(model.slice(key.length))) {
-        row = value
-        break
-      }
-    }
-  }
+  const plain = model.replace(SNAPSHOT, '')
+  const listed = [model, plain].find((id) => Object.hasOwn(models, id))
+  const row = models[listed ?? sibling(Object.keys(models), plain) ?? '']
   if (!row || !validPrice(row)) return undefined
   const long = row.long && validPrice(row.long) && finite(row.long.above) ? { above: row.long.above, ...clean(row.long) } : undefined
-  return { ...clean(row), ...(long ? { long } : {}), source: 'seed', checked: p?.checked }
+  return { ...clean(row), ...(long ? { long } : {}), source: listed ? 'seed' : 'sibling', checked: p?.checked }
+}
+
+/**
+ * The newest listed version of the same model that is not newer than `model`: claude-opus-5-9 finds claude-opus-5-6. One
+ * older than all those listed finds none: old versions often cost several times what the next one does.
+ */
+function sibling(listed: string[], model: string): string | undefined {
+  const version = (id: string) => VERSION.exec(id)?.[0].replaceAll('.', '-') ?? ''
+  const { compare } = new Intl.Collator('en', { numeric: true })
+  return listed
+    .filter((id) => id.replace(VERSION, '*') === model.replace(VERSION, '*') && compare(version(id), version(model)) <= 0)
+    .sort((a, b) => compare(version(a), version(b)))
+    .at(-1)
 }
 
 export function isFreeVariant(provider: string, model: string): boolean {

@@ -1,8 +1,9 @@
 {
   "_doc": [
-    "Precios de lista en US$ por millón de tokens. Es la tabla semilla (≈): la tercera fuente después de los precios que ponga la persona (Ajustes › Uso) y los que publique el catálogo del proveedor (Venice, OpenRouter, DeepSeek en catalog.ts).",
+    "Precios de lista en US$ por millón de tokens. Es la tabla semilla: la tercera fuente después de los precios que ponga la persona (Ajustes › Uso) y los que publique el catálogo del proveedor (Venice, OpenRouter, DeepSeek en catalog.ts).",
     "Un modelo que no está aquí ni en las otras dos fuentes tiene coste DESCONOCIDO, nunca 0: así se muestra, y con un tope activo no se usa.",
-    "Cada clave es un id exacto; también vale para ese id con sufijo de fecha (-2025-08-07, -20250807, -0709) o -latest, pero no para otra variante (gpt-5 no cubre gpt-5-pro).",
+    "Cada clave es un id exacto; también vale para ese id con sufijo de fecha (-2025-08-07, -20250807, -0709), -latest o -preview, pero no para otra variante (gpt-5 no cubre gpt-5-pro).",
+    "Una versión más nueva que las de aquí se cuenta al precio de la más cercana de su familia (claude-opus-5-9, al de claude-opus-5-6) y se muestra con «≈» hasta que tenga su propia línea.",
     "cachedInput: lectura de caché. cacheWrite: escritura de caché (Anthropic). Si falta, se cobra al precio de entrada: quedarse corto es peor que pasarse.",
     "free: el proveedor no cobra (modelo local). subscription: lo cubre el plan de la persona (ChatGPT) y cuenta aparte, a 0 $.",
     "long: tramo de contexto largo. Una petición con más de 'above' tokens de entrada (contando los de caché) paga todos sus tokens a esos precios; sin long, el modelo no tiene tramo. Los tramos se comprobaron el 2026-11-13.",
@@ -20,8 +21,10 @@
     },
     "anthropic": {
       "checked": "2026-11-11",
-      "source": "https://platform.claude.com/docs/en/about-claude/pricing — escritura de caché 1,25× (5 min); lectura 0,1× (0,05× en Opus/Sonnet 5.5 y 0,025× en Fable/Mythos 5.1 y 5.2). Haiku 5.5: tarifa de hasta 100 000 tokens de entrada (por encima, 5×: su long)",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing — escritura de caché 1,25× (5 min); lectura 0,1× (0,05× en Opus/Sonnet 5.5 y 5.6, y 0,025× en Fable/Mythos 5.1 y 5.2). Haiku 5.5: tarifa de hasta 100 000 tokens de entrada (por encima, 5×: su long). Opus 5.6 y Sonnet 5.6, comprobados el 2026-12-22",
       "models": {
+        "claude-opus-5-6": { "input": 4, "cachedInput": 0.2, "cacheWrite": 5, "output": 20 },
+        "claude-sonnet-5-6": { "input": 2, "cachedInput": 0.1, "cacheWrite": 2.5, "output": 10 },
         "claude-fable-5-2": { "input": 8, "cachedInput": 0.2, "cacheWrite": 10, "output": 40 },
         "claude-mythos-5-2": { "input": 8, "cachedInput": 0.2, "cacheWrite": 10, "output": 40 },
         "claude-fable-5-1": { "input": 10, "cachedInput": 0.25, "cacheWrite": 12.5, "output": 50 },
@@ -44,8 +47,10 @@
     },
     "openai": {
       "checked": "2026-11-11",
-      "source": "https://developers.openai.com/api/docs/pricing — tarifa estándar hasta 272 000 tokens de entrada (por encima, su long: entrada y caché 2×, salida 1,5×; la escritura de caché de ese tramo, 2×, es la que publica OpenCode Zen, porque esta página no la da). Desde GPT-5.6 la escritura de caché cuesta 1,25× (30 min). gpt-4.1-nano y o4-mini ya no salen en la página: conservan su precio del 2025-08-07. Los «pro» no tienen precio de caché y se añaden en Ajustes › Uso",
+      "source": "https://developers.openai.com/api/docs/pricing — tarifa estándar hasta 272 000 tokens de entrada (por encima, su long: entrada y caché 2×, salida 1,5×; la escritura de caché de ese tramo, 2×, es la que publica OpenCode Zen, porque esta página no la da). Desde GPT-5.6 la escritura de caché cuesta 1,25× (30 min). gpt-4.1-nano y o4-mini ya no salen en la página: conservan su precio del 2025-08-07. Los «pro» no tienen precio de caché y se añaden en Ajustes › Uso. GPT-6.2 Astra y Sol, comprobados el 2026-12-22",
       "models": {
+        "gpt-6.2-astra": { "input": 8, "cachedInput": 0.4, "cacheWrite": 10, "output": 40, "long": { "above": 272000, "input": 16, "cachedInput": 0.8, "cacheWrite": 20, "output": 60 } },
+        "gpt-6.2-sol": { "input": 2, "cachedInput": 0.1, "cacheWrite": 2.5, "output": 10, "long": { "above": 272000, "input": 4, "cachedInput": 0.2, "cacheWrite": 5, "output": 15 } },
         "gpt-6-astra": { "input": 10, "cachedInput": 1, "cacheWrite": 12.5, "output": 50, "long": { "above": 272000, "input": 20, "cachedInput": 2, "cacheWrite": 25, "output": 75 } },
         "gpt-6.1-sol": { "input": 2, "cachedInput": 0.1, "cacheWrite": 2.5, "output": 10, "long": { "above": 272000, "input": 4, "cachedInput": 0.2, "cacheWrite": 5, "output": 15 } },
         "gpt-6.1-terra": { "input": 1, "cachedInput": 0.05, "cacheWrite": 1.25, "output": 5, "long": { "above": 272000, "input": 2, "cachedInput": 0.1, "cacheWrite": 2.5, "output": 7.5 } },
@@ -70,6 +75,17 @@
         "gpt-4o-mini": { "input": 0.15, "cachedInput": 0.075, "output": 0.6 },
         "o3": { "input": 2, "cachedInput": 0.5, "output": 8 },
         "o4-mini": { "input": 1.1, "cachedInput": 0.275, "output": 4.4 }
+      }
+    },
+    "google": {
+      "checked": "2026-11-10",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing — sin la rebaja del 50 % de lanzamiento de 3.6 y 3.8 Flash, que termina el 31 dic de 2026. El nivel gratuito no cuesta, pero en él Google puede usar lo que se envía para mejorar sus productos",
+      "models": {
+        "gemini-4-carbon": { "input": 4, "cachedInput": 0.2, "output": 20 },
+        "gemini-4-argon": { "input": 4, "cachedInput": 0.2, "output": 20 },
+        "gemini-3.8-flash": { "input": 1.5, "cachedInput": 0.15, "output": 7.5 },
+        "gemini-3.6-flash": { "input": 1.5, "cachedInput": 0.15, "output": 7.5 },
+        "gemini-3.5-flash-lite": { "input": 0.3, "cachedInput": 0.03, "output": 2.5 }
       }
     },
     "xai": {
@@ -159,7 +175,7 @@
     },
     "commandcode": {
       "checked": "2026-11-25",
-      "source": "https://commandcode.ai/models — tarifa oficial de Command Code Provider API sin recargo (tramo estándar; DeepSeek en tarifa punta para alimentar topes de gasto). Los modelos :free se resuelven a 0 en catalogPrice",
+      "source": "https://commandcode.ai/models — tarifa oficial de Command Code Provider API sin recargo (tramo estándar; DeepSeek en tarifa punta para alimentar topes de gasto, y Gemini 4 sin la rebaja de lanzamiento, que terminó el 30 nov de 2026). Los modelos :free se resuelven a 0 en catalogPrice",
       "models": {
         "claude-fable-5-2": { "input": 8, "cachedInput": 0.2, "cacheWrite": 10, "output": 40 },
         "claude-fable-5-1": { "input": 10, "cachedInput": 0.25, "cacheWrite": 12.5, "output": 50 },
@@ -193,8 +209,8 @@
         "deepseek/deepseek-v4-flash": { "input": 0.3, "cachedInput": 0.006, "output": 1.2 },
         "deepseek/deepseek-v4-pro": { "input": 1.32, "cachedInput": 0.044, "output": 3.96 },
         "google/gemini-4-neon": { "input": 3, "cachedInput": 0.15, "output": 15 },
-        "google/gemini-4-carbon": { "input": 2, "cachedInput": 0.1, "output": 10 },
-        "google/gemini-4-argon": { "input": 2, "cachedInput": 0.1, "output": 10 },
+        "google/gemini-4-carbon": { "input": 4, "cachedInput": 0.2, "output": 20 },
+        "google/gemini-4-argon": { "input": 4, "cachedInput": 0.2, "output": 20 },
         "google/gemini-3.8-flash": { "input": 1.5, "cachedInput": 0.15, "output": 7.5 },
         "moonshotai/Kimi-K3.1-Pro": { "input": 2, "cachedInput": 0.2, "output": 10 },
         "moonshotai/Kimi-K3": { "input": 3, "cachedInput": 0.3, "cacheWrite": 3, "output": 15 },

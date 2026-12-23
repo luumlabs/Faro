@@ -308,6 +308,7 @@ export default {
   quedaHastaTope: 'Me quedan {money} hasta el tope.',
   topeAlcanzado: 'He llegado al tope: dejo de usar modelos de pago hasta que lo subas o empiece otro mes.',
   gastoApartado: 'Cuento además {money} de respuestas que se quedaron a medias, por si se cobraron.',
+  gastoAproximado: 'Es aproximado: hay un modelo nuevo cuyo precio aún no tengo, y lo cuento como su versión anterior.',
   gastoSinPrecio: { one: 'Una respuesta fue con un modelo cuyo precio no conozco: el gasto real es algo mayor.', other: '{n} respuestas fueron con un modelo cuyo precio no conozco: el gasto real es mayor.' },
   topeAlMes: 'Tope al mes',
   sinTope: 'sin tope',

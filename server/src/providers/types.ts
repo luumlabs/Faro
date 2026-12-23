@@ -123,7 +123,7 @@ export interface Usage {
   reasoningTokens?: number
   /** USD. Reported by the provider (OpenRouter) or computed from the price table; absent when unknown. */
   costUsd?: number
-  /** Where costUsd came from: 'provider', 'person', 'catalog', 'seed', 'subscription', 'free'. */
+  /** Where costUsd came from: 'provider', 'person', 'catalog', 'seed', 'sibling', 'subscription', 'free'. */
   costSource?: string
   /** No price or no token counts: the cost is unknown, never zero. */
   costUnknown?: boolean

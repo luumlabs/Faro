@@ -308,6 +308,7 @@ export default {
   quedaHastaTope: 'I have {money} left before the cap.',
   topeAlcanzado: 'I have reached the cap: I stop using paid models until you raise it or a new month starts.',
   gastoApartado: 'I also count {money} from answers that were left unfinished, in case they were charged.',
+  gastoAproximado: 'It is approximate: there is a new model whose price I don’t have yet, and I count it as its previous version.',
   gastoSinPrecio: { one: 'One answer used a model whose price I don’t know: the real spend is a little higher.', other: '{n} answers used a model whose price I don’t know: the real spend is higher.' },
   topeAlMes: 'Monthly cap',
   sinTope: 'no cap',

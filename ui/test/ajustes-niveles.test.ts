@@ -183,6 +183,10 @@ test('what was spent this month, and only what needs saying under it', () => {
     `Cuento además ${money(0.3)} de respuestas que se quedaron a medias, por si se cobraron. 2 respuestas fueron con un modelo cuyo precio no conozco: el gasto real es mayor.`,
   )
   assert.match(spendWords(budget({ thisMonth: totals({ unknownCalls: 1 }) })).detail, /^Una respuesta fue con un modelo/)
+  assert.deepEqual(spendWords(budget({ thisMonth: totals({ spentUsd: 1.24, estimatedUsd: 0.4 }) })), {
+    line: `Este mes llevo gastado ≈\u00a0${money(1.24)}.`,
+    detail: 'Es aproximado: hay un modelo nuevo cuyo precio aún no tengo, y lo cuento como su versión anterior.',
+  })
 })
 
 test('caps set in the old interface still stop Faro: they are said and can be removed', () => {

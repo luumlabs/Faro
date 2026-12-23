@@ -135,6 +135,26 @@ test('price table: dated snapshots match, other variants do not; person > catalo
   assert.equal(resolvePrice('openrouter', 'qwen/qwen3', { catalog: { input: undefined, output: 2 } }), undefined)
 })
 
+test('price table: a version newer than those listed costs what the nearest of them does, and says it is an estimate', () => {
+  const rates = (provider: string, model: string) => {
+    const p = seedPrice(provider, model)
+    return p && { input: p.input, cacheWrite: p.cacheWrite, cachedInput: p.cachedInput, output: p.output, source: p.source }
+  }
+  assert.deepEqual(rates('anthropic', 'claude-opus-5-6'), { input: 4, cacheWrite: 5, cachedInput: 0.2, output: 20, source: 'seed' })
+  assert.deepEqual(rates('anthropic', 'claude-sonnet-5-6'), { input: 2, cacheWrite: 2.5, cachedInput: 0.1, output: 10, source: 'seed' })
+  assert.deepEqual(rates('openai', 'gpt-6.2-astra'), { input: 8, cacheWrite: 10, cachedInput: 0.4, output: 40, source: 'seed' })
+  assert.deepEqual(rates('openai', 'gpt-6.2-sol'), { input: 2, cacheWrite: 2.5, cachedInput: 0.1, output: 10, source: 'seed' })
+  assert.deepEqual(rates('anthropic', 'claude-opus-5-9'), { ...rates('anthropic', 'claude-opus-5-6')!, source: 'sibling' })
+  assert.deepEqual(rates('anthropic', 'claude-opus-5-10-20270301'), { ...rates('anthropic', 'claude-opus-5-6')!, source: 'sibling' })
+  assert.deepEqual(rates('openai', 'gpt-7-astra'), { ...rates('openai', 'gpt-6.2-astra')!, source: 'sibling' })
+  assert.equal(seedPrice('openai', 'gpt-7-astra')!.long?.output, 60, 'with its long-context tier')
+  assert.deepEqual(rates('openai', 'gpt-5.3'), { ...rates('openai', 'gpt-5.2')!, source: 'sibling' }, 'the nearest one before it, not the newest')
+  assert.deepEqual(rates('google', 'gemini-4.1-argon'), { ...rates('google', 'gemini-4-argon')!, source: 'sibling' })
+  assert.deepEqual(rates('commandcode', 'xai/grok-5'), { ...rates('commandcode', 'xai/grok-4.7')!, source: 'sibling' })
+  // Another family, another size and a version older than every listed one say nothing about the price.
+  for (const [provider, model] of [['anthropic', 'claude-saga-6'], ['openai', 'gpt-7-pro'], ['openai', 'gpt-4'], ['openai', 'gpt-4o-audio'], ['opencode', 'gpt-oss-120b']] as const) assert.equal(seedPrice(provider, model), undefined, model)
+})
+
 test('long context: past its threshold the whole request pays the dearer tier, in the ledger and in the reservation', () => {
   const haiku = seedPrice('anthropic', 'claude-haiku-5-5')!
   assert.equal(haiku.long?.above, 100_000)
@@ -260,6 +280,22 @@ test('unknown price with a cap on: refused before calling, in Spanish, with one 
   assert.equal(calls, 0, 'the model was never called')
   assert.equal(ledger(db).length, 0)
   assert.equal(Number(db.get("SELECT COUNT(*) AS n FROM notifications WHERE title = 'Tope de gasto alcanzado'")!.n), 1)
+  cleanup()
+})
+
+test('a model newer than the price table is neither refused under a cap nor left out of what Faro may spend by itself', () => {
+  const { providers, cleanup } = setup()
+  const { budget } = providers
+  budget.configure({ dailyUsd: 20 })
+  const price = budget.price('anthropic', 'claude-opus-5-9')
+  const ticket = budget.reserve({ provider: 'anthropic', providerLabel: 'Anthropic', model: 'claude-opus-5-9', purpose: 'background', price, estimateUsd: 3, alone: true })
+  const cost = budget.settle(ticket, { input: 500_000, cachedInput: 0, output: 25_000 }, price)
+  assert.deepEqual(cost, { costUsd: 2.5, source: 'sibling', unknown: false })
+  assert.equal(budget.aloneSpent(), 2.5)
+  assert.equal(budget.aloneHeld(), true)
+  assert.deepEqual([budget.status().thisMonth.spentUsd, budget.status().thisMonth.estimatedUsd], [2.5, 2.5])
+  budget.record({ provider: 'anthropic', model: 'claude-opus-5-6', purpose: 'chat', costUsd: 1, source: 'seed' })
+  assert.deepEqual([budget.status().thisMonth.spentUsd, budget.status().thisMonth.estimatedUsd], [3.5, 2.5], 'a listed price is not an estimate')
   cleanup()
 })
 

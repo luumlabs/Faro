@@ -1,8 +1,8 @@
 /**
  * GET /api/budget/history?from=AAAA-MM-DD&to=AAAA-MM-DD: what her AIs cost, read from the ledger every call is
- * written in (services/budget.ts), with the same sums as the cap. Nothing here is estimated: a call whose cost is
- * not known is counted as a call (`unknownCalls`) and never as 0, and what is still set aside for calls without a
- * cost is `heldUsd`, apart from what was spent. Days are her local days, as the ledger writes them.
+ * written in (services/budget.ts), with the same sums as the cap. A call whose cost is not known is counted as a call
+ * (`unknownCalls`) and never as 0, and what is still set aside for calls without a cost is `heldUsd`, apart from what
+ * was spent. Days are her local days, as the ledger writes them.
  */
 export interface SpendCounts {
   /** Calls with a known cost, in US$. */

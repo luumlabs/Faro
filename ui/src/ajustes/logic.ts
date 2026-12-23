@@ -388,6 +388,8 @@ export function chatgptWords(s: ChatgptStatus | undefined, canSignIn: boolean, h
 
 export interface SpendTotals {
   spentUsd: number
+  /** De lo gastado, lo que va al precio de la versión anterior de un modelo, porque el suyo aún no lo sé. */
+  estimatedUsd?: number
   /** Respuestas a medias, o que fallaron después de enviarse: su reserva sigue contando contra el tope. */
   heldUsd: number
   unknownCalls: number
@@ -401,14 +403,16 @@ export interface BudgetStatus {
   agents: { agentId: string; name: string; dailyUsd: number | null; monthlyUsd: number | null }[]
 }
 
-/** «Este mes llevo gastado 1,24 $», y debajo lo que hace falta saber: lo que queda hasta el tope y lo que no se pudo contar. */
+/** «Este mes llevo gastado 1,24 $» («≈ 1,24 $» si una parte es aproximada), y debajo lo que hace falta saber: lo que queda hasta el tope y lo que no se pudo contar. */
 export function spendWords(b: BudgetStatus): { line: string; detail: string } {
   const m = b.thisMonth
   const notes: string[] = []
   if (b.monthlyUsd !== null && m.remainingUsd !== null) notes.push(m.remainingUsd > 0 ? t('ajustes.quedaHastaTope', { money: money(m.remainingUsd) }) : t('ajustes.topeAlcanzado'))
   if (m.heldUsd > 0) notes.push(t('ajustes.gastoApartado', { money: money(m.heldUsd) }))
+  const estimated = (m.estimatedUsd ?? 0) > 0
+  if (estimated) notes.push(t('ajustes.gastoAproximado'))
   if (m.unknownCalls > 0) notes.push(t('ajustes.gastoSinPrecio', { n: m.unknownCalls }))
-  return { line: t('ajustes.gastadoMes', { money: money(m.spentUsd) }), detail: notes.join(' ') }
+  return { line: t('ajustes.gastadoMes', { money: `${estimated ? '≈\u00a0' : ''}${money(m.spentUsd)}` }), detail: notes.join(' ') }
 }
 
 /** El tope como se enseña en su línea, exacto (sin redondear los céntimos, que es lo que ella escribió); vacío si no hay. */
