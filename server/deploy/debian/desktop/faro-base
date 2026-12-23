@@ -39,11 +39,7 @@ def owner_path():
     if "FARO_DATA_DIR" in os.environ:
         return Path(os.environ["FARO_DATA_DIR"]).resolve() / "owner.sock"
     xdg = Path(os.environ.get("XDG_DATA_HOME", ""))
-    data = (xdg if xdg.is_absolute() else Path.home() / ".local/share") / "faro"
-    old = Path.home() / "Library/Application Support/Faro"
-    if not (data / "faro.db").exists() and (old / "faro.db").exists():
-        data = old
-    return data / "owner.sock"
+    return (xdg if xdg.is_absolute() else Path.home() / ".local/share") / "faro/owner.sock"
 
 
 class Owner(HTTPConnection):
