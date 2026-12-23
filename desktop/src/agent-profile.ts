@@ -1,3 +1,4 @@
+import { SHARED_HOSTING } from '../../shared/shared-hosting.ts'
 import { t } from './i18n/index.ts'
 /*
  * Each agent's own browser profile, the parts that need no Electron (agent-browser.ts uses them; the desktop's unit
@@ -28,9 +29,7 @@ export function partitionDir(partition: string): string {
   return `Partitions/${partition.replace(/^persist:/, '')}`
 }
 
-// Two-level public suffixes worth knowing by name; any `com|net|org|gob|gov|edu|co|ac|nom|mil|or|ne` under a
-// two-letter country code is treated the same way (amazon.com.mx, sunat.gob.pe, bbc.co.uk).
-const SUFFIX_2 = new Set(['com.au', 'net.au', 'org.au', 'co.nz', 'co.jp', 'co.kr', 'co.za', 'co.in', 'co.il', 'com.cn', 'com.hk', 'com.tw', 'com.sg', 'com.tr', 'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'blogspot.com'])
+/** What comes before a two-letter country code without being anyone's name: amazon.com.mx, sunat.gob.pe, bbc.co.uk. */
 const SECOND = new Set(['com', 'net', 'org', 'gob', 'gov', 'edu', 'co', 'ac', 'nom', 'mil', 'or', 'ne'])
 
 /** The site a host belongs to (its registrable domain, roughly eTLD+1): "www.amazon.com.mx" → "amazon.com.mx". */
@@ -40,7 +39,7 @@ export function siteOf(host: string): string {
   const labels = h.split('.')
   if (labels.length <= 2) return h
   const last2 = labels.slice(-2).join('.')
-  const twoLevel = SUFFIX_2.has(last2) || (labels.at(-1)!.length === 2 && SECOND.has(labels.at(-2)!))
+  const twoLevel = SHARED_HOSTING.has(last2) || (labels.at(-1)!.length === 2 && SECOND.has(labels.at(-2)!))
   return labels.slice(twoLevel ? -3 : -2).join('.')
 }
 

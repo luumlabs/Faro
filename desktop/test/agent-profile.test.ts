@@ -30,6 +30,10 @@ test('sites: hosts fold into the site they belong to', () => {
   assert.equal(siteOf('e-menu.sunat.gob.pe'), 'sunat.gob.pe')
   assert.equal(siteOf('www.bbc.co.uk'), 'bbc.co.uk')
   assert.equal(siteOf('lupe.github.io'), 'lupe.github.io')
+  // Two shops on the same platform are two sites: forgetting one leaves the other signed in.
+  assert.equal(siteOf('www.telar-norte.myshopify.com'), 'telar-norte.myshopify.com')
+  assert.equal(siteOf('.obra-abierta.atlassian.net'), 'obra-abierta.atlassian.net')
+  assert.equal(siteOf('myshopify.com'), 'myshopify.com')
   assert.equal(siteOf('example.com'), 'example.com')
   assert.ok(belongsTo('.amazon.es', 'amazon.es'))
   assert.ok(belongsTo('www.amazon.es', 'amazon.es'))
