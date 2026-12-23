@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatMessage, ChatRequest, StreamEvent } from '../src/providers/types.ts'
+import { App } from '../src/app.ts'
 import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
@@ -176,7 +180,7 @@ test('the person can steer the supervisor before the helpers finish, and Stop in
   assert.equal(publicMessage(receipt).content, '')
 })
 
-test('a short answer runs alone, duplicate jobs are rejected and private sessions omit the tool', async t => {
+test('a short answer runs alone, a repeated job is done once and private sessions omit the tool', async t => {
   let workers = 0
   const advertised: boolean[] = []
   const { app, agent, chat } = await scenario(t, async function* (req) {
@@ -184,7 +188,7 @@ test('a short answer runs alone, duplicate jobs are rejected and private session
     if (req.tools.length) {
       advertised.push(req.tools.some(t => t.name === 'parallel_work'))
       if (advertised.length === 2) {
-        yield call('bad', { action: 'start', jobs: [jobs[0], jobs[0]] })
+        yield call('twice', { action: 'start', jobs: [jobs[0], jobs[1], jobs[0]] })
         return
       }
     }
@@ -194,9 +198,65 @@ test('a short answer runs alone, duplicate jobs are rejected and private session
   await app.runtime.turn(chat.id, { text: 'Hola', source: 'mac' }, { depth: 0 })
   await app.runtime.turn(chat.id, input, { depth: 0 })
   await app.runtime.turn(priv.id, input, { depth: 0 })
-  assert.equal(workers, 0)
-  assert.deepEqual(advertised, [true, true, true, false])
-  assert(!app.conversations.messages(chat.id).some(m => m.meta?.helpers))
+  assert.equal(workers, 2)
+  assert.deepEqual([advertised[0], advertised.at(-1)], [true, false])
+  const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'twice')!
+  assert.deepEqual(publicMessage(receipt).helpers?.map(h => h.phase), ['done', 'done'])
+  assert.match(receipt.content, /quedaron sin iniciar: el 3, repite otro encargo\./)
+})
+
+test('a longer list than a turn can hold starts what fits and says what did not', async t => {
+  let workers = 0, step = 0
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) (workers++, yield done('Hallazgo'))
+    else if (!req.tools.length || ++step > 2) yield done('Listo.')
+    else if (step === 1) yield call('many', { action: 'start', jobs: Array.from({ length: 17 }, (_, i) => ({ title: 'Parte ' + i, brief: 'Mira la parte ' + i + ' del viaje.' })) })
+    else yield call('more', { action: 'start', jobs: [{ title: 'Otra', brief: 'Mira otra parte.' }] })
+  })
+  await app.runtime.turn(chat.id, input, { depth: 0 })
+  const said = (id: string) => app.conversations.messages(chat.id, { includeHidden: true }).find(m => m.toolCallId === id)!
+  assert.equal(workers, 16)
+  assert.match(said('many').content, /quedaron sin iniciar: el 17, ya son 16, los que caben en un turno\./)
+  assert.match(said('more').content, /No se abrió ese encargo \(el 1, ya son 16/)
+})
+
+test('work cut by a crash goes on knowing that its helpers stopped, and may hand out what is left again', { timeout: 8000 }, async t => {
+  const hang = Promise.withResolvers<void>()
+  let step = 0
+  const { app, chat } = await scenario(t, async function* (req) {
+    if (req.auxiliaryRead) {
+      if (/tren/.test(JSON.parse(req.messages[0]!.content).assignment)) await hang.promise
+      yield done('El coche gasta 28 litros.')
+    } else if (req.tools.length) {
+      if (!step++) yield call('start', { action: 'start', jobs: [{ title: 'Coche', brief: 'Estima el consumo.' }, jobs[1]] })
+      else (await hang.promise, yield done('Listo.'))
+    } else yield done('')
+  })
+  t.after(() => hang.resolve())
+  app.runtime.send(chat.id, input)
+  const phases = (from: App) => from.conversations.messages(chat.id).flatMap(m => publicMessage(m).helpers?.map(h => h.phase) ?? [])
+  for (let i = 0; i < 400 && phases(app).join() !== 'done,thinking'; i++) await delay(10)
+  // The files as a crash leaves them.
+  const copy = mkdtempSync(join(tmpdir(), 'faro-corte-'))
+  t.after(() => rmSync(copy, { recursive: true, force: true }))
+  app.db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+  cpSync(app.options.dataDir, copy, { recursive: true })
+
+  const again = new App({ dataDir: copy })
+  t.after(() => again.stop())
+  let next: ChatRequest | undefined
+  t.mock.method(again.providers, 'modelInfo', async () => undefined)
+  t.mock.method(PROVIDERS.find(p => p.id === 'deepseek')!, 'chat', async function* (req: ChatRequest) {
+    if (req.tools.length) next ??= req
+    yield done('Sigo.')
+  })
+  again.runtime.recover()
+  for (let i = 0; i < 400 && !next; i++) await delay(10)
+  assert.deepEqual(phases(again), ['done', 'stopped'])
+  const receipt = next!.messages.find(m => m.toolCallId === 'start')!.content
+  assert.match(receipt, /#1 Coche \(done\)[\s\S]*28 litros[\s\S]*#2 Tiempos \(stopped\)[\s\S]*Faro se cerró/)
+  assert.doesNotMatch(receipt, /Siguen en marcha/)
+  assert(next!.tools.some(s => s.name === 'parallel_work'))
 })
 
 test('an unread page is never a verified source and an attempted helper action is discarded', async t => {
@@ -675,7 +735,7 @@ test('one assignment can keep the six related sources that used to cancel a whol
   assert.deepEqual(visible.researchSources?.map(s => s.url), urls)
 })
 
-test('a group with larger reading lists still shares the previous budget across all helpers', async t => {
+test('a group with larger reading lists shares one budget: the job that does not fit says so', async t => {
   const urls = Array.from({ length: 10 }, (_, i) => 'https://example.org/plan/' + i)
   const group = Array.from({ length: 9 }, (_, i) => ({ title: 'Ruta ' + i, brief: 'Evalúa la ruta ' + i, urls }))
   let workers = 0, turns = 0
@@ -684,13 +744,12 @@ test('a group with larger reading lists still shares the previous budget across 
     if (req.tools.length && !turns++) yield call('oversized', { action: 'start', jobs: group })
     else yield done('Otro plan.')
   })
-  const fetch = t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Ficha' }))
+  t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Ficha' }))
   await app.runtime.turn(chat.id, { ...input, text: input.text + ' ' + urls.join(' ') }, { depth: 0 })
   const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'oversized')!
-  assert(receipt)
-  assert.equal(publicMessage(receipt).helpers, undefined)
-  assert.equal(fetch.mock.callCount(), 0)
-  assert.equal(workers, 0)
+  assert.equal(publicMessage(receipt).helpers?.length, 8)
+  assert.equal(workers, 8)
+  assert.match(receipt.content, /quedaron sin iniciar: el 9, pide leer 10 páginas y a este turno le quedan 0\./)
 })
 
 test('two live helpers keep reading after Exa returns 429 and only the pages read are cited', async t => {
@@ -819,7 +878,7 @@ test('an invalid assignment cannot erase peers or pass its URL to another reader
   const saved = app.conversations.messages(chat.id).find(m => m.toolCallId === 'start')!
   assert.equal(peak, 2)
   assert.deepEqual(read, urls)
-  assert.match(saved.content, /posiciones 1/)
+  assert.match(saved.content, /quedaron sin iniciar: el 1, reformúlalo sin datos privados\./)
   assert.doesNotMatch(saved.content, /inventado/)
   assert.equal(material.length, 3)
   assert(material.every((text, i) => text.startsWith('[' + (i + 1) + '] ' + urls[i ? i + 1 : 0])))

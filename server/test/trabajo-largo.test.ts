@@ -24,6 +24,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { compactionCut } = await import('../src/memory/reflect.ts')
+const { publicMessage } = await import('../src/agents/conversations.ts')
 const { contextBudget } = await import('../src/agents/runtime.ts')
 const { stillInView, inViewRoom, IN_VIEW_CHARS } = await import('../src/agents/in-view.ts')
 const { applyOperations } = await import('../src/skills/manage.ts')
@@ -367,6 +368,36 @@ test('a job of many turns goes on by itself past what was its ceiling, with the 
   assert.equal(requests.length, 12)
   assert.match(app.conversations.messages(c.id).at(-1)!.content, /^Paré aquí: es una tarea larga \(12 pasos\)\. Dime «sigue»/)
 })
+
+for (const corrected of [false, true])
+  test(`each round of ${corrected ? 'work that she corrected on the way' : 'her work'} can hand out jobs, and ends with its helpers done`, async () => {
+    const { app, agent, sent } = setup()
+    app.db.setSetting('turn.maxSteps', 4)
+    const c = app.conversations.create(agent.id)
+    const rounds: ChatRequest[] = []
+    let step = 0
+    script = (req) => {
+      if (req.auxiliaryRead) return { hold: sleep(100), text: `Hallazgo de ${JSON.parse(sent(req)).assignment}` }
+      if (corrected && step === 1 && !sent(req).includes('Mejor en tren')) return { hold: new Promise(() => {}) }
+      // What it answers her at once, before it goes on with the work.
+      if (!req.tools.length) return { text: 'De acuerdo.' }
+      step++
+      if (step === 1 || step === 5) {
+        rounds.push(req)
+        return { calls: [{ name: 'parallel_work', args: { action: 'start', jobs: [{ title: `Parte ${rounds.length}`, brief: `la parte ${rounds.length}` }] } }] }
+      }
+      return step < 5 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'Hecho.' }
+    }
+    app.runtime.send(c.id, { text: 'Prepara el viaje', source: 'iphone' })
+    if (corrected) {
+      await until(() => step === 1 && requests.filter((r) => !r.auxiliaryRead).length === 2)
+      const { messageId } = app.runtime.send(c.id, { text: 'Mejor en tren', source: 'iphone', delivery: 'queue' })
+      assert.deepEqual(app.runtime.steer(c.id, messageId!), { status: 'requested' })
+    }
+    await until(() => app.runtime.running().length === 0)
+    assert.match(sent(rounds[1]!), /Hallazgo de la parte 1/, 'what the first round had given out is done when the second begins')
+    assert.deepEqual(app.conversations.messages(c.id).flatMap((m) => publicMessage(m).helpers?.map((h) => h.phase) ?? []), ['done', 'done'])
+  })
 
 test('how the time is told: the hour, when the work began and how long it has taken', () => {
   setup()

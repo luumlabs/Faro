@@ -70,7 +70,7 @@ import { openJar, withPageNow } from '../tools/browser.ts'
 import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
-import { TurnHelpers } from './turn-helpers.ts'
+import { endedWithFaro, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, bankCeiling, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
@@ -1994,6 +1994,19 @@ export class Runtime {
   }
 
   /**
+   * An order of hers that a turn goes on with: the message `id`, and the rest of the burst it came in (meta.turnOf). A
+   * correction stands alone: what it replaced is revoked.
+   */
+  private orderOf(conversationId: string, id: string | undefined): Message[] {
+    const { conversations, db } = this.app
+    const last = id && conversations.message(id)
+    if (!last) return []
+    const first = typeof last.meta?.turnOf === 'number' && !last.meta.instructionRevoked ? last.meta.turnOf : last.seq
+    return db.all<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND seq BETWEEN ? AND ? AND role = 'user' AND (seq = ? OR (json_valid(meta) AND json_extract(meta, '$.turnOf') = ?)) ORDER BY seq", conversationId, first, last.seq, first, first)
+      .map((row) => conversations.message(row.id)!).filter(directHuman)
+  }
+
+  /**
    * One person (or agent, or task) message (or a coalesced burst `batch`) and everything the agent does in response.
    * Returns the agent's final text.
    */
@@ -2432,6 +2445,11 @@ export class Runtime {
     }
     const explicitWaiting = () => !!active && this.pendingTakeInItems(active).some(item => item.input.delivery === 'queue')
     const newerInputWaits = () => !ending && (canTakeIn || !!routineId) && this.hasPendingTakeIn(conversationId)
+    // Her words that this turn works on: those that opened it, or the order it goes on with (another round of it, or
+    // the turn after an answer, a yes or a restart).
+    const corrected = !!opts.instructionRevoked
+    const order = lastDirect ? openedList : this.orderOf(conversationId, corrected ? ctx.workMessageId : ctx.humanMessageId)
+    const orderId = order.at(-1)?.id ?? opened.id
     let helpers: TurnHelpers | undefined
     let replyingDuringWork = false
     let workSteps = 0, pageReads = 0
@@ -2446,15 +2464,14 @@ export class Runtime {
       if (!active || active.liveResearch || !ctx.parallelWork || ctx.incognito || !active.currentItem ||
           active.currentItem !== this.steeringTarget(active)) return
       active.liveResearch = true
-      ctx.researchHumanId = opened.id
+      ctx.researchHumanId = orderId
       for (const item of active.queue) this.offerResearchInput(conversationId, active, item)
     }
     // A burst is one assignment. Retain its exact constituents so an edit or
     // withdrawal can invalidate the brief before a helper reads it.
     const offerHelpers = (messages: Message[], correction = false) => {
-      if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || opts.round || ctx.incognito ||
-          !messages.every(m => directHuman(m) && !m.meta?.verificationReply && !m.meta?.queued &&
-            !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
+      if (!tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || ctx.incognito || !messages.every(m => directHuman(m) &&
+            !m.meta?.verificationReply && !m.meta?.queued && !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
           bankCarried(app.db, conversationId)) return
       const humanId = messages.at(-1)?.id
       if (!humanId || humanId !== (correction ? ctx.workMessageId : ctx.humanMessageId)) return
@@ -2474,7 +2491,7 @@ export class Runtime {
         return helpers.command(command)
       }
     }
-    if (!opts.instructionRevoked) offerHelpers(openedList)
+    offerHelpers(order, corrected)
     // What a pause of this turn ends for (tools/core.ts wait): her words that it reads at its next step, and, while
     // it may go on in a turn of its own, whatever else waits in this conversation's queue: her words in a routine's
     // run, which that run cannot read itself, another task whose hour came, a step she approved. For those its round
@@ -3183,7 +3200,7 @@ export class Runtime {
             const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
             if (answerFile(saved)) attachmentsHere = true
             if (call.name === 'parallel_work' && r.helpers?.length && helpers) {
-              ctx.researchHumanId = opened.id
+              ctx.researchHumanId = orderId
               helpers.bind(saved.id)
               if (active) active.helpers = helpers
               openResearchChat()
@@ -3339,6 +3356,8 @@ export class Runtime {
         const narrated = [...said].reverse().find((x) => x.text.trim())?.text ?? ''
         const steps = stepsBefore + (givingWay ? stepsTaken : maxSteps)
         if (goesOn) {
+          // What its helpers still have in hand is theirs to finish: the next round starts with it done.
+          if (!givingWay) await helpers?.wait(true)
           if (progress && progressPersisted) {
             progress.status = 'running'
             progress.currentStep = undefined
@@ -4914,6 +4933,12 @@ export class Runtime {
         app.conversations.add(row.conversationId, { role: 'assistant', content: 'El agente salió del equipo; este trabajo pendiente no se reanudó.', source: 'stop' })
         app.db.run('DELETE FROM run_queue WHERE id = ?', row.id)
       })
+    }
+    // The helpers of a turn that was cut ended with Faro: what goes on from it must not wait for them.
+    for (const conversationId of new Set(rows.filter((r) => r.state === 'running').map((r) => r.conversationId))) {
+      const receipt = app.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND tool_name = 'parallel_work' ORDER BY seq DESC LIMIT 1", conversationId)
+      const ended = receipt && endedWithFaro(app.conversations.message(receipt.id)!)
+      if (ended) app.conversations.updateMessage(receipt.id, ended)
     }
     // Started paused, everything waits as it is until she resumes Faro.
     if (this.isPaused()) for (const r of rows) this.held.add(r.id)

@@ -1163,6 +1163,7 @@ test('recovering an explicitly requested correction never redirects the replacem
     assert.equal(reopened.conversations.lastDirectHumanId(c.id), undefined)
     assert.equal(requests.length,2)
     assert.ok(requests[0]!.messages.some(r=>r.content.startsWith('Cambia el resumen')))
+    assert.ok(requests[0]!.tools.some(s=>s.name==='parallel_work'), 'it may hand out jobs, as any order of hers')
     assert.ok(reopened.conversations.messages(c.id).some(r=>r.source==='interrupted'))
     assert.equal(reopened.db.get('SELECT COUNT(*) AS n FROM run_queue')?.n,0)
   } finally { restore(); reopened.db.close() }
