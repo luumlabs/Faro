@@ -191,6 +191,18 @@ test('one photo per call becomes one strip per run, keeping titles, sources and 
   assert.deepEqual(images.map((x: any) => [x.caption, x.site]), [['a', 'example.org'], ['b', 'example.org']])
 })
 
+test('the strip is the same one while the answer is written, and another once a photo of it changes', () => {
+  const image = (id: string, title = id) => ({ id, source: 'tool', role: 'tool', content: '', visual: { v: 1, kind: 'board', locale: 'es', charts: [{ type: 'gallery', images: [{ image: 'img_' + id }], title }] } } as Message)
+  const [a, b] = [image('a'), image('b')]
+  const strip = (messages: Message[], text = '') => readStretch({ messages }, 'c', { live: true, draft: { messageId: 'reply', text, reasoning: '', tools: [] } }).visuals[0]
+  const shown = strip([a, b], 'Son')
+  assert.equal(strip([a, b], 'Son las dos'), shown)
+  const more = strip([a, b, image('c')])
+  assert.notEqual(more, shown)
+  assert.deepEqual(visualImages(more!.visual), ['img_a', 'img_b', 'img_c'])
+  assert.notEqual(strip([a, image('b', 'De cerca')]), shown)
+})
+
 test('a single photo needs no controls, multiple photos have a position and two labeled buttons', async () => {
   const { load, html } = await import('./support/render.ts')
   const { createElement: h } = await import('react')

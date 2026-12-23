@@ -298,17 +298,27 @@ export function foldSourceLinks(text: string, sources: readonly Source[]): strin
   return links && /^(?:[\s.,·*•-]|\b(?:and|y)\b)*$/i.test(rest) ? text.slice(0, match.index).trimEnd() : text
 }
 
+/** Each group of photos as one board, by its first message: the same one while they are the same, so it is not drawn again at every word of the answer. */
+const joined = new WeakMap<Message, { of: Message[]; board: Message }>()
+
 // Some providers show one photo per call. Coalesce adjacent photo-only boards in this stretch
 // without changing the saved messages, comparison layouts, slides or file actions.
 function photoGroups(visuals: Message[]): Message[] {
   if (visuals.length < 2) return visuals
   const result: Message[] = []
-  let group: { first: Message; chart: GalleryChart | FilesChart; locale: string; size: number } | undefined
+  let group: { of: Message[]; chart: GalleryChart | FilesChart; locale: string } | undefined
   const flush = () => {
     if (!group) return
-    const { first, chart, locale, size } = group
-    result.push(size === 1 ? first : { ...first, visual: { v: 1, kind: 'board', locale, charts: [chart] } })
+    const { of, chart, locale } = group
+    const first = of[0]!
     group = undefined
+    if (of.length === 1) return void result.push(first)
+    let known = joined.get(first)
+    if (!known || known.of.length !== of.length || known.of.some((m, i) => m !== of[i])) {
+      known = { of, board: { ...first, visual: { v: 1, kind: 'board', locale, charts: [chart] } } }
+      joined.set(first, known)
+    }
+    result.push(known.board)
   }
   for (const message of visuals) {
     const board = readVisual(message.visual)
@@ -318,11 +328,11 @@ function photoGroups(visuals: Message[]): Message[] {
       if (c.type === 'gallery' && (!c.mode || c.mode === 'resource')) {
         const images = galleryImages(c.images)
         if (images.length) {
-          group ??= { first: message, chart: { type: 'gallery', mode: 'resource', images: [] }, locale: board.locale, size: 0 }
+          group ??= { of: [], chart: { type: 'gallery', mode: 'resource', images: [] }, locale: board.locale }
           const join = (...parts: unknown[]) => [...new Set(parts.filter(p => typeof p === 'string' && p.trim()))].join(' · ') || undefined
           if (group.chart.type === 'gallery') {
             for (const g of images) group.chart.images.push({ ...g, caption: join(board.title, c.title, g.caption), detail: join(c.subtitle, g.detail, c.caption) })
-            group.size++
+            group.of.push(message)
             continue
           }
         }
@@ -330,10 +340,10 @@ function photoGroups(visuals: Message[]): Message[] {
       if (c.type === 'files' && !board.title && !c.title && !c.caption && !c.subtitle) {
         const items = fileCards(c.items)
         if (items.length && items.every(f => f.image)) {
-          group ??= { first: message, chart: { type: 'files', items: [] }, locale: board.locale, size: 0 }
+          group ??= { of: [], chart: { type: 'files', items: [] }, locale: board.locale }
           if (group.chart.type === 'files') {
             for (const item of items) group.chart.items.push(item)
-            group.size++
+            group.of.push(message)
             continue
           }
         }
