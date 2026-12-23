@@ -22,6 +22,7 @@
   --beam: #444444;
   --beam-soft: rgb(0 0 0 / 0.08);
   --beam-ink: #343434;
+  --on-beam: #ffffff;
   --ink-soft: #454545;
   --ink-faint: #656565;
   --line: rgb(0 0 0 / 0.10);
@@ -137,6 +138,7 @@
   --beam: #c8c8c8;
   --beam-soft: rgb(255 255 255 / 0.12);
   --beam-ink: #dfdfdf;
+  --on-beam: #141414;
   --ink-soft: #bcbcbc;
   --ink-faint: #aaaaaa;
   --line: rgb(255 255 255 / 0.10);
