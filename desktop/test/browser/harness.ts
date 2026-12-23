@@ -1528,7 +1528,7 @@ async function main() {
         const field = document.querySelector('input')
         field.replaceWith(field.cloneNode(true))
       })()`)
-      const strict = pageScript((L, a: { ref: string }) => !!L.findRef(a.ref, true), { ref: password })
+      const strict = pageScript((L, a: { ref: string }) => !!L.findRef(a.ref, 'secret'), { ref: password })
       expect(!(await wc.executeJavaScript(strict)), 'una copia heredó la referencia estricta del original')
       await wc.executeJavaScript(pageScript((L, a: { ref: string }) => !!L.findRef(a.ref), { ref: password }))
       expect(!(await wc.executeJavaScript(strict)), 'una consulta normal habilitó una escritura estricta en la copia')
@@ -1552,6 +1552,55 @@ async function main() {
       await wc.executeJavaScript(`document.querySelector('li').remove()`)
       expect(!(await wc.executeJavaScript(pageScript(clickProbe, { ref: fresh }))), 'una eliminación dejó el botón de otra fila como único candidato')
       expect(!(await wc.executeJavaScript(probe)), 'se eligió el botón de la única otra fila restante')
+    })
+    await scenario('referencias de registros: una lista da el nodo de uno a otro, y se pulsa el que se leyó, esté donde esté, o ninguno', async () => {
+      await open(`${H}/`)
+      const wc = front().webContents
+      const draw = (html: string) => wc.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(html)}; void 0`)
+      const rows = (...names: string[]) => names.map((n) => `<div class="row"><span>${n}</span> <button>Borrar</button></div>`).join('')
+      const named = (...names: string[]) => names.map((n) => `<div class="row"><button>${n}</button></div>`).join('')
+      const links = (...names: string[]) => names.map((n) => `<div class="row"><a href="/mensajes/${n}">${n}</a></div>`).join('')
+      /** As a framework draws a list again: the nodes it had, in order, with what now goes in each place. */
+      const put = (what: string, ...words: string[]) => `[...document.querySelectorAll('${what}')].forEach((el, i) => { const w = ${JSON.stringify(words)}[i]; if (w === undefined) return el.closest('.row').remove(); el.textContent = w; if (el.href) el.href = '/mensajes/' + w })`
+      const cases: [string, html: string, read: RegExp, change: string, pressed: string | null][] = [
+        ['entra uno arriba', rows('Enero', 'Febrero', 'Marzo'), /"Borrar"/, put('span', 'Nueva', 'Enero', 'Febrero'), 'Enero Borrar'],
+        ['el leído se va', rows('Enero', 'Febrero', 'Marzo'), /"Borrar"/, put('span', 'Febrero', 'Marzo'), null],
+        ['con nombre propio, entra uno arriba', named('Ana', 'Luis', 'Eva'), /"Ana"/, put('button', 'Marta', 'Ana', 'Luis'), 'Ana'],
+        ['con nombre propio, el leído se va', named('Ana', 'Luis', 'Eva'), /"Ana"/, put('button', 'Luis', 'Eva'), null],
+        ['enlaces, entra uno arriba', links('Ana', 'Luis', 'Eva'), /"Ana"/, put('a', 'Marta', 'Ana', 'Luis'), 'Ana'],
+        ['solo los distingue un número', rows('Factura 1041', 'Factura 1042'), /"Borrar"/, put('span', 'Factura 1043', 'Factura 1041'), 'Factura 1041 Borrar'],
+        ['era el único y llega otro encima', rows('Ana'), /"Borrar"/, `document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(rows('Ana'))}); ${put('span', 'Luis', 'Ana')}`, null],
+        ['el mismo botón ya dice otra cosa', named('Seguir'), /"Seguir"/, put('button', 'Siguiendo'), null],
+        ['un día por otro', named('12'), /"12"/, put('button', '13'), null],
+        ['cuenta atrás', named('Reenviar código (29 s)'), /"Reenviar/, put('button', 'Reenviar código (12 s)'), 'Reenviar código (12 s)'],
+        ['el nombre gana un contador', named('Ver resultados'), /"Ver/, put('button', 'Ver 12 resultados'), 'Ver 12 resultados'],
+        ['cambia lo que hay junto a un botón único', rows('Nada nuevo'), /"Borrar"/, put('span', 'Tres avisos'), 'Tres avisos Borrar'],
+        ['cambia el precio de la fila', rows('Camisa 20,00 €', 'Falda 30,00 €'), /"Borrar"/, put('span', 'Camisa 18,50 €', 'Falda 30,00 €'), 'Camisa 18,50 € Borrar'],
+        ['la lista se dibuja con nodos nuevos', rows('Enero', 'Febrero'), /"Borrar"/, `document.body.innerHTML = ${JSON.stringify(rows('Nueva', 'Enero', 'Febrero'))}`, 'Enero Borrar'],
+      ]
+      const wrong: string[] = []
+      for (const [what, html, read, change, pressed] of cases) {
+        await draw(html)
+        const at = ref(await snap(), read)
+        await wc.executeJavaScript(`${change}; void 0`)
+        const got = await wc.executeJavaScript(`(() => { const p = ${pageScript(clickProbe, { ref: at })}; return p && document.elementFromPoint(p.x, p.y).closest('.row').innerText.replace(/\\s+/g, ' ').trim() })()`)
+        if (got !== pressed) wrong.push(`${what}: ${got ?? 'nada'}, y era ${pressed ?? 'nada'}`)
+      }
+      expect(!wrong.length, wrong.join(' · '))
+      // Read again, each record keeps the ref it had, wherever it is now: only what came and went is told as such.
+      const refs = async () => [...(await snap()).matchAll(/\[(e\d+)\] button "Borrar"/g)].map((m) => m[1]!)
+      await draw(rows('Enero', 'Febrero', 'Marzo'))
+      const before = await refs()
+      await wc.executeJavaScript(`${put('span', 'Nueva', 'Enero', 'Febrero')}; void 0`)
+      const after = await refs()
+      expect(after.length === 3 && after[1] === before[0] && after[2] === before[1] && !before.includes(after[0]!), `las referencias no siguen a su registro: ${before} → ${after}`)
+      // One that only says something else is the same control, told as changed.
+      await draw(`<div class="row"><span>Ana</span> <button>Seguir</button></div>${rows('Luis')}`)
+      const follow = ref(await snap(), /button "Seguir"/)
+      await wc.executeJavaScript(`${put('button', 'Siguiendo', 'Borrar')}; void 0`)
+      const told = await snap({})
+      expect(told.includes(`[${follow}] button "Siguiendo"`), `no es el mismo botón con otro nombre: ${follow} → ${told}`)
+      return `${cases.length} casos`
     })
     await scenario('SPA: navegación sin recarga y lista que se vuelve a dibujar (la referencia sigue valiendo)', async () => {
       await open(`${H}/spa`)
