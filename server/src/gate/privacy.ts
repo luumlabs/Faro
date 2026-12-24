@@ -394,7 +394,7 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'memory.dailyBudgetUsd': 'her setting', 'memory.model': 'her setting',
   'memory.localEmbeddings': 'her setting: search by meaning with the model on her Mac (the model, public data, stays in models/ like dictation\'s)',
   'memory.profileDirty': 'a flag for the profile (the profile is erased)',
-  'model.': 'the model\'s idle limit, its relief state and notices, and which ones Faro loaded in LM Studio', 'morningBrief.mode': 'her setting',
+  'model.': 'the model\'s idle limit, its relief state and notices, which ones Faro loaded in LM Studio, and what her engine calls its models', 'morningBrief.mode': 'her setting',
   'notifications.': 'her notice settings and which of her devices are asking for them',
   'paused': 'her Pause switch',
   'plugins.': 'which plugins are installed and on (their data/ folders are emptied)',

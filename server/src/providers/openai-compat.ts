@@ -277,6 +277,18 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   }
 }
 
+/**
+ * How much a model can think, by the list of its server: `effort`, or Splash's own `reasoning` (its server.md, «Default
+ * reasoning effort»). That one leaves «none» out of its levels; when it has none, `thinks` says whether the model can
+ * still be told to think or not to, and null that nobody can tell it.
+ */
+function effortsOf(m: any): { levels?: any[]; usual?: any } {
+  if (Array.isArray(m.effort?.supported_levels)) return { levels: m.effort.supported_levels, usual: m.effort.default_level }
+  const { efforts, thinks, default: usual } = (m.owned_by === 'splash' && m.reasoning) || {}
+  if (!Array.isArray(efforts)) return {}
+  return { levels: efforts.length ? ['off', ...efforts] : typeof thinks === 'boolean' ? ['off', 'high'] : [], usual }
+}
+
 export async function openAICompatModels(cfg: ProviderConfig, headers: Record<string, string> = {}, options?: { local?: boolean }): Promise<ModelInfo[]> {
   const h: Record<string, string> = { ...headers }
   if (cfg.apiKey) h.authorization = `Bearer ${cfg.apiKey}`
@@ -292,17 +304,19 @@ export async function openAICompatModels(cfg: ProviderConfig, headers: Record<st
       // One chosen by its whole path is still this one.
       ...(llamaCpp && id !== m.id && m.id ? { aliases: [m.id] } : {}),
       ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : llamaCpp ? { localEngine: 'llamacpp' } : {}),
-      ...(typeof m.root === 'string' && m.root && m.root !== (m.id ?? m.name) ? { root: m.root } : {}),
+      // An adapter's (its `parent` is the model it goes on) is only where it was read from.
+      ...(typeof m.root === 'string' && m.root && !m.parent && m.root !== (m.id ?? m.name) ? { root: m.root } : {}),
       context: m.context_window ?? m.max_model_len ?? m.context_length,
       ...(Array.isArray(sees) ? { vision: sees.includes('image') } : /^[lv]lm$/.test(m.model_type) ? { vision: m.model_type === 'vlm' } : {}),
     }
-    const levels = m.effort?.supported_levels
-    if (Array.isArray(levels)) {
+    const { levels, usual } = effortsOf(m)
+    if (levels) {
       // Local runners can require thinking or explicitly disable it. An empty list is a
       // declaration as well, so keep it distinct from a missing model capability.
       model.reasoningLevels = options?.local ? REASONING_LEVELS.filter(level => levels.includes(level)) : ['off', ...levels]
-      model.reasoning = model.reasoningLevels.length > 0
-      if (!options?.local || model.reasoningLevels.includes(m.effort.default_level)) model.reasoningDefault = m.effort.default_level
+      // One that nobody can tell may think all the same, and is given room for it.
+      model.reasoning = model.reasoningLevels.length > 0 || (m.reasoning?.thinks === null ? undefined : false)
+      if (!options?.local || model.reasoningLevels.includes(usual)) model.reasoningDefault = usual
     }
     return model
   })

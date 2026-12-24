@@ -289,6 +289,19 @@ test('llama.cpp: how much it reads is what it was started with, and its template
   assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ enable_thinking: false }, undefined], [{ enable_thinking: true }, undefined]])
 })
 
+test('a short order leaves room to think to a model that nobody can tell not to, and only to that one', async (t) => {
+  // Splash says it with a null: of what a request asks, nothing changes whether that model thinks.
+  for (const [reasoning, limit] of [[{ thinks: null, efforts: [], default: null }, 8192], [{ thinks: true, efforts: ['low', 'high'], default: 'high' }, 600]] as const) {
+    const f = await engine(t, {
+      'GET /v1/models': () => ({ json: { data: [{ id: 'ejemplo', owned_by: 'splash', reasoning }] } }),
+      'POST /v1/chat/completions': () => ({ events: [{ choices: [{ delta: { content: '{}' }, finish_reason: 'stop' }] }] }),
+    })
+    await f.models()
+    await f.chat({ model: 'ejemplo', reasoning: 'off', json: true, maxTokens: 600 })
+    assert.equal(f.sent('POST /v1/chat/completions')[0].max_tokens, limit)
+  }
+})
+
 test('Splash and llama.cpp: how far it has read of a long conversation is told as it goes, to whoever has to wait for it', async (t) => {
   for (const owned_by of ['splash', 'llamacpp']) {
     const at = (processed: number, seconds: number, total = 60_000) => ({ choices: [{ delta: {} }], prompt_progress: { total, cache: 10_000, processed, time_ms: seconds * 1000 } })

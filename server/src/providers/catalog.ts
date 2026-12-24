@@ -7,8 +7,8 @@ import { getJson } from './http.ts'
 import { engineCards } from './local-engines.ts'
 import { ollamaChat } from './ollama.ts'
 import type { ChatMessage, ChatRequest, ModelInfo, Provider, ProviderConfig, ReasoningLevel } from './types.ts'
-import { localModelName } from '../../../shared/model-name.ts'
-import { cacheMode, isQwen4, isQwen4Itself, QWEN4_NAME, supportedEfforts } from '../../../shared/model-policy.ts'
+import { localModelName, ownNameOf } from '../../../shared/model-name.ts'
+import { cacheMode, isQwen4, supportedEfforts } from '../../../shared/model-policy.ts'
 import { oneRowPerModel } from '../../../shared/host-models.ts'
 import { localModelHost } from '../host-paths.ts'
 import { say } from '../i18n/index.ts'
@@ -325,9 +325,10 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
     card.context ??= siblings.find(m => m.context)?.context
     card.vision ??= siblings.find(m => m.vision !== undefined)?.vision
     card.tools ??= siblings.find(m => m.tools !== undefined)?.tools
-    const qwen = [...siblings.map(m => m.id), row.root ?? ''].filter(isQwen4)
-    if (!card.label || card.label === card.id) card.label = qwen.length && qwen.every(isQwen4Itself) ? QWEN4_NAME : localModelName(card.id).name
-    if (qwen.length) {
+    const own = ownNameOf(siblings.map(m => m.id), row.root)
+    const qwen = isQwen4(own)
+    if (!card.label || card.label === card.id) card.label = localModelName(own).name
+    if (qwen) {
       card.context ??= 200_000
       card.vision ??= true
       card.tools ??= true
@@ -337,11 +338,11 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
       card.reasoning = declared.reasoning
       card.reasoningLevels = declared.reasoningLevels
       card.reasoningDefault = declared.reasoningDefault
-    } else if (qwen.length) {
+    } else if (qwen) {
       card.reasoning = true
       card.reasoningLevels = supportedEfforts('local', 'qwen4')
       card.reasoningDefault = 'high'
-    }
+    } else if (isQwen4(row.id)) card.reasoningLevels = [] // Only the name of the one there was before.
     return card
   })
 }

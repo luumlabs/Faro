@@ -120,6 +120,7 @@ const BRANDS = {
   ollama: { sites: 'ollama.com|ollama.ai' },
   lmstudio: { sites: 'lmstudio.ai' },
   qwen: { sites: 'qwen.ai|qwenlm.ai|chat.qwen.ai' },
+  meta: { sites: 'meta.ai|llama.com' },
   omlx: { sites: 'omlx.ai' },
   splash: { sites: 'inco.ai|splash.ai' },
 } as const satisfies Record<string, Brand>
@@ -239,17 +240,17 @@ const ROUTED_BRANDS = new Map<string, BrandId>([
   ['openai', 'openai'], ['anthropic', 'anthropic'], ['google', 'gemini'], ['x-ai', 'xai'], ['deepseek', 'deepseek'], ['qwen', 'qwen'],
 ])
 
-/** The families of open models Faro draws, by how their own name begins: Qwen, DeepSeek and gpt-oss (OpenAI's). */
+/** The families of open models Faro draws, by how their own name begins: Qwen, DeepSeek, gpt-oss (OpenAI's), Muse and Llama (Meta's). */
 const LOCAL_FAMILIES: readonly (readonly [RegExp, BrandId])[] = [
-  [/^qwen(?:[\d.:-]|$)/i, 'qwen'], [/^deepseek(?:[\d.:-]|$)/i, 'deepseek'], [/^gpt-oss(?:[\d.:-]|$)/i, 'openai'],
+  [/^qwen(?:[\d.: -]|$)/i, 'qwen'], [/^deepseek(?:[\d.: -]|$)/i, 'deepseek'], [/^gpt[ -]oss(?:[\d.: -]|$)/i, 'openai'], [/^(?:muse|llama)(?:[\d.: -]|$)/i, 'meta'],
 ]
 
-/** A model's family is only known by the catalog's prefix or by a local model's name. */
-export function modelMark(provider: unknown, model: unknown): MarkRef | undefined {
+/** A model's family is only known by the catalog's prefix or by what a local model is called (`name`; else as its id reads). */
+export function modelMark(provider: unknown, model: unknown, name?: string): MarkRef | undefined {
   if (typeof model !== 'string') return undefined
   // A local model is known by its own name, with or without who published it in front («editor/Qwen4-35B-GGUF»).
   if (provider === 'local') {
-    const own = model.slice(model.lastIndexOf('/') + 1)
+    const own = name || model.slice(model.lastIndexOf('/') + 1)
     const family = LOCAL_FAMILIES.find(([name]) => name.test(own))
     if (family) return brand(family[1])
   }

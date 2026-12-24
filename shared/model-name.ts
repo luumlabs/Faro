@@ -31,6 +31,20 @@ const once = (list: string[]) => list.filter((w, i) => list.findIndex((o) => o.t
 
 const capital = (s: string): string => s.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase())
 
+/**
+ * Of all the names a program lists for one model, the model's own: what the program says the others stand for (a path
+ * of its disk says where it is, not what it is), or the one that says who published it. The rest are names it was told
+ * to answer to, and one of them may be that of the model it served before.
+ */
+export function ownNameOf(ids: string[], root?: string): string {
+  const published = (id: string) => /^[\w.-]+\/[^/\\]+$/.test(id)
+  return root && (published(root) || !/[/\\]/.test(root)) ? root : (ids.find(published) ?? ids[0]!)
+}
+
+/** What a model is called, by each name it answers to that would say something else by itself. */
+export const namedApart = (label: string, ids: string[]): Record<string, string> =>
+  Object.fromEntries(ids.filter((id) => localModelName(id).name !== label).map((id) => [id, label]))
+
 export function localModelName(id: string): LocalModelName {
   const raw = id.trim()
   const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'))

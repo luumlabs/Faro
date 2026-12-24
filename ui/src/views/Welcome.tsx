@@ -203,7 +203,7 @@ function Piensa({ onReady, onLater }: { onReady: () => void; onLater: () => void
             <>
               {server && (
                 <Go
-                  label={<Named mark={providerMark('local', server.label)}>{t('bienvenida.conLocal', { model: localModelLabel(server.models[0] ?? '') })}</Named>}
+                  label={<Named mark={providerMark('local', server.label)}>{t('bienvenida.conLocal', { model: localModelLabel(server.models[0] ?? '', server.names) })}</Named>}
                   detail={busy ? t('bienvenida.conectando') : t('bienvenida.conLocalQue', { label: server.label })}
                   onClick={() => void think(() => selectLocalModel(server.id, server.models[0]!))}
                 />

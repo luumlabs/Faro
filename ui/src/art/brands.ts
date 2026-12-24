@@ -80,6 +80,13 @@ const GONDOLA = 'M2.4 10.4Q3.2 17.2 8 17.8L14.4 17.8Q18.2 17 18.8 8.8Q16.4 12.8 
  * size of the other marks.
  */
 const QWEN_ARM = poly([9.95, 2.88, 12.23, 2.88, 13.37, 5.16, 18.69, 5.16, 19.83, 6.68, 19.83, 7.44, 18.69, 9.34, 8.62, 9.34, 7.29, 7.25])
+/**
+ * Meta's loop: two tall halves leaning on each other. The stroke that comes down from the left passes over the one that
+ * comes down from the right, with a thread of paper between them.
+ */
+const META_UNDER = 'M16.3 6.1C13.7 6.1 12.3 8.6 10.7 11.4C9 14.4 7.7 17.9 5.4 17.9C3.7 17.9 2.9 16.5 2.9 14.5'
+const META_OVER = 'M9.2 6.6C10.9 7.4 12 9.4 13.3 11.4C14.2 13 14.9 14.6 15.7 15.9'
+const META_ENDS = 'M2.9 14.5C2.9 10.2 4.9 6.1 7.7 6.1C10.3 6.1 11.7 8.6 13.3 11.4C15 14.4 16.3 17.9 18.6 17.9C20.3 17.9 21.1 16.5 21.1 14.5C21.1 10.2 19.1 6.1 16.3 6.1'
 /** The llama: two long ears, a long face and the muzzle at the bottom. */
 const LLAMA = 'M7.8 21.4L8 15.4Q6.2 14.4 6.1 11.4Q6 8.6 8.4 7.4L7.6 3.9Q7.4 2.3 8.8 2.5Q10.1 2.8 10.3 6.5Q12 6 13.7 6.5Q13.9 2.8 15.2 2.5Q16.6 2.3 16.4 3.9L15.6 7.4Q18 8.6 17.9 11.4Q17.8 14.4 16 15.4L16.2 21.4'
 
@@ -193,6 +200,7 @@ export const BRAND_ART: Record<BrandId, readonly Spec[]> = {
   ollama: [w('sand', `${LLAMA}Z`, 0.68), k(LLAMA, 1.55, .94), k(O(12, 13.5, 3.5, 2.1), 1.15), f('ink', O(9.3, 9.8, .85)), f('ink', O(14.7, 9.9, .85)), f('light', O(12, 12.8, .85, .62))],
   lmstudio: [w('sea', R(3, 3.45, 18.1, 17.3, 4.2), .68), k('M5.85 7.6Q10.1 7.25 14.7 7.65M9.3 12.1Q13.3 11.7 18 12.05M6.1 16.35Q9.5 16.1 13.5 16.4', 1.9, .97)],
   qwen: [0, 120, 240].map((turn) => f('ink', rot(QWEN_ARM, turn), .95)),
+  meta: [k(META_UNDER, 2.35, .97), c('paper', META_OVER, 4.1, 1), k(META_OVER, 2.35, .97), k(META_ENDS, 2.35, .97)],
   omlx: [w('sea', O(12, 12.15, 9.7, 7.65), .56), k('M4.8 15.8L8.25 8.2L12 14.3L15.6 8.2L19.2 15.5', 1.85, .98), c('light', 'M8.6 18.6Q11.9 19.2 16.1 18.2', .95, .88)],
   splash: [w('sky', 'M12 3.7Q11.4 4.35 7.1 10.5Q3.95 16 8.25 19.55Q12.25 22.75 16.15 19.4Q20.1 16.2 17.1 10.6Q14.75 6.65 12 3.7Z', .93), k('M12 3.7Q11.4 4.35 7.1 10.5Q3.95 16 8.25 19.55Q12.25 22.75 16.15 19.4Q20.1 16.2 17.1 10.6Q14.75 6.65 12 3.7Z', 1.1, .87), pl('M9.45 11.15Q7.65 14.3 9.15 16.95', .95)],
 }

@@ -47,9 +47,9 @@ test('oMLX carries its own mark, and Qwen4 carries Qwen\'s', () => {
   assert.deepEqual(providerMark('local', 'oMLX'), brand('omlx'))
   assert.deepEqual(providerMark('local', 'Splash'), brand('splash'))
   assert.deepEqual(modelMark('local', 'qwen4-oq4e'), brand('qwen'))
-  assert.equal(modelMark('local', 'llama3'), undefined)
+  assert.equal(modelMark('local', 'ejemplo3'), undefined)
   assert.equal(modelMark('openai', 'qwen4-oq4e'), undefined)
-  for (const id of ['omlx', 'qwen', 'splash'] as const) {
+  for (const id of ['omlx', 'qwen', 'splash', 'meta'] as const) {
     const mark = brand(id)
     assert.ok(strokesOf(mark).length >= 1, id)
   }
@@ -73,6 +73,14 @@ test('OpenRouter identifies known families by catalog namespace; obscure names r
   assert.deepEqual(modelMark('local', 'deepseek-r1:8b'), brand('deepseek'))
   assert.deepEqual(modelMark('local', 'acme/gpt-oss-20b-4bit'), brand('openai'))
   assert.equal(modelMark('local', 'gpt-ossify'), undefined)
+  assert.deepEqual(modelMark('local', 'acme/Muse-Ejemplo-30B-GGUF:Q4_K'), brand('meta'))
+  assert.deepEqual(modelMark('local', 'llama3.2:3b'), brand('meta'))
+  assert.equal(modelMark('local', 'museum-7b'), undefined)
+  // Its engine may serve another model under the name of the one there was: the drawing goes with what it is called.
+  assert.deepEqual(modelMark('local', 'acme/Qwen4-35B-4bit', 'Muse Ejemplo 30B'), brand('meta'))
+  assert.equal(modelMark('local', 'qwen4', 'Ejemplo 7B'), undefined)
+  assert.deepEqual(['Qwen4 35B A3B', 'Deepseek r1 8B', 'Gpt oss 20B'].map((name) => modelMark('local', 'x', name)), ['qwen', 'deepseek', 'openai'].map(brand))
+  assert.deepEqual(modelMark('openrouter', 'qwen/qwen3', 'Muse'), brand('qwen'))
   assert.equal(modelMark('openrouter', 'other/anthropic-claude'), undefined)
   assert.equal(modelMark('openrouter', 'openai/'), undefined)
   assert.equal(modelMark('local', 'qwenish'), undefined)

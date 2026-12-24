@@ -42,7 +42,7 @@ export interface ThinkPlace {
 export function thinkPlaces(main: Thinker | undefined, providers: ProviderLike[], catalog?: HostModelCatalog | null): ThinkPlace[] {
   const mac: ThinkPlace[] = (catalog?.servers ?? [])
     .filter((s) => s.models.length > 0)
-    .map((s) => ({ key: `local:${s.id}`, provider: 'local', server: s.id, label: s.label, local: true, inUse: main?.provider === 'local' && catalog?.configuredServer === s.id, models: localModelRows(s.models), ...(s.aliases ? { aliases: s.aliases } : {}) }))
+    .map((s) => ({ key: `local:${s.id}`, provider: 'local', server: s.id, label: s.label, local: true, inUse: main?.provider === 'local' && catalog?.configuredServer === s.id, models: localModelRows(s.models, s.names), ...(s.aliases ? { aliases: s.aliases } : {}) }))
   const cloud: ThinkPlace[] = cloudProviders(providers)
     .filter(isOn)
     .map((p) => ({ key: p.id, provider: p.id, label: p.label, local: false, inUse: main?.provider === p.id }))
@@ -114,12 +114,12 @@ export function chipBars(scale: EffortScale | null): ChipBars | null {
 }
 
 /**
- * A model's name, short enough for a button: a local one as Faro reads its id, a cloud one by the name its service
- * gives it (when it is known) or by its id without whoever publishes it («editor/modelo» is «modelo»).
+ * A model's name, short enough for a button: the one whoever serves it gives it, when it is known; else a local one as
+ * Faro reads its id, and a cloud one by its id without whoever publishes it («editor/modelo» is «modelo»).
  */
 export function shortModelName(provider: string, model: string, label?: string): string {
-  if (provider === 'local') return localModelLabel(model)
   if (label && label !== model) return label
+  if (provider === 'local') return localModelLabel(model)
   return model.slice(model.lastIndexOf('/') + 1) || model
 }
 
@@ -144,8 +144,9 @@ export function thinkFace(main: Thinker | undefined, providers: ProviderLike[], 
   if (!main?.provider) return { mark: providerMark(undefined), name: t('ajustes.sinModelo'), title: t('ajustes.sinModelo'), bars: null, trouble: false }
   const provider = providers.find((p) => p.id === main.provider)
   const label = provider?.label ?? main.provider
-  const mark = (main.model ? modelMark(main.provider, main.model) : undefined) ?? providerMark(main.provider, main.provider === 'local' ? undefined : label)
-  const name = main.model ? shortModelName(main.provider, main.model, info?.label) : label
+  const local = main.provider === 'local'
+  const name = main.model ? shortModelName(main.provider, main.model, local ? localModelLabel(main.model, provider?.names) : info?.label) : label
+  const mark = (main.model ? modelMark(main.provider, main.model, name) : undefined) ?? providerMark(main.provider, local ? undefined : label)
   // Until the list of services arrives nobody knows whether it is still connected: it is not said that it is not.
   if (provider && provider.configured !== undefined && !isOn(provider)) return { mark, name, title: thinkingTrouble(main, providers) || t('ajustes.modeloSinConectar', { label }), bars: null, trouble: true }
   const scale = main.model ? effortScale(main.provider, main.model, main.reasoning, info) : null

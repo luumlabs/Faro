@@ -104,6 +104,9 @@ test('faro_status: the mode, the model, what is connected, what fails with its f
     assert.match(out, /Proactividad: "auto"\. En pausa: no\./)
     // Who it is and what it thinks with.
     assert.match(out, new RegExp(`Tú: ${agent.name}(?: \\(agente principal\\))?; piensas con modelo-x de Fake Conoce\\.`))
+    app.agents.update(agent.id, { provider: 'local', model: 'acme/Ejemplo-7B-GGUF:Q4_K' } as any)
+    assert.match((await faroStatus.run({}, { ...ctx, agent: app.agents.get(agent.id) })).content, /; piensas con Ejemplo 7B de /, 'one of hers, by what it is called')
+    app.agents.update(agent.id, { provider: 'fake-conoce', model: 'modelo-x' } as any)
     // Its tool groups, and the one she switched off.
     assert.match(out, /Tus grupos de herramientas: memory, tasks, notify, web, browser, mac, mcp\./)
     assert.match(out, /Apagados por tu persona \(Ajustes › Conexiones\): shell\./)

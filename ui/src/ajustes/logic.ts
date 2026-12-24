@@ -196,8 +196,8 @@ export function localModelWords(id: string): { name: string; detail: string } {
   return { name, detail: capital(detail) }
 }
 
-/** A local model's name, alone. */
-export const localModelLabel = (id: string): string => localModelWords(id).name
+/** What a local model is called: as its engine says, where its id would say something else (`names`), or as its id reads. */
+export const localModelLabel = (id: string, names?: Record<string, string>): string => (names && Object.hasOwn(names, id) ? names[id]! : localModelWords(id).name)
 
 /**
  * The name under which a program on the Mac shows a model it also lists under another (shared/host-models.ts
@@ -209,11 +209,16 @@ export function listedName(server: { aliases?: Record<string, string> } | undefi
 }
 
 /**
- * The rows of the models a program on the Mac serves. Two that would read the same (one model loaded twice, or under
- * two names) carry their id as well, as it is, so that she can tell which is which.
+ * The rows of the models a program on the Mac serves, by the names it gives them. Two that would read the same (one model
+ * loaded twice, or under two names) carry their id as well, as it is, so that she can tell which is which.
  */
-export function localModelRows(ids: string[]): ModelInfo[] {
-  const rows = ids.map((id) => ({ id, ...localModelWords(id) }))
+export function localModelRows(ids: string[], names?: Record<string, string>): ModelInfo[] {
+  const rows = ids.map((id) => {
+    const read = localModelWords(id)
+    const name = localModelLabel(id, names)
+    // The small print is of the model its id names: under the name of another it would be untrue.
+    return { id, name, detail: name.toLowerCase() === read.name.toLowerCase() ? read.detail : '' }
+  })
   return rows.map((r) => {
     const same = rows.filter((o) => o.name === r.name)
     const alike = same.length > 1 && (!r.detail || same.filter((o) => o.detail === r.detail).length > 1)
@@ -239,7 +244,7 @@ export function modelLine(agent: { provider?: string; model?: string } | undefin
   const provider = providers.find((p) => p.id === agent.provider)
   const label = provider?.label ?? agent.provider
   if (provider && provider.configured !== undefined && !isOn(provider)) return t('ajustes.modeloSinConectar', { label })
-  return agent.model ? `${label} · ${agent.provider === 'local' ? localModelLabel(agent.model) : agent.model}` : label
+  return agent.model ? `${label} · ${agent.provider === 'local' ? localModelLabel(agent.model, provider?.names) : agent.model}` : label
 }
 
 /**
@@ -257,7 +262,7 @@ export function nowThinking(
   const provider = providers.find((p) => p.id === agent.provider)
   const label = provider?.label ?? agent.provider
   const local = agent.provider === 'local'
-  const name = !agent.model ? label : local ? localModelLabel(agent.model) : known.label && known.label !== agent.model ? known.label : agent.model
+  const name = !agent.model ? label : local ? localModelLabel(agent.model, provider?.names) : known.label && known.label !== agent.model ? known.label : agent.model
   // Until the list arrives it is not known whether it is still connected: nothing says it is not, and the light stays
   // off.
   if (provider && provider.configured !== undefined && !isOn(provider)) return { name, where: t('ajustes.modeloSinConectar', { label }), lit: false, local }
@@ -274,6 +279,8 @@ export interface ProviderLike {
   experimental?: boolean
   configured?: boolean
   enabled?: boolean
+  /** Of the local one: what its engine calls its models (api/store.ts). */
+  names?: Record<string, string>
 }
 
 /** Really connected: it has its key (or its session) and it is not switched off. */

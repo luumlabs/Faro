@@ -129,8 +129,8 @@ const LEARN_MS = 1500
 
 /**
  * The model in use and how much it thinks. `compact`: no room for the name (the iPhone). A model whose id says
- * nothing about its levels is looked up in the list of whoever serves it, once and behind, so the bars are true before the
- * sheet has ever been opened.
+ * nothing about its levels, or is the name of another, is looked up in the list of whoever serves it, once and behind, so
+ * the bars are true before the sheet has ever been opened.
  */
 export function ThinkChip({ compact = false }: { compact?: boolean }) {
   const main = useStore((s) => s.agents.find((a) => a.role === 'main'))
@@ -141,7 +141,8 @@ export function ThinkChip({ compact = false }: { compact?: boolean }) {
   useReads()
   const path = main?.provider && main.model ? modelsOf(main.provider) : null
   const list = path ? recall<ModelInfo[]>(path) : undefined
-  const unread = !!path && !list && isOn(providers.find((p) => p.id === main!.provider)) && !supportedEfforts(main!.provider, main!.model).length
+  const provider = providers.find((p) => p.id === main?.provider)
+  const unread = !!path && !list && isOn(provider) && (!supportedEfforts(main!.provider, main!.model).length || !!provider?.names?.[main!.model])
   useEffect(() => {
     if (!unread || !live || !path) return
     const timer = setTimeout(() => void read<ModelInfo[]>(path).catch(() => undefined), LEARN_MS)
@@ -254,7 +255,7 @@ function Models({ place, list, current, disabled, onChoose }: { place: ThinkPlac
       <div className="think-list" role="radiogroup" aria-describedby="think-location" aria-label={t('ajustes.modelos')} onKeyDown={(e) => void moveAmong(e, '.think-model')}>
         {shown.map((m, i) => (
           <button key={m.id} type="button" role="radio" aria-checked={m.id === current} tabIndex={m.id === current || (i === 0 && !shown.some((o) => o.id === current)) ? 0 : -1} className="think-model" disabled={disabled} onClick={() => onChoose(m.id)}>
-            <Mark mark={modelMark(place.provider, m.id) ?? house} className="think-model-mark" />
+            <Mark mark={modelMark(place.provider, m.id, m.label) ?? house} className="think-model-mark" />
             {/* Its name and, for one on the Mac, what tells this version from another. The whole id, under the pointer. */}
             <span className="think-model-what" title={m.label && m.label !== m.id ? m.id : undefined}>
               <span>{m.label && m.label !== m.id ? m.label : m.id}</span>

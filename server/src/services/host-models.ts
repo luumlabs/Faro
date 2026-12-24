@@ -9,6 +9,7 @@ import { llamaCppName } from '../providers/local-engines.ts'
 import { ProviderError } from '../providers/types.ts'
 import { UserError } from '../util.ts'
 import { oneRowPerModel, type HostModelCatalog, type HostModelServer } from '../../../shared/host-models.ts'
+import { localModelName, namedApart, ownNameOf } from '../../../shared/model-name.ts'
 
 /**
  * The model servers looked for on the computer this base runs on, each on its usual port: these addresses, and no other,
@@ -49,7 +50,7 @@ async function catalogRows(source: Source, desktop: boolean): Promise<{ rows: un
 
 async function installed(source: Source, desktop: boolean): Promise<HostModelServer> {
   let label: string = source.label
-  const listed: { id: string; root: unknown }[] = []
+  const listed: { id: string; root: unknown; name?: string }[] = []
   try {
     const { rows, tags } = await catalogRows(source, desktop)
     if (!Array.isArray(rows)) return { id: source.id, label, models: [] }
@@ -61,7 +62,7 @@ async function installed(source: Source, desktop: boolean): Promise<HostModelSer
       if (!selectableId(id) || /embed|rerank/i.test(id) || /embed|rerank/i.test(String(row.type ?? ''))) continue
       if (row.remote_model || row.remote_host || row.cloud === true || /[.:-]cloud(?:[.:/-]|$)/i.test(id)) continue
       if (source.id === 'omlx' && row.owned_by === 'splash') label = 'Splash'
-      listed.push({ id, root: row.root })
+      listed.push({ id, root: row.parent ? undefined : row.root, ...(!tags && typeof row.name === 'string' && row.name !== row.id ? { name: row.name } : {}) })
     }
   } catch {
     // A stopped or slow runtime does not hide those that answered.
@@ -69,11 +70,14 @@ async function installed(source: Source, desktop: boolean): Promise<HostModelSer
   // A model listed under two names is one row; its other name still finds it (shared/host-models.ts).
   const models: string[] = []
   const aliases: Record<string, string> = {}
+  const names: Record<string, string> = {}
   for (const { row, also } of oneRowPerModel(listed, (r) => r.id, (r) => r.root)) {
     models.push(row.id)
     for (const name of also) aliases[name] = row.id
+    const ids = [row.id, ...also]
+    Object.assign(names, namedApart(row.name ?? localModelName(ownNameOf(ids, typeof row.root === 'string' ? row.root : undefined)).name, ids))
   }
-  return { id: source.id, label, models, ...(Object.keys(aliases).length ? { aliases } : {}) }
+  return { id: source.id, label, models, ...(Object.keys(aliases).length ? { aliases } : {}), ...(Object.keys(names).length ? { names } : {}) }
 }
 
 export async function hostModelCatalog(app: App, desktop: boolean): Promise<HostModelCatalog> {

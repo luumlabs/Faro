@@ -234,7 +234,7 @@ function Models({ provider, label, list, current, onChoose }: {
       <div className="aj-model-list" role="radiogroup" aria-label={t('ajustes.modelos')}>
         {shown.map((m) => (
           <button key={m.id} type="button" role="radio" aria-checked={m.id === chosen} className="aj-model" onClick={() => m.id !== chosen && void choose(m.id)}>
-            <Mark mark={modelMark(provider, m.id) ?? house} className="aj-model-mark" />
+            <Mark mark={modelMark(provider, m.id, m.label) ?? house} className="aj-model-mark" />
             {/*
               * The name and, if it is the Mac's, what tells this version apart in small print. The whole id, under
               * the pointer.
@@ -489,7 +489,7 @@ function Now({ main, providers, server, models, trouble }: {
   const info = infoOf(models, main?.model)
   const host = useStore((s) => s.host)
   const now = nowThinking(main, providers, { server, label: info?.label }, host)
-  const mark = main?.provider ? (main.model ? modelMark(main.provider, main.model) : undefined) ?? providerMark(main.provider, server ?? providers.find((p) => p.id === main.provider)?.label ?? main.provider) : undefined
+  const mark = main?.provider ? (main.model ? modelMark(main.provider, main.model, now.name) : undefined) ?? providerMark(main.provider, server ?? providers.find((p) => p.id === main.provider)?.label ?? main.provider) : undefined
   return (
     <section className={`aj-now${now.lit ? ' lit' : ''}`} aria-label={t('ajustes.piensoCon')}>
       <div className="aj-now-top">
@@ -563,7 +563,7 @@ export function Modelo() {
                   </span>
                   <small className={activeServer === s.id ? 'aj-state on lit' : 'aj-state'}>{activeServer === s.id ? t('ajustes.enUso') : t('ajustes.nModelos', { n: s.models.length })}</small>
                 </div>
-                <Models provider="local" label={s.label} list={knownRows(localModelRows(s.models), activeServer === s.id ? inUse.data : undefined)}
+                <Models provider="local" label={s.label} list={knownRows(localModelRows(s.models, s.names), activeServer === s.id ? inUse.data : undefined)}
                   current={activeServer === s.id ? listedName(s, main?.model) : undefined} onChoose={(model) => selectLocalModel(s.id, model).finally(local.reload)} />
               </div>
             ))

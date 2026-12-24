@@ -177,6 +177,8 @@ export interface Provider {
   configured: boolean
   baseUrl: string
   defaultBaseUrl: string
+  /** Of the local one: what its engine calls the models whose id would say something else (shared/model-name.ts). */
+  names?: Record<string, string>
 }
 
 export interface Draft {

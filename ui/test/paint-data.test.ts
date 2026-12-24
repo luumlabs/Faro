@@ -24,7 +24,7 @@ function points(d: string): [number, number][] {
 test('the drawing hand preserves existing glyphs and seals alongside the redrawn model providers', () => {
   const all: unknown[] = []
   for (const [id, specs] of Object.entries(GLYPHS)) all.push(id, draw(specs, seedOf(id)))
-  const providers = new Set(['openai', 'chatgpt', 'anthropic', 'gemini', 'xai', 'deepseek', 'groq', 'venice', 'openrouter', 'commandcode', 'opencode', 'ollama', 'lmstudio', 'qwen', 'omlx', 'splash'])
+  const providers = new Set(['openai', 'chatgpt', 'anthropic', 'gemini', 'xai', 'deepseek', 'groq', 'venice', 'openrouter', 'commandcode', 'opencode', 'ollama', 'lmstudio', 'qwen', 'omlx', 'splash', 'meta'])
   const redrawn: unknown[] = []
   for (const [id, specs] of Object.entries(BRAND_ART)) {
     const group = providers.has(id) ? redrawn : all
@@ -34,9 +34,9 @@ test('the drawing hand preserves existing glyphs and seals alongside the redrawn
   for (const tone of ['red', 'sea', 'ink'] as Parameters<typeof sealSpecs>[0][]) for (const s of ['B', 'BB', 'XYZ', '']) all.push(tone, s, draw(sealSpecs(tone, s, seedOf(tone + s)), seedOf(s)))
   assert.equal(all.length, 186)
   assert.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), 'd991aaaf92933aaaf8ecfa07d8ed40afd7392a69879e2953d6467d7c5df73204')
-  assert.equal(redrawn.length, 32)
+  assert.equal(redrawn.length, 34)
   // Qwen's mark is its own three arms (brands.ts QWEN_ARM).
-  assert.equal(createHash('sha256').update(JSON.stringify(redrawn)).digest('hex'), 'af9beb428711e8ddbb222d7f94bc459bb425096c7d1a5ef947cf974960b93462')
+  assert.equal(createHash('sha256').update(JSON.stringify(redrawn)).digest('hex'), '2183aac7a3af83be552f8d36ae8014c13ce3c0a39b5d3af23cb4f56e1fd05e01')
 })
 
 test('shake() is the hand of draw(): the same seed trembles the same way, and its pigment settles inside', () => {

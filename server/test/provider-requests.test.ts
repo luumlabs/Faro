@@ -293,7 +293,8 @@ test('one read gives the whole catalog the same connection state as each individ
   const singles = t.mock.method(db, 'get')
   assert.deepEqual(service.list(), expected)
   assert.equal(queries.mock.callCount(), 1)
-  assert.equal(singles.mock.callCount(), 0)
+  // And what her own engine calls its models, the same one read however many providers there are.
+  assert.equal(singles.mock.callCount(), 1)
 })
 
 for (const oauth of ['chatgpt', 'google']) {

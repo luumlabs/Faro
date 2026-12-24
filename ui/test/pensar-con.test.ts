@@ -47,6 +47,8 @@ test('the places: the Mac’s programs with a model loaded and the cloud service
   )
   assert.deepEqual(onMac[0]!.models?.map((m) => [m.id, m.label]), [['acme/Ejemplo-7B-GGUF:Q4_K_M', 'Ejemplo 7B'], ['acme/Nube-Pequena-3B-GGUF:Q8_0', 'Nube Pequena 3B']], 'a Mac program comes with its models, by their readable names')
   assert.equal(onMac[2]!.models, undefined, 'a cloud service’s are read when it is opened')
+  const named = thinkPlaces({ provider: 'local', model: 'ejemplo:7b' }, all, { ...CATALOG, servers: [{ ...CATALOG.servers[2]!, names: { 'ejemplo:7b': 'Otro Ejemplo 30B' } }] })
+  assert.deepEqual(named[0]!.models?.map((m) => [m.id, m.label]), [['ejemplo:7b', 'Otro Ejemplo 30B']], 'or by what the program calls them')
 
   const inCloud = thinkPlaces({ provider: 'openai', model: 'gpt-5.6' }, all, CATALOG)
   assert.deepEqual(inCloud.map((p) => p.key), ['openai', 'local:splash', 'local:lmstudio', 'deepseek'], 'the one in use goes first')
@@ -147,6 +149,10 @@ test('the button’s face: the model’s drawing and name, its bars, and all of 
   assert.deepEqual(mac.mark, { kind: 'glyph', id: 'screen' })
   assert.deepEqual([mac.name, mac.bars, mac.trouble], ['Ejemplo 7B', null, false])
   assert.equal(mac.title, text('chat.piensoCon', { model: 'Ejemplo 7B' }))
+  // Kept under the name of the one there was, and served by another: its name and its drawing are those of the one that answers.
+  const served = thinkFace({ provider: 'local', model: 'qwen4-ejemplo', reasoning: 'auto' }, [{ ...LOCAL, names: { 'qwen4-ejemplo': 'Muse Ejemplo 30B' } }])
+  assert.deepEqual([served.name, served.mark], ['Muse Ejemplo 30B', { kind: 'brand', id: 'meta' }])
+  assert.deepEqual(thinkFace({ provider: 'local', model: 'qwen4-ejemplo', reasoning: 'auto' }, [LOCAL]).mark, { kind: 'brand', id: 'qwen' })
 
   // Its service is no longer connected: no bars, and the words say what to do.
   const gone = thinkFace({ provider: 'xai', model: 'grok-4', reasoning: 'auto' }, all)

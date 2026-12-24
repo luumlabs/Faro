@@ -5,6 +5,8 @@ export interface HostModelServer {
   models: string[]
   /** Other names the runtime lists for one of `models` (`oneRowPerModel`): each one, and the name it is shown under. */
   aliases?: Record<string, string>
+  /** What a model is called, where its id would say something else (shared/model-name.ts `namedApart`). */
+  names?: Record<string, string>
 }
 
 export interface HostModelCatalog {

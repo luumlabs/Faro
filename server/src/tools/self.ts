@@ -101,7 +101,7 @@ async function statusText(ctx: ToolContext): Promise<string> {
     `Faro ${appVersion()}: agente personal de IA; su servidor corre en ${app.host === 'server' ? 'la base de tu persona (Faro Server)' : 'la Mac de tu persona'}.`,
     modeLine(app),
     `Proactividad: ${shown(value('proactivity'))}. En pausa: ${value('paused') ? 'sí' : 'no'}.`,
-    `Tú: ${agent.name}; piensas con ${agent.model} de ${provider}.`,
+    `Tú: ${agent.name}; piensas con ${agent.provider === 'local' ? app.providers.nameOf(agent) : agent.model} de ${provider}.`,
     ...(await toolLines(ctx)),
     'Conectado:',
     ...connectedLines(app),

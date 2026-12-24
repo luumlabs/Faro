@@ -390,6 +390,18 @@ test('a local model reads by its name, and the small print tells one build of it
   const local = { id: 'local', label: 'Modelo local', configured: true, enabled: true }
   assert.equal(line({ provider: 'local', model: 'acme/Ejemplo-7B-GGUF:Q4_K_M' }, [local]), 'Modelo local · Ejemplo 7B')
   assert.equal(line({ provider: 'openai', model: 'ejemplo-7b' }, [{ id: 'openai', label: 'OpenAI', configured: true, enabled: true }]), 'OpenAI · ejemplo-7b')
+
+  // Her engine answers to the name of the model there was before: what is said is what it serves.
+  const names = { 'acme/Qwen4-35B-A3B-4bit': 'Ejemplo Nuevo 30B', 'ejemplo-nuevo': 'Ejemplo Nuevo 30B', 'acme/Otro-8B-GGUF': 'OTRO 8B' }
+  assert.equal(line({ provider: 'local', model: 'acme/Qwen4-35B-A3B-4bit' }, [{ ...local, names }]), 'Modelo local · Ejemplo Nuevo 30B')
+  const { nowThinking } = await import('../src/ajustes/logic.ts')
+  assert.equal(nowThinking({ provider: 'local', model: 'acme/Qwen4-35B-A3B-4bit' }, [{ ...local, names }]).name, 'Ejemplo Nuevo 30B')
+  // The small print of an id that names another model would be untrue under this one.
+  assert.deepEqual(localModelRows(['acme/Qwen4-35B-A3B-4bit', 'acme/Otro-8B-GGUF', 'constructor'], names), [
+    { id: 'acme/Qwen4-35B-A3B-4bit', label: 'Ejemplo Nuevo 30B' },
+    { id: 'acme/Otro-8B-GGUF', label: 'OTRO 8B', detail: 'De acme · GGUF' },
+    { id: 'constructor', label: 'Constructor' },
+  ])
 })
 
 test('a first OpenRouter connection cannot silently select a paid model', () => {

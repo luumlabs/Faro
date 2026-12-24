@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
 import { recordTurn, finishReason } from '../services/turn-signals.ts'
 import { ReadingPressure } from './reading-pressure.ts'
-import { localModelName } from '../../../shared/model-name.ts'
+import { localModelName, namedApart } from '../../../shared/model-name.ts'
 import { settled, unsettle, type Loads } from './local-engines.ts'
 import { LocalTurns, standingOf } from './local-turns.ts'
 import { isOnThisComputer } from '../services/side-providers.ts'
@@ -32,6 +33,8 @@ export interface ProviderStatus {
   configured: boolean
   baseUrl: string
   defaultBaseUrl: string
+  /** Of the local one: what its models are called, by each name that would say something else (shared/model-name.ts). */
+  names?: Record<string, string>
 }
 
 /** This Mac itself: the only place a model server may be reached without TLS. */
@@ -143,6 +146,7 @@ export class ProviderService {
   }
 
   private describe(p: Provider, row?: ProviderRow): ProviderStatus {
+    const names = p.id === 'local' ? this.localNames() : {}
     return {
       id: p.id,
       label: p.label,
@@ -154,7 +158,23 @@ export class ProviderService {
       configured: p.auth === 'none' ? !!row : !!row?.has_key,
       baseUrl: row?.base_url || p.defaultBaseUrl,
       defaultBaseUrl: p.defaultBaseUrl,
+      ...(Object.keys(names).length ? { names } : {}),
     }
+  }
+
+  /**
+   * What the engine of hers last said its models are called, where the names they are chosen by would say something
+   * else. Kept, so that they are called so from the start and while that engine is closed.
+   */
+  private localNames(): Record<string, string> {
+    return this.db.setting<Record<string, string>>('model.names', {})
+  }
+
+  private keepLocalNames(models: ModelInfo[]) {
+    const names = Object.assign({}, ...models.map((m) => namedApart(m.label ?? m.id, [m.id, ...(m.aliases ?? [])])))
+    if (isDeepStrictEqual(names, this.localNames())) return
+    this.db.setSetting('model.names', names)
+    bus.publish({ type: 'providers.updated' })
   }
 
   /** A key and its endpoint live in separate stores. Serialize writes per connection, including
@@ -390,7 +410,11 @@ export class ProviderService {
     const before = this.modelCache.get(id)?.models ?? []
     const models = listed.map(m => (m.unsaid && named(before, m.id)) || { ...m, reasoningLevels: supportedEfforts(id, m.id, m) })
     models.sort((a, b) => a.id.localeCompare(b.id))
-    if (this.setup(id) === setup) this.modelCache.set(id, { until: Date.now() + (models.length && !listed.some(m => m.unsaid) ? LIST_MS : LIST_RETRY_MS), models })
+    if (this.setup(id) === setup) {
+      this.modelCache.set(id, { until: Date.now() + (models.length && !listed.some(m => m.unsaid) ? LIST_MS : LIST_RETRY_MS), models })
+      // One that lists nothing is still starting: what it had is called as it was.
+      if (id === 'local' && models.length) this.keepLocalNames(models)
+    }
     return models
   }
 
@@ -431,7 +455,7 @@ export class ProviderService {
 
   /** Who answers her, as she is told: the model itself when it is one of hers, the service otherwise. */
   nameOf(m: { provider: string; model: string }): string {
-    if (m.provider === 'local') return this.known('local', m.model)?.label ?? localModelName(m.model).name
+    if (m.provider === 'local') return this.known('local', m.model)?.label ?? this.localNames()[m.model] ?? localModelName(m.model).name
     return providerById(m.provider)?.label ?? m.provider
   }
 
