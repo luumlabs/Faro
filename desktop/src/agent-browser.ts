@@ -2274,24 +2274,23 @@ export class AgentBrowser {
 
   /**
    * What a picture of the page taken now would be of: its document and address, and how the page and each frame in
-   * it are scrolled and sized (agent-page.ts Pictured). Undefined for a page Faro runs nothing in.
+   * it that answers are scrolled and sized (agent-page.ts Pictured). Undefined for a page Faro runs nothing in.
    */
-  private async pictured(wc: WebContents): Promise<Pictured | undefined> {
+  private async pictured(s: Session): Promise<Pictured | undefined> {
+    const wc = s.win.webContents
     if (this.untouchable(wc.mainFrame)) return undefined
-    const view = await this.exec<ViewState>(wc.mainFrame, pageScript(viewState, null))
+    const code = pageScript(viewState, null)
+    const inner = this.frames(wc).slice(1, 12)
+    const [view, ...views] = await this.whileThere(wc, Promise.all([this.exec<ViewState>(wc.mainFrame, code), ...this.inFrames<ViewState>(s, inner, () => code)]))
     const frames: Record<string, string> = {}
-    for (const f of this.frames(wc).slice(1, 12)) {
-      if (this.untouchable(f)) continue
-      const v = await this.exec<ViewState>(f, pageScript(viewState, null)).catch(() => undefined)
-      if (v) frames[f.frameToken] = `${v.x},${v.y}`
-    }
+    for (const [i, v] of views.entries()) if (v && v !== AgentBrowser.SILENT) frames[inner[i]!.frameToken] = `${v.x},${v.y}`
     return { doc: this.where(wc).documentId, url: wc.getURL(), view, frames }
   }
 
   /** The picture the agent's x/y are pixels of is still a picture of the page as it is: else it is told to take another. */
-  private async assertPictured(s: Session, wc: WebContents): Promise<ViewState> {
+  private async assertPictured(s: Session): Promise<ViewState> {
     const shot = s.shot?.of
-    const now = shot && (await this.pictured(wc).catch(() => undefined))
+    const now = shot && (await this.pictured(s).catch(() => undefined))
     if (!shot || !now) throw new Error(tx('agentBrowser.shotMissing'))
     const moved = pictureMoved(shot, now)
     if (moved) throw new Error(tx(moved === 'page' ? 'agentBrowser.shotOtherPage' : 'agentBrowser.shotScrolled'))
@@ -2547,10 +2546,10 @@ export class AgentBrowser {
     const wc = s.win.webContents
     // What the picture is of, asked before it is taken and after: a page that moved meanwhile is pictured again, so
     // the picture and what it is tied to are of the same moment.
-    let of = await this.pictured(wc).catch(() => undefined)
+    let of = await this.pictured(s).catch(() => undefined)
     let img = await this.captureImage(wc)
     for (let i = 0; of && i < 2; i++) {
-      const after = await this.pictured(wc).catch(() => undefined)
+      const after = await this.pictured(s).catch(() => undefined)
       if (!after || !pictureMoved(of, after)) break
       of = after
       img = await this.captureImage(wc)
@@ -3341,7 +3340,7 @@ export class AgentBrowser {
         if (!s.shot) throw new Error('x e y son píxeles de una captura: primero mira la página con browser_screenshot.')
         const shot = s.shot
         const at = async () => {
-          const view = await this.assertPictured(s, wc)
+          const view = await this.assertPictured(s)
           const x = (Number(p.x) * view.w) / shot.w
           const y = (Number(p.y) * view.h) / shot.h
           if (!(x >= 0 && y >= 0 && x < view.w && y < view.h)) throw new Error(`Ese punto queda fuera de la captura (${shot.w} × ${shot.h} píxeles).`)

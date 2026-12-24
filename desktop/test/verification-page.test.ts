@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { transformSync } from 'esbuild'
 import * as liveFrame from '../src/live-frame.ts'
-import { FIND_BLOCK, inBrief, pressables, readingChanges } from '../src/agent-page.ts'
+import { FIND_BLOCK, inBrief, pictureMoved, pressables, readingChanges } from '../src/agent-page.ts'
 import { challengeMark, knownChallengeMark, verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
 import { vaultHost } from '../../shared/vault-hosts.ts'
 import { noAsides } from './support/aside.ts'
@@ -123,13 +123,13 @@ const context: any = { ...noAsides,
   DIALOGS: 'SCRIPT:dialogs', STAYS: 'SCRIPT:stays', EDIT_RECTS: 'SCRIPT:edit-rects',
   focusProbe: () => 'SCRIPT:focus', pageScript: (fn: any) => `SCRIPT:${fn}`, outline: 'outline', quietProbe: 'quiet', connectionProbe: 'connection', clickProbe: 'click', textShown: 'text-shown', findText: 'find',
   paintBrowserCursor: function paintBrowserCursor() {}, acquireBrowserDebugger: () => () => undefined,
-  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, inBrief, pressables, readingChanges, FIND_BLOCK,
+  fitOutline: (lines: any[]) => ({ shown: lines, up: 0, down: 0 }), looksEmpty: () => false, viewState: 'view', pointProbe: 'point', pictureMoved, inBrief, pressables, readingChanges, FIND_BLOCK,
 }
 runInNewContext(`${notes}\nglobalThis.challengeResponses = challengeResponses; globalThis.takeChallengeResponse = takeChallengeResponse`, context)
 runInNewContext(js, context)
 
 const answers = (code: string) => code === 'SCRIPT:outline' ? { url: 'https://shop.example.test/login', title: 'Entrar', doc: 'doc-1', text: 'Entrar', lines: [{ ref: 'e1', depth: 0, line: 'button "Entrar"', dist: 0, dir: '' }], left: { up: 0, down: 0 }, n: 1, scroll: { y: 0, height: 900, view: 900 } }
-  : code === 'SCRIPT:quiet' ? { still: 1000, ready: 'complete' } : undefined
+  : code === 'SCRIPT:quiet' ? { still: 1000, ready: 'complete' } : code === 'SCRIPT:view' ? { n: 1, x: 0, y: 0, w: 1280, h: 900 } : code === 'SCRIPT:point' ? { tag: 'button', name: 'Entrar' } : undefined
 
 async function fresh(url = 'https://example.test/') {
   const socket = new Socket()
@@ -287,7 +287,7 @@ test('a page full of frames: the one with the card is read behind thirty with no
   assert.match(await read(), /agentBrowser\.framesLeft/)
 })
 
-test('a frame that never answers is named and holds nothing: not a reading, nor a wait past its own limit; it is waited for less until it answers again', async () => {
+test('a frame that never answers is named and holds nothing: not a reading, nor a picture and what is pressed on it, nor a wait past its own limit; it is waited for less until it answers again', { timeout: 20_000 }, async () => {
   const { browser, child, navigate } = await fresh()
   navigate('https://shop.example.test/checkout')
   const advert = child('https://advert.example/'), own = child('https://shop.example.test/embed')
@@ -303,12 +303,27 @@ test('a frame that never answers is named and holds nothing: not a reading, nor 
   assert.equal(first.r.elements.match(/button "Entrar"/g).length, 2, 'the page and its other frame are read')
   assert.ok(own.scripts.length > 0 && first.ms < 3000, `${first.ms} ms`)
   assert.ok((await dispatch('snapshot', { full: true })).ms < 1400, 'the second time it is waited for less')
+  const picture = await dispatch('screenshot'), point = await dispatch('describeAt', { x: 10, y: 10 })
+  assert.ok(picture.r.mime === 'image/jpeg' && point.r.name === 'Entrar' && picture.ms + point.ms < 3000, `${picture.ms} + ${point.ms} ms`)
   const waited = await dispatch('wait', { text: 'Pago confirmado', seconds: 1 })
   assert.ok(waited.r.met === false && waited.ms < 3000, `${waited.ms} ms`)
   // A frame that cannot be asked may be asking for a password.
   assert.equal((await dispatch('text')).r.password, true)
   advert.executeJavaScript = executeJavaScript
   assert.doesNotMatch((await dispatch('snapshot', { full: true })).r.elements, /frameSilent/)
+})
+
+test('a picture does not wait for a page that gave way to another while it was asked', { timeout: 10_000 }, async (t) => {
+  const { browser, wc, navigate } = await fresh()
+  navigate('https://shop.example.test/checkout')
+  const { setInterval: idle, clearInterval: nothing } = context
+  t.after(() => Object.assign(context, { setInterval: idle, clearInterval: nothing }))
+  Object.assign(context, { setInterval, clearInterval })
+  const asked = new Promise<void>((resolve) => { wc.mainFrame.executeJavaScript = () => { resolve(); return new Promise(() => {}) } })
+  const picture = browser.dispatch('screenshot', { sessionKey: 'fixture' })
+  await asked
+  navigate('https://shop.example.test/gracias')
+  assert.equal((await picture).url, 'https://shop.example.test/gracias')
 })
 
 test('on an ordinary page a provider’s frame is named from the outside and never entered', async () => {
