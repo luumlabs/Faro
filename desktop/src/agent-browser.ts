@@ -1057,15 +1057,14 @@ export class AgentBrowser {
    * the character it types; a line break as Enter only where Enter makes a new line. The page must stay the same one
    * while it types, and `goOn` lets each one after the first in.
    */
-  private async typeKeys(key: string, s: Session, wc: WebContents, text: string, expectedDocumentId: unknown, multiline: boolean, startedAt: number, goOn: (typed: number) => Promise<void>) {
-    const chars = Array.from(text.replace(/\r\n?/g, '\n'))
+  private async typeKeys(key: string, s: Session, wc: WebContents, chars: string[], expectedDocumentId: unknown, multiline: boolean, startedAt: number, goOn: (typed: number) => Promise<boolean>) {
     const pace = chars.length > 400 ? AgentBrowser.TYPE_LONG_MS : AgentBrowser.TYPE_MS
     for (let i = 0; i < chars.length; i++) {
       if (this.stopped || wc.isDestroyed()) throw new Error(tx('agentBrowser.documentChanged'))
       // Her stop, or her taking the page: not one character more.
       if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw this.beforeEnter(tx('agentBrowser.typingStopped', { i, n: chars.length }))
       this.assertDocument(wc, expectedDocumentId)
-      if (i) await goOn(i)
+      if (i && !(await goOn(i))) return
       this.sent(s)
       const ch = chars[i]!
       if (ch === '\n') {
@@ -1097,6 +1096,8 @@ export class AgentBrowser {
     return Object.assign(new Error(message), { unsent: true })
   }
 
+  /** What a page that spoiled a text half way has to finish what it was doing, before the text is typed again. */
+  private static readonly SETTLES_MS = 250
   /** Milliseconds between characters typed by the agent (a long text goes faster, still a key at a time). */
   static TYPE_MS = 30
   static TYPE_LONG_MS = 12
@@ -3489,7 +3490,8 @@ export class AgentBrowser {
         const before = pointer?.value
         assertExpectedDomain(wc.getURL(), p.expectedDomain)
         this.assertDocument(wc, p.expectedDocumentId)
-        const prep = await this.exec<string | { shape: string }>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
+        const prepare = () => this.exec<string | { shape: string }>(t.frame, pageScript(typePrep, { ref: t.ref, append, main: t.frame === wc.mainFrame }))
+        const prep = await prepare()
         if (prep === 'missing') throw this.gone(s, t.ref)
         if (prep === 'nofield') throw new Error(tx('agentBrowser.typeNoField', { ref: t.ref }))
         if (prep === 'secret') throw new Error('Ese campo es secreto: usa el cofre, o pide a tu persona que tome el control con browser_handoff')
@@ -3498,24 +3500,32 @@ export class AgentBrowser {
         // answer says so, as the page may ignore what was typed or put its own value back.
         const marked = pointer?.marked ? { marked: pointer.marked } : {}
         // Not what was typed: what the field holds instead goes with the answer (never a password manager's page).
-        type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; holds?: string; kept?: number; of?: number }
+        type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; lost?: boolean; holds?: string; kept?: number; of?: number }
         // Where the field is gone the page may have gone on by itself: only with it still there is it sure that nothing was sent.
-        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(p.submit && c?.detailed ? { unsent: true } : {}), ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
+        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(again ? { again } : {}), ...(p.submit && c?.detailed ? { unsent: true } : {}), ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
         // The page may take the focus from the field while it is typed in: to another one, where the rest goes (a date in
         // three boxes moves on by itself), or out of any, where no key more goes in, Enter included.
+        // Or what went in may not be there any more as it was typed (`lost`), which a letter or two more say; then the text
+        // is typed whole once `again`.
+        const chars = Array.from(text.replace(/\r\n?/g, '\n'))
         let focus = ''
-        const goOn = async (typed: number) => {
-          const at = await this.liveDeadline(this.exec<string | null>(t.frame, pageScript(keysGoTo, { ref: t.ref, main: t.frame === wc.mainFrame })), AgentBrowser.FRAME_MS).catch(() => undefined)
-          if (at === null) throw this.beforeEnter(tx('agentBrowser.typingAway', { i: typed, n: Array.from(text).length }))
-          focus = at ?? ''
+        let lost = false
+        let again = false
+        const typedBy = (n: number) => (append || again ? '' : chars.slice(0, n).join(''))
+        const goOn = async (n: number) => {
+          const at = await this.liveDeadline(this.exec<ReturnType<typeof keysGoTo>>(t.frame, pageScript(keysGoTo, { ref: t.ref, main: t.frame === wc.mainFrame, typed: typedBy(n) })), AgentBrowser.FRAME_MS).catch(() => undefined)
+          if (at === null) throw this.beforeEnter(tx('agentBrowser.typingAway', { i: n, n: chars.length }))
+          lost = !!at && typeof at === 'object'
+          if (typeof at === 'string') focus = at
+          return !lost
         }
         const readCheck = async (): Promise<Check> => {
-          const raw = await this.exec<boolean | Omit<Check, 'detailed'> | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text, before, append }))
+          const raw = await this.exec<boolean | Omit<Check, 'detailed'> | null>(t.frame, pageScript(typedCheck, { ref: t.ref, text, typed: typedBy(chars.length), before, append }))
           if (raw && typeof raw === 'object') return { ...raw, detailed: true }
           return { ok: raw === true, empty: false, unchanged: false, detailed: false }
         }
         const applyControlled = async () => {
-          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
+          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: 0, n: chars.length }))
           this.assertDocument(wc, p.expectedDocumentId)
           const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r === 'ok')
           if (result === 'missing') throw this.gone(s, t.ref)
@@ -3530,8 +3540,19 @@ export class AgentBrowser {
           // A key at a time, at a typing pace (text that appears at once reads as pasted).
           const lines = await this.exec<boolean>(t.frame, pageScript(multiline, { ref: t.ref })).catch(() => false)
           keysSent = true
-          await this.typeKeys(String(p.sessionKey), s, wc, text, p.expectedDocumentId, !!lines, startedAt, goOn)
+          const write = () => this.typeKeys(String(p.sessionKey), s, wc, chars, p.expectedDocumentId, !!lines, startedAt, goOn)
+          await write()
           let check = await readCheck()
+          // Emptied by the page meanwhile, it holds only the end of the text: it is typed whole once more over that.
+          if (!check.ok && (lost || check.lost)) {
+            again = true
+            await pause(AgentBrowser.SETTLES_MS)
+            this.assertDocument(wc, p.expectedDocumentId)
+            if ((await prepare()) === 'focused') {
+              await write()
+              check = await readCheck()
+            }
+          }
           typed = check.ok
           kept = check
           // Safe single controlled retry ONLY when keystrokes left the field completely empty or untouched
@@ -3568,8 +3589,8 @@ export class AgentBrowser {
         }
         if (p.submit) {
           // Stopped after the last character: nothing is sent.
-          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
-          await goOn(Array.from(text).length)
+          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: chars.length, n: chars.length }))
+          if (!(await goOn(chars.length))) return unconfirmed(await readCheck())
           this.assertDocument(wc, p.expectedDocumentId)
           assertExpectedDomain(wc.getURL(), p.expectedDomain)
           this.sent(s)

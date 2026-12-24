@@ -761,6 +761,51 @@ async function main() {
       const boxes = await front().webContents.executeJavaScript('[...fecha.children].map((x) => x.value).join("/")')
       expect(boxes === '24/12/2026' && /pasó a otro campo \(textbox «Año»\)/.test(r), `fecha: ${boxes} · ${r}`)
     })
+    await scenario('primera letra: si la página vacía el campo o devuelve el cursor al principio mientras se escribe, se escribe entero otra vez, y nada sale doble', async () => {
+      const type = async (query: string, name: string, text: string, more: Record<string, unknown> = {}) => {
+        await openPage(`${S}/primera-letra?${query}`)
+        const r = await tool('browser_type', { ref: ref(await snap(), new RegExp(`textbox "${name}"`)), text, ...more })
+        const now = await front().webContents.executeJavaScript(`(() => { const el = document.querySelector('[aria-label=${name}]'); return { held: el.value ?? el.innerText, wrote: escrito.textContent, people: personas.textContent, sent: enviado.textContent, lost: soltados.textContent.length } })()`)
+        return { r, ...now } as { r: string; held: string; wrote: string; people: string; sent: string; lost: number }
+      }
+      // It selects all it holds after one letter, after two and after five; and with the last one still to come.
+      for (const [ms, text] of [[10, 'comprobante de compra'], [60, 'comprobante de compra'], [160, 'comprobante de compra'], [0, 'dos']] as const) {
+        const { r, held, lost } = await type(`ms=${ms}`, 'Nombre', text)
+        expect(lost === 1 && held === text && !/no lo muestra como esperaba/.test(r), `${ms} ms: ${lost} «${held}» · ${r.slice(0, 300)}`)
+      }
+      // Added to what a field holds, it is not typed twice.
+      const added = await type('ms=0', 'Nombre', 'nota', { append: true })
+      expect('nota'.endsWith(added.held) && added.held !== 'nota' && /muestra ahora: «/.test(added.r), `añadido: «${added.held}» · ${added.r.slice(0, 300)}`)
+      const editor = await type('', 'Comentario', 'Llego en un rato')
+      expect(editor.lost === 1 && editor.held.trim() === 'Llego en un rato', `editor: «${editor.held}» · ${editor.r.slice(0, 300)}`)
+      const caption = 'Un paseo por el faro al caer la tarde, con todas sus #luces y su #niebla'
+      const send = { submit: true, efecto: 'enviar', para_que: 'probar' }
+      // Once it goes in whole the second time. Twice, it is said as it is, and nothing is sent.
+      for (const [name, left] of [['Descripción', caption.slice(17)], ['Pie', `ces y su #niebla${caption.slice(0, -'ces y su #niebla'.length)}`]] as const) {
+        const once = await type('', name, caption, send)
+        expect(once.lost === 1 && once.held.trim() === caption && once.sent === '¡enviado!', `${name}, una vez: «${once.held}» «${once.sent}» · ${once.r.slice(0, 300)}`)
+        const twice = await type('veces=2', name, caption, send)
+        expect(twice.lost === 2 && !twice.sent && twice.held.trim() === left && twice.r.includes(`: «${left.slice(0, 30)}`) && /No pulsé Enter.*ya lo escribí entero otra vez/s.test(twice.r), `${name}, dos veces: «${twice.held}» «${twice.sent}» · ${twice.r.slice(0, 400)}`)
+      }
+      // What a field does not take is tried once more, and said.
+      const code = await type('', 'Código', 'A12')
+      expect(code.held === '12' && /muestra ahora: «12»/.test(code.r), `código: «${code.held}» · ${code.r.slice(0, 300)}`)
+      const to = await type('', 'Para', 'ana@faro.test, luis perez@faro.test')
+      expect(to.people === 'ana@faro.test;' && to.held.trim() === 'luis perez@faro.test', `para: «${to.people}» «${to.held}»`)
+      const program = await type('', 'Programa', 'si a es b')
+      expect(program.wrote === 'si a es b', `programa: «${program.wrote}»`)
+      const letters = await type('', 'Letras', 'Llego en un rato')
+      expect(letters.wrote === 'Llego en un rato', `letras: «${letters.wrote}»`)
+      // The words a page takes on purpose at a space (a label, a command), or a phone's country, do not go in twice.
+      for (const [name, text, apart, held] of [
+        ['Buscar', 'de:ana para:luis informe de ventas', 'de:ana;para:luis;', 'informe de ventas'],
+        ['Buscar', '/nota llamar a Ana mañana', '/nota;', 'llamar a Ana mañana'],
+        ['Móvil', '+34 612 345 678', '+34;', '612 345 678'],
+      ] as const) {
+        const got = await type('', name, text, send)
+        expect(got.people === apart && got.held === held && !got.sent && /No lo volví a escribir/.test(got.r), `${text}: «${got.people}» «${got.held}» «${got.sent}» · ${got.r.slice(0, 300)}`)
+      }
+    })
     await scenario('lo plegado (<details>) no se da por disponible: se dice que está cerrado, y al abrirlo sale lo de dentro', async () => {
       await openPage(`${S}/plegado`)
       const s = await snap()
@@ -875,7 +920,8 @@ async function main() {
       const s = await openFrames(H)
       expect(/\(marco shop\.faro\.test\)/.test(s) && /\(marco pay\.faro\.test\)/.test(s), s.slice(0, 1500))
       const notes = ref(s, /textbox "Notas/)
-      await tool('browser_type', { ref: notes, text: 'nota' })
+      const own = await tool('browser_type', { ref: notes, text: 'nota' })
+      expect(!own.startsWith('Error') && !/no lo muestra como esperaba/.test(own), `el campo de la página: ${own.slice(0, 300)}`)
       const holder = ref(s, /f\d+:e\d+\] textbox "Titular/)
       let r = await tool('browser_type', { ref: holder, text: 'LUPE PEREZ' })
       expect(!r.startsWith('Error'), r)

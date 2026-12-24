@@ -801,8 +801,10 @@ interface Stepped extends ViewReceipt {
   copyUndone?: boolean
   /** The Mac's clipboard changed during the step (not on a password manager): the page's doing or hers, never its content. */
   clipboardChanged?: boolean
-  /** Typed a key at a time, and the field did not show the text as expected afterwards: not written again. */
+  /** Typed a key at a time, and the field did not show the text as expected afterwards. */
   unconfirmed?: boolean
+  /** With `unconfirmed`: the page had moved or dropped what went in half way, and the text was typed whole once more. */
+  again?: boolean
   /** With `unconfirmed`: Enter was to send it, and was not pressed (a Mac app from before does not say). */
   unsent?: boolean
   /** With `unconfirmed`: what the field holds instead (none on a password manager's page), and how much when that is only its start. */
@@ -1334,14 +1336,18 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
   // Stopped already (a step's last round trip ended just as she pressed Stop): an abort listener added now never fires.
   ctx.signal?.throwIfAborted()
   ctx.signal?.addEventListener('abort', stop, { once: true })
-  const r = await act(ctx, 'type', p, 45_000 + Array.from(p.text).length * 40).finally(() => ctx.signal?.removeEventListener('abort', stop))
+  // It may go in twice (the page spoiled it half way). Given up on, it stops there too: an Enter that came later
+  // would send what the agent was told had failed.
+  const r = await act(ctx, 'type', p, 45_000 + Array.from(p.text).length * 80)
+    .catch((e) => { stop(); throw e })
+    .finally(() => ctx.signal?.removeEventListener('abort', stop))
   noteTyped(ctx.conversationId, place, typedAt(p.append) + asTyped(p.text))
   // Typed, and the field does not show it as expected (a chat may have taken part of it, a field may have read an
   // amount or a date its own way): not written again, so it never goes twice; the steps after it wait for a new
   // reading. What the field holds is said as the page shows it (never a password manager's, nor a code Faro put).
   if (r?.unconfirmed) {
     const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo ${r.kept ? `guarda ${r.kept} de ${r.of} caracteres` : 'muestra ahora'}: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}${r.kept ? '…' : ''}».${r.focus ? ` El foco pasó a otro campo (${r.focus}): el resto pudo ir ahí.` : ''}` : ''
-    throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds}${r.unsent ? ' No pulsé Enter: no se envió nada.' : ''} No lo volví a escribir para no duplicarlo: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
+    throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds}${r.unsent ? ' No pulsé Enter: no se envió nada.' : ''} ${r.again ? 'La página lo descolocó a medias y ya lo escribí entero otra vez' : 'No lo volví a escribir para no duplicarlo'}: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
   }
   return r
 }

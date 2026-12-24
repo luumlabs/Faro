@@ -1011,6 +1011,23 @@ export function pageLib() {
     return inside.length === 1 ? inside[0] : undefined
   }
 
+  /**
+   * Whether a field no longer holds what has been typed in it until now as it went in. A page may put the cursor back at
+   * the start (TikTok does, in the middle of a hashtag): the rest goes in before the beginning. Or it lets go of what
+   * there was (it draws the field again, it selects all it held), which leaves the end of a word. What a page takes on
+   * purpose is whole words, or figures: a label, a command, a phone's country. And an editor may keep in its box just the
+   * last letter, or the last word, where nobody writes with spaces.
+   */
+  const astray = (typed: string, holds: string): boolean => {
+    const flat = (t: string) => t.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/[^\S\n]+/g, ' ').trim()
+    const all = flat(typed)
+    const now = flat(holds)
+    if (now.length < 2 || now.startsWith(all) || all.startsWith(now)) return false
+    if (all.endsWith(now)) return /\p{L}$/u.test(all.slice(0, -now.length)) && /^(?![\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}])\p{L}/u.test(now)
+    for (let n = 1; n < all.length && n <= 60; n++) if (now.startsWith(all.slice(-n) + all.slice(0, -n).slice(0, 12))) return true
+    return false
+  }
+
   /** What is written in: an editable block, a text area, an input that is not a button, a box or a file. */
   const writable = (el: any): boolean => !!el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|file|hidden)$/.test(el.type))
   /** What a field holds, as it shows it. */
@@ -1036,7 +1053,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, astray, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>
@@ -1826,13 +1843,15 @@ export function typePrep(L: Lib, a: { ref: string; append: boolean; main: boolea
 /**
  * Where a key typed now goes in this frame: '' to the field `ref` is, the name of another field (a page moves on by
  * itself, a chat takes the focus), or null to none: outside a field, the page takes each key as a shortcut of its own.
+ * With `typed`, all that has been typed until now: `lost` when the field does not hold it as it went in (astray).
  */
-export function keysGoTo(L: Lib, a: { ref: string; main: boolean }): string | null {
+export function keysGoTo(L: Lib, a: { ref: string; main: boolean; typed?: string }): string | null | { lost: true } {
   let el = document.activeElement
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
   if (!el || !(a.main || document.hasFocus())) return null
   const at = L.findRef(a.ref, 'written')
-  if (at && L.fieldOf(at)?.contains(el)) return ''
+  const field = at && L.fieldOf(at)
+  if (field?.contains(el)) return a.typed && L.astray(a.typed, L.held(field)) ? { lost: true } : ''
   return L.writable(el) && !L.isPasswordField(el) ? L.describeShort(el) : null
 }
 
@@ -1840,9 +1859,9 @@ export function keysGoTo(L: Lib, a: { ref: string; main: boolean }): string | nu
  * Whether the field now holds the typed text, plus empty/unchanged state for safe controlled retries. When it does
  * not, what it holds instead (`holds`, as much as a reading shows, and `kept` characters of the `of` it should have
  * when that is not all), for the agent to be told; never from a secret's field, nor from one the person typed in
- * by hand, which a reading never shows either (outline).
+ * by hand, which a reading never shows either (outline). `lost`: it does not hold `typed` as it went in (astray).
  */
-export function typedCheck(L: Lib, a: { ref: string; text: string; before?: string; append?: boolean }) {
+export function typedCheck(L: Lib, a: { ref: string; text: string; typed?: string; before?: string; append?: boolean }) {
   const at = L.findRef(a.ref, 'written')
   if (!at) return { ok: false, empty: true, unchanged: false }
   const el = L.fieldOf(at) as HTMLInputElement | undefined
@@ -1868,7 +1887,7 @@ export function typedCheck(L: Lib, a: { ref: string; text: string; before?: stri
     }
   })()
   const holds = clean(v)
-  return { ok, empty, unchanged, ...(ok || unsaid ? {} : { holds: holds.slice(0, 60), ...(holds.length > 60 ? { kept: holds.length, of: clean(expected).length } : {}) }) }
+  return { ok, empty, unchanged, ...(!ok && a.typed && L.astray(a.typed, v) ? { lost: true } : {}), ...(ok || unsaid ? {} : { holds: holds.slice(0, 60), ...(holds.length > 60 ? { kept: holds.length, of: clean(expected).length } : {}) }) }
 }
 
 /**

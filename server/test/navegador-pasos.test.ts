@@ -345,6 +345,20 @@ test('a batch of steps stops at Stop: the steps left are never sent, even to a b
   assert.deepEqual(calls.filter((c) => c.op === 'click').map((c) => c.params.ref), ['e1'], 'only the step that was running when she pressed Stop')
 })
 
+test('a text that takes too long to go in is given up on for good: the typing stops too, so nothing is sent after the agent was told it failed', async () => {
+  const note = { ref: 'e1', text: 'Llego tarde', submit: true, efecto: 'enviar', para_que: 'Avisar' }
+  const typings = (calls: { op: string; params: any }[]) => calls.filter((c) => c.op.startsWith('type')).map((c) => `${c.op} ${c.params.sessionKey}`)
+  const late = fake({ type: () => { throw new Error('El navegador tardó demasiado (type)') } })
+  await assert.rejects(run('browser_type', note, late.ctx), /tardó demasiado/)
+  assert.deepEqual(typings(late.calls), ['type cnv_web', 'type_stop cnv_web'])
+  const fine = fake({ snapshot: { url: PAGE, title: 'Carrito', unchanged: true } })
+  await run('browser_type', note, fine.ctx)
+  assert.deepEqual(typings(fine.calls), ['type cnv_web'])
+  // What a page spoiled twice is said as it was done.
+  const lost = fake({ type: { url: PAGE, title: 'Carrito', unconfirmed: true, unsent: true, again: true, holds: 'tarde' } })
+  await assert.rejects(run('browser_type', note, lost.ctx), /muestra ahora: «tarde»\. No pulsé Enter: no se envió nada\. La página lo descolocó a medias y ya lo escribí entero otra vez: vuelve a leer/)
+})
+
 test('measured scrolling and a positive text observation stay verified when the accessibility outline is unchanged', async () => {
   const document = { url: 'https://manual.example/guide', title: 'Manual' }
   const readings = { ...document, unchanged: true }

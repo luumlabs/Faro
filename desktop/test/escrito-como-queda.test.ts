@@ -162,3 +162,35 @@ test('on a password manager the field\'s contents are never said', async () => {
   assert.match(said, /no lo muestra como esperaba/)
   assert.doesNotMatch(said, /muestra ahora|1,25/)
 })
+
+test('a field no longer holds what was typed as it went in: the rest came before its beginning, or a word was cut in two; not what a page takes on purpose', () => {
+  for (const [typed, holds] of [
+    ['nota', 'ota'], ['dos', 'os'], ['Un paseo por el faro', 'ro'], ['Un paseo por el faro', 'eo por el faro'], ['Un paseo ', 'eo \n'],
+    // The cursor went back to the start, and what came next went in before the beginning.
+    ['Un', 'nU'], ['Un paseo #faro', 'roUn paseo #fa'], ['Un paseo #faro de noche', 'ro de nocheUn paseo #fa'],
+  ] as const) assert.equal(lib.astray(typed, holds), true, `${typed} → ${holds}`)
+  for (const [typed, holds] of [
+    // All of it, more than it, nothing yet, or a letter behind.
+    ['nota', 'nota'], ['nota', 'nota de compra'], ['nota', ''], ['nota', 'not'], ['aa', 'a'], ['aa', 'aa'], ['la casa de la', 'la casa de '], ['anana', 'ana'], ['jaja', 'jajaja de risa'],
+    // A label made of what was before a sign, the word before the cursor, a line that went, what the page wrote itself.
+    ['ana@faro.test, luis perez', 'luis perez'], ['ana; luis perez', 'luis perez'], ['ana\nluis perez', 'luis perez'], ['si a es', 'es'], ['foo.bar', 'bar'], ['foo(', '('], ['rojo verde', 'verde'], ['# Un título', 'Un título'], ['nota', 'VID 2026'], ['nota', 'ahora no'],
+    // The words a page takes at the space after them: a label or two, a command.
+    ['de:ana informe de ventas', 'informe de ventas'], ['#casa #hoy Comprar pan', 'Comprar pan'], ['/nota llamar a Ana', 'llamar a Ana'],
+    // Figures a page takes for itself, or leaves alone: a phone's country, a first zero, an amount without its currency.
+    ['34600111222', '600111222'], ['+34 600 111 222', '600 111 222'], ['007', '7'], ['EUR1250', '1250'], ['A las 8 salgo', '8 salgo'],
+    // An editor's box, with the last letter typed in it, or the last word where nobody writes with spaces.
+    ['no', 'o'], ['Llego en un rato', 'o'], ['今日は天気がいい', '天気がいい'],
+  ] as const) assert.equal(lib.astray(typed, holds), false, `${typed} → ${holds}`)
+  assert.equal(typedCheck(holding('ota'), { ref: 'e1', text: 'nota', typed: 'nota', before: '' }).lost, true)
+  assert.equal('lost' in typedCheck(holding('nota'), { ref: 'e1', text: 'nota', typed: 'nota', before: '' }), false)
+  // Nothing is said of what is added to what was there, nor of a second time.
+  assert.equal('lost' in typedCheck(holding('ota'), { ref: 'e1', text: 'nota', typed: '', before: 'una ', append: true }), false)
+})
+
+test('a field the page empties once its text is whole, right before the Enter that sends it, sends nothing', async () => {
+  const field = new Field()
+  field.focused = () => (field.value === 'nota' ? ({ lost: true } as never) : '')
+  const { run } = await oneElementPage('https://avisos.test/', field)
+  await assert.rejects(run('browser_type', { ref: 'e1', text: 'nota', submit: true, efecto: 'enviar', para_que: 'Enviar la nota' }), /No pulsé Enter/)
+  assert.equal(field.keys.includes('Enter'), false)
+})

@@ -134,6 +134,39 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
            </script>`,
         ),
       )
+    case '/primera-letra':
+      // Fields that spoil what is typed in them, counted in `soltados`: one selects all it holds a moment after its first
+      // letter, an editor wakes up with its first key, the page empties another, `veces` times, and in another it puts the
+      // cursor back at the start in the middle of a hashtag. Others only seem to: one takes figures alone, one makes a
+      // label of each address, one of the words before a space, one keeps the country of a number apart, and two editors
+      // keep in their box just the word, or the letter, being written.
+      return html(
+        page(
+          'Primera letra',
+          `<p id="soltados"></p><input aria-label="Nombre" id="nombre"><div aria-label="Comentario" id="comentario" role="textbox" contenteditable></div>
+           <div aria-label="Descripción" id="descripcion" role="textbox" contenteditable></div><p id="enviado"></p>
+           <div aria-label="Pie" id="pie" role="textbox" contenteditable></div>
+           <input aria-label="Código" oninput="this.value = this.value.replace(/\\D/g, '')"><input aria-label="Para" id="para"><p id="personas"></p>
+           <input aria-label="Buscar" id="buscar"><input aria-label="Móvil" id="movil"><textarea aria-label="Letras" id="letras"></textarea>
+           <textarea aria-label="Programa" id="programa"></textarea><pre id="escrito"></pre>
+           <script>
+             const suelta = () => { soltados.textContent += '*' }
+             const elige = () => { nombre.select(); suelta() }, ms = ${Number(u.searchParams.get('ms') ?? 60)}
+             nombre.addEventListener('input', () => { if (ms) setTimeout(elige, ms); else elige() }, { once: true })
+             comentario.addEventListener('keydown', (e) => { e.preventDefault(); suelta() }, { once: true })
+             let veces = ${Number(u.searchParams.get('veces') ?? 1)}
+             descripcion.addEventListener('input', () => { if (veces && descripcion.textContent.length === 17) { veces--; descripcion.textContent = ''; suelta() } })
+             pie.addEventListener('input', () => { if (veces && /^Un .*#\\p{L}{2}$/u.test(pie.textContent)) { veces--; getSelection().collapse(pie, 0); suelta() } })
+             for (const el of [descripcion, pie, buscar, movil]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enviado.textContent += '¡enviado!' } })
+             para.addEventListener('input', () => { if (para.value.endsWith(',')) { personas.append(para.value.slice(0, -1).trim() + ';'); para.value = '' } })
+             const aparta = (el, re) => el.addEventListener('input', () => { const m = re.exec(el.value); if (m) { personas.append(m[1] + ';'); el.value = el.value.slice(m[0].length) } })
+             aparta(buscar, /^([a-z]*:\\S+|\\/nota) /)
+             aparta(movil, /^(\\+34) ?(?=\\d)/)
+             programa.addEventListener('input', (e) => { escrito.textContent += e.data; programa.value = programa.value.split(' ').pop() })
+             letras.addEventListener('input', (e) => { escrito.textContent += e.data; letras.value = letras.value.slice(-1) })
+           </script>`,
+        ),
+      )
     case '/foco-marco':
       return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
     case '/plegado':
