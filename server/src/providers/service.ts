@@ -391,9 +391,10 @@ export class ProviderService {
     const listed = await p.models(cfg)
     // A server that is still starting lists nothing: that does not take the place of what it had, nor is it kept for long.
     if (!listed.length && this.modelCache.get(id)?.models.length) throw new ProviderError(say('service.elProveedorNoDevolvioModelos'), undefined, true)
-    const models = listed.map(m => ({ ...m, reasoningLevels: supportedEfforts(id, m.id, m) }))
+    const before = this.modelCache.get(id)?.models ?? []
+    const models = listed.map(m => (m.unsaid && named(before, m.id)) || { ...m, reasoningLevels: supportedEfforts(id, m.id, m) })
     models.sort((a, b) => a.id.localeCompare(b.id))
-    if (this.setup(id) === setup) this.modelCache.set(id, { until: Date.now() + (models.length ? LIST_MS : LIST_RETRY_MS), models })
+    if (this.setup(id) === setup) this.modelCache.set(id, { until: Date.now() + (models.length && !listed.some(m => m.unsaid) ? LIST_MS : LIST_RETRY_MS), models })
     return models
   }
 

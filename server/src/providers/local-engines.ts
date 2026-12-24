@@ -3,7 +3,7 @@ import { isOnThisComputer } from '../services/side-providers.ts'
 import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 import { log } from '../util.ts'
 import { getJson } from './http.ts'
-import type { ModelInfo, ProviderConfig } from './types.ts'
+import { ProviderError, type ModelInfo, type ProviderConfig } from './types.ts'
 
 /*
  * What an engine on her own machines says of its models beyond their names, and the room it gives them to read.
@@ -24,7 +24,7 @@ import type { ModelInfo, ProviderConfig } from './types.ts'
  */
 
 /** What is known of a model from its own engine. */
-export type EngineCard = Partial<Pick<ModelInfo, 'localEngine' | 'context' | 'vision' | 'tools' | 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinks'>>
+export type EngineCard = Partial<Pick<ModelInfo, 'localEngine' | 'unsaid' | 'context' | 'vision' | 'tools' | 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinks'>>
 
 /** What each is called, as she reads it. */
 export const ENGINE_NAMES = { splash: 'Splash', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp' } as const satisfies Record<NonNullable<ModelInfo['localEngine']>, string>
@@ -39,14 +39,18 @@ export const engineRoot = (cfg: Pick<ProviderConfig, 'baseUrl'>): string => cfg.
 /** What is said of each by its id; nothing for the ones that are not to talk to, or not hers. */
 type Cards = Map<string, EngineCard | undefined>
 
+/** Nothing came back, in time or at all: it may have plenty to say. One without that route answers that it has none. */
+const unanswered = (e: unknown): boolean => !(e instanceof ProviderError)
+
 /** Nothing at all when the engine says no more than its models' names. */
 export async function engineCards(cfg: ProviderConfig, ids: string[]): Promise<Cards | undefined> {
   const root = engineRoot(cfg)
   // How much a Mac has is its model's too. A computer with a card of its own keeps it there, and how much that has is not said.
   const memory = process.platform === 'darwin' && isOnThisComputer(cfg.baseUrl) ? totalmem() : undefined
   // In this order: more than one may answer another's routes.
-  const cards = await Promise.all([llamaCpp(root, ids), lmStudio(root, memory), ollama(root, memory)].map((asked) => asked.catch(() => undefined)))
-  return cards.find((c) => c?.size)
+  const looks = await Promise.allSettled([llamaCpp(root, ids), lmStudio(root, memory), ollama(root, memory)])
+  const [cards] = looks.flatMap((l) => (l.status === 'fulfilled' && l.value?.size ? [l.value] : []))
+  return cards ?? (looks.some((l) => l.status === 'rejected' && unanswered(l.reason)) ? new Map(ids.map((id) => [id, { unsaid: true }])) : undefined)
 }
 
 // ── How much a model may read ────────────────────────────────────────────────────────────────────────────
@@ -229,7 +233,8 @@ async function ollama(root: string, memory?: number): Promise<Cards> {
       const id = String(row.model ?? row.name)
       // One it passes on to a service elsewhere is not hers: what is said to a local model stays at home.
       if (row.remote_model || row.remote_host) return void cards.set(id, undefined)
-      const about = await show(root, id, row.digest).catch(() => undefined)
+      let unsaid = false
+      const about = await show(root, id, row.digest).catch((e) => void (unsaid = unanswered(e)))
       const can: unknown = about?.capabilities ?? row.capabilities
       if (Array.isArray(can) && !can.includes('completion')) return void cards.set(id, undefined)
       const says = (key: string) => count(about?.model_info?.[`${String(about.model_info['general.architecture'])}.${key}`])
@@ -239,7 +244,7 @@ async function ollama(root: string, memory?: number): Promise<Cards> {
       const chosen = count(/^num_ctx\s+(\d+)/m.exec(String(about?.parameters ?? ''))?.[1])
       const has = Math.max(inUse.get(id) ?? 0, memory ? 0 : count(about?.serving_context_length))
       const context = chosen >= LEAST_ROOM ? chosen : Math.max(has, room)
-      const card: EngineCard = { localEngine: 'ollama', context: Math.min(trained || context, context) }
+      const card: EngineCard = { localEngine: 'ollama', context: Math.min(trained || context, context), ...(unsaid ? { unsaid } : {}) }
       if (Array.isArray(can)) {
         card.vision = can.includes('vision')
         card.tools = can.includes('tools')

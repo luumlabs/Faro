@@ -283,6 +283,41 @@ test('llama.cpp: one that serves several says in its list what each may read', a
   assert.deepEqual((await f.models()).map((m) => [m.id, m.localEngine, m.context, m.vision]), [['casa/dos:Q4_K_M', 'llamacpp', 8_192, false], ['casa/uno:Q4_K_M', 'llamacpp', 65_536, true]])
 })
 
+test('what an engine had said of its models holds when it is too busy to say it again, and it is asked again in a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  for (const [routes, route] of [[ollama() as ReturnType<typeof lmStudio>, 'GET /api/tags'], [lmStudio(), 'GET /api/v1/models']] as const) {
+    const f = await engine(t, routes)
+    const known = await f.models()
+    const says = routes[route]!
+    routes[route] = () => ({ silent: true })
+    t.mock.timers.tick(3_600_000)
+    const listed = () => f.app.providers.models('local')
+    assert.deepEqual(await listed(), known)
+    routes[route] = says
+    const asked = () => f.sent('GET /v1/models').length
+    const before = asked()
+    t.mock.timers.tick(59_000)
+    await listed()
+    assert.equal(asked(), before)
+    t.mock.timers.tick(1_000)
+    assert.deepEqual(await listed(), known)
+    assert.equal(asked(), before + 1)
+  }
+})
+
+test('Ollama: a model it was too busy to tell of is used meanwhile, and asked about again in a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const routes: ReturnType<typeof lmStudio> = ollama()
+  const says = routes['POST /api/show']!
+  routes['POST /api/show'] = () => ({ silent: true })
+  const f = await engine(t, routes)
+  const [model] = await f.models()
+  assert.deepEqual([model!.localEngine, model!.vision], ['ollama', undefined])
+  routes['POST /api/show'] = says
+  t.mock.timers.tick(60_000)
+  assert.deepEqual((await f.app.providers.models('local')).map((m) => [m.localEngine, m.vision, m.tools, m.unsaid]), [['ollama', true, true, undefined]])
+})
+
 test('an engine that says nothing of its models is used as it always was', async (t) => {
   const f = await engine(t, { ...common, 'GET /v1/models': () => ({ json: { data: [{ id: 'casa' }] } }) })
   const [model] = await f.models()

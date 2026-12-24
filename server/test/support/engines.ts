@@ -12,7 +12,8 @@ const { App } = await import('../../src/app.ts')
 
 export const GB = 1024 ** 3
 export const K = 1024
-export type Answer = { status?: number; json?: unknown; lines?: unknown[]; events?: unknown[] }
+/** `silent`: nothing comes back. */
+export type Answer = { status?: number; json?: unknown; lines?: unknown[]; events?: unknown[]; silent?: boolean }
 type Asked = { path: string; body: any }
 
 /** An engine on this computer that answers with `routes`, and Faro set on it. */
@@ -26,6 +27,7 @@ export async function engine(t: TestContext, routes: Record<string, (body: any) 
       const route = `${req.method} ${req.url}`
       asked.push({ path: route, body })
       const answer = await routes[route]?.(body) ?? { status: 404, json: { error: 'not found' } }
+      if (answer.silent) return void res.destroy()
       const type = answer.lines ? 'application/x-ndjson' : answer.events ? 'text/event-stream' : 'application/json'
       res.writeHead(answer.status ?? 200, { 'content-type': type })
       res.end(answer.lines ? answer.lines.map((l) => `${JSON.stringify(l)}\n`).join('') : answer.events ? [...answer.events.map((e) => `data: ${JSON.stringify(e)}\n\n`), 'data: [DONE]\n\n'].join('') : JSON.stringify(answer.json))

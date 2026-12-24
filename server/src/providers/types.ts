@@ -183,6 +183,8 @@ export interface ModelInfo {
   root?: string
   /** Its other names on the same server: listed once, it is still found by them (shared/host-models.ts). */
   aliases?: string[]
+  /** Its engine was too busy to say what it can do: what it had said before holds, and it is asked again soon (service.ts). */
+  unsaid?: boolean
   context?: number
   /** The most it can write in one reply, its thinking included. */
   maxOutput?: number
