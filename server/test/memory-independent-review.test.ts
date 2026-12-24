@@ -73,7 +73,7 @@ test('review: a subject correction retires its own generated line when an unrela
   assert.match(memory.profile().content, /Lattice: Uses violet folders/)
   const corrected = memory.supersede(project.id, { content: 'Uses orange folders', origin: 'stated' })
   assert.equal(memory.get(project.id).supersededBy, corrected.id)
-  assert.match(memory.profile().content, /^- Uses violet folders$/m, 'unrelated personal fact stays')
+  assert.match(memory.profile().content, /^- You use violet folders$/m, 'unrelated personal fact stays')
   assert.doesNotMatch(memory.profile().content, /Lattice: Uses violet folders/, 'superseded subject fact leaves')
   assert.match(memory.profile().content, /Lattice: Uses orange folders/)
 })

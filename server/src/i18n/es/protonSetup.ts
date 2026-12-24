@@ -64,4 +64,6 @@ export default {
   chatDesconectar: 'Desconectar Proton de Faro',
   chatInstalo: 'Instaló Proton Mail Bridge en Aplicaciones',
   chatDesconecto: 'Desconectó Proton de Faro',
+  bridgeNoEstaAbierto: 'Proton Mail Bridge no está abierto (o usa otros puertos). Ábrelo, inicia sesión y vuelve a intentarlo.',
+  noPudeHablarConBridge: 'No pude hablar con Bridge: {why}',
 }

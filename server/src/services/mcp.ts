@@ -1259,11 +1259,11 @@ function friendlyError(e: any): string {
   if (e instanceof SandboxUnavailable) return e.message
   const m = String(e?.message ?? e)
   const oauthCode = typeof e?.errorCode === 'string' ? e.errorCode : ''
-  if (/ENOENT/.test(m)) return 'No encontré el programa que necesita esta conexión'
-  if (/ECONNREFUSED/.test(m)) return 'El servicio no responde (¿está abierto?)'
-  if (/fetch failed|ENOTFOUND|EAI_AGAIN/.test(m)) return 'No hay conexión con el servicio'
-  if (oauthCode === 'invalid_client' || oauthCode === 'unauthorized_client' || oauthCode === 'invalid_token' || /401|403|invalid.*(key|token|client)|unauthorized_client|unauthori/i.test(m)) return 'La clave o el acceso no es válido'
-  if (/Connection closed/i.test(m)) return 'El conector se cerró al arrancar; revisa los datos que pusiste'
+  if (/ENOENT/.test(m)) return say('mcp.sinPrograma')
+  if (/ECONNREFUSED/.test(m)) return say('mcp.noResponde')
+  if (/fetch failed|ENOTFOUND|EAI_AGAIN/.test(m)) return say('mcp.sinConexion')
+  if (oauthCode === 'invalid_client' || oauthCode === 'unauthorized_client' || oauthCode === 'invalid_token' || /401|403|invalid.*(key|token|client)|unauthorized_client|unauthori/i.test(m)) return say('mcp.accesoNoValido')
+  if (/Connection closed/i.test(m)) return say('mcp.seCerroAlArrancar')
   return m.slice(0, 200)
 }
 

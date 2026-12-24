@@ -42,7 +42,7 @@ export default {
   primeroInstalaProtonPass: 'First install Proton Pass',
   primeroIniciaSesionEnProton: 'First sign in to Proton Pass',
   eligeAlMenosUnaBoveda: 'Choose at least one vault',
-  passCliCambio: 'The pass-cli on this Mac isn’t the one you connected Proton Pass with, so Faro doesn’t give it its access. Connect it again in Connections → Proton.',
+  passCliCambio: 'The pass-cli on this Mac isn’t the one you connected Proton Pass with, so Faro doesn’t give it its access. Connect it again in Connections › Proton.',
   protonPassNoEstaConectado: 'Proton Pass isn’t connected',
   referenciaDeProtonPass: 'Invalid Proton Pass reference',
   eseElementoYaNoEstaEnLas: 'That item is no longer in the vaults shared with Faro',
@@ -64,4 +64,6 @@ export default {
   chatDesconectar: 'Disconnect Proton from Faro',
   chatInstalo: 'Installed Proton Mail Bridge in Applications',
   chatDesconecto: 'Disconnected Proton from Faro',
+  bridgeNoEstaAbierto: 'Proton Mail Bridge isn’t open (or uses other ports). Open it, sign in and try again.',
+  noPudeHablarConBridge: 'I couldn’t talk to Bridge: {why}',
 }

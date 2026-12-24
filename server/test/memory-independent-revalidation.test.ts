@@ -83,7 +83,7 @@ for (const method of ['update', 'expire'] as const) {
     if (method === 'update') memory.update(project.id, { content: 'Uses orange folders' })
     else memory.expire(project.id)
     const [generated, human] = memory.profile().content.split('## Human note')
-    assert.match(generated!, /^- Uses violet folders$/m)
+    assert.match(generated!, /^- You use violet folders$/m)
     assert.doesNotMatch(generated!, /Lattice: Uses violet folders/)
     if (method === 'update') assert.match(generated!, /Lattice: Uses orange folders/)
     assert.equal(human?.trim(), '- Lattice: Uses violet folders', 'human-authored section keeps its exact words')

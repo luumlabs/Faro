@@ -803,7 +803,8 @@ export class MemoryService {
     if (!profile.version) return
     const entities = this.entities()
     const subject = before.subjectId ? entities.find(e => e.id === before.subjectId) : undefined
-    const lineKey = (line: string) => memoryClaimKey(line.replace(/^\s*[-*•]\s+/, '').replace(/\s+/g, ' '))
+    // (With any quotes: the line may have been written while the app spoke her other language.)
+    const lineKey = (line: string) => memoryClaimKey(line.replace(/^\s*[-*•]\s+/, '').replace(/\s+/g, ' ').replace(/[«»“”]/g, '"'))
     const old = new Set([lineKey(before.content), lineKey(memoryText(before.content, subject))])
     if (before.bank) return
     // Legacy duplicates can still have another live source for this exact line. Retiring one does not falsify it.

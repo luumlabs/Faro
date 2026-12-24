@@ -79,6 +79,9 @@ export function friendly<E extends Error>(e: E, message: string): E & { friendly
   return Object.assign(e, { friendly: message })
 }
 
+/** She has to do something first (412), in the same words wherever she reads it. */
+const toldAs = (message: string) => friendly(new UserError(message, 412), message)
+
 class OAuthError extends Error {
   code: string
   status: number
@@ -196,7 +199,7 @@ export class ChatGPTAuth {
     return host
   }
 
-  /** A client id registered with OpenAI ahead of time, if the person or a build set one. */
+  /** A client id registered with OpenAI ahead of time, if whoever runs the base set one. */
   configuredClientId(): string {
     return (process.env.FARO_CHATGPT_CLIENT_ID ?? '').trim() || this.db.setting<string>('chatgpt.clientId', '').trim()
   }
@@ -367,11 +370,8 @@ export class ChatGPTAuth {
   /** A valid access token, refreshed shortly before it expires, or now if it is the one OpenAI just `refused`. Never logged. */
   async accessToken(refused?: string): Promise<string> {
     const s = await this.session()
-    if (!s) throw friendly(new UserError(say('chatgptOauth.iniciaSesionConChatgptEn'), 412), 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA para usar tu plan.')
-    if (!this.account()?.planUsage) {
-      const msg = 'Iniciaste sesión con ChatGPT, pero no activaste el uso de tu plan en Faro. Vuelve a iniciar sesión y acéptalo, o elige otro modelo.'
-      throw friendly(new UserError(msg, 412), msg)
-    }
+    if (!s) throw toldAs(say('chatgptOauth.iniciaSesionConChatgptEn'))
+    if (!this.account()?.planUsage) throw toldAs(say('chatgptOauth.sinUsoDelPlan'))
     if (this.unsaved) await this.persist(s)
     const works = s.accessToken !== refused
     if (works && !this.needsRefresh(s)) return s.accessToken
@@ -400,7 +400,7 @@ export class ChatGPTAuth {
   private async refreshNow(): Promise<ChatGPTSession> {
     const epoch = this.epoch
     const s = await this.session()
-    if (!s) throw friendly(new UserError(say('chatgptOauth.iniciaSesionConChatgptEn2'), 412), 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA.')
+    if (!s) throw toldAs(say('chatgptOauth.iniciaSesionConChatgptEn2'))
     let tokens: any
     try {
       // The client id saved with this token set, never dynamic_agent_client; no scope, to keep the grant.
@@ -412,15 +412,15 @@ export class ChatGPTAuth {
           await this.clear()
           this.markProvider(false, false)
         }
-        const msg = 'Tu sesión de ChatGPT ya no es válida. Vuelve a iniciar sesión en Ajustes › Modelo de IA.'
+        const msg = say('chatgptOauth.sesionTerminada')
         throw friendly(new ProviderError(msg, 401), msg)
       }
       if (e instanceof OAuthError && e.code === 'invalid_client') {
-        const msg = 'OpenAI ya no reconoce el registro de Faro. Cierra la sesión de ChatGPT y vuelve a iniciarla.'
+        const msg = say('chatgptOauth.registroDesconocido')
         throw friendly(new ProviderError(msg, 401), msg)
       }
       // A network or server failure is temporary: the tokens stay.
-      const msg = 'No pude renovar tu sesión de ChatGPT ahora mismo. Inténtalo de nuevo en un momento.'
+      const msg = say('chatgptOauth.noPudeRenovar')
       throw friendly(new ProviderError(e instanceof Error ? e.message : msg, e instanceof OAuthError ? e.status : undefined, true), msg)
     }
     // OpenAI rotated the refresh token just now: the old one is dead. The new session is kept in memory and written
@@ -441,7 +441,7 @@ export class ChatGPTAuth {
     // An answer for a session that was closed or replaced while it travelled is not kept: it would bring it back.
     if (epoch !== this.epoch) {
       const now = await this.session()
-      if (!now) throw friendly(new UserError(say('chatgptOauth.iniciaSesionConChatgptEn2'), 412), 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA.')
+      if (!now) throw toldAs(say('chatgptOauth.iniciaSesionConChatgptEn2'))
       return now
     }
     this.cache = next
@@ -459,7 +459,7 @@ export class ChatGPTAuth {
       if (who && who.sub !== s.sub) {
         await this.clear()
         this.markProvider(false, false)
-        const msg = 'OpenAI devolvió otra cuenta al renovar la sesión. Vuelve a iniciar sesión.'
+        const msg = say('chatgptOauth.otraCuentaAlRenovar')
         throw friendly(new ProviderError(msg, 401), msg)
       }
       if (who?.email && who.email !== next.email) {

@@ -653,20 +653,26 @@ export function nextRun(schedule: Schedule, from = new Date()): Date | null {
 }
 
 /**
- * A task as her apps get it: with its schedule in words, and of a watch only whether it can look. What it has seen,
- * and what it still owes a run, is its own bookkeeping.
+ * A task as her apps get it: of a watch, only whether it can look. What it has seen, and what it still owes a run, is
+ * its own bookkeeping.
  */
 export function taskView(db: Db, t: Task) {
   const blind = t.watch ? source(db, `watch:${t.id}`)?.blind : undefined
-  return { ...t, watch: t.watch ? { failures: blind?.looks ?? 0, error: blind?.why } : null, scheduleText: describeSchedule(t.schedule) }
+  return { ...t, watch: t.watch ? { failures: blind?.looks ?? 0, error: blind?.why } : null }
 }
 
 export function describeSchedule(s: Schedule): string {
-  if (s.type === 'once') return `una vez, ${new Date(s.at).toLocaleString(language().locale, { dateStyle: 'medium', timeStyle: 'short' })}`
-  if (s.type === 'interval') return s.minutes % 60 === 0 ? `cada ${s.minutes / 60} h` : `cada ${s.minutes} min`
-  if (s.type === 'watch') return `${s.once ? 'hasta el primer aviso, ' : ''}cuando cambie lo que miro cada ${s.minutes % 60 === 0 ? `${s.minutes / 60} h` : `${s.minutes} min`}`
-  const names = ['', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
-  return `${s.days?.length ? s.days.map((d) => names[d]).join(', ') : 'todos los días'} a las ${s.time}`
+  const { locale } = language()
+  if (s.type === 'once') return say('basics.unaVez', { cuando: new Date(s.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) })
+  if (s.type === 'daily') {
+    // Any Monday: the days are 1 to 7 from it.
+    const day = (d: number) => new Date(2024, 0, d).toLocaleDateString(locale, { weekday: 'short' })
+    return say('basics.esosDias', { dias: s.days?.length ? s.days.map(day).join(', ') : say('basics.todosLosDias'), hora: s.time })
+  }
+  const every = s.minutes % 60 === 0 ? say('basics.cadaHoras', { horas: s.minutes / 60 }) : say('basics.cadaMinutos', { minutos: s.minutes })
+  if (s.type === 'interval') return every
+  const resto = say('basics.cuandoCambie', { cada: every })
+  return s.once ? say('basics.hastaElPrimero', { resto }) : resto
 }
 
 const TASK_ROWS = `SELECT t.*, EXISTS(SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id) AS origin_deleted FROM tasks t`

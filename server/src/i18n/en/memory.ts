@@ -22,4 +22,7 @@ export default {
   busquedaLocalTardo: 'Search by meaning on your Mac took too long and I stopped it.',
   busquedaLocalLista: 'Search by meaning on your Mac is ready',
   busquedaLocalQuitada: 'You removed the search-by-meaning model from your Mac',
+  sobreTi: 'About you',
+  teLlamas: 'Your name is {name}.',
+  teLlamasYVives: 'Your name is {name} and you live in {city}.',
 }

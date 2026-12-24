@@ -37,6 +37,6 @@ export async function finishOpenRouterAuth(state: string, code: string): Promise
     signal: AbortSignal.timeout(20_000),
   })
   const body: any = await res.json().catch(() => ({}))
-  if (!res.ok || typeof body.key !== 'string') throw new UserError(body?.error?.message ?? `OpenRouter respondió ${res.status}`, 502)
+  if (!res.ok || typeof body.key !== 'string') throw new UserError(body?.error?.message ?? say('openrouterOauth.noDioLaLlave', { status: res.status }), 502)
   return body.key
 }

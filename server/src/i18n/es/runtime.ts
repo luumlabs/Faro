@@ -89,4 +89,7 @@ export default {
   reintentoSinConexion: 'No hay conexión con {label}',
   reintentoCorte: 'Se cortó la conexión con {label}',
   reintentoCallado: '{label} dejó de responder',
+  laPaginaCambio: 'la página cambió',
+  laAppCambio: 'la app cambió',
+  quedoEnCursoAlActualizar: 'La tarea quedó en curso antes de actualizar Faro. Revisa su resultado anterior antes de continuar para evitar repetir una acción.',
 }

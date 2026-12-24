@@ -28,4 +28,5 @@ export default {
   dictadoLocalCambiado: 'El modelo de dictado había cambiado en el disco y lo quité. Instálalo otra vez en Ajustes › Cómo trabajo.',
   dictadoLocalInstalado: 'Instalaste el dictado local ({model})',
   dictadoLocalQuitado: 'Quitaste el dictado local',
+  hazWav: 'el dictado en este equipo necesita audio WAV',
 }

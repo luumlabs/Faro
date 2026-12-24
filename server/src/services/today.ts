@@ -13,13 +13,13 @@ import { answersWaiting } from './notices.ts'
 import { ownView } from './own-work.ts'
 import { containedIn, terms } from '../memory/memory.ts'
 import { id, localDay, money, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
-import { listed, say } from '../i18n/index.ts'
+import { listed, say, sayAll } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
 /*
  * "Hoy", the daily home screen. The morning brief is an object, not loose text, so the screen can show it;
  * the agenda is read straight from Calendar and Reminders (local reads, no approval) and cached for a few
- * minutes; "Hecho por ti" turns the activity log into the few sentences a person would actually say.
+ * minutes; «Historial de hoy» turns the activity log into the few sentences a person would actually say.
  */
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -327,7 +327,7 @@ export const COMING_DAYS = 7
 /** The reminders of those days: read only when she opens «lo que viene», and kept a few minutes like today's. */
 export const coming = new Agenda(() => readMacAgenda(COMING_DAYS))
 
-// ── "Hecho por ti" ────────────────────────────────────────────────────────────────────────────────────────
+// ── «Historial de hoy» ────────────────────────────────────────────────────────────────────────────────────────
 
 export interface DoneItem {
   id: string
@@ -342,7 +342,7 @@ export interface DoneItem {
   parts?: string[]
 }
 
-/** The steps «He hecho» says in words (humanize); the rest of what an agent does (clicks, typing, commands) is not said. */
+/** The steps «Historial de hoy» says in words (humanize); the rest of what an agent does (clicks, typing, commands) is not said. */
 export const SAID_TOOLS = ['calendar_create_event', 'reminder_create', 'imessage_send', 'image_generate', 'mail_send', 'mail_draft', 'notes_create', 'shortcuts_run']
 
 function learnedFrom(item: ActivityItem): { learned: number; profile: boolean } {
@@ -410,7 +410,7 @@ function humanize(item: ActivityItem): Pick<DoneItem, 'text' | 'kind'> | undefin
   switch (item.kind) {
     case 'task': {
       const did = named(t, /^Hizo «(.+)»$/, /^Did “(.+)”$/)
-      if (did) return { kind: 'task', text: did === 'Resumen de la mañana' ? say('today.tePrepareElResumen') : say('today.hiceTitle', { title: did }) }
+      if (did) return { kind: 'task', text: sayAll('app.resumenDeLaManana').includes(did) ? say('today.tePrepareElResumen') : say('today.hiceTitle', { title: did }) }
       const planned = named(t, /^Programó "(.+)"$/, /^Scheduled “(.+)”$/)
       return planned ? { kind: 'task', text: say('today.programeTitle', { title: planned }) } : undefined
     }
@@ -502,7 +502,7 @@ function signInsText(sites: string[]): string {
 }
 
 /**
- * Today's log for «He hecho», newest first: what `doneForYou` would say of each thing done on `at`'s day, with what
+ * «Historial de hoy», newest first: what `doneForYou` would say of each thing done on `at`'s day, with what
  * repeats said once. Every sign-in of the day is one line that names the sites, the same routine done several times
  * is one line that says how many (at the time of the last), and what the day's reflections learned is one «Aprendí…».
  * What reaches outside (payments, messages, mails, events, reminders, notes) always has a line of its own.

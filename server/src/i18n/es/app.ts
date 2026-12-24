@@ -36,4 +36,5 @@ export default {
   copiaNoHechaTitulo: 'No he renovado las copias de tus datos',
   copiaNoHechaCuerpo: 'Una página del archivo de datos de Faro está dañada, así que la copia nueva no era buena y no la he puesto en lugar de las anteriores: tus copias buenas siguen donde estaban. Faro intentará repararse al abrirse de nuevo.',
   copiaNoHechaLinea: 'No renové las copias: el archivo de datos tiene una página dañada',
+  resumenDeLaManana: 'Resumen de la mañana',
 }

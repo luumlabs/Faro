@@ -545,7 +545,7 @@ export class Vault {
         value = JSON.parse(raw)
         if (value?.pass) {
           if (!PASS_ID.test(value.pass.shareId ?? '') || !PASS_ID.test(value.pass.itemId ?? '')) throw new Error('invalid reference')
-          const why = agentReason(reason ? `Faro: ${reason}` : `Faro rellena el inicio de sesión «${item.label}» en ${item.domains[0] ?? '?'}`)
+          const why = agentReason(reason ? `Faro: ${reason}` : say('vault.motivoDeRellenar', { label: item.label, domain: item.domains[0] ?? '?' }))
           value = { password: await this.passReader(value.pass, 'password', why) }
         }
       } catch (error) {

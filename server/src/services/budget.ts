@@ -206,9 +206,7 @@ export class Budget {
   }
 
   private refusal(cap: Cap, committed: number, estimate: number): string {
-    const when = cap.period === 'day' ? 'Hoy' : 'Este mes'
-    const wait = cap.period === 'day' ? 'esperar a mañana' : 'esperar al mes que viene'
-    return `Paré para no pasarme de tu tope de gasto ${cap.period === 'day' ? 'diario' : 'mensual'} (${usd(cap.usd)}). ${when} van ${usd(committed)} y esta respuesta podría costar hasta ${usd(estimate)}. Puedes subir el tope en Ajustes › Modelo de IA, elegir un modelo más barato o ${wait}.`
+    return say(cap.period === 'day' ? 'budget.pareElDia' : 'budget.pareElMes', { tope: usd(cap.usd), lleva: usd(committed), costo: usd(estimate) })
   }
 
   /**
@@ -226,7 +224,7 @@ export class Budget {
       if (caps.length && !input.price) {
         return {
           key: `unknown:${input.provider}/${input.model}:${day}`,
-          message: `Con un tope de gasto activo no uso modelos sin precio conocido, y no sé cuánto cuesta ${input.model} en ${input.providerLabel}. Quita el tope en Ajustes › Modelo de IA o elige otro modelo.`,
+          message: say('budget.modeloSinPrecio', { model: input.model, provider: input.providerLabel }),
         }
       }
       for (const cap of caps) {

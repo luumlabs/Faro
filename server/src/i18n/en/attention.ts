@@ -42,4 +42,6 @@ export default {
   mientrasDormias: 'While you slept',
   loQueTeEsperaba: 'What was waiting for you',
   teEsperanEnLaBitacora: 'Things are waiting for you in the Logbook. Tap to see them.',
+  hecho: 'Done.',
+  noPudeTerminarlo: 'I couldn’t finish it.',
 }

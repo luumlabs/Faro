@@ -1,6 +1,7 @@
 import { connectFailed, errorMessage, eventBody, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
 import { friendly } from './chatgpt-oauth.ts'
 import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
+import { say, type Key } from '../i18n/index.ts'
 import { measuredCacheRead, ProviderError, refusedReply, runsOut, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { pastArgsText } from '../tools/args.ts'
 import { sleep } from '../util.ts'
@@ -29,16 +30,16 @@ const RETRIES = 3
 const unopened = new Set<string>()
 
 /** Plan errors, in the person's words. Codes from …/token-sharing-open-source/errors-and-recovery. */
-const PLAN_ERRORS: Record<string, { text: string; retry?: boolean }> = {
-  subscription_sharing_usage_limit_exceeded: { text: 'Llegaste al límite de uso de tu plan de ChatGPT por ahora. Puedes ver tu uso en ChatGPT › Configuración › Uso, o elegir otro modelo para seguir.' },
-  subscription_sharing_usage_unavailable: { text: 'El uso de tu plan de ChatGPT no está disponible ahora mismo. Inténtalo de nuevo en un momento.', retry: true },
-  subscription_sharing_user_unavailable: { text: 'ChatGPT no está disponible ahora mismo. Inténtalo de nuevo en un momento.', retry: true },
-  subscription_sharing_user_not_eligible: { text: 'Tu cuenta o tu espacio de trabajo de ChatGPT no permite usar el plan desde otras apps. Elige otro modelo en Ajustes › Modelo de IA.' },
-  subscription_sharing_unsupported_capability: { text: 'ChatGPT no admite algo de lo que Faro le pidió con este modelo. Prueba con otro modelo de ChatGPT.' },
-  subscription_sharing_route_not_supported: { text: 'ChatGPT rechazó la forma en que Faro le habla. Actualiza Faro.' },
-  subscription_sharing_invalid_user: { text: 'ChatGPT no aceptó tu sesión. Si sigue pasando, vuelve a iniciar sesión en Ajustes › Modelo de IA.' },
-  chatpass_v2_scope_not_authorized: { text: 'Faro no tiene permiso para usar tu plan de ChatGPT. Vuelve a iniciar sesión y acepta el uso del plan.' },
-  chatpass_v2_invalid_authorization_context: { text: 'Faro no tiene permiso para usar tu plan de ChatGPT. Vuelve a iniciar sesión y acepta el uso del plan.' },
+const PLAN_ERRORS: Record<string, { text: Key; retry?: boolean }> = {
+  subscription_sharing_usage_limit_exceeded: { text: 'chatgpt.limiteDelPlan' },
+  subscription_sharing_usage_unavailable: { text: 'chatgpt.usoNoDisponible', retry: true },
+  subscription_sharing_user_unavailable: { text: 'chatgpt.noDisponible', retry: true },
+  subscription_sharing_user_not_eligible: { text: 'chatgpt.cuentaSinPermiso' },
+  subscription_sharing_unsupported_capability: { text: 'chatgpt.noLoAdmite' },
+  subscription_sharing_route_not_supported: { text: 'chatgpt.formaRechazada' },
+  subscription_sharing_invalid_user: { text: 'chatgpt.sesionNoAceptada' },
+  chatpass_v2_scope_not_authorized: { text: 'chatgpt.sinPermisoDelPlan' },
+  chatpass_v2_invalid_authorization_context: { text: 'chatgpt.sinPermisoDelPlan' },
 }
 
 /**
@@ -51,19 +52,19 @@ export function chatgptError(status: number | undefined, body: any, withKey = fa
   const code: string | undefined = typeof err?.code === 'string' ? err.code : undefined
   const known = code && !withKey ? PLAN_ERRORS[code] : undefined
   const technical = `${code ?? `HTTP ${status ?? '?'}`}: ${errorMessage(body, 'error')}`.slice(0, 300)
-  let text = known?.text
+  let text = known && say(known.text)
   let retry = !!known?.retry
   if (!text) {
     // Admission errors (before a stream opens) may come as {"detail": "..."}: diagnostic, not a code.
-    if (status === 401) text = 'ChatGPT no aceptó tu sesión o el permiso de uso del plan. Vuelve a iniciar sesión en Ajustes › Modelo de IA.'
-    else if (status === 403) text = 'ChatGPT no permite este uso desde tu cuenta o tu región.'
+    if (status === 401) text = say('chatgpt.sesionOPermiso')
+    else if (status === 403) text = say('chatgpt.noPermitido')
     else if (status === 429) {
-      text = 'ChatGPT recibe demasiadas peticiones ahora mismo. Inténtalo de nuevo en un momento.'
+      text = say('chatgpt.demasiadas')
       retry = true
     } else if (status && status >= 500) {
-      text = 'ChatGPT no está disponible ahora mismo. Inténtalo de nuevo en un momento.'
+      text = say('chatgpt.noDisponible')
       retry = true
-    } else text = `ChatGPT no pudo responder: ${errorMessage(body, `error ${status ?? ''}`).slice(0, 200)}`
+    } else text = say('chatgpt.noPudo', { why: errorMessage(body, `error ${status ?? ''}`).slice(0, 200) })
   }
   const e: ProviderError & { friendly?: string } = new ProviderError(technical, status, retry, code)
   if (runsOut(e) === 'out') e.retryable = false
@@ -177,7 +178,7 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
       // Never reached the provider (no network, no DNS): nothing can have been billed (services/budget.ts keeps only what may have been).
       if (!connectFailed(e)) reached = true
       const err = new ProviderError(e?.message ?? 'fetch failed', undefined, true)
-      last = cfg.extra.faroApiKey === true ? err : friendly(err, 'No hay conexión con ChatGPT. Revisa tu internet e inténtalo de nuevo.')
+      last = cfg.extra.faroApiKey === true ? err : friendly(err, say('chatgpt.sinConexion'))
     }
     if (res) {
       const providerId = cfg.extra.faroApiKey === true ? 'openai' : 'chatgpt'
@@ -284,7 +285,7 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
   // Only response.completed (or incomplete, handled apart) means the answer finished.
   if (!ended) {
     const cut = new ProviderError('El stream de ChatGPT terminó sin response.completed', undefined, true, 'stream_incomplete')
-    throw cfg.extra.faroApiKey === true ? cut : friendly(cut, 'La respuesta de ChatGPT se cortó antes de terminar. Inténtalo de nuevo.')
+    throw cfg.extra.faroApiKey === true ? cut : friendly(cut, say('chatgpt.cortada'))
   }
 
   const output: any[] = Array.isArray(final?.output) && final.output.length ? final.output : done.filter(Boolean)

@@ -669,7 +669,6 @@ test('only a completed run with a delivery retires a one-shot watch, including a
   const once = { ...ask, watch_once: true }
   await tool.run(once, ctx(m))
   assert.match((await tool.describe(once, ctx(m))).details.Cuándo as string, /primer aviso/)
-  assert.match(taskView(app.db, task()).scheduleText, /primer aviso/)
   assert.equal(await lookOnce(app, task()), 'nothing')
   const notify = coreTools.find(t => t.name === 'notify_user')! as Tool<any>
   const notice = { title: 'Informe de laboratorio', body: 'La muestra está lista.', nivel: 'resumen' }

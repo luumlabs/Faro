@@ -102,7 +102,7 @@ export default {
   volverA: 'Back to “{name}”',
   noPudeIrAEseMomento: 'I couldn’t go to that moment. Try again.',
   parecidas: 'In other words',
-  nadaCon: 'No conversation says «{q}».',
+  nadaCon: 'No conversation says “{q}”.',
   buscandoSesiones: 'Searching…',
   loQueEncontro: { one: 'Something new showed up', other: '{n} new things showed up' },
   noSeEnvio: 'Not sent',

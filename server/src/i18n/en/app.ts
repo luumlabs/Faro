@@ -36,4 +36,5 @@ export default {
   copiaNoHechaTitulo: 'I haven’t renewed the backups of your data',
   copiaNoHechaCuerpo: 'A page of Faro’s data file is damaged, so the new backup wasn’t good and I didn’t put it in place of the earlier ones: your good backups are where they were. Faro will try to repair itself the next time it opens.',
   copiaNoHechaLinea: 'I didn’t renew the backups: the data file has a damaged page',
+  resumenDeLaManana: 'Morning summary',
 }

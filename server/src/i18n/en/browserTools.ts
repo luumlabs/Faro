@@ -14,7 +14,7 @@ export default {
   paymentTrustAnyCurrency: 'Any',
   paymentTrustReplaces: 'The trust this site already had',
   verificationDone: 'Close verification attempt',
-  certificateTitle: 'Use your certificate «{name}» on {domain}',
+  certificateTitle: 'Use your certificate “{name}” on {domain}',
   certificateTitleUnnamed: 'Use one of your certificates on {domain}',
   completeVerification: 'Complete the check on the page. I’ll resume when the site accepts it. If I’m still waiting, tap “Done, continue”.',
   retryVerification: 'The site asked you to try again. Complete the check on the page. I’ll resume when it’s accepted.',

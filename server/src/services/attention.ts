@@ -374,7 +374,7 @@ export function deliverNotice(
   const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title, input.body)
   const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId, thread })
   if (t.nivel === 'silencio') {
-    // «Lo que vi y no te conté»: only the Bitácora.
+    // Seen and not told: only the Bitácora says it.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })
     return { nivel: 'silencio', held: null, replaced: [] }
   }
@@ -1189,8 +1189,8 @@ export function laterAsk(app: AttentionApp, askId: string, at = new Date()): Ask
   // Old clients and queued notifications can still call /later; they cannot extend a sealed review's TTL.
   if (hasVaultEditProposal(app.db, askId)) throw new UserError(say('vault.proposalReview'), 422)
   const r = askRow(app.db, askId)
-  if (!r) throw new UserError('Pregunta no encontrada', 404)
-  if (r.status !== 'open') throw new UserError('Esa pregunta ya no está abierta', 409)
+  if (!r) throw new UserError(say('attention.questionNotFound'), 404)
+  if (r.status !== 'open') throw new UserError(say('attention.questionClosed'), 409)
   // It must live until after the next waking up.
   const nextWake = nextAt(rhythm(app.db, at).quiet.end, at)
   const until = new Date(Math.max(Date.parse(r.expires_at), nextWake.getTime() + 12 * HOUR_MS)).toISOString()
@@ -1378,7 +1378,7 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
         .filter((m) => m.role === 'assistant' && m.source !== 'relief' && m.content.trim())
         .map((m) => m.content.replace(/\*\*|__|`/g, '').replace(/^\s*>\s?/gm, ''))
         .join(' ')
-      const text = uncertain ? say(uncertain === 'blocked' ? 'attention.resultBlocked' : 'attention.resultUnverified') : lockScreenText(said || (failedTool ? failedTool[1] : ''), 200) || (status === 'done' ? 'Hecho.' : 'No pude terminarlo.')
+      const text = uncertain ? say(uncertain === 'blocked' ? 'attention.resultBlocked' : 'attention.resultUnverified') : lockScreenText(said || (failedTool ? failedTool[1] : ''), 200) || say(status === 'done' ? 'attention.hecho' : 'attention.noPudeTerminarlo')
       const outcome: AskOutcome = { status, text, at: now() }
       app.db.run('UPDATE asks SET outcome = ? WHERE id = ?', JSON.stringify(outcome), input.askId)
       publish(app.db, input.askId, 'ask.updated')

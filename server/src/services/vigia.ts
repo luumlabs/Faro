@@ -355,7 +355,7 @@ function dropEnded(db: Db, r: CheckRow): string | null {
  */
 export function deleteCheck(app: Pick<App, 'db'> & Partial<Pick<App, 'runtime'>>, checkId: string, by: { her?: boolean } = {}) {
   const r = app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', checkId)
-  if (!r) throw new UserError('No encontré esa revisión', 404)
+  if (!r) throw new UserError(say('vigia.revisionNoEncontrada'), 404)
   const held = dropEnded(app.db, r)
   // One that repeated, removed by her: her «no» to it is remembered, and said to the agent if it plans it again.
   if (by.her && (r.repeat || held)) noteRemoved(app.db, r.what)

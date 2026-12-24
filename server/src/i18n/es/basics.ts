@@ -9,4 +9,11 @@ export default {
   ayer: 'ayer {hora}',
   manana: 'mañana {hora}',
   elDia: 'el {dia} {hora}',
+  unaVez: 'una vez, {cuando}',
+  cadaHoras: 'cada {horas} h',
+  cadaMinutos: 'cada {minutos} min',
+  cuandoCambie: 'cuando cambie lo que miro {cada}',
+  hastaElPrimero: 'hasta el primer aviso, {resto}',
+  todosLosDias: 'todos los días',
+  esosDias: '{dias} a las {hora}',
 }

@@ -288,7 +288,7 @@ export default {
   fraseBorrar: 'borrar todo',
   fraseLabel: 'Frase para confirmar',
 
-  // Con qué pienso: desconectar, entrar con una cuenta, lo que gasto
+  // El modelo: desconectar, entrar con una cuenta, lo que gasto
   modeloSinConectar: 'Sin conexión con {label}',
   sinConectar: 'sin conectar',
   sinPensar: 'Todavía no tengo con qué pensar. Conecta un modelo aquí abajo.',
@@ -384,7 +384,7 @@ export default {
   // La llave de avisos con el iPhone o iPad cerrado (Ajustes › Dispositivos móviles, en la Mac).
   avisosAndroid: 'Con los avisos de Android activados, los recordatorios ya programados pueden aparecer con Faro cerrado. Las preguntas nuevas llegan cuando Faro se conecta a tu base.',
   pushTitulo: 'Avisos con el iPhone o iPad cerrado',
-  pushSinLlave: 'Sin la llave de avisos de tu cuenta de Apple, el dispositivo solo se entera con Faro abierto.',
+  pushSinLlave: 'Sin la llave de avisos de tu cuenta de Apple, los avisos llegan tarde: al abrir Faro o cuando iOS lo despierta un momento.',
   pushConLlave: 'Con llave (equipo {team}).',
   pushApagada: 'La llave está guardada, pero apagada.',
   pushRechazada: 'Apple rechazó la llave la última vez. Revísala o pon otra.',

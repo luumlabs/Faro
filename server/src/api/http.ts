@@ -21,7 +21,7 @@ import { privateAsWritten } from '../../../shared/as-written.ts'
 import { deviceThread } from '../../../shared/notice-target.ts'
 import { vaultApplies } from '../../../shared/vault-edit-review.ts'
 import { saveChatLogin, saveChatLoginText } from '../services/vault-chat.ts'
-import { REFUSAL_TEXT, hostAllowed, Auth, type Principal } from './auth.ts'
+import { refusalText, hostAllowed, Auth, type Principal } from './auth.ts'
 import { macOnly, onlyAtTheBase, proverFor, spendProof } from './proof.ts'
 import { proofBody } from '../../../shared/proof.ts'
 import { PROOF_NONCE_HEADER, PROOF_SIGNATURE_HEADER, proofOf } from '../../../shared/proof.ts'
@@ -1479,7 +1479,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       return send(400, { error: say('http.rutaInvalida') })
     }
     // A Host other than this machine's loopback is a web page that rebound its name to 127.0.0.1.
-    if (!hostAllowed(req.headers.host)) return send(421, { error: 'Host no permitido' })
+    if (!hostAllowed(req.headers.host)) return send(421, { error: say('http.hostNoPermitido') })
     // Only Faro's own apps may read responses from a browser context; the token is still what authorizes.
     const origin = req.headers.origin
     const allowedOrigin = origin && (ALLOWED_ORIGINS.has(origin) || auth.isWindowOrigin(req))
@@ -1495,14 +1495,14 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     if (req.method === 'OPTIONS') return res.writeHead(allowedOrigin ? 204 : 403).end()
     try {
       // X-Faro-Tailnet-* headers without faro-tsnet's proxy key: a local process posing as a tailnet peer.
-      if (auth.via(req).kind === 'forged') return send(403, { error: 'Petición de la red privada no válida' })
+      if (auth.via(req).kind === 'forged') return send(403, { error: say('auth.peticionDeLaRedPrivadaNo') })
       const found = match(req.method ?? 'GET', url.pathname)
-      if (!found) return send(404, { error: 'No encontrado' })
+      if (!found) return send(404, { error: say('http.noEncontrado') })
       // Any web page the person visits can send a "simple" cross-origin POST to 127.0.0.1 (text/plain, no
       // preflight). Open routes that take a body only accept JSON, which needs a preflight that CORS refuses.
-      if (found.route.open && req.method !== 'GET' && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return send(415, { error: 'Solo JSON' })
+      if (found.route.open && req.method !== 'GET' && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return send(415, { error: say('http.soloJson') })
       // …and a sandboxed iframe (Origin "null") does pass that preflight: only the phones' apps redeem codes.
-      if (found.route.open && req.method !== 'GET' && origin !== undefined && !mobileOrigins.has(origin)) return send(403, { error: 'Origen no permitido' })
+      if (found.route.open && req.method !== 'GET' && origin !== undefined && !mobileOrigins.has(origin)) return send(403, { error: say('http.origenNoPermitido') })
       // A video or a sound played in the chat comes with the address made for it instead of the header (Auth.mediaToken).
       const fileRoute = (req.method === 'GET' || req.method === 'HEAD') && found.route.parts.join('/') === 'api/files/:id'
       const checked = found.route.open
@@ -1512,7 +1512,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
           : auth.authenticate(req)
       const who = checked.who
       // `code` tells a phone whether to forget its pairing ('revoked', 'expired') or just try again later.
-      if (!who) return send(401, { error: REFUSAL_TEXT[checked.why ?? 'unknown'], code: checked.why ?? 'unknown' })
+      if (!who) return send(401, { error: refusalText(checked.why ?? 'unknown'), code: checked.why ?? 'unknown' })
       if (found.route.desktopOnly && who.kind !== 'desktop') return send(403, { error: say(app.host === 'server' ? 'http.noSeCambiaDesdeUnMovilVinculado' : 'http.soloDesdeLaAppDeLaMac') })
       // Only Electron main can operate the panel or a live dictation worker.
       if ((found.route.parts[1] === 'companion' || found.route.handler === chatHeard) && !auth.isCompanionMain(req.headers['x-faro-companion']))
@@ -1521,7 +1521,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         // As large as the page shows it (PICTURE_SIDES), or the picture itself.
         const side = PICTURE_SIDES.find((n) => String(n) === url.searchParams.get('side'))
         const file = side ? await app.conversations.smallImage(found.params.id!, side) : app.conversations.readImage(found.params.id!)
-        if (!file) return send(404, { error: 'No encontrado' })
+        if (!file) return send(404, { error: say('http.noEncontrado') })
         // Bytes of a picture and nothing else: never read as another kind than the one kept with it, and, opened as a
         // page of its own, nothing in it runs or loads. Never kept in the window's disk cache: deleting the chat, the
         // end of an incognito chat and «Borrar todo» take the picture away for good (the app holds it in memory).

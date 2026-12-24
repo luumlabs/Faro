@@ -27,4 +27,5 @@ export default {
   dictadoLocalCambiado: 'The dictation model had changed on disk, so I removed it. Install it again in Settings › How I work.',
   dictadoLocalInstalado: 'You installed local dictation ({model})',
   dictadoLocalQuitado: 'You removed local dictation',
+  hazWav: 'dictation on this computer needs WAV audio',
 }

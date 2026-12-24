@@ -42,4 +42,6 @@ export default {
   mientrasDormias: 'Mientras dormías',
   loQueTeEsperaba: 'Lo que te esperaba',
   teEsperanEnLaBitacora: 'Tienes cosas esperándote en la Bitácora. Toca para verlas.',
+  hecho: 'Hecho.',
+  noPudeTerminarlo: 'No pude terminarlo.',
 }

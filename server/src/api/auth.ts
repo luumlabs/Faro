@@ -88,11 +88,7 @@ export type Principal =
 export type Refusal = 'revoked' | 'expired' | 'unknown'
 
 /** What a 401 says, in words a person can act on. */
-export const REFUSAL_TEXT: Record<Refusal, string> = {
-  revoked: 'Este dispositivo se quitó desde la Mac',
-  expired: 'Este dispositivo llevaba mucho tiempo sin conectarse; vuelve a emparejarlo',
-  unknown: 'No autorizado',
-}
+export const refusalText = (why: Refusal) => say(why === 'revoked' ? 'auth.seQuito' : why === 'expired' ? 'auth.llevabaMucho' : 'auth.noAutorizado')
 
 export type PairingMode = 'tailscale' | 'direct'
 

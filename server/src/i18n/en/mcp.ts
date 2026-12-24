@@ -20,4 +20,9 @@ export default {
   invalidArguments: 'The arguments do not match what this connector action accepts.',
   turnedAway: 'The connector did not take the call, not even with its connection renewed. The action did not run.',
   callUnverified: 'The connector did not confirm the result. Check the service before repeating the action.',
+  sinPrograma: 'I couldn’t find the program this connection needs',
+  noResponde: 'The service isn’t answering (is it open?)',
+  sinConexion: 'There’s no connection to the service',
+  accesoNoValido: 'The key or the access isn’t valid',
+  seCerroAlArrancar: 'The connector closed as it started; check the details you entered',
 }

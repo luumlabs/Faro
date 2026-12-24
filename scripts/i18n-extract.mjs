@@ -255,6 +255,20 @@ function process1(file, en, out) {
     edits.push({ start: n.start, end: n.end, build: () => call(fn, k, m.exprs) })
     return true
   }
+  /** The last `const msg = '…'` of each name: a text on its way to her often stops in one a few lines before. */
+  const named = new Map()
+  /** What she reads, wherever it is written: in place, in either side of a condition, or in a constant given here. */
+  const addSaid = (n) => {
+    if (!n) return
+    if (n.type === 'ConditionalExpression') return void (addSaid(n.consequent), addSaid(n.alternate))
+    if (n.type === 'LogicalExpression') return void (addSaid(n.left), addSaid(n.right))
+    if (n.type === 'Identifier') {
+      const said = named.get(n.name)
+      named.delete(n.name)
+      return said && n.start - said.end < 600 ? addSaid(said) : undefined
+    }
+    addLiteral(n)
+  }
 
   // ── JSX children runs ──
   const SIMPLE_INLINE = /^(b|strong|em|i|a|span|code|kbd|mark|u|small|s|q|abbr|cite|dfn|sup|sub|time)$/
@@ -376,14 +390,18 @@ function process1(file, en, out) {
       if ((n.type === 'Literal' || n.type === 'TemplateLiteral') && hints.has(n)) return void addLiteral(n)
       // UserError('…'), notifications.send({ title, body }), activity.add(…, …, '…'), describe → { title }
       // --no-errors: a file whose errors the model reads (tool results), not her; those stay in Spanish
-      if (n.type === 'NewExpression' && n.callee.name === 'UserError' && n.arguments[0] && !NO_ERRORS) addLiteral(n.arguments[0])
+      if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init) named.set(n.id.name, n.init)
+      if (n.type === 'NewExpression' && n.callee.name === 'UserError' && !NO_ERRORS) addSaid(n.arguments[0])
+      // friendly(error, '…'): the words she reads for a failure; send(404, { error: '…' }): the ones her apps show.
+      if (n.type === 'CallExpression' && n.callee.name === 'friendly') addSaid(n.arguments[1])
+      if (n.type === 'CallExpression' && n.callee.name === 'send' && n.arguments[1]?.type === 'ObjectExpression') for (const p of n.arguments[1].properties) if (p.key?.name === 'error') addSaid(p.value)
       if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression') {
         const name = S(n.callee.object).split('.').pop() + '.' + (n.callee.property.name ?? '')
-        if (/^(notifications\.send|notifications\.add|app\.notify|notices\.send)$/.test(name)) for (const p of n.arguments[0]?.properties ?? []) if (/^(title|body)$/.test(p.key?.name)) addLiteral(p.value)
-        if (name === 'activity.add' && n.arguments[2]) addLiteral(n.arguments[2])
-        if (name === 'conversations.add' && n.arguments[1]?.properties?.some((p) => p.key?.name === 'role' && p.value.value === 'assistant')) for (const p of n.arguments[1].properties) if (p.key?.name === 'content') addLiteral(p.value)
+        if (/^(notifications\.send|notifications\.add|app\.notify|notices\.send)$/.test(name)) for (const p of n.arguments[0]?.properties ?? []) if (/^(title|body)$/.test(p.key?.name)) addSaid(p.value)
+        if (name === 'activity.add') addSaid(n.arguments[2])
+        if (name === 'conversations.add' && n.arguments[1]?.properties?.some((p) => p.key?.name === 'role' && p.value.value === 'assistant')) for (const p of n.arguments[1].properties) if (p.key?.name === 'content') addSaid(p.value)
       }
-      if (n.type === 'Property' && n.key?.name === 'title' && /tool:\s*'|describe/.test(src.slice(Math.max(0, n.start - 240), n.start))) addLiteral(n.value)
+      if (n.type === 'Property' && n.key?.name === 'title' && /tool:\s*'|describe/.test(src.slice(Math.max(0, n.start - 240), n.start))) addSaid(n.value)
     } else {
       if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
         let run = []

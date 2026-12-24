@@ -565,7 +565,7 @@ export class ProviderService {
     const silent = info?.reasoning === false || (req.reasoning === 'off' && supportedEfforts(p.id, req.model, info).includes('off'))
     if (req.maxTokens && !silent && !req.ahead) req.maxTokens = Math.max(req.maxTokens, ROOM_TO_THINK)
     if (req.background && this.backgroundUseBlocked(p.id)) {
-      const msg = `Las tareas programadas no usan tu plan de ${p.label} salvo que lo permitas en Ajustes › Modelo de IA.`
+      const msg = say('service.tareasSinTuPlan', { label: p.label })
       throw friendly(new UserError(msg, 409), msg)
     }
     // A long tool loop outlives a one-hour token: each call takes the current one (refreshed only when due).

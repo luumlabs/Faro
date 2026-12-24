@@ -6,4 +6,5 @@ export default {
   modeloSinHerramientas: 'Su modelo no usa herramientas: no puede mirar nada.',
   modeloSinConectar: 'hay que volver a conectar {label} en Ajustes › Modelo de IA',
   modeloSinCupo: '{label} se quedó sin cupo o sin saldo',
+  revisionNoEncontrada: 'No encontré esa revisión',
 }

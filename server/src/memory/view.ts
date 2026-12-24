@@ -1,9 +1,10 @@
+import { language, say, sayAll } from '../i18n/index.ts'
 import { joinSections, normalize, profileSections, type Entity, type ProfileSection } from './memory.ts'
 
 /*
- * How memory reads to the person. Facts are stored in the third person ("Vive en Austin"): that is how every
- * agent reads them next to its own "Quién eres". The person reads them addressed to them ("Vives en Austin"),
- * so what she reads of a fact goes through `toSecondPerson`.
+ * How memory reads to the person. Facts are stored in the third person ("Vive en Austin", "Lives in Austin"): that is
+ * how Faro reads them next to its own "Quién eres". The person reads them addressed to them ("Vives en Austin", "You
+ * live in Austin"), so what she reads of a fact goes through `toSecondPerson`.
  *
  * The profile already speaks to the person, under «Sobre ti» (never «Quién eres», the agent's own heading).
  */
@@ -106,6 +107,44 @@ function relation(sentence: string): string {
   return sentence.replace(/^(\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?(?:\s+(?:es|son|era|fue|fueron)\s+|,\s+))(su|sus)\b/u, (_all, head: string, p: string) => `${head}${p === 'su' ? 'tu' : 'tus'}`)
 }
 
+// ── The same in English ──
+
+/** Verbs facts usually start with, as they are said of someone else. */
+const SAYS = new Set((
+  'lives works likes loves hates prefers wants needs uses speaks studies plays drives runs reads writes cooks eats drinks sleeps wakes takes keeps ' +
+  'buys pays travels plans hopes thinks knows owns rents teaches sells manages leads suffers avoids dislikes enjoys goes does celebrates follows ' +
+  'listens watches visits calls asks gets gives makes misses moves saves spends starts finishes trains walks shares weighs measures belongs ' +
+  'collaborates votes earns believes feels returns tends turns wears seems cares'
+).split(' '))
+const IRREGULAR: Record<string, string> = { is: 'are', was: 'were', has: 'have', goes: 'go', does: 'do' }
+
+/** "lives" → "live", "studies" → "study", "doesn’t" → "don’t"; undefined for anything that is not one of those verbs. */
+function saidToYou(word: string): string | undefined {
+  const [, verb = '', not = ''] = /^(\p{L}+?)(n['’]t)?$/u.exec(word.toLowerCase()) ?? []
+  if (IRREGULAR[verb]) return IRREGULAR[verb] + not
+  if (not || !SAYS.has(verb)) return undefined
+  return verb.endsWith('ies') ? `${verb.slice(0, -3)}y` : /(?:ch|sh|ss)es$/.test(verb) ? verb.slice(0, -2) : verb.slice(0, -1)
+}
+
+/** "Lives in Austin with her partner" → "You live in Austin with your partner"; "Her sister Ana …" → "Your sister Ana …". */
+function toYou(sentence: string): string {
+  const m = /^(\p{L}+)(?:(\s+)(\p{L}+(?:['’]t)?))?/u.exec(sentence)
+  if (!m) return sentence
+  const [all, first = '', gap = '', second = ''] = m
+  if (/^(?:Her|His|Their)$/.test(first)) return `Your${sentence.slice(first.length)}`
+  const named = /^(?:She|He|They)$/.test(first)
+  // Spanish has a «He» of its own («He comprado…»): only what goes on in English is hers.
+  if (named ? !(saidToYou(second) || /^(?:are|were|have|do|had|did|can|could|will|would|should|must|might|may|\p{Ll}+ed)$/u.test(second)) : !saidToYou(first)) return sentence
+  const theirs = first === 'He' ? /\b(?:his|him)\b/g : first === 'They' ? /\btheir\b/g : /\bher\b/g
+  const rest = sentence.slice(all.length)
+    .replace(/\b(?:herself|himself|themselves)\b/g, 'yourself')
+    .replace(/(\s(?:and|but|or|that|because|when|if|while)\s+)(?:(she|he|they)\s+)?(\p{L}+(?:n['’]t)?)/gu, (whole, joint: string, who: string | undefined, verb: string) =>
+      who ? `${joint}you ${saidToYou(verb) ?? verb}` : saidToYou(verb) ? `${joint}${saidToYou(verb)}` : whole)
+    .replace(theirs, 'your')
+  if (named) return `You${gap}${saidToYou(second) ?? second}${rest}`
+  return `${/^\p{Lu}/u.test(first) ? 'You' : 'you'} ${saidToYou(first)}${gap}${second.replace(theirs, 'your').replace(/^(?:her|him|them)sel(?:f|ves)$/, 'yourself')}${rest}`
+}
+
 /** "Vive en Austin con su pareja" → "Vives en Austin con tu pareja". Text that is not about the person stays. */
 export function toSecondPerson(text: string): string {
   return text
@@ -115,16 +154,17 @@ export function toSecondPerson(text: string): string {
       const body = line.slice(bullet.length)
       // Sentences: split after . ! ? or ; and keep the separators.
       const parts = body.split(/((?<=[.!?;])\s+)/)
-      return bullet + parts.map((p, i) => (i % 2 ? p : convertSentence(p))).join('')
+      return bullet + parts.map((p, i) => (i % 2 ? p : toYou(convertSentence(p)))).join('')
     })
     .join('\n')
 }
 
-/** Straight quotes become «». Inline code (`…`) is left alone. */
+/** Straight quotes become the ones of her language. Inline code (`…`) is left alone. */
 export function guillemets(text: string): string {
+  const quoted = language().lang === 'es' ? '«$1»' : '“$1”'
   return text
     .split(/(`[^`]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/"([^"\n]+)"/g, '«$1»').replace(/[“]([^”\n]+)[”]/g, '«$1»')))
+    .map((part, i) => (i % 2 ? part : part.replace(/"([^"\n]+)"/g, quoted).replace(/“([^”\n]+)”/g, quoted)))
     .join('')
 }
 
@@ -143,7 +183,7 @@ export function memoryText(content: string, subject?: Pick<Entity, 'name'>): str
   const text = aboutText(content)
   const name = normalize(subject.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const named = new RegExp(`(?:^|[^\\p{L}\\p{N}])${name}(?:$|[^\\p{L}\\p{N}])`, 'u').test(normalize(text))
-  return named ? text.replace(/^Su\b/, 'Tu').replace(/^Sus\b/, 'Tus') : `${subject.name}: ${text}`
+  return named ? text.replace(/^Su\b/, 'Tu').replace(/^Sus\b/, 'Tus').replace(/^(?:Her|His|Their)\b/, 'Your') : `${subject.name}: ${text}`
 }
 
 // ── The profile, in the second person ───────────────────────────────────────────────────────────────────────
@@ -154,27 +194,30 @@ export interface Person {
 }
 
 /** A heading that says who the person is, however it was written. */
-const ABOUT = /^(?:qui[eé]n (?:es|eres)|sobre (?:él|ella|(?:mi|tu|su|la) persona))$/i
+const ABOUT = /^(?:qui[eé]n (?:es|eres)|sobre (?:él|ella|(?:mi|tu|su|la) persona)|about (?:her|him|them|your person))$/i
 
 /**
  * The name and the city go under «Sobre ti», in one sentence: «Te llamas Ana y vives en Madrid.» Older lines
- * (including third-person ones) are replaced, and an old «Quién es»/«Quién eres» heading becomes «Sobre ti».
+ * (including third-person ones, and the ones in her other language) are replaced, and an old «Quién es»/«Quién eres»
+ * heading becomes «Sobre ti».
  */
 export function withPerson(profile: { content: string; version: number }, p: Person): string {
-  const line = p.city ? `Te llamas ${p.name} y vives en ${p.city}.` : `Te llamas ${p.name}.`
-  if (!profile.version) return `## Sobre ti\n${line}`
+  const line = say(p.city ? 'memory.teLlamasYVives' : 'memory.teLlamas', { name: p.name, city: p.city })
+  const heading = say('memory.sobreTi')
+  const headings = sayAll('memory.sobreTi')
+  if (!profile.version) return `## ${heading}\n${line}`
   const sections: ProfileSection[] = []
   for (const s of profileSections(profile.content.replace(/^#\s+Sobre (?:mi|tu|su|la) persona\s*$/im, ''))) {
-    const title = s.title && ABOUT.test(s.title.trim()) ? 'Sobre ti' : s.title
-    let body = s.body.replace(/^(?:[-*]\s+)?(?:Se llama|Te llamas)\b.*(?:\n|$)/gm, '')
-    if (p.city) body = body.replace(/^(?:[-*]\s+)?(?:Vive|Vives) en\b.*(?:\n|$)/gm, '')
+    const title = s.title && (ABOUT.test(s.title.trim()) || headings.includes(s.title.trim())) ? heading : s.title
+    let body = s.body.replace(/^(?:[-*]\s+)?(?:Se llama|Te llamas|(?:Your|Her|His|Their) name is)\b.*(?:\n|$)/gm, '')
+    if (p.city) body = body.replace(/^(?:[-*]\s+)?(?:Vives? en|(?:(?:You|She|He|They) )?[Ll]ives? in)\b.*(?:\n|$)/gm, '')
     body = body.trim()
     const same = title ? sections.find((x) => x.title === title) : undefined
     if (same) same.body = [same.body, body].filter(Boolean).join('\n')
-    else if (body || title === 'Sobre ti') sections.push({ title, body })
+    else if (body || title === heading) sections.push({ title, body })
   }
-  const about = sections.find((s) => s.title === 'Sobre ti')
+  const about = sections.find((s) => s.title === heading)
   if (about) about.body = [line, about.body].filter(Boolean).join('\n')
-  else sections.unshift({ title: 'Sobre ti', body: line })
+  else sections.unshift({ title: heading, body: line })
   return joinSections(sections)
 }

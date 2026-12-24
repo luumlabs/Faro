@@ -20,4 +20,9 @@ export default {
   invalidArguments: 'Los argumentos no coinciden con lo que acepta esta acción del conector.',
   turnedAway: 'El conector no aceptó la llamada, ni siquiera al renovar su conexión. La acción no se ejecutó.',
   callUnverified: 'El conector no confirmó el resultado. Comprueba cómo quedó en el servicio antes de repetir la acción.',
+  sinPrograma: 'No encontré el programa que necesita esta conexión',
+  noResponde: 'El servicio no responde (¿está abierto?)',
+  sinConexion: 'No hay conexión con el servicio',
+  accesoNoValido: 'La clave o el acceso no es válido',
+  seCerroAlArrancar: 'El conector se cerró al arrancar; revisa los datos que pusiste',
 }

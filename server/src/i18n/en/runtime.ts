@@ -89,4 +89,7 @@ export default {
   reintentoSinConexion: 'There is no connection to {label}',
   reintentoCorte: 'The connection to {label} broke',
   reintentoCallado: '{label} stopped responding',
+  laPaginaCambio: 'the page changed',
+  laAppCambio: 'the app changed',
+  quedoEnCursoAlActualizar: 'The task was under way before Faro was updated. Check its previous result before going on, so that nothing is done twice.',
 }

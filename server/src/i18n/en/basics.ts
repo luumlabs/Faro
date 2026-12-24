@@ -8,4 +8,11 @@ export default {
   ayer: 'yesterday {hora}',
   manana: 'tomorrow {hora}',
   elDia: 'on {dia} {hora}',
+  unaVez: 'once, {cuando}',
+  cadaHoras: 'every {horas} h',
+  cadaMinutos: 'every {minutos} min',
+  cuandoCambie: 'when what I look at {cada} changes',
+  hastaElPrimero: 'until the first notice, {resto}',
+  todosLosDias: 'every day',
+  esosDias: '{dias} at {hora}',
 }

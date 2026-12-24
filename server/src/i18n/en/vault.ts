@@ -65,8 +65,8 @@ export default {
   revisaLaFechaYElCvc: 'Check the date and the CVC',
   faltanElSitioOElUsuario: 'The site or the username is missing',
   referenciaDeProtonPass: 'Invalid Proton Pass reference',
-  passCliCambio: 'The pass-cli on this Mac isn’t the one you connected Proton Pass with, so Faro doesn’t give it its access. Connect it again in Connections → Proton.',
-  protonPassNoEstaConectadoEn: 'Proton Pass isn’t connected in Faro. Connect it in Connections → Proton.',
+  passCliCambio: 'The pass-cli on this Mac isn’t the one you connected Proton Pass with, so Faro doesn’t give it its access. Connect it again in Connections › Proton.',
+  protonPassNoEstaConectadoEn: 'Proton Pass isn’t connected in Faro. Connect it in Connections › Proton.',
   eseElementoDeProtonPassNo: 'That Proton Pass item has no password',
   eseAgenteNoPuedeUsarEsta: 'That agent can’t use this vault password or card',
   elSecretoNoEstaEnElLlavero: 'The secret isn’t in the Keychain',
@@ -84,4 +84,5 @@ export default {
   soloLasCuentasSeEditan: 'Only saved accounts can be edited here; cards must be removed and added again.',
   protonPassSoloMetadatos: 'This account comes from Proton Pass: you can edit its name, sites, username or who can use it, but its password must be changed in Proton Pass.',
   faltaContrasenaAlCambiarMetodo: 'When switching to password sign-in, enter a new password.',
+  motivoDeRellenar: 'Faro fills in the sign-in “{label}” on {domain}',
 }

@@ -464,7 +464,7 @@ export class Media {
     const explicitLang = requestedLang === 'auto' ? undefined : requestedLang
     if (isLocalModel(engine)) {
       if (!this.onMac) throw new UserError(say('media.dictadoLocalSinInstalar'), 412)
-      if (!isWav) throw new UserError(say('media.noPudeTranscribir', { errorMessage: 'WAV requerido para dictado local' }), 415)
+      if (!isWav) throw new UserError(say('media.noPudeTranscribir', { errorMessage: say('media.hazWav') }), 415)
       if (engine === 'sensevoice' && /^es(?:[-_]|$)/.test(explicitLang ?? '')) throw new UserError(say('media.dictadoEspanolParakeet'), 412)
       return (await this.onMac(engine).transcribe(audio, opts.signal)).text
     }

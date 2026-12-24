@@ -6,4 +6,7 @@ export default {
   codigoPorRedPrivada: 'This code only works from your iPhone, iPad or Android, over your private network.',
   desdeOtroEquipo: '{name} connected from another machine',
   ahoraDesde: 'It now comes in from {node}.',
+  seQuito: 'This device was removed from Faro.',
+  llevabaMucho: 'This device hadn’t connected for a long time; pair it again.',
+  noAutorizado: 'Not authorized',
 }

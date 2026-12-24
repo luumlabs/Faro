@@ -835,7 +835,7 @@ export class ProtonSetup {
       imap = await probeStartTls('127.0.0.1', imapPort, 'imap')
       smtp = await probeStartTls('127.0.0.1', smtpPort, 'smtp')
     } catch (e: any) {
-      throw new UserError(e?.code === 'ECONNREFUSED' ? 'Proton Mail Bridge no está abierto (o usa otros puertos). Ábrelo, inicia sesión y vuelve a intentarlo.' : `No pude hablar con Bridge: ${e?.message ?? e}`)
+      throw new UserError(e?.code === 'ECONNREFUSED' ? say('protonSetup.bridgeNoEstaAbierto') : say('protonSetup.noPudeHablarConBridge', { why: e?.message ?? String(e) }))
     }
     if (normalizeFingerprint(imap.sha256) !== normalizeFingerprint(smtp.sha256)) throw new UserError(say('protonSetup.elCorreoEntranteYElSaliente'))
     const saved = await this.secret<CertPin>('proton:bridge-cert')

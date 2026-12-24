@@ -31,7 +31,7 @@ export default {
   alarmWhy: 'Es el aviso que pusiste en tu calendario.',
   untitled: 'Evento sin título',
   unavailable: 'Conecta con tu Mac para ver y organizar sus calendarios.',
-  permission: 'Permite a Faro acceder al Calendario en Ajustes del Sistema → Privacidad y seguridad → Calendarios.',
+  permission: 'Permite a Faro acceder al Calendario en Ajustes del Sistema › Privacidad y seguridad › Calendarios.',
   invalid_event: 'Revisa el título, las fechas y el calendario del evento.',
   invalid_focus: 'Indica de 5 a 720 minutos y un plazo en los próximos 7 días. Para simular, usa inicio y fin con zona, sin segundos y dentro de ese intervalo.',
   invalid_range: 'Elige un intervalo de hasta tres meses.',

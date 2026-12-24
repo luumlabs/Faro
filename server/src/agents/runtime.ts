@@ -3919,7 +3919,7 @@ export class Runtime {
         if (boundVerification) return { text: 'La página de la verificación cambió o se cerró antes de la cesión. La aprobación se cerró con ese intento.', tainted: false, dropped: true, endTurn: true }
         const what = browser ? 'la página cambió' : 'la app cambió'
         try {
-          app.activity.add(ctx.agent.id, 'blocked', say('runtime.aunNoHiceTitleWhatDesdeQueLo', { title, what }), { approval: step.approvalId, conversationId })
+          app.activity.add(ctx.agent.id, 'blocked', say('runtime.aunNoHiceTitleWhatDesdeQueLo', { title, what: say(browser ? 'runtime.laPaginaCambio' : 'runtime.laAppCambio') }), { approval: step.approvalId, conversationId })
         } catch {}
         if (browser) {
           this.carry(conversationId, step)
@@ -4311,8 +4311,7 @@ export class Runtime {
     // action must not start there or replay under a fresh history. The uncertain result is told where it runs now.
     if (resume && (conversation.agentId !== task.agentId || conversation.id !== app.tasks.executionConversation(task.id))) {
       const room = app.tasks.executionConversation(task.id)
-      const what = 'La tarea quedó en curso antes de actualizar Faro. Revisa su resultado anterior antes de continuar para evitar repetir una acción.'
-      this.routineUncertain(task, room, what, () => news?.taken?.())
+      this.routineUncertain(task, room, say('runtime.quedoEnCursoAlActualizar'), () => news?.taken?.())
       return Promise.resolve()
     }
     let began = Date.now()

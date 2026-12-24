@@ -384,7 +384,7 @@ export default {
   // The notification key for a closed iPhone or iPad (Settings › Mobile devices, on the Mac).
   avisosAndroid: 'With Android notifications enabled, scheduled reminders can appear while Faro is closed. New questions arrive when Faro connects to your base.',
   pushTitulo: 'Notices with the iPhone or iPad closed',
-  pushSinLlave: 'Without your Apple account’s notification key, the device only hears from me while Faro is open.',
+  pushSinLlave: 'Without your Apple account’s notification key, notices arrive late: when you open Faro, or when iOS wakes it for a moment.',
   pushConLlave: 'With a key (team {team}).',
   pushApagada: 'The key is saved, but switched off.',
   pushRechazada: 'Apple rejected the key last time. Check it or add another.',

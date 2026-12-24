@@ -599,7 +599,7 @@ export class App {
     this.db.setSetting('morningBrief.mode', chosen)
     const at = chosen === 'wake' ? rhythm(this.db).netAt : (time ?? current ?? '08:00')
     if (!task && on) {
-      task = this.tasks.create({ agentId: main.id, title: 'Resumen de la mañana', instructions: MORNING_BRIEF, schedule: { type: 'daily', time: at }, createdBy: 'user' })
+      task = this.tasks.create({ agentId: main.id, title: say('app.resumenDeLaManana'), instructions: MORNING_BRIEF, schedule: { type: 'daily', time: at }, createdBy: 'user' })
       this.db.setSetting('morningBrief.taskId', task.id)
     } else if (task) this.tasks.update(task.id, { enabled: on, schedule: { type: 'daily', time: at }, instructions: MORNING_BRIEF })
   }

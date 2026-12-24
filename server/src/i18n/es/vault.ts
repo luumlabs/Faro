@@ -85,4 +85,5 @@ export default {
   cardRevokedFor: 'Hay una tarjeta en el Cofre que tu persona no te deja usar: puede darte acceso en «Quién puede usarla» o darte otra.',
   credentialNotGrantedExpired: 'Sin credencial para este sitio: hay una cuenta en el Cofre, pero tu persona no te la deja usar y caducó el {date}; puede darte acceso y reactivarla.',
   credentialOtherAccount: 'En el Cofre tienes para {app}: {list}; eso no es lo que pediste: repite con esa etiqueta o sin «cofre».',
+  motivoDeRellenar: 'Faro rellena el inicio de sesión «{label}» en {domain}',
 }
