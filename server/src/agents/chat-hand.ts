@@ -1,6 +1,6 @@
 import type { App } from '../app.ts'
 import type { ModelInfo } from '../providers/types.ts'
-import { AtHand, bringsIt } from '../tools/at-hand.ts'
+import { AtHand, bringsIt, weigh } from '../tools/at-hand.ts'
 import type { Tool } from '../tools/types.ts'
 import { parseJson } from '../util.ts'
 import type { Conversation } from './conversations.ts'
@@ -39,14 +39,11 @@ export function roomForTools({ provider, info }: Thinks): number {
   return !info?.context || info.context >= READS_PLENTY ? Infinity : info.context / 4
 }
 
-const weigh = (t: Tool): number => (t.name.length + t.description.length + JSON.stringify(t.parameters).length + 60) / 4
-
 export class ChatHand extends AtHand {
   private readonly app: App
   private readonly conversation: Conversation
   private readonly thinks: () => Thinks
-  /** What it has called in what it still remembers of the conversation. */
-  private used?: Set<string>
+  private remembered = false
   how: 'few' | undefined
 
   constructor(app: App, conversation: Conversation, thinks: () => Thinks) {
@@ -61,17 +58,19 @@ export class ChatHand extends AtHand {
     return `${roomForTools(this.thinks())}|${super.reach}`
   }
 
-  private remembers(): Set<string> {
-    const used = new Set<string>()
+  /** What it asked for and called in what it still remembers of the conversation, in that order. */
+  private remember(all: Tool[]) {
+    const near = new Set(this.near(all))
+    const far = new Map(all.filter((t) => !near.has(t)).map((t) => [t.name, t]))
     const { id, summaryUntil } = this.conversation
-    for (const { tool_calls } of this.app.db.all<{ tool_calls: string }>("SELECT tool_calls FROM messages WHERE conversation_id = ? AND role = 'assistant' AND tool_calls IS NOT NULL AND seq > ?", id, summaryUntil)) {
+    for (const { tool_calls } of this.app.db.all<{ tool_calls: string }>("SELECT tool_calls FROM messages WHERE conversation_id = ? AND role = 'assistant' AND tool_calls IS NOT NULL AND seq > ? ORDER BY seq", id, summaryUntil)) {
       for (const call of parseJson<{ name: string; arguments: string }[]>(tool_calls, [])) {
-        used.add(call.name)
         const asked = call.name === 'more_tools' ? parseJson<{ groups?: unknown }>(call.arguments, {}).groups : undefined
-        if (Array.isArray(asked)) for (const group of asked) this.open.add(String(group))
+        if (Array.isArray(asked)) for (const group of asked) this.ask(String(group))
+        const tool = far.get(call.name)
+        if (tool) this.ask(bringsIt(tool), tool.name)
       }
     }
-    return used
   }
 
   protected near(all: Tool[]): Tool[] {
@@ -90,15 +89,17 @@ export class ChatHand extends AtHand {
     return all
   }
 
-  override tools(all: Tool[], vision: boolean): Tool[] {
+  override tools(all: Tool[], vision: boolean, room?: number): Tool[] {
     this.how = all.reduce((sum, t) => sum + weigh(t), 0) > roomForTools(this.thinks()) ? 'few' : undefined
     if (!this.how) return all
-    if (!this.used) {
-      const near = new Set(this.near(all))
-      this.used = this.remembers()
-      for (const t of all) if (this.used.has(t.name) && !near.has(t)) this.open.add(bringsIt(t))
+    if (!this.remembered) {
+      this.remembered = true
+      const now = [...this.asked.keys()]
+      this.remember(all)
+      // What her words of now ask for is newer than what it remembers.
+      for (const group of now) this.ask(group)
     }
-    return super.tools(all, vision)
+    return super.tools(all, vision, room)
   }
 
   override named(tools: Tool[], name: string): Tool[] {

@@ -6,7 +6,7 @@ import { bus } from '../bus.ts'
 import { isMoney } from '../gate/policy.ts'
 import { say } from '../i18n/index.ts'
 import type { ChatMessage, ModelInfo, ReasoningLevel } from '../providers/types.ts'
-import { AtHand } from '../tools/at-hand.ts'
+import { AtHand, type Asked } from '../tools/at-hand.ts'
 import { MacToolError, macContextLine, nativeComputerEngine, panelTools, readPanel, type LightAt, type PanelView } from '../tools/computer.ts'
 import { toolsFor } from '../tools/registry.ts'
 import { ToolError, type Tool, type ToolContext, type ToolResult } from '../tools/types.ts'
@@ -30,7 +30,8 @@ import { read } from './read-ahead.ts'
 interface Panel extends There {
   /** Its chat is written with her first words: a panel that opened and closed leaves none behind. */
   born: boolean
-  groups: Set<string>
+  /** What the model has asked for there (tools/at-hand.ts). */
+  asked: Asked
   /** Its window as the window server knows it, and where in it its lighthouse is: the light leaves from there. */
   at: { window?: number; x?: number; y?: number }
   /** The newest of what the panel said, by its number: what arrives late says nothing any more. */
@@ -112,7 +113,7 @@ export function openPanel(app: App, body: Record<string, unknown> = {}) {
   const going = !!row && row.agentId === agent.id && (app.runtime.isRunning(row.id) || Date.now() - Date.parse(app.conversations.lastActivity(row.id) ?? '') < SAME_CHAT_MS)
   const lamp = body.lamp as { x?: unknown; y?: unknown } | undefined
   const at = Number.isInteger(body.window) && Number.isFinite(lamp?.x) && Number.isFinite(lamp?.y) ? { window: body.window as number, x: lamp!.x as number, y: lamp!.y as number } : {}
-  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, groups: new Set(), at, heard: 0, stopped: 0, esc: -Infinity, speaking: 0, her: performance.now(), adrift: 0, wakes: new Set(), gone: new AbortController() }
+  const panel: Panel = { chat: going ? row.id : id('cnv'), born: going, asked: new Map(), at, heard: 0, stopped: 0, esc: -Infinity, speaking: 0, her: performance.now(), adrift: 0, wakes: new Set(), gone: new AbortController() }
   panels.set(app, panel)
   panelOpened(app, panel)
   watch(app, panel)
@@ -369,7 +370,7 @@ export class Beside extends AtHand {
   private panel: Panel
 
   constructor(app: App, panel: Panel) {
-    super(panel.groups)
+    super(panel.asked)
     this.app = app
     this.panel = panel
   }
@@ -400,8 +401,8 @@ export class Beside extends AtHand {
     return all.filter((t) => t.group !== 'mac')
   }
 
-  override tools(all: Tool[], vision: boolean): Tool[] {
-    return this.here ? super.tools(all, vision) : all
+  override tools(all: Tool[], vision: boolean, room?: number): Tool[] {
+    return this.here ? super.tools(all, vision, room) : all
   }
 
   override named(tools: Tool[], name: string): Tool[] {

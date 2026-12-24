@@ -200,7 +200,7 @@ function mcpTools(app: App, agent: Agent): Tool[] {
     return [withRetryVerification(defineTool<Record<string, unknown>>({
       name: t.qualified,
       group: 'mcp',
-      connector: { name: t.server, looks: now || (t.verified && t.readOnly) ? 'yes' : now === undefined ? 'ask' : undefined },
+      connector: { name: t.server, looks: now || (t.verified && t.readOnly) ? 'yes' : now === undefined ? 'ask' : undefined, reads: t.reads || t.readOnly },
       description: `[${t.server}] ${t.description}`,
       parameters: t.inputSchema,
       // The hub ends a call that says nothing for minutes, and knows how: cut from here, its work would go on unseen.

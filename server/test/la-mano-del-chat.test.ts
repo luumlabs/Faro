@@ -94,6 +94,30 @@ test('one it calls by its name without having asked is its own all the same, and
   assert.ok(names(turns().at(-1)).includes('task_cancel'))
 })
 
+test('what it asks for has the room that is left: the newest stays, and of a connector that is too much comes what fits, what only reads first', async (t) => {
+  const f = await faro(t, { context: 16_384 })
+  const board = Array.from({ length: 60 }, (_, i) => {
+    const name = `${i % 2 ? 'lee' : 'cambia'}_${i}`
+    return { server: 'Tablero', serverId: 'mcp_tablero', name, qualified: `mcp__tablero__${name}`, description: 'Una operación del tablero. '.repeat(40), inputSchema: { type: 'object', properties: {} }, binding: name, reads: i % 2 === 1, validateInput: () => ({ valid: true }) }
+  })
+  t.mock.method(f.app.mcp, 'tools', () => board as any)
+  const more = (group: string) => ({ name: 'more_tools', args: { groups: [group] } })
+  then(more('notes'), more('browser'), more('Tablero'), { name: 'mcp__tablero__cambia_58' })
+  await f.say(f.chat, 'Mira el tablero')
+  const [, , both, part, named] = turns()
+  assert.ok(['notes_create', 'browser_open'].every((n) => names(both).includes(n)))
+  const came = names(part).filter((n) => n.startsWith('mcp__'))
+  assert.ok(came.length > 5 && came.every((n) => n.includes('lee_')), came.join())
+  assert.ok(!['notes_create', 'browser_open'].some((n) => names(part).includes(n)))
+  assert.match(part!.tools.find((x) => x.name === 'more_tools')!.description, /browser \(/)
+  assert.match(sent(part), /Tienes las que caben\. Fuera quedan mcp__tablero__cambia_0, .* y \d+ más: si necesitas una, llámala por su nombre\./)
+  assert.ok(names(named).includes('mcp__tablero__cambia_58'))
+  // The next turn has what fits of what it remembers, and it is the same.
+  await f.say(f.chat, 'Hola')
+  assert.deepEqual(names(turns().at(-1)), names(named))
+  for (const r of turns()) assert.ok(JSON.stringify(r.tools).length / 4 < 16_384 * 0.55)
+})
+
 test('a refusal that says which one to use instead leaves it at hand, and so does a payment sent, for what the shop says of it', async (t) => {
   const f = await faro(t, { context: 32_000 })
   const page = { url: 'https://libros.example/pago', title: 'Pago', text: 'Total 34,90 €' }
