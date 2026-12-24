@@ -864,7 +864,7 @@ async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix 
   // next step is to observe the state before repeating a write.
   if (!snap) return { content: `${prefix}${r?.url ? page(r) : ''}${suffix}\n\nNo pude leer el resultado${why}. El input puede haberse enviado: comprueba el estado antes de repetir una escritura o probar otra vía.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   const verification = verificationNote(ctx, snap)
-  if (verification.note) return { content: `${prefix}${verification.note}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, outcome: verification.outcome, effect: verification.outcome === 'blocked' ? 'none' : 'unknown', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
+  if (verification.note) return { content: `${prefix}${verification.note}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, outcome: verification.outcome, effect: ctx.step?.reached ? 'unknown' : 'none', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   if (stale) return { content: `${say('browserTools.observationPageChanged')}\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   if (snap.loading) return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}${loadFailed(snap) ? '' : '\n\nLa página todavía carga. Espera o consulta el estado antes de repetir una escritura.'}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   // A measured viewport change or a text match can leave the accessibility outline identical.
@@ -1853,7 +1853,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
     }
     const still = snap.unchanged && !allScrollsMeasured ? '\n\nLa página no cambió con estos pasos. Eso no prueba que fallaran: espera o consulta el estado antes de repetir una escritura, usar otra tecla o cambiar de vía.' : ''
     const unsure = !!still || snap.loading
-    return { content: `${sent}\n\n${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${still}`, outcome: verification.outcome ?? (unsure ? 'unverified' : undefined), ...(verification.note ? { effect: verification.outcome === 'blocked' ? 'none' as const : 'unknown' as const, next: verification.next } : { effect: unsure ? 'unknown' as const : 'observed' as const, next: unsure ? 'observe' as const : 'none' as const }), tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
+    return { content: `${sent}\n\n${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${still}`, outcome: verification.outcome ?? (unsure ? 'unverified' : undefined), ...(verification.note ? { effect: ctx.step?.reached ? 'unknown' as const : 'none' as const, next: verification.next } : { effect: unsure ? 'unknown' as const : 'observed' as const, next: unsure ? 'observe' as const : 'none' as const }), tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   },
 })
 

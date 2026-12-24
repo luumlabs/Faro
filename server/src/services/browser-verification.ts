@@ -186,7 +186,7 @@ export function verificationNote(ctx: ToolContext, s: Reading): { note: string; 
   const returned = prior && sameAttemptSite(prior, s.url) && prior.outcome !== 'clear' && !askedAgain(ctx, prior) && !ctx.app.bridge.control?.(ctx.conversationId)
   // The handoff already happened and the page is still blocked: report. Not yet handed over: the person may take it.
   return returned
-    ? { note: 'La página sigue bloqueada por una verificación humana. No se completó este paso. No repitas el permiso ni el traspaso de control en esta solicitud; explica el bloqueo y termina. Para volver a abrir el control manual, tu persona puede pedir «Pásame el control de nuevo».\n\n', endTurn: true, outcome: 'blocked', next: 'report' }
+    ? { note: 'La página sigue bloqueada por una verificación humana. No repitas el permiso ni el traspaso de control en esta solicitud; explica el bloqueo y termina. Para volver a abrir el control manual, tu persona puede pedir «Pásame el control de nuevo».\n\n', endTurn: true, outcome: 'blocked', next: 'report' }
     : { note: 'La página está bloqueada por una verificación humana; esta lectura no confirma ningún control que el agente pueda usar. Esta lectura no ha intentado un clic automático: Faro no pulsa verificaciones. Usa browser_verification para pasarle la página a tu persona, que es quien la resuelve (en el Mac o desde la vista en vivo del iPhone). El sitio puede seguir rechazando la verificación. No uses clics genéricos ni repitas intentos.\n\n', endTurn: false, outcome: 'blocked', next: 'user_action' }
 }
 

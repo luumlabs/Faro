@@ -474,7 +474,7 @@ const SYSTEM_CODE = /\s*\((?:E(?:CONN(?:RESET|REFUSED|ABORTED)|NOTFOUND|TIMEDOUT
  */
 export function rowWhy(r: StepRow): string | undefined {
   if (!TROUBLED.has(r.state) || /^(mcp|plugin)__/.test(r.step.name)) return undefined
-  const said = (r.step.result?.content ?? '').replace(/^No pude completar este paso\.\s*/, '').replace(/^Error:\s*/, '').trim()
+  const said = (r.step.result?.content ?? '').replace(/^No pude (?:completar|confirmar el resultado de) este paso\.\s*/, '').replace(/^Error:\s*/, '').trim()
   // The code goes before the sentence is cleaned of marks: that would take the underscores out of «EAI_AGAIN».
   const why = noteLine(said.replace(SYSTEM_CODE, ''), 120).replace(/[.!…]+$/, '')
   return why || undefined

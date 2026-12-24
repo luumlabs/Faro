@@ -190,7 +190,7 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
   const outcome = toolOutcome(result.outcome)
   const effect = toolEffect(result.effect)
   const next = toolNext(result.next)
-  const prefix = outcome === 'blocked' ? 'No pude completar este paso. ' : outcome && unconfirmed(result) ? 'No pude confirmar el resultado de este paso. ' : ''
+  const prefix = outcome && unconfirmed(result) ? 'No pude confirmar el resultado de este paso. ' : outcome === 'blocked' ? 'No pude completar este paso. ' : ''
   // Existing consumers use Error as their failure marker; preserve it when the tool already returned one.
   const content = prefix && !result.content.startsWith(prefix) ? /^Error\b/.test(result.content) ? `${result.content}\n${prefix.trim()}` : prefix + result.content : result.content
   const meta = {

@@ -3568,6 +3568,9 @@ export class Runtime {
     let halfDone = false
     stepProgress?.onStart(action.title)
     const step: ToolContext['step'] = {}
+    const purchase = this.purchase(tool, ctx, action, grant)
+    /** Whether what the step was for went out, or may have. */
+    let went = false
     const toolBegan = performance.now()
     try {
       let result = await Promise.race([
@@ -3586,7 +3589,7 @@ export class Runtime {
       if (outside && !(result.outcome === 'blocked' && result.effect === 'none')) {
         const mark = doneMark(action)
         const before = mark && safelyRead(() => doneElsewhere(app, { conversationId: ctx.conversationId, agentId: ctx.agent.id, tainted: ctx.tainted }, mark))
-        app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, ...(mark ? { mark } : {}), ...(result.outcome === 'unverified' ? { uncertain: true } : {}) })
+        app.activity.add(ctx.agent.id, 'action', action.title, { tool: tool.name, approval: grant?.approvalId, rule: grant?.ruleId, conversationId: ctx.conversationId, ...(mark ? { mark } : {}), ...(result.outcome ? { uncertain: true } : {}) })
         if (before) result = { ...result, content: `${result.content}\n\n${before}` }
       }
       if (!ok && !result.outcome) {
@@ -3609,12 +3612,14 @@ export class Runtime {
         for (const [key, done] of this.sent) if (mine(key)) done.since = true
       }
       if (sentKey) this.sent.set(sentKey, { at: Date.now(), title: action.title, uncertain, shows: from.shows })
-      if ((ok || uncertain) && result.effect !== 'none') result = { ...result, content: `${result.content}${this.afterPaying(tool, ctx, action, grant)}` }
+      went = (ok || uncertain) && result.effect !== 'none'
+      if (went) result = { ...result, content: `${result.content}${this.afterPaying(tool, ctx, action)}` }
       // Used once with the person present (the prompt, if any, has been answered): routines may use it too.
       if (ok && track.consentKey && !ctx.background && !/^Error|permiso|Privacidad y seguridad/i.test(result.content)) app.db.setSetting(track.consentKey, true)
       stepProgress?.onEnd(action.title, result)
       return result
     } catch (e: any) {
+      went = step.reached !== false && (ctx.signal.aborted || timedOut || tool.group === 'browser')
       if (ctx.signal.aborted) {
         halfDone = true
         this.cut.set(ctx.conversationId, { title: action.title, tier: outside ? Math.max(1, action.tier) : 0 })
@@ -3641,12 +3646,13 @@ export class Runtime {
       const refused = `Error: ${e?.message ?? e}${uncertain ? '\nNo sé si el cambio llegó a hacerse. Comprueba el estado antes de repetirlo o usar otra vía.' : ''}`
       // A reference that went away half-way through comes with the page as it is now (tools/browser.ts).
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused
-      const errRes: ToolResult = { content: `${shown}${uncertain ? this.afterPaying(tool, ctx, action, grant) : ''}`, ...(shown === refused ? {} : { tainted: true }), ...(uncertain ? { outcome: 'unverified' as const } : {}) }
+      const errRes: ToolResult = { content: `${shown}${went ? this.afterPaying(tool, ctx, action) : ''}`, ...(shown === refused ? {} : { tainted: true }), ...(uncertain ? { outcome: 'unverified' as const } : {}) }
       stepProgress?.onEnd(action.title, errRes)
       return errRes
     } finally {
       clearTimeout(timer)
       ctx.signal.removeEventListener('abort', relay)
+      purchase?.(went)
       // Cut half-way, its row keeps what it was doing, for whoever takes the turn up again.
       if (item && row && !halfDone) {
         const at = new Date().toISOString()
@@ -3660,17 +3666,22 @@ export class Runtime {
   }
 
   /**
-   * A payment went out, or may have. One she approved on a page without a Faro authorization (a card saved on the site)
-   * goes here into her ledger and her budgets, with the amount the page showed when it is clear. What the shop says of it
-   * is read next, so where that is written down is said now, with the step.
+   * A purchase she approved on a page without a Faro authorization (a card saved on the site) goes into her ledger and
+   * her budgets before its press, with the amount the page showed when it is clear. What it gives back is told how the
+   * step ended: a line of her day when it went out or may have, nothing when it was not pressed.
    */
-  private afterPaying(tool: Tool, ctx: ToolContext, action: Action, grant: ToolContext['grant']): string {
+  private purchase(tool: Tool, ctx: ToolContext, action: Action, grant: ToolContext['grant']): ((went: boolean) => void) | undefined {
+    const approvalId = grant?.approvalId
+    if (action.category !== 'payments' || tool.group === 'payments' || action.tier < 2 || !approvalId) return undefined
+    const { app } = this
+    const bought = safelyRead(() => app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }))
+    return bought && ((went) => safely(() => (went ? tellPayment(app, bought.entry, ctx.conversationId) : bought.undo())))
+  }
+
+  /** A payment went out, or may have. What the shop says of it is read next, so where that is written down is said now, with the step. */
+  private afterPaying(tool: Tool, ctx: ToolContext, action: Action): string {
     if (action.category !== 'payments' || tool.group === 'payments') return ''
     const { app } = this
-    if (grant?.approvalId && action.tier >= 2) {
-      const approvalId = grant.approvalId
-      safely(() => tellPayment(app, app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }), ctx.conversationId))
-    }
     const unanswered = safelyRead(() => app.vault.payments(ctx.conversationId, LATELY_MS).some((p) => p.status === 'submitted'))
     return unanswered && this.toolsOf(ctx.agent.id).some((t) => t.name === 'payment_result') ? `\n\n${TELL_HOW_IT_ENDED}` : ''
   }

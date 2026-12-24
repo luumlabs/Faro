@@ -635,9 +635,10 @@ export class Vault {
    * counts in the ledger and her budgets. The amount is the one price the page showed, if there was exactly one;
    * otherwise it stays 0 and the description says the amount was not checked. An order can take several presses
    * («Comprar ya», then «Realizar pedido»): one soon after another that the shop has not answered is that same payment,
-   * which counts for the higher amount (the shipping and the taxes come last).
+   * which counts for the higher amount (the shipping and the taxes come last). It is written before the press, so nothing
+   * that cuts it leaves a charge out; `undo` takes it back when nothing was pressed after all.
    */
-  recordPurchase(input: { agentId: string; conversationId: string; approvalId: string; merchant: string; domain?: string; prices?: string; amountCents?: number; currency?: string; description: string }): LedgerEntry {
+  recordPurchase(input: { agentId: string; conversationId: string; approvalId: string; merchant: string; domain?: string; prices?: string; amountCents?: number; currency?: string; description: string }): { entry: LedgerEntry; undo: () => void } {
     const seen = (input.prices ?? '').split(' · ').map((p) => p.trim()).filter(Boolean)
     const parsed = input.amountCents !== undefined ? { cents: input.amountCents, currency: input.currency ?? 'EUR' } : seen.length === 1 ? priceOf(seen[0]!) : undefined
     const merchant = input.merchant || input.domain || ''
@@ -668,7 +669,14 @@ export class Vault {
       created_at: now(),
     })
     bus.publish({ type: 'ledger.updated' })
-    return this.entry(entryId)
+    return {
+      entry: this.entry(entryId),
+      undo: () => {
+        if (!same) return this.mark(entryId, 'void')
+        this.db.update('ledger', same.id, { approval_id: same.approvalId, amount_cents: same.amountCents, currency: same.currency, description: same.description })
+        bus.publish({ type: 'ledger.updated' })
+      },
+    }
   }
 
   /**

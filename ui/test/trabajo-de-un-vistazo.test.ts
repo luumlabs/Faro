@@ -49,11 +49,13 @@ test('a result: the kinds of thing that came out, and each step that did not, wi
   const fr = result(f, 'Error: No pude leer la página: la conexión se cortó.')
   const b = call('browser_open', { url: 'https://turismo.example/reservas' })
   const br = result(b, 'No pude completar este paso. Bloqueado: la página pide iniciar sesión.', { outcome: 'blocked' })
-  const all = rows([s, sr, f, fr, b, br])
+  const p = call('browser_click', { ref: 'e1', efecto: 'enviar', para_que: 'Enviar la reserva' })
+  const pr = result(p, 'No pude confirmar el resultado de este paso. La página pide una verificación humana.', { outcome: 'blocked' })
+  const all = rows([s, sr, f, fr, b, br, p, pr])
   const glance = workGlance(all)
   // Only what came out is drawn as done; the two that did not are named as such, never counted among it.
   assert.deepEqual(glance.kinds, ['search'])
-  assert.deepEqual(all.filter((r) => TROUBLED.has(r.state)).map((r) => r.state), ['failed', 'blocked'])
+  assert.deepEqual(all.filter((r) => TROUBLED.has(r.state)).map((r) => r.state), ['failed', 'blocked', 'blocked'])
   assert.equal(all.filter((r) => OWED.has(r.state)).length, 0)
   // What each was trying to do, in its own words: a blocked step's view only says «Resultado de la acción».
   assert.match(all[1]!.tried ?? '', /archivo\.example/)
@@ -62,6 +64,7 @@ test('a result: the kinds of thing that came out, and each step that did not, wi
   // …and why, in one sentence of Faro's own receipt, without its «Error:» or its lead.
   assert.equal(rowWhy(all[1]!), 'No pude leer la página: la conexión se cortó')
   assert.equal(rowWhy(all[2]!), 'Bloqueado: la página pide iniciar sesión')
+  assert.equal(rowWhy(all[3]!), 'La página pide una verificación humana')
   assert.equal(rowWhy(all[0]!), undefined)
   // A system's own error code at the end says nothing to her and goes; a name in capitals there is hers and stays.
   const coded = (said: string) => {

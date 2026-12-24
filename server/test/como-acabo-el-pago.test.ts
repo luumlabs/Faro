@@ -11,6 +11,7 @@ import { until } from './support/wait.ts'
 
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { orderNumberIn } = await import('../src/tools/payment-result.ts')
+const { Untouched } = await import('../src/services/bridge.ts')
 const { doneForYou, SAID_TOOLS } = await import('../src/services/today.ts')
 const { exportData } = await import('../src/gate/privacy.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
@@ -26,17 +27,23 @@ async function shop(t: TestContext) {
   app.db.setSetting('autonomy', 'auto')
   app.agents.update(f.agent.id, { tools: ['browser', 'credentials', 'payments', 'tasks', 'memory', 'notify'] } as any)
   const agent = app.agents.get(f.agent.id)
-  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', button: 'Pagar', url: CHECKOUT, lost: false, typed: undefined as Record<string, unknown> | undefined }
+  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', button: 'Pagar', url: CHECKOUT, lost: false, covered: false, hangs: false, captcha: false, typed: undefined as Record<string, unknown> | undefined }
   const pressed: string[] = []
+  let tried = 0
   ;(app.bridge as any).call = async (op: string, p: any) => {
     if (op === 'type') return { url: page.url, title: 'Pago', ...page.typed }
     if (op === 'describe') return { ref: p.ref, ...(page.typed ? { tag: 'input', type: 'text', role: 'textbox', label: 'Código postal', submit: false } : { tag: 'button', type: 'submit', role: 'button', label: page.button, submit: true }), sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
     if (op === 'click') {
+      tried++
+      if (page.covered) throw new Untouched('lo tapa «Usamos cookies»')
       pressed.push(p.ref)
       if (page.lost) throw new Error('la ventana se cerró')
       return { url: page.url, title: 'Pago' }
     }
-    if (op === 'snapshot') return { url: page.url, title: 'Pago', text: page.text, elements: `[e1] button "${page.button}"` }
+    if (op === 'snapshot') {
+      if (page.hangs && pressed.length) await new Promise(() => undefined)
+      return { url: page.url, title: 'Pago', text: page.text, elements: `[e1] button "${page.button}"${page.captcha && pressed.length ? '\n[f1:e2] checkbox "No soy un robot" ☐' : ''}` }
+    }
     return { url: page.url, title: 'Pago', text: page.text, password: false }
   }
   let n = 0
@@ -61,11 +68,11 @@ async function shop(t: TestContext) {
   /** A purchase with no authorization: she approves its press on the page. */
   const buy = async (conversationId: string, button = 'Comprar') => {
     page.button = button
-    const before = pressed.length
+    const before = tried
     await step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Comprar el libro' }, { conversationId })
     const card = app.approvals.list('pending')[0]!
     app.approvals.decide(card.id, 'approve', { by: 'desktop', strong: true })
-    await until(() => pressed.length > before, 5000, 'the press')
+    await until(() => tried > before, 5000, 'the press')
     await f.idle()
     return app.vault.ledger().find((e) => e.approvalId === card.id)
   }
@@ -232,6 +239,38 @@ test('an order that takes two presses is one payment, for what it came to in the
   f.page.text = 'Un marcapáginas\nTotal 5,00 €'
   await f.buy(conversationId, 'Añadir y pagar')
   assert.deepEqual(kept(), [[3980, 'confirmed'], [3980, 'submitted'], [500, 'submitted']])
+})
+
+test('a purchase she approved is written before its press: stopped while its page is read, it may have gone out; not pressed, it never was', async (t) => {
+  const f = await shop(t)
+  const conversationId = f.chat('Compra', [])
+  const kept = () => f.app.vault.ledger().filter((e) => e.status !== 'void').map((e) => [e.amountCents, e.status])
+  f.page.covered = true
+  await f.buy(conversationId, 'Comprar ya')
+  assert.deepEqual([kept(), f.day()], [[], []])
+  Object.assign(f.page, { covered: false, hangs: true })
+  const buying = f.buy(conversationId, 'Comprar')
+  await until(() => f.pressed.length > 0, 5000, 'the press')
+  assert.deepEqual(kept(), [[3490, 'submitted']], 'also if Faro never gets to say how it ended')
+  f.app.runtime.stop(conversationId)
+  await buying
+  assert.deepEqual([kept(), f.day()], [[[3490, 'submitted']], ['Envié el pago de 34,90 € en libros.example, sin confirmar']])
+  // The next press of that order, for more, does not reach the page either: it stays as it was.
+  Object.assign(f.page, { covered: true, hangs: false, text: 'Total 39,80 €' })
+  await f.buy(conversationId, 'Realizar pedido')
+  assert.deepEqual([kept(), f.day()], [[[3490, 'submitted']], ['Envié el pago de 34,90 € en libros.example, sin confirmar']])
+})
+
+test('a purchase whose press lands on a human check may have gone out: Faro is told so, and her day too', async (t) => {
+  const f = await shop(t)
+  const conversationId = f.chat('Compra', [])
+  f.page.captcha = true
+  await f.buy(conversationId)
+  assert.deepEqual(f.pressed, ['e1'])
+  const told = f.app.conversations.messages(conversationId, { includeHidden: true }).map((m) => m.content).join('\n')
+  assert.match(told, /No pude confirmar el resultado de este paso\. La página está bloqueada por una verificación humana.*Pago enviado\. .*payment_result/s)
+  assert.doesNotMatch(told, /No pude completar|No se completó/)
+  assert.deepEqual(f.day(), ['Envié el pago de 34,90 € en libros.example, sin confirmar'])
 })
 
 test('from an incognito chat it is written in the ledger and nowhere in her day', async (t) => {
