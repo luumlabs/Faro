@@ -147,6 +147,17 @@ export function activityOf(s: Pick<Skill, 'lastUsedAt' | 'lastViewedAt' | 'lastP
   return [s.lastUsedAt, s.lastViewedAt, s.lastPatchedAt].filter((x): x is string => !!x).sort().at(-1) ?? s.createdAt
 }
 
+/**
+ * Since when nobody has needed it. One that was never loaded counts from the day it was learned (or brought back), not
+ * from the last time a review retouched it.
+ */
+export function unusedSince(s: Pick<Skill, 'useCount' | 'lastUsedAt' | 'lastViewedAt' | 'lastPatchedAt' | 'createdAt'>): string {
+  if (s.useCount !== 0) return activityOf(s)
+  const created = Date.parse(s.createdAt) || 0
+  const used = s.lastUsedAt ? Date.parse(s.lastUsedAt) || 0 : 0
+  return used > created ? s.lastUsedAt! : s.createdAt
+}
+
 export class SkillStore {
   private db: Db
   /** Only identifiers of ongoing runs; run.finished/stop/erasure discard them. No skill text is cached. */
@@ -184,6 +195,11 @@ export class SkillStore {
 
   countLive(agentId: string): number {
     return Number(this.db.get("SELECT COUNT(*) AS n FROM skills WHERE agent_id = ? AND state != 'archived'", agentId)?.n ?? 0)
+  }
+
+  /** The routines there are. One that was deleted no longer holds on to the skills it used. */
+  routines(): Set<string> {
+    return new Set(this.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
   }
 
   files(skillId: string): { path: string; content: string }[] {

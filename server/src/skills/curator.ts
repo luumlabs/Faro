@@ -4,7 +4,7 @@ import { normalize } from '../memory/roots.ts'
 import { jaccard, log } from '../util.ts'
 import { SKILL_SOFT_CAP, byteSize, compactSkillContent, duplicateRules, parseSkill, signatureTerms } from './format.ts'
 import { herLines } from './manage.ts'
-import { activityOf, learnedAlone, type Skill } from './store.ts'
+import { activityOf, learnedAlone, unusedSince, type Skill } from './store.ts'
 
 /*
  * The weekly curator, after Hermes Agent's agent/curator.py (MIT, © 2025 Nous Research). Phase 1 needs no model: what
@@ -107,14 +107,6 @@ export function compactAgentSkills(app: App, agent: Agent): CompactionSummary {
   return out
 }
 
-function unusedClock(s: Skill): string {
-  // Never-used skills age from creation (or last restore/unarchive use mark) rather than background patch timestamps.
-  if (s.useCount !== 0) return activityOf(s)
-  const created = Date.parse(s.createdAt) || 0
-  const used = s.lastUsedAt ? Date.parse(s.lastUsedAt) || 0 : 0
-  return used > created ? s.lastUsedAt! : s.createdAt
-}
-
 /**
  * Whether she still talks of a procedure by its name («ordenar muestras volcánicas»), though nobody loaded it: in two
  * conversations, or in one on different days. A pause in one afternoon's job is not coming back to it.
@@ -132,7 +124,7 @@ function talkedAbout(app: App, s: Skill, since: Date): boolean {
 /** Phase 1 (apply_automatic_transitions, agent/curator.py L209-263), for one agent at `now`. */
 export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const store = app.skills.store
-  const routines = new Set(app.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
+  const routines = store.routines()
   const live = store.list(agent.id).filter(its)
   const out: PhaseOne = { stale: 0, archived: 0, reactivated: 0 }
   const due: Skill[] = []
@@ -141,7 +133,7 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   for (const s of live) {
     // A routine uses it, enabled or paused (Hermes: a cron job names it, even paused).
     if (s.routines.some((r) => routines.has(r))) continue
-    const anchor = Date.parse(unusedClock(s))
+    const anchor = Date.parse(unusedSince(s))
     const fresh = anchor > t - STALE_AFTER
     if ((s.useCount === 0 && fresh) || (!fresh && talkedAbout(app, s, new Date(t - STALE_AFTER)))) {
       // Never used and young, or still talked about: left alone.
@@ -158,7 +150,7 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   type Observation = { at: number; activity: string; uses: number }
   const previous = app.db.setting<Record<string, Observation> | null>(observationKey, null) ?? {}
   const pending: Record<string, Observation> = {}
-  due.sort((a, b) => unusedClock(a).localeCompare(unusedClock(b)))
+  due.sort((a, b) => unusedSince(a).localeCompare(unusedSince(b)))
   // Many coming due at once may be a clock that jumped rather than disuse: then only those already stale before this
   // pass go (a pass marked them on an earlier date), and the rest are marked stale now. A clock put right makes them
   // fresh again; real disuse archives them next week. Never «none for good»: a library she mostly stopped using
@@ -169,7 +161,7 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const archive = due.filter(s => {
     const prior = previous[s.id]
     if (!prior && !jumped) return true
-    const activity = unusedClock(s)
+    const activity = unusedSince(s)
     const sameUse = prior?.activity === activity && prior.uses === s.useCount
     // A real use cancels the old observation. When the clock moves backwards but the skill is still
     // due, measure from the corrected time instead of waiting for the old, possibly distant date.
@@ -254,7 +246,7 @@ function line(app: App, s: Skill, routines: Set<string>): string {
  * PR #75292). Pinned skills are in no list.
  */
 export async function curatorLists(app: App, agent: Agent): Promise<{ candidates: string[]; hers: string[]; pairs: string[] }> {
-  const routines = new Set(app.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
+  const routines = app.skills.store.routines()
   const live = app.skills.store.list(agent.id).filter((s) => !s.pinned)
   const sigs = new Map(live.map((s) => [s.name, signatureTerms(s)]))
   const scores = new Map<string, [string, string, number]>()

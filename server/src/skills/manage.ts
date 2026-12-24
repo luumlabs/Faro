@@ -25,7 +25,7 @@ import { addedLines, checkWrite, topicOf } from './guard.ts'
 import type { Observation } from './observe.ts'
 import { PatchError, fuzzyReplace } from './patch.ts'
 import { mergePackage, mergeNote, parseMergeNote } from './package.ts'
-import { activityOf, learnedAlone, type Skill, type SkillVersion } from './store.ts'
+import { learnedAlone, unusedSince, type Skill, type SkillVersion } from './store.ts'
 import { mayLoadVersion, versionScope, versionRefusal } from './access.ts'
 import { joinTopics } from './topics.ts'
 
@@ -38,8 +38,13 @@ import { joinTopics } from './topics.ts'
 
 export type WriteActor = 'turn' | 'review' | 'curator'
 
-/** Unused this long, a skill may give its place to a new one when there is no room left. */
-const IDLE_MS = 45 * 86_400_000
+/**
+ * Unused this long, a skill gives its place to a new one when there is no room left: two weeks, and longer for one that
+ * was used twice or more (a monthly chore comes back).
+ */
+const IDLE_MS = 14 * 86_400_000
+const CHORE_IDLE_MS = 45 * 86_400_000
+const isChore = (s: Skill) => s.useCount >= 2
 
 /**
  * What a review's writes may lean on: her words (with the seq of each message), the tools the agent used,
@@ -376,9 +381,13 @@ class Batch {
     this.lines.push(`Creada «${name}».`)
   }
 
-  /** What the agent learned by itself and nobody holds on to, the longest unused first. */
+  /** What the agent learned by itself and nobody holds on to: first what was used once at most, the longest unused first. */
   private idlest(): Skill[] {
-    return this.store.list(this.ctx.agent.id).filter((s) => learnedAlone(s) && !s.pinned && !s.routines.length).sort((a, b) => activityOf(a).localeCompare(activityOf(b)))
+    const routines = this.store.routines()
+    return this.store
+      .list(this.ctx.agent.id)
+      .filter((s) => learnedAlone(s) && !s.pinned && !s.routines.some((r) => routines.has(r)))
+      .sort((a, b) => Number(isChore(a)) - Number(isChore(b)) || unusedSince(a).localeCompare(unusedSince(b)))
   }
 
   /**
@@ -386,8 +395,8 @@ class Batch {
    * files, never deleted (skill_manage restore, or the new task itself, brings it back).
    */
   private makeRoom(): boolean {
-    const skill = this.idlest()[0]
-    if (!skill || Date.now() - Date.parse(activityOf(skill)) < IDLE_MS) return false
+    const skill = this.idlest().find((s) => Date.now() - Date.parse(unusedSince(s)) >= (isChore(s) ? CHORE_IDLE_MS : IDLE_MS))
+    if (!skill) return false
     const before = this.store.version(skill.id)
     this.store.archive(skill.id, 'curator')
     this.store.event({ skill, actor: this.ctx.actor, action: 'archive', runId: this.ctx.runId, conversationId: this.ctx.conversationId, before, after: this.store.version(skill.id), note: 'deja sitio a una nueva' })

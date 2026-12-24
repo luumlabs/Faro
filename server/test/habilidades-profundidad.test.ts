@@ -364,6 +364,30 @@ test('with the library full, what Faro learned and has gone unused the longest g
   await cleanup()
 })
 
+test('with the library full, two weeks unused are enough, longer for a chore; what a review retouched or a deleted routine held is no use', async () => {
+  const { app, faro, cleanup } = setup()
+  const store = app.skills.store
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  const learn = (name: string, more: { born?: string; uses?: number; used?: string; patched?: string; routines?: string[] } = {}) => {
+    const s = store.insert({ agentId: faro.id, name, category: null, title: 'x', description: `${name}.`, content: md(name, `${name}.`), origin: 'review', sensitiveCategory: null })
+    app.db.run('UPDATE skills SET created_at = ?, use_count = ?, last_used_at = ?, last_patched_at = ?, routines = ? WHERE id = ?', more.born ?? ago(13), more.uses ?? 0, more.used ?? null, more.patched ?? null, JSON.stringify(more.routines ?? []), s.id)
+  }
+  const task = app.tasks.create({ agentId: faro.id, title: 'Riego', instructions: 'Riega.', schedule: { type: 'daily', time: '08:00' } } as any)
+  learn('mensual', { born: ago(60), uses: 2, used: ago(30) })
+  learn('en-rutina', { born: ago(60), routines: [task.id] })
+  learn('retocada', { born: ago(16), patched: ago(1) })
+  learn('de-rutina-borrada', { born: ago(15), routines: ['tsk_que_ya_no_existe'] })
+  for (let i = store.countLive(faro.id); i < 50; i++) learn(`reciente-${i}`)
+  const review = (name: string) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: `run_${name}`, clean: false, readMarks: new Map() } as any, [{ action: 'create', name, content: md(name, `Cuando toque ${name}.`) }])
+  assert.match(review('podar-rosal').text, /Archivada «retocada»/, 'nobody ever used it, whatever the reviews did to it')
+  assert.match(review('afinar-piano').text, /Archivada «de-rutina-borrada»/)
+  assert.match(review('coser-toldo').text, /Ya tienes 50 habilidades/, 'the rest is recent, a chore or in a routine')
+  assert.ok(store.live(faro.id, 'mensual') && store.live(faro.id, 'en-rutina'))
+  app.db.run("UPDATE skills SET last_used_at = ? WHERE name = 'mensual'", ago(46))
+  assert.match(review('coser-toldo').text, /Archivada «mensual»/)
+  await cleanup()
+})
+
 test('a review keeps as hers only what one message of hers says, and never the opposite', async () => {
   const { app, faro, cleanup } = setup()
   const c = app.conversations.create(faro.id)
