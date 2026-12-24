@@ -1189,11 +1189,14 @@ export class ConversationService {
    * The pictures of the window that stay out of this request, so that it never grows past what a provider takes
    * (Gemini refuses inline requests over 20 MB, Anthropic over 32 MB). Under the provider's budget (imageBudget) nothing is left out. Over it,
    * the oldest screenshots a tool returned go first (the agent can always take a new one), then her oldest pictures,
-   * until what is left is half the budget: the same pictures stay out on the steps that follow, so the cached prefix
+   * until what is left is half the budget: the same ones stay out until the newer fill it again, so the cached prefix
    * is not rewritten at every step.
    */
   private picturesLeftOut(window: Message[], budget: number, decoded?: ReadonlyMap<string, Picture | null>): Set<string> {
-    const all: { id: string; size: number; tool: boolean }[] = []
+    const shots: { id: string; size: number }[] = []
+    const hers: typeof shots = []
+    const out = new Set<string>()
+    let total = 0
     for (const m of window) {
       if (m.role !== 'user') continue
       for (const img of m.images ?? []) {
@@ -1206,18 +1209,13 @@ export class ConversationService {
         } catch {
           continue
         }
-        all.push({ id: img.id, size, tool: m.source === 'tool-image' })
-      }
-    }
-    let total = all.reduce((n, p) => n + p.size, 0)
-    const out = new Set<string>()
-    if (total <= budget) return out
-    for (const tool of [true, false]) {
-      for (const p of all) {
-        if (total <= budget / 2) return out
-        if (p.tool !== tool) continue
-        out.add(p.id)
-        total -= p.size
+        ;(m.source === 'tool-image' ? shots : hers).push({ id: img.id, size })
+        total += size
+        if (total > budget) while (total > budget / 2) {
+          const oldest = (shots.shift() ?? hers.shift())!
+          out.add(oldest.id)
+          total -= oldest.size
+        }
       }
     }
     return out

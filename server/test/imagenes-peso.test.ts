@@ -50,9 +50,13 @@ test('many screenshots: a request carries at most the picture budget, the newest
   assert.match(text(), /captura 1\n\(Una imagen antigua quitada para aligerar la conversación\.\)/, 'the oldest says it was left out')
   assert.doesNotMatch(text(), /captura 24\n\(Una imagen antigua/, 'the newest is shown')
   // The same ones stay out on the next steps, so the cached prefix is not rewritten at every step.
-  shot('25')
-  assert.match(text(), /captura 1\n\(Una imagen antigua quitada/)
-  assert.ok(sent() <= IMAGE_BYTES_BUDGET)
+  const out = () => history().filter((m) => m.content.includes('imagen antigua quitada')).map((m) => m.content.split('\n')[0])
+  const before = out()
+  for (const label of ['25', '26']) {
+    shot(label)
+    assert.deepEqual(out(), before)
+    assert.ok(sent() <= IMAGE_BYTES_BUDGET)
+  }
   cleanup()
 })
 
