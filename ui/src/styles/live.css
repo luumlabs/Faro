@@ -2,15 +2,10 @@
  * En vivo: lo que Faro hace en su navegador o en la Mac, visto desde la conversación (chat/Live.tsx, chat/Handoff.tsx).
  */
 
-/* ── Bajo la línea de lo que hace: la ventana de su navegador (o de la app), del ancho de la columna ── */
-.work-open {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-  min-width: 0;
-  width: 100%;
-}
-/* Ocupa la columna entera (en el teléfono, la pantalla menos los márgenes) y nunca se sale de ella. */
+/*
+ * ── Under the line that says what it does: the window of its browser (or of the app) ──
+ * It takes the whole column (on a phone, the screen but its margins) and never leaves it.
+ */
 .live-turn {
   position: relative;
   display: grid;

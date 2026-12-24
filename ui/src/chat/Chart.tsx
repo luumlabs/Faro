@@ -327,7 +327,7 @@ function SeriesDots({ at, size, by }: { at: { x: number; y: number; tone: number
  * The chart as a picture, explorable. `drawn(chart)` says beforehand whether there is one. `width`: drawn at this
  * width instead of the one measured (a test in node, where nothing is laid out).
  */
-export function Plot({ chart: c, locale, width, scopedByParent = false }: { chart: Chart; locale: string; width?: number; scopedByParent?: boolean }) {
+export function Plot({ chart: c, locale, width }: { chart: Chart; locale: string; width?: number }) {
   const env = usePlotEnv()
   const today = localIso(useToday())
   const [ref, measured, height] = useWidth(env.fill)
@@ -418,7 +418,7 @@ export function Plot({ chart: c, locale, width, scopedByParent = false }: { char
     )
   // The legend and the ruler are the chart's own: touching them does not let go of what she picked (explore/Explore.tsx).
   return (
-    <div ref={ref} className="plot-box" data-scale={k !== 1 ? '' : undefined} data-ex-scope={scopedByParent ? undefined : ''}>
+    <div ref={ref} className="plot-box" data-scale={k !== 1 ? '' : undefined}>
       {k !== 1 ? (
         <Scaled k={k} width={W}>
           {body}

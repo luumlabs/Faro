@@ -398,15 +398,6 @@
   border-bottom: none;
 }
 
-@supports (font: -apple-system-body) {
-  @media (any-pointer: coarse) {
-    .ac-story .ac-meta {
-      font: -apple-system-caption1;
-      font-family: var(--sans);
-    }
-  }
-}
-
 /* ── Los enlaces: no son nada que leer aquí. Una lista callada de líneas que se abren fuera ── */
 .ac-more {
   margin: 6px 2px -4px;
@@ -814,16 +805,7 @@
   font: var(--t-small);
   font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
-}
-@supports (font: -apple-system-footnote) {
-  @media (any-pointer: coarse) {
-    .rd-meta {
-      font: -apple-system-footnote;
-      font-family: var(--sans);
-      font-variant-numeric: tabular-nums;
-      overflow-wrap: anywhere;
-    }
-  }
+  overflow-wrap: anywhere;
 }
 .rd-title {
   margin: 0;

@@ -73,11 +73,11 @@ export function AnswerArt({ act, size = 20 }: { act: AnswerAct; size?: number })
   )
 }
 
-/** Delicate inline ink-and-watercolour confirmation whisper for save / choose / return actions. */
-export function InkConfirm({ act, label, className }: { act: 'copied' | 'saved' | 'chosen' | 'returned'; label: string; className?: string }) {
+/** A whisper in ink that says what she handed over is back with Faro. */
+export function InkConfirm({ label, className }: { label: string; className?: string }) {
   return (
     <span className={`ink-confirm${className ? ` ${className}` : ''}`} role="status" aria-live="polite">
-      <AnswerArt act={act} size={17} />
+      <AnswerArt act="returned" size={17} />
       <span>{label}</span>
     </span>
   )

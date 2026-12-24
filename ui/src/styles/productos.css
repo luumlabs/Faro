@@ -548,16 +548,6 @@
   filter: brightness(0.92) saturate(0.97);
 }
 
-/* La letra sigue la que ella eligió en el iPhone. */
-@supports (font: -apple-system-body) {
-  @media (any-pointer: coarse) {
-    .pr-list {
-      font: -apple-system-body;
-      font-family: var(--sans);
-    }
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .pr-print img {
     animation: none;

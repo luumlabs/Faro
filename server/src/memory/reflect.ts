@@ -699,8 +699,8 @@ export class Reflection {
     const lastSeq = unread.at(-1)?.seq
     if (!lastSeq) return
     const advance = (seq: number) => app.conversations.update(conversationId, { reflectedUntil: seq })
-    // Una conversación de un agente que ya no existe (borrado o archivado definitivo) no se puede reflexionar:
-    // se marca como leída para no repetir el error en cada barrido (antes: 300+ «Agent not found» al día).
+    // A conversation of an agent that is no longer there cannot be thought about: it is marked as read, so that the
+    // same error does not come back at every sweep.
     let agent
     try {
       agent = app.agents.get(conversation.agentId)

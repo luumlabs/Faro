@@ -83,7 +83,7 @@ function ChartLarge({ chart, locale, table, open, onChange, onClose }: { chart: 
         </header>
         <div className="pl-views">
           <div id={plotId} className="pl-plot-panel" inert={open || undefined}>
-            <Plot chart={chart} locale={locale} scopedByParent />
+            <Plot chart={chart} locale={locale} />
           </div>
           {(open || keptHidden(table)) && <Numbers chart={chart} table={table} locale={locale} id={id} open={open} />}
         </div>
@@ -155,7 +155,7 @@ function ChartBlock({ chart: given, locale }: { chart: Chart; locale: string }) 
         <Safe fallback={all}>
           <div className="pl-views">
             <div id={plotId} className="pl-plot-panel" inert={open || undefined}>
-              <Plot chart={chart} locale={locale} scopedByParent />
+              <Plot chart={chart} locale={locale} />
             </div>
             {(open || keptHidden(table)) && <Numbers chart={chart} table={table} locale={locale} id={id} open={open} />}
           </div>

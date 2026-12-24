@@ -358,7 +358,7 @@ test('AnswerArt confirm acts draw ink-and-wash confirmation and Composer shows b
   const plainCopy = AnswerArt({ act: 'copy' })
   assert.equal(plainCopy.props.className, 'answer-art')
 
-  const confirm = InkConfirm({ act: 'returned', label: 'Control devuelto' })
+  const confirm = InkConfirm({ label: 'Control devuelto' })
   assert.equal(confirm.props.role, 'status')
   assert.match(textOf(confirm), /Control devuelto/)
 

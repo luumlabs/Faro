@@ -488,7 +488,7 @@ export function HeldControlBar({
     if (!returned) return null
     return (
       <div className={`handoff-bar handoff-bar-done${inBitacora ? ' in-bt' : ''}`}>
-        <InkConfirm act="returned" label={returned} />
+        <InkConfirm label={returned} />
       </div>
     )
   }
@@ -532,7 +532,7 @@ export function HeldControlBar({
           )
         })}
       </ul>
-      {returned && <InkConfirm act="returned" label={returned} className="handoff-bar-confirm" />}
+      {returned && <InkConfirm label={returned} className="handoff-bar-confirm" />}
       {error && (
         <p className="ask-error handoff-bar-err" role="alert">
           {error}

@@ -21,8 +21,8 @@ const EVERY_DAY = [
   'calendar_events', 'apple_calendar_events', 'mail_search', 'mail_read', 'skill_view', 'attachment_read', 'reminder_create', 'calendar_create_event',
   'plan_check', 'preference_save', 'find_files', 'contacts_find', 'messages_recent', 'notes_search', 'task_schedule', 'show_image', 'show_table',
 ]
-/** These answer one thing at a time, and forget what they had read when they read another (providers/local-turns.ts). */
-const ONE_AT_A_TIME = new Set<ModelInfo['localEngine']>(['ollama', 'lmstudio', 'llamacpp'])
+/** As they come, these keep in mind only the last thing they read, or the last few (services/read-ahead.ts): what is at hand is read again often. */
+const KEEPS_LITTLE = new Set<ModelInfo['localEngine']>(['ollama', 'lmstudio', 'llamacpp'])
 /** What the tools of every day may weigh, in tokens, where there is room for them. */
 const LIGHT = 6_000
 /** A model that reads this much has room for all of them. */
@@ -35,7 +35,7 @@ export interface Thinks {
 
 /** What its tools may take of what a model can read, in tokens: a quarter, and less where each one read is time she waits. */
 export function roomForTools({ provider, info }: Thinks): number {
-  if (ONE_AT_A_TIME.has(info?.localEngine) || (provider === 'local' && !info?.context)) return Math.min(LIGHT, (info?.context ?? Infinity) / 4)
+  if (KEEPS_LITTLE.has(info?.localEngine) || (provider === 'local' && !info?.context)) return Math.min(LIGHT, (info?.context ?? Infinity) / 4)
   return !info?.context || info.context >= READS_PLENTY ? Infinity : info.context / 4
 }
 
