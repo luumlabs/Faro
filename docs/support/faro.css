@@ -1,9 +1,61 @@
-:root{color-scheme:light dark;--paper:#faf9f5;--ink:#272825;--dim:#62645d;--hair:#dcded5;--sun:#9c4623;--soft:#eeeee8;font:17px/1.63 -apple-system,BlinkMacSystemFont,Arial,sans-serif;background:var(--paper);color:var(--ink)}
-@media(prefers-color-scheme:dark){:root{--paper:#222321;--ink:#f6f3eb;--dim:#bfbbb2;--hair:#444540;--sun:#f5ac82;--soft:#2d2f2c}}
-*{box-sizing:border-box}body{width:min(92%,46rem);margin:0 auto}header,footer,nav,.brand{display:flex;align-items:center}header,footer{justify-content:space-between}header{padding:.8rem 0;border-bottom:1px solid var(--hair)}
-nav{gap:clamp(.9rem,4vw,1.9rem)}a,summary{color:inherit;cursor:pointer}a{text-underline-offset:.24em}a:hover,summary:hover,details[open] summary{color:var(--sun)}:focus-visible{outline:2px solid var(--sun);outline-offset:4px;border-radius:.25rem}header a,footer a{padding:.65rem 0;text-decoration:none}header a:hover,footer a:hover{text-decoration:underline}
-.brand,h1,h2{font-family:Georgia,'Times New Roman',serif;font-weight:400;line-height:1.12}.brand{font-size:1.56rem;gap:.12rem}.brand img{display:block;margin-left:-.5rem}nav,footer,.intro span{font-size:.9rem}nav,footer{color:var(--dim)}
-main{max-width:37rem;margin:auto}.intro{margin:clamp(2rem,8vw,4.45rem) 0 2rem}.intro span{color:var(--sun);font-weight:550}h1{margin:.55rem 0 1rem;font-size:clamp(2.35rem,6vw,3.32rem);letter-spacing:-.034em;text-wrap:balance}p{margin:.65em 0 0}h2{font-size:1.47rem;margin:0;letter-spacing:-.015em}
-details{border-top:1px solid var(--hair)}details:last-of-type{border-bottom:1px solid var(--hair)}summary{display:flex;align-items:center;justify-content:space-between;list-style:none;gap:1rem;padding:1.1rem 0;font-weight:550;line-height:1.42}summary::-webkit-details-marker{display:none}summary::after{content:'+';font:1.4rem/1 Georgia;flex:none;color:var(--sun)}details[open] summary::after{content:'−'}details p{margin:-.15rem 1.15rem 1.25rem 0}details p,aside p{color:var(--dim)}
-section{margin:2rem 0}aside{margin:2.85rem 0 3.6rem;padding:clamp(1.15rem,4vw,1.7rem);background:var(--soft);border-radius:1.15rem}aside p{font-size:.95rem}.contact{display:inline-block;margin-top:.85em;font-weight:550;color:var(--sun);overflow-wrap:anywhere;max-width:100%}footer{padding:1rem 0 2rem;border-top:1px solid var(--hair)}
-@media(max-width:420px){:root{font-size:16px}body{width:89%}.brand img{width:38px;height:38px}.brand{font-size:1.38rem}nav{gap:.82rem}}
+/* Faro's paper, ink and letters (ui/src/styles/tokens.css), by day and by night. */
+:root {
+  color-scheme: light dark;
+  --paper: #f5f5f5;
+  --raised: #ffffff;
+  --ink: #181818;
+  --soft: #454545;
+  --faint: #656565;
+  --line: rgb(0 0 0 / 0.1);
+  --serif: ui-serif, 'New York', 'Iowan Old Style', 'Palatino Linotype', 'Noto Serif', Georgia, serif;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.62 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #141414;
+    --raised: #1e1e1e;
+    --ink: #f0f0f0;
+    --soft: #bcbcbc;
+    --faint: #aaaaaa;
+    --line: rgb(255 255 255 / 0.1);
+  }
+}
+
+* { box-sizing: border-box; }
+body { width: min(90%, 46rem); margin: 0 auto; }
+a, summary { color: inherit; }
+a { text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+a:hover { text-decoration-color: currentcolor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 0.3rem; }
+h1, h2, summary, .brand { font-family: var(--serif); font-weight: 400; line-height: 1.18; text-wrap: balance; }
+p { margin: 0.7em 0 0; color: var(--soft); }
+
+header, footer { display: flex; align-items: center; justify-content: space-between; font-size: 0.9375rem; }
+header { padding: 1rem 0; }
+header a, footer a { padding: 0.6rem 0; color: var(--soft); text-decoration: none; }
+header a:hover, footer a:hover { color: var(--ink); text-decoration: underline; }
+nav { display: flex; gap: clamp(1rem, 4vw, 1.9rem); }
+header .brand { display: flex; align-items: center; gap: 0.2rem; margin-left: -0.5rem; color: var(--ink); font-size: 1.5rem; }
+.brand img { display: block; }
+
+/* The title at the foot of the coast's light, as in the Logbook. */
+.intro { position: relative; padding: clamp(8.5rem, 27vw, 11.5rem) 0 1.6rem; border-bottom: 1px solid var(--line); }
+.intro .coast { position: absolute; z-index: -1; right: 0; top: 0; width: min(100%, 36rem); height: auto; }
+.intro > span { color: var(--faint); font-size: 0.875rem; font-weight: 600; }
+h1 { margin: 0.35rem 0 0; font-size: clamp(2.125rem, 1.55rem + 1.9vw, 2.875rem); letter-spacing: -0.01em; }
+.intro p { max-width: 37rem; }
+
+details { border-bottom: 1px solid var(--line); }
+summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.05rem 0; font-size: 1.1875rem; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { flex: none; width: 0.5rem; height: 0.5rem; margin: 0 0.35rem 0.25rem 0; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; rotate: 45deg; content: ''; }
+details[open] summary::after { margin-bottom: -0.25rem; rotate: 225deg; }
+details p { margin: -0.1rem 2rem 1.3rem 0; }
+
+section { margin: 2.2rem 0; }
+h2 { margin: 0; font-size: 1.375rem; }
+aside { margin: 3rem 0 3.6rem; padding: clamp(1.2rem, 4vw, 1.8rem); border-radius: 1.15rem; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.contact { display: inline-block; margin-top: 0.8em; overflow-wrap: anywhere; }
+footer { padding: 0.8rem 0 2rem; border-top: 1px solid var(--line); color: var(--faint); }

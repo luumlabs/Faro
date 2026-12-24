@@ -45,6 +45,8 @@ DerivedData/
 docs/*
 !docs/support/
 docs/support/*
+!docs/support/coast-dark.webp
+!docs/support/coast-light.webp
 !docs/support/dark.webp
 !docs/support/faro.css
 !docs/support/index.html
