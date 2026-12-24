@@ -354,7 +354,7 @@ function forHer(app: App, s: Pick<Source, 'id' | 'okAt'>): { name: string; who?:
     return server && server.state !== 'needs_sign_in' ? { name: server.name } : undefined
   }
   const agent = kind === 'model' ? app.agents.list().find((a) => a.id === ref) : undefined
-  return agent && { name: agent.role === 'main' ? say('notices.loQueVigilo') : say('notices.loQueVigila', { name: agent.name }), who: app.providers.nameOf(agent) }
+  return agent && { name: say('notices.loQueVigilo'), who: app.providers.nameOf(agent) }
 }
 
 /** What a device that comes back catches up on, and the number on its icon. */

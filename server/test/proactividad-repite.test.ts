@@ -567,7 +567,7 @@ test('the same look waiting to come back on a row that ended goes with the look 
   const theirs = daily(app, helper.id, null, { what: 'Las notas del curso de cerámica' })
   app.db.update('checks', theirs.id, { status: 'failed', ran_at: new Date().toISOString() })
   assert.doesNotMatch(V.ownAgenda(app, agent.id, chat.id), /cerámica/)
-  assert.deepEqual(V.listChecks(app, { agentId: helper.id }).map((x) => [x.id, x.agentName, x.status]), [[theirs.id, helper.name, 'pending']])
+  assert.deepEqual(V.listChecks(app, { agentId: helper.id }).map((x) => [x.id, x.status]), [[theirs.id, 'pending']])
   // With the history asked for too, each look is there once.
   const all = V.listChecks(app, { all: true }).map((x) => x.id)
   assert.equal(new Set(all).size, all.length)

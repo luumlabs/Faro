@@ -322,7 +322,6 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
   const made: Ask[] = []
   try {
     const origin = originOf(ctx)
-    const chat = here.kind === 'delegation' ? ctx.app.conversations.current(ctx.agent.id).id : here.id
     const seen = lastPresence(ctx.app.db, new Date(Date.now() + 1), { inFaro: true })
     const foreground = origin === 'chat' && !ctx.background && !!seen && Date.now() - seen.getTime() < 10 * 60_000
     for (const { s, i } of toMake) {
@@ -330,7 +329,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
       const result = createAsk(ctx.app, {
         agentId: ctx.agent.id,
         originConversationId: ctx.conversationId,
-        conversationId: chat,
+        conversationId: here.id,
         question: s.title,
         why: s.subtitle,
         options: s.options.map((o) => ({ etiqueta: o.label, entonces: o.then })),
@@ -346,7 +345,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
       const where = result.delivered === 'chat' ? 'en su pantalla' : result.delivered === 'ahora' ? 'enviada ya a sus dispositivos' : `guardada para su próximo resumen${result.held ? ` (no avisé ya: ${result.held})` : ''}`
       lines.push(`La diapositiva ${i + 1} es tu pregunta ${result.ask.id} (${where}), con ${result.ask.options.map((o) => `«${o.label}»`).join(', ')} y «Más tarde». Si toca una, su respuesta te llega en un turno nuevo: termina tu turno.`)
     }
-    if (origin === 'chat' && chat === ctx.conversationId) rememberForOrder(ctx, 'questions', made.map(a => sha256(a.id)))
+    if (origin === 'chat') rememberForOrder(ctx, 'questions', made.map(a => sha256(a.id)))
   } catch (e) {
     for (const a of made) withdrawAsk(ctx.app, a.id)
     strip()

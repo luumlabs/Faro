@@ -714,7 +714,7 @@ const mailSearch = defineTool<{ query?: string; from?: string; mailbox?: string;
       mailbox: special ? undefined : mailbox,
     }
     // Whether her mail can be seen from here is known by looking: what Faro looks at by itself goes by it (services/mail-pulse.ts).
-    const note = (look: Look) => ctx.app?.realMac && ctx.agent?.role === 'main' && !ctx.incognito && !ctx.signal?.aborted && looked(ctx.app.db, 'mail', look)
+    const note = (look: Look) => ctx.app?.realMac && !ctx.incognito && !ctx.signal?.aborted && looked(ctx.app.db, 'mail', look)
     const r = await runner.jxa('Mail', SCRIPTS.mailSearch, args, { timeoutMs: 90_000, signal: ctx.signal }).catch((e) => {
       note(mailBlind(e))
       throw e

@@ -28,7 +28,7 @@ export type ChatMessage = Message & {
  * Tools that only take a note on the way (remember, tell her, schedule…): a reply that calls only these can still
  * be the answer. The same closed list as the server's (server/src/agents/runtime.ts NOTE_TOOLS).
  */
-export const NOTE_TOOLS = new Set(['memory_remember', 'memory_update', 'notify_user', 'task_schedule', 'task_cancel', 'plan_check', 'board_post', 'conversation_title'])
+export const NOTE_TOOLS = new Set(['memory_remember', 'memory_update', 'notify_user', 'task_schedule', 'task_cancel', 'plan_check', 'conversation_title'])
 const CLOSING = /^(listo|hecho|ya está|perfecto)[.!]?$/i
 
 /** Hidden entries that open a new stretch of a turn (the server sends them as marks, without words). */

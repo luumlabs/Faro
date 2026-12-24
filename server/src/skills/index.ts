@@ -377,7 +377,7 @@ export class SkillService {
       const toolSpecs = chatSpecs(specs(tools, app.host), {
         storeWeb: app.storeWeb,
         attachments: app.conversations.hasAttachments(conversationId), incognito: conversation.incognito,
-        parallelWork: conversation.kind === 'chat' && agent.role === 'main' && !bankCarried(app.db, conversationId),
+        parallelWork: conversation.kind === 'chat' && !bankCarried(app.db, conversationId),
         privateSearch: app.db.setting('web.privateSearchOnly', false),
       })
       const standing = () => {

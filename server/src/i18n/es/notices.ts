@@ -19,7 +19,6 @@ export default {
   tuCorreo: 'tu correo',
   tuCalendario: 'tu calendario',
   loQueVigilo: 'lo que vigilo por mi cuenta',
-  loQueVigila: 'lo que vigila {name} por su cuenta',
   noResponde: 'no responde desde {cuando}',
   quienNoResponde: '{quien} no responde desde {cuando}',
   cuandoPueda: 'Te digo cuando pueda otra vez.',

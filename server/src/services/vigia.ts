@@ -112,7 +112,6 @@ export interface CheckRepeat {
 export interface Check {
   id: string
   agentId: string
-  agentName: string
   dueAt: string
   reason: string
   what: string
@@ -278,11 +277,10 @@ function isStuck(r: CheckRow, at: Date): boolean {
   return r.status === 'running' && at.getTime() - Date.parse(r.last_attempt_at ?? r.created_at) > CHECK_LEASE_MS
 }
 
-function toCheck(r: CheckRow, names: Map<string, string>, at = new Date()): Check {
+function toCheck(r: CheckRow, at = new Date()): Check {
   return {
     id: r.id,
     agentId: r.agent_id,
-    agentName: names.get(r.agent_id) ?? '',
     dueAt: r.due_at,
     reason: r.reason,
     what: r.what,
@@ -307,16 +305,6 @@ function toCheck(r: CheckRow, names: Map<string, string>, at = new Date()): Chec
   }
 }
 
-const agentNames = (app: Pick<App, 'agents'>) => new Map(app.agents.list().map((a) => [a.id, a.name]))
-
-const agentThere = (app: Pick<App, 'agents'>, agentId: string) => {
-  try {
-    return !!app.agents.get(agentId)
-  } catch {
-    return false
-  }
-}
-
 /**
  * The looks ahead, of one agent or of all: the ones waiting for their hour or looking now, and the ones that repeat
  * and wait to come back on a row that ended (the beat has not handed the repetition on yet, or cannot: her initiative
@@ -324,7 +312,7 @@ const agentThere = (app: Pick<App, 'agents'>, agentId: string) => {
  * row that holds it (removing or cancelling that id ends it); when its agent has a look of its own planned at the
  * same thing, that one is shown as repeating instead.
  */
-function looksAhead(app: Pick<App, 'db' | 'agents'>, at: Date, agentId?: string): CheckRow[] {
+function looksAhead(app: Pick<App, 'db'>, at: Date, agentId?: string): CheckRow[] {
   const mine = agentId ? ' AND agent_id = ?' : ''
   const args = agentId ? [agentId] : []
   const out = app.db.all<CheckRow>(`SELECT * FROM checks WHERE status IN ('pending', 'running')${mine} ORDER BY due_at`, ...args)
@@ -333,7 +321,7 @@ function looksAhead(app: Pick<App, 'db' | 'agents'>, at: Date, agentId?: string)
   const { quiet } = rhythm(app.db, at)
   for (const h of held) {
     const repeat = parseRepeat(h.repeat)
-    if (!repeat || !agentThere(app, h.agent_id)) continue
+    if (!repeat) continue
     const twin = out.findIndex((r) => r.agent_id === h.agent_id && sameLook(r, h))
     if (twin < 0) out.push({ ...h, status: 'pending', due_at: nextLook(repeat, at, quiet).toISOString() })
     else if (!out[twin]!.repeat && parseCheckSource(out[twin]!.source)?.continuous !== false) out[twin] = { ...out[twin]!, repeat: h.repeat }
@@ -341,14 +329,13 @@ function looksAhead(app: Pick<App, 'db' | 'agents'>, at: Date, agentId?: string)
   return out.sort((a, b) => (a.due_at < b.due_at ? -1 : a.due_at > b.due_at ? 1 : 0))
 }
 
-export function listChecks(app: Pick<App, 'db' | 'agents'>, opts: { all?: boolean; agentId?: string } = {}, at = new Date()): Check[] {
-  const names = agentNames(app)
+export function listChecks(app: Pick<App, 'db'>, opts: { all?: boolean; agentId?: string } = {}, at = new Date()): Check[] {
   const mine = opts.agentId ? ' AND agent_id = ?' : ''
   const args = opts.agentId ? [opts.agentId] : []
   const ahead = looksAhead(app, at, opts.agentId)
   const shown = new Set(ahead.map((r) => r.id))
   const done = opts.all ? app.db.all<CheckRow>(`SELECT * FROM checks WHERE status NOT IN ('pending', 'running')${mine} ORDER BY COALESCE(ran_at, due_at) DESC LIMIT 20`, ...args).filter((r) => !shown.has(r.id)) : []
-  return [...ahead, ...done].map((r) => toCheck(r, names, at))
+  return [...ahead, ...done].map((r) => toCheck(r, at))
 }
 
 /**
@@ -497,7 +484,7 @@ export function checkSourceInput(raw: unknown, revision?: unknown): CheckSource 
 }
 
 export function planCheck(
-  app: Pick<App, 'db' | 'agents'> & Partial<Pick<App, 'tasks'>>,
+  app: Pick<App, 'db'> & Partial<Pick<App, 'tasks'>>,
   input: { agentId: string; conversationId: string | null; when?: unknown; marginMinutes?: unknown; inMinutes?: unknown; everyMinutes?: unknown; reason: unknown; what: unknown; private?: unknown; strict?: unknown; tainted?: boolean; at?: Date; source?: unknown; revision?: unknown; doneWhen?: unknown; asked?: boolean },
 ): { check: Check; moved: boolean; nudged: boolean; removedAt?: string } {
   const at = input.at ?? new Date()
@@ -590,7 +577,7 @@ export function planCheck(
       ...(habit && !same.habit ? { habit } : {}),
     })
     bus.publish({ type: 'check.updated', agentId: input.agentId })
-    return { check: toCheck(app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', same.id)!, agentNames(app), at), moved: true, nudged, ...(removedAt ? { removedAt } : {}) }
+    return { check: toCheck(app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', same.id)!, at), moved: true, nudged, ...(removedAt ? { removedAt } : {}) }
   }
   if (pending.length >= MAX_PENDING_CHECKS) throw new UserError(`Ya tienes ${MAX_PENDING_CHECKS} revisiones pendientes: no te apuntes más hasta que pasen algunas.`)
   const checkId = id('chk')
@@ -613,7 +600,7 @@ export function planCheck(
     habit: habit ?? null,
   })
   bus.publish({ type: 'check.updated', agentId: input.agentId })
-  return { check: toCheck(app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', checkId)!, agentNames(app), at), moved: false, nudged, ...(removedAt ? { removedAt } : {}) }
+  return { check: toCheck(app.db.get<CheckRow>('SELECT * FROM checks WHERE id = ?', checkId)!, at), moved: false, nudged, ...(removedAt ? { removedAt } : {}) }
 }
 
 /** How many looks that ended a repeating look keeps of itself. */
@@ -636,7 +623,7 @@ function sourceGone(db: Db, source: CheckSource | null): boolean {
  * for one whose appointment was deleted (the look that change started was its last) and not for one she removed (its
  * row is gone). Of its looks that ended it keeps the last KEPT_LOOKS: the numbers of all of them ride on the one to come.
  */
-export function repeatChecks(app: Pick<App, 'db' | 'agents'>, at = new Date()): number {
+export function repeatChecks(app: Pick<App, 'db'>, at = new Date()): number {
   if (proactivityMode(app.db) === 'off') return 0
   const ended = app.db.all<CheckRow>("SELECT * FROM checks WHERE repeat IS NOT NULL AND status IN ('done', 'failed', 'skipped')")
   if (!ended.length) return 0
@@ -644,7 +631,7 @@ export function repeatChecks(app: Pick<App, 'db' | 'agents'>, at = new Date()): 
   let made = 0
   for (const r of ended) {
     const repeat = parseRepeat(r.repeat)
-    if (!repeat || !agentThere(app, r.agent_id) || sourceGone(app.db, parseCheckSource(r.source))) {
+    if (!repeat || sourceGone(app.db, parseCheckSource(r.source))) {
       app.db.run('UPDATE checks SET repeat = NULL WHERE id = ?', r.id)
       continue
     }

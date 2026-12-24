@@ -69,7 +69,7 @@ async function beginning(app: App, { agent, info, conversationId, hand, reasonin
       messages: history,
       tools: chatSpecs(toolSpecs, {
         storeWeb: app.storeWeb, attachments: app.conversations.hasAttachments(conversationId), incognito, privateSearch: app.db.setting('web.privateSearchOnly', false),
-        parallelWork: hand.how !== 'beside' && agent.role === 'main' && !incognito && !bank,
+        parallelWork: hand.how !== 'beside' && !incognito && !bank,
       }),
       reasoning,
       cacheKey: `agent:${agent.id}`, agentId: agent.id, userId: app.installId, host: app.host,

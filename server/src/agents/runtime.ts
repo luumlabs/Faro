@@ -187,7 +187,7 @@ const NO_WORDS = 'Cerraste sin escribir nada: tu persona no ve ninguna respuesta
  * Tools that only take a note on the way (remember, tell her, schedule…): a reply that calls only these can still
  * be the answer. The same closed list as the chat's (ui/src/components/chat/turn.ts NOTE_TOOLS).
  */
-export const NOTE_TOOLS = new Set(['memory_remember', 'memory_update', 'notify_user', 'task_schedule', 'task_cancel', 'plan_check', 'board_post', 'conversation_title'])
+export const NOTE_TOOLS = new Set(['memory_remember', 'memory_update', 'notify_user', 'task_schedule', 'task_cancel', 'plan_check', 'conversation_title'])
 /** A word that only closes («Listo.»): never the answer when something better was said. */
 const CLOSING = /^(listo|hecho|ya está|perfecto)[.!]?$/i
 /**
@@ -2195,7 +2195,7 @@ export class Runtime {
     // A burst is one assignment. Retain its exact constituents so an edit or
     // withdrawal can invalidate the brief before a helper reads it.
     const offerHelpers = (messages: Message[], correction = false) => {
-      if (panel || !tracksProgress || !canTakeIn || agent.role !== 'main' || opts.depth || ctx.incognito || !messages.every(m => directHuman(m) &&
+      if (panel || !tracksProgress || !canTakeIn || opts.depth || ctx.incognito || !messages.every(m => directHuman(m) &&
             !m.meta?.verificationReply && !m.meta?.queued && !m.meta?.withdrawn && (!m.meta?.instructionRevoked || correction)) ||
           bankCarried(app.db, conversationId)) return
       const humanId = messages.at(-1)?.id

@@ -70,7 +70,7 @@ export function workingBeside(app: Names & Pick<App, 'host'>, here: Here, workin
     } catch {
       continue
     }
-    if (other.agentId !== here.agentId || other.incognito || other.kind === 'delegation') continue
+    if (other.agentId !== here.agentId || other.incognito) continue
     const task = w.routineId ? app.tasks.find(w.routineId) : undefined
     if (task?.incognito) continue
     const began = w.since ? Date.parse(w.since) : NaN
@@ -97,7 +97,7 @@ export function doneElsewhere(app: Names, here: Here, mark: string): string {
       WHERE created_at > ? AND json_extract(detail, '$.mark') = ? AND json_extract(detail, '$.conversationId') <> ? ORDER BY seq DESC LIMIT 1`,
     here.agentId, new Date(Date.now() - DONE_ELSEWHERE_MS).toISOString(), mark, here.conversationId)
   const other = row && app.conversations.find(row.id)
-  if (!other || other.incognito || other.kind === 'delegation') return ''
+  if (!other || other.incognito) return ''
   const room = other.kind === 'task' ? app.db.get<{ id: string }>('SELECT id FROM tasks WHERE conversation_id = ?', other.id) : undefined
   return `Ya se había hecho lo mismo, o algo para el mismo destinatario, ${agoWords(row!.at)} desde ${called(app, here, other, room && app.tasks.find(room.id))}.`
 }

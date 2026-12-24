@@ -41,12 +41,11 @@ export function isBackgroundConversation(db: Db, conversationId: string): boolea
   return Object.values(db.setting<Record<string, string>>('vigia.conversations', {})).includes(conversationId)
 }
 
-export function backgroundConversation(app: Pick<App, 'db' | 'agents' | 'conversations'>, agentId: string): string {
+export function backgroundConversation(app: Pick<App, 'db' | 'conversations'>, agentId: string): string {
   const all = app.db.setting<Record<string, string>>('vigia.conversations', {})
   const known = all[agentId]
   if (known && app.conversations.find(known)) return known
-  const agent = app.agents.get(agentId)
-  const conversation = app.conversations.create(agentId, 'task', agent.role === 'main' ? 'Vigía' : 'Revisiones')
+  const conversation = app.conversations.create(agentId, 'task', 'Vigía')
   app.db.setSetting('vigia.conversations', { ...all, [agentId]: conversation.id })
   return conversation.id
 }
@@ -91,7 +90,7 @@ export type PassKind = 'vigia' | 'check' | 'look'
  * unattended): a pass, a routine, the morning summary, work handed to another agent;
  * or `more`, a later turn that goes on with one of those.
  */
-export type UnattendedKind = PassKind | 'routine' | 'brief' | 'task' | 'more'
+export type UnattendedKind = PassKind | 'routine' | 'brief' | 'more'
 
 export interface PassInput {
   agentId: string

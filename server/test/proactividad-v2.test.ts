@@ -499,7 +499,6 @@ test('plan_check: 15 min – 7 days, at most 20 pending, the same thing moves; o
   // Ajustes lists and removes them.
   const keep = plan({ what: 'La respuesta de Marta' })
   assert.deepEqual(V.listChecks(app).map((c) => c.what), ['La respuesta de Marta'])
-  assert.equal(V.listChecks(app)[0]!.agentName, agent.name)
   V.deleteCheck(app, keep.check.id)
   assert.equal(V.listChecks(app).length, 0)
   assert.throws(() => V.deleteCheck(app, keep.check.id), /No encontré/)

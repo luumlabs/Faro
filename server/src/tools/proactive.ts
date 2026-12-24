@@ -123,8 +123,7 @@ export const askPerson = defineTool<AskArgs>({
     const origin = originOf(ctx)
     let chat: string
     try {
-      const here = app.conversations.get(ctx.conversationId)
-      chat = here.kind === 'chat' || here.kind === 'task' ? here.id : app.conversations.current(ctx.agent.id).id
+      chat = app.conversations.get(ctx.conversationId).id
     } catch {
       // A late tool completion must not move an abandoned question into Main.
       throw new ToolError('La conversación de esta pregunta ya no está disponible.')
