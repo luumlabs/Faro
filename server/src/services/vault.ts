@@ -648,7 +648,7 @@ export class Vault {
       currency: (parsed?.currency ?? input.currency ?? 'EUR').toUpperCase(),
       description: parsed ? input.description : `${input.description} (importe sin comprobar${seen.length ? `: ${seen.join(' · ')}` : ''})`,
     }
-    const same = this.sentPayments(input.conversationId, SAME_ORDER_MS).find((p) =>
+    const same = this.payments(input.conversationId, SAME_ORDER_MS).find((p) =>
       p.status === 'submitted' && (p.domain ?? p.merchant) === (domain ?? merchant) &&
       (!p.amountCents || !paid.amount_cents || (p.currency === paid.currency && p.amountCents <= paid.amount_cents)))
     const entryId = same?.id ?? id('pay')
@@ -695,15 +695,9 @@ export class Vault {
     return toLedger(r)
   }
 
-  /** The payments of a conversation that went out, or may have, in the last `ms`: the newest first, none that was only authorized. */
-  sentPayments(conversationId: string, ms: number): LedgerEntry[] {
-    return this.db.all("SELECT * FROM ledger WHERE conversation_id = ? AND status IN ('filled', 'submitted', 'confirmed', 'declined') AND created_at >= ? ORDER BY created_at DESC, rowid DESC", conversationId, new Date(Date.now() - ms).toISOString()).map(toLedger)
-  }
-
-  /** The last payment of a conversation that went out, or may have. */
-  lastPayment(conversationId: string): LedgerEntry | undefined {
-    const r = this.db.get("SELECT * FROM ledger WHERE conversation_id = ? AND status NOT IN ('void', 'expired') ORDER BY created_at DESC, rowid DESC LIMIT 1", conversationId)
-    return r && toLedger(r)
+  /** The payments of a conversation in the last `ms`, the newest first: gone out, or maybe, or 'authorized' and not sent. */
+  payments(conversationId: string, ms: number): LedgerEntry[] {
+    return this.db.all("SELECT * FROM ledger WHERE conversation_id = ? AND status NOT IN ('void', 'expired') AND created_at >= ? ORDER BY created_at DESC, rowid DESC", conversationId, new Date(Date.now() - ms).toISOString()).map(toLedger)
   }
 
   /**

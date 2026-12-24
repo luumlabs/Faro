@@ -164,6 +164,26 @@ test('without a payment that went out there is nothing to write down', async (t)
   assert.deepEqual(f.app.approvals.list('pending'), [], 'writing it down never asks her anything')
 })
 
+test('what a shop says goes on its own payment: with two waiting it is asked which, and one authorized and never sent hides none', async (t) => {
+  const f = await shop(t)
+  const stationery = (intentId: string) => f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_2', ruleId: null, merchant: 'Papelería Sol', domain: 'papeleria.example', amountCents: 1200, currency: 'EUR', description: 'Cuadernos', vaultItem: null, intentId })
+  const { entry: book } = await f.pay()
+  const pens = stationery('msg_2')
+  f.app.vault.mark(pens.id, 'submitted')
+  const ended = () => [book, pens].map((p) => f.app.vault.entry(p.id)).map((p) => [p.status, p.orderNumber])
+  f.read('Libros del Puerto: tu pedido LP-2026-00412 está confirmado.')
+  const said = { resultado: 'confirmado', pedido: 'LP-2026-00412' }
+  for (const tienda of [undefined, 'Café Luna', 'EUR']) {
+    assert.match((await f.step('payment_result', { ...said, tienda })).content, /de cuál de estos pagos se trata: papeleria\.example, 12\.00 EUR · libros\.example, 34\.90 EUR\.$/)
+  }
+  assert.deepEqual(ended(), [['submitted', null], ['submitted', null]], 'nothing was written')
+  await f.step('payment_result', { ...said, tienda: 'Libros del Puerto (34,90 €)' })
+  assert.deepEqual(ended(), [['confirmed', 'LP-2026-00412'], ['submitted', null]])
+  stationery('msg_3')
+  await f.step('payment_result', { resultado: 'rechazado' })
+  assert.deepEqual(ended(), [['confirmed', 'LP-2026-00412'], ['declined', null]])
+})
+
 test('a purchase she approved on the page itself is told and written down the same way, also when its press may have been lost', async (t) => {
   const f = await shop(t)
   for (const lost of [false, true]) {

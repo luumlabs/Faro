@@ -78,7 +78,7 @@ import { readOutsideThisTurn } from '../tools/self.ts'
 import { language, languageSection, say } from '../i18n/index.ts'
 import { ResearchReads } from '../tools/research-reads.ts'
 import { quotesRead } from '../tools/quotations.ts'
-import { TELL_HOW_IT_ENDED } from '../tools/payment-result.ts'
+import { LATELY_MS, TELL_HOW_IT_ENDED } from '../tools/payment-result.ts'
 import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
@@ -3671,8 +3671,8 @@ export class Runtime {
       const approvalId = grant.approvalId
       safely(() => tellPayment(app, app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }), ctx.conversationId))
     }
-    const sent = safelyRead(() => app.vault.lastPayment(ctx.conversationId))
-    return sent?.status === 'submitted' && this.toolsOf(ctx.agent.id).some((t) => t.name === 'payment_result') ? `\n\n${TELL_HOW_IT_ENDED}` : ''
+    const unanswered = safelyRead(() => app.vault.payments(ctx.conversationId, LATELY_MS).some((p) => p.status === 'submitted'))
+    return unanswered && this.toolsOf(ctx.agent.id).some((t) => t.name === 'payment_result') ? `\n\n${TELL_HOW_IT_ENDED}` : ''
   }
 
   /**
