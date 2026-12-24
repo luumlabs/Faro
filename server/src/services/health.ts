@@ -539,7 +539,7 @@ async function probeModel(app: App, board: HealthBoard) {
 /** A model of hers that has been reading much slower than in the days before (model-pace.ts). */
 function probePace(app: App, board: HealthBoard) {
   const main = app.agents.main()
-  const times = main && ownModel(main) && timesSlower(app.db, main, board.state('model-pace') === 'degraded')
+  const times = main && ownModel(main) && timesSlower(app.db, main, app.providers.servedSince(main), board.state('model-pace') === 'degraded')
   if (!times) return board.forget('model-pace')
   // How much is said beside what to do: it changes by the hour, and the trouble she put aside is still that one.
   board.degraded('model-pace', { label: { key: 'health.partModelPace' }, detail: { key: 'health.modelSlow', params: { model: app.providers.nameOf(main) } }, fix: { key: 'health.modelSlowFix', params: { times } } })

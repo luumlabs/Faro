@@ -171,10 +171,26 @@ export class ProviderService {
   }
 
   private keepLocalNames(models: ModelInfo[]) {
-    const names = Object.assign({}, ...models.map((m) => namedApart(m.label ?? m.id, [m.id, ...(m.aliases ?? [])])))
-    if (isDeepStrictEqual(names, this.localNames())) return
+    const names: Record<string, string> = Object.assign({}, ...models.map((m) => namedApart(m.label ?? m.id, [m.id, ...(m.aliases ?? [])])))
+    const had = this.localNames()
+    const since = this.localSince()
+    const moved = Object.keys({ ...had, ...names }).filter((id) => names[id] !== had[id] || !since[id])
+    if (moved.length) this.db.setSetting('model.namesSince', { ...since, ...Object.fromEntries(moved.map((id) => [id, now()])) })
+    if (isDeepStrictEqual(names, had)) return
     this.db.setSetting('model.names', names)
     bus.publish({ type: 'providers.updated' })
+  }
+
+  private localSince(): Record<string, string> {
+    return this.db.setting<Record<string, string>>('model.namesSince', {})
+  }
+
+  /**
+   * Since when a model of hers is the one that answers by this name: an engine may go on answering by the name of the
+   * one it served before. Nothing when it has always been, as far as is known.
+   */
+  servedSince(m: { provider: string; model: string }): string | undefined {
+    return m.provider === 'local' ? this.localSince()[m.model] : undefined
   }
 
   /** A key and its endpoint live in separate stores. Serialize writes per connection, including
