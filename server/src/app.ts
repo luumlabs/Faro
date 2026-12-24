@@ -42,7 +42,7 @@ import { LinkPreviews } from './services/link-preview.ts'
 import { MORNING_BRIEF } from './services/today.ts'
 import { briefMode, initProactive, isWakeBrief, proactiveTick, watchCheckSources, watchPresence } from './services/vigia.ts'
 import { rhythm } from './services/rhythm.ts'
-import { watchNotices } from './services/notices.ts'
+import { tellRoom, watchNotices } from './services/notices.ts'
 import { stopPushService } from './services/push.ts'
 import type { Agent } from './agents/agents.ts'
 import { Backups } from './services/backups.ts'
@@ -387,10 +387,14 @@ export class App {
 
   /**
    * Copies of faro.db: a fresh one shortly after start (`firstMs`), then at most one a day, looked for every hour. Each
-   * is followed by the purge of a damaged file set aside that it made unnecessary.
+   * is followed by the purge of a damaged file set aside that it made unnecessary, and by a look at the room that is left.
    */
   scheduleCopies(firstMs = this.db.migrated ? 30_000 : 120_000) {
-    const copies = (force = false) => void this.backups.maybeDaily(force).finally(() => this.purgeDamaged())
+    const copies = (force = false) =>
+      void this.backups.maybeDaily(force).finally(() => {
+        this.purgeDamaged()
+        if (this.db.raw.isOpen) tellRoom(this)
+      })
     const first = setTimeout(() => copies(this.db.migrated), firstMs)
     first.unref?.()
     this.timers.push(first, setInterval(() => copies(), 3_600_000))

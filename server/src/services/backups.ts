@@ -414,7 +414,7 @@ class LowSpace extends Error {
 }
 
 /** Free bytes in a folder's disk; undefined when the system cannot say. */
-function freeIn(dir: string): number | undefined {
+export function freeIn(dir: string): number | undefined {
   try {
     const f = statfsSync(dir)
     return Number(f.bavail) * Number(f.bsize)

@@ -17,6 +17,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { withHealthySearch } = await import('./support/healthy-search.ts')
 const { FAILURES_TO_ERROR, HealthBoard, health, healthProbes, healthView, noteBackgroundPass, noteConnector, noteProtectedAccess, noteReflection, noteTailnet, refreshHealth } = await import('../src/services/health.ts')
+const { tellRoom } = await import('../src/services/notices.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { Trouble } from '../src/services/health.ts'
@@ -501,6 +502,55 @@ test('a provider she has left does not stay as broken: gone from Faro at once, u
     assert.deepEqual(await providers(), ['provider:fake-salud', 'provider:groq', 'provider:venice'])
   } finally {
     await app.stop().catch(() => undefined)
+  }
+})
+
+test('a disk that is filling up is said before it is full: on the board until there is room to spare, and once, without a sound, in her notices', async (t) => {
+  withHealthySearch(t)
+  healthProbes.macAccess = async () => ({ available: false, accessibility: false, screenRecording: false, responsible: { name: '' } })
+  let free: number | undefined = 1.43e9
+  t.mock.method(healthProbes, 'room', () => free)
+  const app = new App({ dataDir: tempDir() })
+  const part = async (lang: 'es' | 'en' = 'es') => (await healthView(app, lang)).failing.find((p) => p.id === 'disk')
+  const told = () => app.notifications.list(50).filter((n) => /poco sitio/.test(n.title))
+  try {
+    setLanguage({ language: 'es' })
+    assert.deepEqual([(await part())!.label, (await part())!.fix], ['Queda poco sitio en la Mac', 'Hay 1,4 GB libres. Vacía la Papelera, o quita vídeos y descargas grandes.'])
+    assert.match((await part('en'))!.fix, /^There are 1\.4 GB free\./)
+    // Every hour, with the copies: told the first time and never again for the same shortage.
+    app.scheduleCopies(1)
+    while (!told().length) await new Promise((r) => setTimeout(r, 10))
+    free = 0.9e9
+    tellRoom(app)
+    assert.equal(told().length, 1)
+    assert.deepEqual([told()[0]!.nivel, told()[0]!.alert], ['resumen', false])
+    assert.match(told()[0]!.body, /^Si se llena, no puedo actualizarme.*Hay 1,4 GB libres/)
+    // A little more room is not enough to take it back, and what she put aside stays aside while the figure moves.
+    health(app.db).putAside('disk')
+    free = 2.6e9
+    assert.deepEqual([(await part())!.aside, /2,6 GB/.test((await part())!.fix)], [true, true])
+    free = 3.1e9
+    assert.equal(await part(), undefined)
+    // It fills up again another day: that is news.
+    await new Promise((r) => setTimeout(r, 5))
+    free = 1.9e9
+    tellRoom(app)
+    assert.equal(told().length, 2)
+    // Where the system cannot say, nothing is said.
+    free = undefined
+    assert.equal(await part(), undefined)
+  } finally {
+    await app.stop().catch(() => undefined)
+  }
+  // A server that only keeps the data does with less, and is not called a Mac.
+  const base = new App({ dataDir: tempDir(), host: 'server' })
+  try {
+    free = 1.43e9
+    assert.equal((await healthView(base, 'es')).failing.find((p) => p.id === 'disk'), undefined)
+    free = 0.4e9
+    assert.equal((await healthView(base, 'es')).failing.find((p) => p.id === 'disk')?.label, 'Queda poco sitio en tu base')
+  } finally {
+    await base.stop().catch(() => undefined)
   }
 })
 

@@ -7,7 +7,7 @@ import { isHers, lockScreenText, nextRun, type Notification, type Task } from '.
 import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThreads } from './handoff.ts'
-import { tailnetEnds } from './health.ts'
+import { health, probeRoom, tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
 import { reacted } from './reactions.ts'
 import { isUp } from './rhythm.ts'
@@ -281,6 +281,14 @@ function networkEnds(app: App, keyEnds: unknown) {
     body: say('notices.redTerminaRuta'),
     idempotencyKey: `tailnet-key:${keyEnds}:${ends.left <= 2 ? 'last' : 'near'}`,
   })
+}
+
+/** The disk of the base is filling up (health.ts `probeRoom`): once each time it happens, without a sound, before it is full. */
+export function tellRoom(app: App): void {
+  probeRoom(app)
+  const low = health(app.db).failing().find((p) => p.id === 'disk')
+  if (!low || low.aside) return
+  app.notifications.send({ agentId: null, urgency: 'low', nivel: 'resumen', title: low.label, body: `${low.detail} ${low.fix}`, idempotencyKey: `disk:${low.since}` })
 }
 
 /** A source that does not answer is a trouble after so long awake: one that is down for a while is no news. */

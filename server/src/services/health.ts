@@ -7,6 +7,7 @@ import type { Db } from '../db.ts'
 import { CONTAINER_HOST, inMacAppSandbox } from '../host-paths.ts'
 import { language, sayIn, type Key, type Lang, type Params } from '../i18n/index.ts'
 import { noRoomFor, outOfQuota } from '../providers/types.ts'
+import { freeIn } from './backups.ts'
 import { ownModel } from './means.ts'
 import { timesSlower } from './model-pace.ts'
 import { isOnThisComputer } from './side-providers.ts'
@@ -37,6 +38,7 @@ import { log, now, oneEach } from '../util.ts'
  *       mac                  Accessibility and Screen Recording    refreshHealth, here
  *       mac-protection       the protection for the locked screen  services/protected-access.ts (each step it is asked)
  *       push                 Apple's answer to the last push       refreshHealth, here
+ *       disk                 its disk is filling up                refreshHealth and once an hour (notices.ts tellRoom)
  *       tailnet              the private network                   noteTailnet (the Mac app reports it)
  *       tailnet-key          its last day there, once it is near   noteTailnet
  *       background           the vigía and the other passes        services/pass.ts (backgroundRun)
@@ -488,7 +490,8 @@ export interface MacAccess {
 }
 
 /** Replaceable by tests: how the Mac's permissions are asked (the real one starts the helper, which never prompts). */
-export const healthProbes: { macAccess: () => Promise<MacAccess>; protectedInstalled: () => boolean; agentReach: typeof resolveAgentReachExecutable } = {
+export const healthProbes: { macAccess: () => Promise<MacAccess>; protectedInstalled: () => boolean; agentReach: typeof resolveAgentReachExecutable; room: typeof freeIn } = {
+  room: freeIn,
   agentReach: resolveAgentReachExecutable,
   macAccess: async () => (await import('../tools/computer.ts')).macAccessStatus(),
   // Where the installer puts the protection's service (native/locked-use); removing it takes that file away.
@@ -584,6 +587,23 @@ function probePush(app: App, board: HealthBoard) {
   } else board.ok('push', label)
 }
 
+/** With less than this an update of Faro (or, on a server, the day's copy and what is said) stops fitting. */
+const LOW_ROOM = { app: 2e9, server: 5e8 }
+
+/** The disk where Faro keeps its data is filling up: said until there is half as much again, not on and off. */
+export function probeRoom(app: App, board: HealthBoard = health(app.db)) {
+  const server = app.host === 'server'
+  const free = healthProbes.room(app.options.dataDir)
+  if (free === undefined || free >= LOW_ROOM[server ? 'server' : 'app'] * (board.state('disk') ? 1.5 : 1)) return board.forget('disk')
+  // How much is left goes beside what to do: it changes by the hour, and the trouble she put aside is still that one.
+  const params = { gb: Math.round(free / 1e8) / 10 }
+  board.degraded('disk', {
+    label: { key: server ? 'health.partDiskBase' : 'health.partDisk' },
+    detail: { key: server ? 'health.diskLowBase' : 'health.diskLow' },
+    fix: { key: server ? 'health.diskLowBaseFix' : 'health.diskLowFix', params },
+  })
+}
+
 async function probeMac(app: App, board: HealthBoard) {
   // Only where Faro is meant to use this Mac: an agent with the Mac's tools, on a server that may drive it.
   const disabled = app.db.setting<string[]>('capabilities.disabled', [])
@@ -611,7 +631,7 @@ async function probeMac(app: App, board: HealthBoard) {
 export async function refreshHealth(app: App): Promise<HealthBoard> {
   const board = health(app.db)
   await checkLocalSandbox()
-  for (const probe of [probeProviders, probePace, probeConnectors, probeSandbox, probePush]) quietly(() => probe(app, board))
+  for (const probe of [probeProviders, probePace, probeConnectors, probeSandbox, probePush, probeRoom]) quietly(() => probe(app, board))
   for (const probe of [probeModel, probeMac]) await probe(app, board).catch((e) => log.warn('health board:', e?.message ?? e))
   // Search by meaning as it stands now (the embedder the app keeps, chosen again when what it depends on changed): what
   // resolveEmbedder says of it is written as it chooses.
