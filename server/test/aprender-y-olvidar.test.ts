@@ -117,7 +117,8 @@ test('a phone of 256 GB, the drums and a scheduled heating are facts; free space
 
 test('every day of a talk is written with it, so «mañana» is counted from when it was said', () => {
   const said = (seq: number, createdAt: string, content: string) => ({ id: `m${seq}`, seq, conversationId: 'c', role: 'user', source: 'mac', hidden: false, content, createdAt }) as any
-  const [chunk] = chunkTranscript([said(1, '2026-12-20T15:00:00.000Z', 'Mañana tengo dentista'), said(2, '2026-12-20T15:01:00.000Z', 'A las cinco'), said(3, '2026-12-22T15:00:00.000Z', '¿Qué tal hoy?')], { name: 'Faro' })
+  const noon = (day: number) => new Date(2026, 11, day, 12).toISOString()
+  const [chunk] = chunkTranscript([said(1, noon(20), 'Mañana tengo dentista'), said(2, noon(20), 'A las cinco'), said(3, noon(22), '¿Qué tal hoy?')], { name: 'Faro' })
   assert.match(chunk!.text, /^— .*20.*2026 —\n\nPERSONA: Mañana tengo dentista\n\nPERSONA: A las cinco\n\n— .*22.*2026 —\n\nPERSONA: ¿Qué tal hoy\?$/)
 })
 

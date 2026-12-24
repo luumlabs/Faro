@@ -218,10 +218,11 @@ test('a connection signed in again that runs out again is told again; the same e
   cleanup()
 })
 
-test('the iPhone schedules the brief and reminders for itself; untrusted titles stay off the lock screen', () => {
-  const { app, agent, cleanup } = setup()
+test('the iPhone schedules the brief and reminders for itself; untrusted titles stay off the lock screen', (t) => {
   const from = new Date()
   from.setHours(6, 0, 0, 0)
+  t.mock.timers.enable({ apis: ['Date'], now: from })
+  const { app, agent, cleanup } = setup()
   app.setMorningBrief(true, '08:00')
   const soon = (h: number) => new Date(from.getTime() + h * 3_600_000).toISOString()
   app.tasks.create({ agentId: agent.id, reminder: true, title: 'Recuérdame llamar a mamá', instructions: 'Recuérdale llamar a su madre', schedule: { type: 'once', at: soon(5) } })
@@ -251,10 +252,11 @@ test('the iPhone schedules the brief and reminders for itself; untrusted titles 
   cleanup()
 })
 
-test('a reminder that already rang today is not given to the iPhone for today again: flying west, its hour comes round twice', () => {
-  const { app, agent, cleanup } = setup()
+test('a reminder that already rang today is not given to the iPhone for today again: flying west, its hour comes round twice', (t) => {
   const from = new Date()
   from.setHours(6, 0, 0, 0)
+  t.mock.timers.enable({ apis: ['Date'], now: from })
+  const { app, agent, cleanup } = setup()
   const pill = app.tasks.create({ agentId: agent.id, reminder: true, title: 'La pastilla', instructions: 'Recuérdasela', schedule: { type: 'daily', time: '09:00' } })
   const rings = () => upcomingNotices(app, from).filter((u) => u.kind === 'reminder').map((u) => new Date(u.at).getDate())
   assert.equal(rings()[0], from.getDate())

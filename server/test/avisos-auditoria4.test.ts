@@ -17,7 +17,11 @@ const { followZone, resetZone } = await import('../src/services/zone.ts')
 const { createAsk, answerAsk, sendDigest, deliverNotice } = await import('../src/services/attention.ts')
 const { recordProposal } = await import('../src/services/automations.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
+/** She is in New York, where `allDay` writes its events. */
 function fixture(t: any, host: 'app' | 'server' = 'app') {
+  const tz = process.env.TZ
+  process.env.TZ = 'America/New_York'
+  t.after(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
   const dir = mkdtempSync(join(tmpdir(), 'faro-avisos-a4-'))
   const app = new App({ dataDir: dir, realMac: false, host })
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'fake' })
@@ -26,7 +30,7 @@ function fixture(t: any, host: 'app' | 'server' = 'app') {
 }
 const allDay = (day: string, zone = 'America/New_York') => ({ title: 'All-day appointment', start: day, end: new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10), timeZone: zone, allDay: true, calendarId: 'faro', location: '', notes: '', repeat: 'none', reminderMinutes: 0 })
 
-test('all-day alarm wakes in its event zone across DST; late Mac and phone agree', t => {
+test('all-day alarm wakes in her zone across DST; late Mac and phone agree', t => {
   const { app } = fixture(t)
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '09:15' })
   internalCalendar(app).create(allDay('2030-03-10'), randomUUID()) // New York changes to daylight time

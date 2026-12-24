@@ -1110,13 +1110,13 @@ test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', asy
   assert.deepEqual(Object.keys(presence.json).sort(), ['ok', 'quiet', 'wake'])
   assert.equal(app.db.get('SELECT device FROM presence')!.device, 'mac')
   // Her phone, away from this Mac, says the zone of its clock with the same heartbeat; back here, this Mac's again.
-  const [tz, home] = [process.env.TZ, systemZone()!]
+  const lives = (timeZone?: string) => Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone
+  const [tz, home] = [process.env.TZ, lives(systemZone()!)]
   t.after(() => {
     if (tz === undefined) delete process.env.TZ
     else process.env.TZ = tz
     resetZone()
   })
-  const lives = () => Intl.DateTimeFormat().resolvedOptions().timeZone
   const away = home === 'Asia/Tokyo' ? 'America/Lima' : 'Asia/Tokyo'
   assert.equal((await call('POST', '/api/presence', { device: 'iphone', reason: 'foreground', zone: away })).status, 200)
   assert.equal(lives(), away)
