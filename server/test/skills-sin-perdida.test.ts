@@ -32,8 +32,6 @@ PROVIDERS.push({
   label: 'Fake sin pérdida',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 1, cachedInput: 0.1, output: 4 } }],
   async *chat(_req: ChatRequest): AsyncGenerator<StreamEvent> {
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 2, cachedInput: 0 }, message: { role: 'assistant', content: 'Nada que guardar.' } }

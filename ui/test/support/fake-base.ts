@@ -99,7 +99,7 @@ export class Base {
     return {
       me: { kind: 'device', id: 'dev_1', name: 'iPhone' },
       agents: [{ id: 'agt_faro', name: 'Faro', role: 'main', glyph: 'faro', color: '', tagline: '', persona: '', provider: 'local', model: 'm', reasoning: 'auto', tools: [], notes: '' }],
-      providers: [{ id: 'local', label: 'L', description: '', cacheStrategy: 'none', auth: 'none', experimental: false, enabled: true, configured: true, baseUrl: '', defaultBaseUrl: '' }],
+      providers: [{ id: 'local', label: 'L', auth: 'none', experimental: false, enabled: true, configured: true, baseUrl: '', defaultBaseUrl: '' }],
       approvals: [...this.approvals.values()],
       running: [...this.running.keys()],
       taskProgress: {},

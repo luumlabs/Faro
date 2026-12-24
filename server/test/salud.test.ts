@@ -44,8 +44,6 @@ PROVIDERS.push({
   label: 'Fake Salud',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     if (providerSays !== 'ok') {
       if (providerSays.abort) throw Object.assign(new Error('aborted'), { name: 'AbortError' })

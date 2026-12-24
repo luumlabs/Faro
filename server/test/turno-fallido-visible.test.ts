@@ -12,7 +12,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 
 PROVIDERS.push({
-  id: 'fake-fallo', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-fallo', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat() {
     yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Mañana tienes la llamada con Marta.' } }
   },

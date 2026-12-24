@@ -35,8 +35,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined, onMove: undefined }))
     const r = (fake.script.shift() ?? fake.fallback)(req)

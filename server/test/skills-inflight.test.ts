@@ -19,7 +19,7 @@ const handlers = new Map<string, Handler>()
 const providerId = 'test-skills-inflight'
 let callId = 0
 PROVIDERS.push({
-  id: providerId, label: 'Test', auth: 'none', defaultBaseUrl: 'http://invalid', description: '', cacheStrategy: '',
+  id: providerId, label: 'Test', auth: 'none', defaultBaseUrl: 'http://invalid', 
   models: async () => [{ id: 'm', tools: true, vision: false, context: 128_000 }],
   async *chat(request: ChatRequest): AsyncGenerator<StreamEvent> {
     const handler = handlers.get(request.userId ?? '')

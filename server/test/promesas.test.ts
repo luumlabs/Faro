@@ -23,7 +23,7 @@ type Said = { text?: string; calls?: { name: string; args: unknown }[] }
 const model = { runs: 0, answer: (): string | Said => 'NADA' }
 let calls = 0
 PROVIDERS.push({
-  id: 'fake-promesas', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-promesas', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: any): AsyncGenerator<any> {
     const after = req.messages.at(-1)?.role === 'tool'
     if (!after) model.runs++

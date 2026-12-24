@@ -40,8 +40,6 @@ function fake(id: string, pricing: { input: number; output: number } | undefined
     label: `Fake ${id}`,
     auth: 'none',
     defaultBaseUrl: 'http://fake.invalid',
-    description: '',
-    cacheStrategy: '',
     async *chat(_req: ChatRequest): AsyncGenerator<StreamEvent> {
       calls++
       probe?.()
@@ -122,20 +120,19 @@ test('price math: DeepSeek cache hits, Anthropic cache writes, and a missing cac
   assert.equal(usd(0.0012), '0,0012 $')
 })
 
-test('price table: dated snapshots match, other variants do not; person > catalog > seed; plans and local are 0', () => {
+test('price table: dated snapshots match, other variants do not; catalog > seed; plans and local are 0', () => {
   assert.equal(seedPrice('anthropic', 'claude-sonnet-5-20260915')?.input, 2)
   assert.equal(seedPrice('openai', 'gpt-5-2025-08-07')?.input, 1.25)
   assert.equal(seedPrice('xai', 'grok-4-0709')?.output, 15)
   assert.equal(seedPrice('openai', 'gpt-5-pro'), undefined, 'gpt-5 does not price gpt-5-pro')
   assert.equal(seedPrice('groq', 'openai/gpt-oss-120b'), undefined)
-  assert.equal(resolvePrice('deepseek', 'deepseek-flash', { override: { input: 9, output: 9 } })?.source, 'person')
-  assert.equal(resolvePrice('deepseek', 'deepseek-flash', { catalog: { input: 0.28, output: 1.1 } })?.input, 0.28)
+  assert.equal(resolvePrice('deepseek', 'deepseek-flash', { input: 0.28, output: 1.1 })?.input, 0.28)
   assert.equal(resolvePrice('deepseek', 'deepseek-flash')?.source, 'seed')
-  assert.equal(resolvePrice('deepseek', 'deepseek-flash', { override: { input: -1, output: 2 } })?.source, 'seed', 'an invalid price is ignored')
-  assert.equal(resolvePrice('chatgpt', 'gpt-6.1-sol', { override: { input: 5, output: 5 } })?.source, 'subscription')
+  assert.equal(resolvePrice('deepseek', 'deepseek-flash', { input: -1, output: 2 })?.source, 'seed', 'an invalid price is ignored')
+  assert.equal(resolvePrice('chatgpt', 'gpt-6.1-sol', { input: 5, output: 5 })?.source, 'subscription')
   assert.equal(resolvePrice('local', 'llama')?.source, 'free')
   assert.equal(resolvePrice('openrouter', 'qwen/qwen3:free')?.input, 0)
-  assert.equal(resolvePrice('openrouter', 'qwen/qwen3', { catalog: { input: undefined, output: 2 } }), undefined)
+  assert.equal(resolvePrice('openrouter', 'qwen/qwen3', { input: undefined, output: 2 }), undefined)
 })
 
 test('price table: a version newer than those listed costs what the nearest of them does, and says it is an estimate', () => {
@@ -173,8 +170,8 @@ test('long context: past its threshold the whole request pays the dearer tier, i
   assert.equal(seedPrice('openai', 'gpt-5.5')!.long?.output, 45)
   assert.equal(seedPrice('opencode', 'gpt-5.5')!.long?.above, 272_000)
   assert.equal(seedPrice('openai', 'gpt-4o')!.long, undefined)
-  // The person's own price has no tier: hers is what she is billed.
-  assert.equal(resolvePrice('anthropic', 'claude-haiku-5-5', { override: { input: 1, output: 1 } })!.long, undefined)
+  // A price of the provider's catalog has no tier: it is what it says.
+  assert.equal(resolvePrice('anthropic', 'claude-haiku-5-5', { input: 1, output: 1 })!.long, undefined)
   // The reservation of a request that may pass the threshold is at the dearer tier.
   // (360 kB of text is estimated at 120 000 tokens.)
   const big = req({ system: '', messages: [{ role: 'user', content: 'x'.repeat(360_000) }], maxTokens: 1000 })
@@ -290,7 +287,7 @@ test('a model newer than the price table is neither refused under a cap nor left
   const { providers, cleanup } = setup()
   const { budget } = providers
   budget.configure({ dailyUsd: 20 })
-  const price = budget.price('anthropic', 'claude-opus-5-9')
+  const price = resolvePrice('anthropic', 'claude-opus-5-9')
   const ticket = budget.reserve({ provider: 'anthropic', providerLabel: 'Anthropic', model: 'claude-opus-5-9', purpose: 'background', price, estimateUsd: 3, alone: true })
   const cost = budget.settle(ticket, { input: 500_000, cachedInput: 0, output: 25_000 }, price)
   assert.deepEqual(cost, { costUsd: 2.5, source: 'sibling', unknown: false })

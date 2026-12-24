@@ -18,7 +18,7 @@ import { say } from '../i18n/index.ts'
  * (secrets.ts); each save writes a new generation and then flips the pointer in SQLite, so a crash in the
  * middle of storing a rotated refresh token never leaves a half-written session. Refreshes are serialized.
  * Errors never carry token values. A pre-registered client id can replace dynamic registration with
- * FARO_CHATGPT_CLIENT_ID or the `chatgpt.clientId` setting.
+ * FARO_CHATGPT_CLIENT_ID.
  */
 
 export const CHATGPT_AUTH = {
@@ -201,7 +201,7 @@ export class ChatGPTAuth {
 
   /** A client id registered with OpenAI ahead of time, if whoever runs the base set one. */
   configuredClientId(): string {
-    return (process.env.FARO_CHATGPT_CLIENT_ID ?? '').trim() || this.db.setting<string>('chatgpt.clientId', '').trim()
+    return (process.env.FARO_CHATGPT_CLIENT_ID ?? '').trim()
   }
 
   private account(): Account | undefined {

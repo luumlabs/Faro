@@ -1,7 +1,7 @@
 {
   "_doc": [
-    "Precios de lista en US$ por millón de tokens. Es la tabla semilla: la tercera fuente después de los precios que ponga la persona (Ajustes › Uso) y los que publique el catálogo del proveedor (Venice, OpenRouter, DeepSeek en catalog.ts).",
-    "Un modelo que no está aquí ni en las otras dos fuentes tiene coste DESCONOCIDO, nunca 0: así se muestra, y con un tope activo no se usa.",
+    "Precios de lista en US$ por millón de tokens. Es la tabla semilla: la segunda fuente, después de los que publique el catálogo del proveedor (Venice, OpenRouter, DeepSeek en catalog.ts).",
+    "Un modelo que no está aquí ni en ese catálogo tiene coste DESCONOCIDO, nunca 0: así se muestra, y con un tope activo no se usa.",
     "Cada clave es un id exacto; también vale para ese id con sufijo de fecha (-2025-08-07, -20250807, -0709), -latest o -preview, pero no para otra variante (gpt-5 no cubre gpt-5-pro).",
     "Una versión más nueva que las de aquí se cuenta al precio de la más cercana de su familia (claude-opus-5-9, al de claude-opus-5-6) y se muestra con «≈» hasta que tenga su propia línea.",
     "cachedInput: lectura de caché. cacheWrite: escritura de caché (Anthropic). Si falta, se cobra al precio de entrada: quedarse corto es peor que pasarse.",
@@ -47,7 +47,7 @@
     },
     "openai": {
       "checked": "2026-11-11",
-      "source": "https://developers.openai.com/api/docs/pricing — tarifa estándar hasta 272 000 tokens de entrada (por encima, su long: entrada y caché 2×, salida 1,5×; la escritura de caché de ese tramo, 2×, es la que publica OpenCode Zen, porque esta página no la da). Desde GPT-5.6 la escritura de caché cuesta 1,25× (30 min). gpt-4.1-nano y o4-mini ya no salen en la página: conservan su precio del 2025-08-07. Los «pro» no tienen precio de caché y se añaden en Ajustes › Uso. GPT-6.2 Astra y Sol, comprobados el 2026-12-22",
+      "source": "https://developers.openai.com/api/docs/pricing — tarifa estándar hasta 272 000 tokens de entrada (por encima, su long: entrada y caché 2×, salida 1,5×; la escritura de caché de ese tramo, 2×, es la que publica OpenCode Zen, porque esta página no la da). Desde GPT-5.6 la escritura de caché cuesta 1,25× (30 min). gpt-4.1-nano y o4-mini ya no salen en la página: conservan su precio del 2025-08-07. Los «pro» no tienen precio de caché. GPT-6.2 Astra y Sol, comprobados el 2026-12-22",
       "models": {
         "gpt-6.2-astra": { "input": 8, "cachedInput": 0.4, "cacheWrite": 10, "output": 40, "long": { "above": 272000, "input": 16, "cachedInput": 0.8, "cacheWrite": 20, "output": 60 } },
         "gpt-6.2-sol": { "input": 2, "cachedInput": 0.1, "cacheWrite": 2.5, "output": 10, "long": { "above": 272000, "input": 4, "cachedInput": 0.2, "cacheWrite": 5, "output": 15 } },

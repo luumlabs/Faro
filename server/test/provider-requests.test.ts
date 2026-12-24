@@ -26,7 +26,7 @@ function fixture(t: TestContext) {
   }
   const service = new ProviderService(db, store)
   const provider = {
-    id, auth: 'api-key' as const, label: 'Fixture', description: '', defaultBaseUrl: base, cacheStrategy: '',
+    id, auth: 'api-key' as const, label: 'Fixture', defaultBaseUrl: base, 
     models: async () => [{ id: 'fixture' }], async *chat() {},
   }
   PROVIDERS.push(provider)

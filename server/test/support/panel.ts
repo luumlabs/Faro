@@ -173,7 +173,7 @@ export async function panelFixture(t: Pick<TestContext, 'after'>, opts: { vision
   setMacEngine(mac)
   const provider = 'panel-test-' + crypto.randomUUID()
   PROVIDERS.push({
-    id: provider, label: 'Test', description: '', auth: 'none', defaultBaseUrl: 'http://fake.invalid', cacheStrategy: '',
+    id: provider, label: 'Test', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
     async *chat(req): AsyncGenerator<StreamEvent> {
       // What only warms the beginning asks for nothing.
       if (req.messages.at(-1)?.content === '…') {

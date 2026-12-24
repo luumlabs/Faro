@@ -31,8 +31,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(): AsyncGenerator<any> {
     yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'NADA' } }
   },

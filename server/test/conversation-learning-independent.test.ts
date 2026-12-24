@@ -39,7 +39,7 @@ test('independent: deleting a source chat takes the decision a real turn was tol
   const { app } = fixture(t)
   const provider = 'test-independent-conversation-learning'
   const requests: any[] = []
-  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) { requests.push(request); yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Fixture response.' } } } } as any)
+  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) { requests.push(request); yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Fixture response.' } } } } as any)
   t.after(() => { const i = PROVIDERS.findIndex(p => p.id === provider); if (i >= 0) PROVIDERS.splice(i, 1) })
   const agent = app.agents.create({ template: 'research', provider, model: 'fixture' } as any)
   const source = app.conversations.create(agent.id)
@@ -79,7 +79,7 @@ test('independent: paged external source read taints a real simulated runtime tu
   const provider = 'test-independent-source-runtime'
   let messageId = '', calls = 0
   const requests: any[] = []
-  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) {
+  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) {
     requests.push(request)
     const message = calls++ === 0 ? { role: 'assistant', content: '', toolCalls: [{ id: 'call_fixture_source', name: 'memory_open', arguments: JSON.stringify({ ref: messageId }) }] } : { role: 'assistant', content: 'The result remains unverified.' }
     yield { type: 'done', finishReason: calls === 1 ? 'tool_calls' : 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message }

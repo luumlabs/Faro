@@ -461,14 +461,9 @@
 }
 
 /* The day's stroke is the sea's wash; the others keep the light's. */
-#bt-day,
-#bt-morrow {
+#bt-day {
   --bt-wash: var(--wash-sea);
   --bt-wash-strength: 0.75;
-}
-#bt-told {
-  --bt-wash: var(--wash-sand);
-  --bt-wash-strength: 0.95;
 }
 
 /* The history: sentences, with the hour in the margin (the same column of hours as the day's). */

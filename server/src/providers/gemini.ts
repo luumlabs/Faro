@@ -290,8 +290,6 @@ export const gemini: Provider = {
   auth: 'api-key',
   defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
   keyUrl: 'https://aistudio.google.com/apikey',
-  description: 'Gemini con una llave de Google AI Studio, o entrando con Google en tu propio proyecto de Google Cloud.',
-  cacheStrategy: 'Caché implícita por prefijo; Faro mantiene el prefijo idéntico entre turnos.',
   chat,
   models,
 }

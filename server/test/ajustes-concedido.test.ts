@@ -36,8 +36,6 @@ PROVIDERS.push({
   label: 'Concedido test',
   auth: 'none',
   defaultBaseUrl: 'http://unused.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const hold = holds.get(req.agentId ?? '')
     if (hold) {

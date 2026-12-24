@@ -150,7 +150,7 @@ export interface Usage {
   reasoningTokens?: number
   /** USD. Reported by the provider (OpenRouter) or computed from the price table; absent when unknown. */
   costUsd?: number
-  /** Where costUsd came from: 'provider', 'person', 'catalog', 'seed', 'sibling', 'subscription', 'free'. */
+  /** Where costUsd came from: 'provider', 'catalog', 'seed', 'sibling', 'subscription', 'free'. */
   costSource?: string
   /** No price or no token counts: the cost is unknown, never zero. */
   costUnknown?: boolean
@@ -218,8 +218,6 @@ export interface ProviderInfo {
   auth: 'api-key' | 'oauth' | 'none'
   defaultBaseUrl: string
   keyUrl?: string
-  description: string
-  cacheStrategy: string
   experimental?: boolean
 }
 
@@ -245,6 +243,8 @@ export class ProviderError extends Error {
   retryable: boolean
   /** An earlier attempt may have reached the provider, even if this last attempt was refused. */
   possiblyBilled?: boolean
+  /** When the provider said to come back, once it has no more for now (providers/run-out.ts). */
+  back?: number
   code?: StreamFailure | string
   constructor(message: string, status?: number, retryable = false, code?: StreamFailure | string) {
     super(message)

@@ -1,6 +1,5 @@
 import { errorMessage, eventBody, getJson, postWithRetry, readSSE } from './http.ts'
 import { llamaCppName } from './local-engines.ts'
-import { noteProviderResponse, usageGeneration } from '../services/model-usage-state.ts'
 import {
   ProviderError,
   refusedReply,
@@ -133,7 +132,7 @@ function mergeUsage(target: Record<string, any>, source: Record<string, any>, fi
   for (const key of fields) if (source?.[key] != null) target[key] = source[key]
 }
 
-export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, quirks: Quirks, providerId?: string): AsyncGenerator<StreamEvent> {
+export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, quirks: Quirks): AsyncGenerator<StreamEvent> {
   const toolsOn = req.tools.length > 0 && (quirks.toolsSupported ? await quirks.toolsSupported(req, cfg) : true)
   const payload: Record<string, any> = {
     model: req.model,
@@ -153,9 +152,6 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
 
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'text/event-stream', ...(quirks.headers?.(cfg, req) ?? {}) }
   if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`
-  // The key this call goes out with, as the usage cache counts it: an answer that comes back after she changed it
-  // says nothing of the new account.
-  const generation = providerId ? usageGeneration(providerId) : undefined
   const res = await postWithRetry(
     `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`,
     {
@@ -165,7 +161,6 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       startMs: quirks.startMs,
       tellsSoon: quirks.atHome && req.interactive,
       beforeSend: req.beforeSend,
-      onResponse: providerId ? (r) => noteProviderResponse(providerId, r.headers, { model: req.model, status: r.status, generation }) : undefined,
     },
     req.onRetry,
   )
@@ -316,7 +311,7 @@ export async function openAICompatModels(cfg: ProviderConfig, headers: Record<st
 export function defineOpenAICompat(info: ProviderInfo, quirks: Quirks, models?: (cfg: ProviderConfig) => Promise<ModelInfo[]>): Provider {
   return {
     ...info,
-    chat: (req, cfg) => openAICompatChat(req, cfg, quirks, info.id),
+    chat: (req, cfg) => openAICompatChat(req, cfg, quirks),
     models: models ?? ((cfg) => openAICompatModels(cfg, quirks.headers?.(cfg))),
   }
 }

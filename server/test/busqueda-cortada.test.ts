@@ -21,7 +21,7 @@ const call = { id: 'reading', name: 'web_search', arguments: JSON.stringify({ qu
 function world(t: TestContext, searching = false) {
   const requests: ChatMessage[][] = []
   const provider: Provider = {
-    id: 'test-cut-search', label: 'QA', auth: 'none', defaultBaseUrl: 'http://qa.invalid', description: '', cacheStrategy: '',
+    id: 'test-cut-search', label: 'QA', auth: 'none', defaultBaseUrl: 'http://qa.invalid', 
     async *chat(request) {
       requests.push(request.messages)
       const first = searching && requests.length === 1

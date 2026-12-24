@@ -927,11 +927,6 @@ button.aj-line:active {
   justify-items: center;
   text-align: center;
 }
-/* A failure right under a page's opening sentence. */
-.aj-lead + .aj-fail {
-  padding: 10px 0 0;
-  font: var(--t-body);
-}
 @media (max-width: 720px) {
   /* On a phone the sentence of what is going to happen does not fit beside the question: it goes above. */
   .aj-acts {

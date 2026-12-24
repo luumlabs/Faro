@@ -23,8 +23,6 @@ for (const pid of ['fake-memoria', 'fake-suya']) {
     label: pid,
     auth: 'none',
     defaultBaseUrl: 'http://fake.invalid',
-    description: '',
-    cacheStrategy: '',
     async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
       calls.push({ provider: pid, text: req.messages.map((m) => m.content).join('\n') })
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: '- Resumen.' } }

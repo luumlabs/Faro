@@ -45,8 +45,6 @@ PROVIDERS.push({
   label: 'Fake Rafagas',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push({ ...req, messages: [...req.messages] })
     const r = script(req, requests.length)
@@ -851,8 +849,6 @@ test('TaskProgress lifecycle: pure-text closing turn closes open running progres
       label: 'Fake Fail',
       auth: 'none',
       defaultBaseUrl: 'http://fake.invalid',
-      description: '',
-      cacheStrategy: '',
       async *chat() {
         turnStep++
         if (turnStep === 1) {

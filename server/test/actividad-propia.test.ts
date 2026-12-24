@@ -177,7 +177,7 @@ type Reply = { text?: string; calls?: { name: string; args: unknown }[] }
 let script: (n: number) => Reply = () => ({ text: 'ok' })
 let turns = 0
 PROVIDERS.push({
-  id: 'actividad-propia', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'actividad-propia', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(): AsyncGenerator<any> {
     const k = ++turns
     const r = script(k)

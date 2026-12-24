@@ -1,6 +1,5 @@
 import { errorMessage, eventBody, getJson, postWithRetry, readSSE } from './http.ts'
 import { isTokenCount, measuredCacheRead, ProviderError, refusedReply, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type StreamEvent, type ToolCall, type Usage } from './types.ts'
-import { noteProviderResponse } from '../services/model-usage-state.ts'
 import { parseToolArgs, pastArgs } from '../tools/args.ts'
 import { REASONING_LEVELS, claudeThinking } from '../../../shared/model-policy.ts'
 
@@ -78,8 +77,6 @@ export interface AnthropicChatOpts {
   endpoint?: string
   /** Override request headers (defaults to `x-api-key` + `anthropic-version`). */
   headers?: Record<string, string>
-  /** Provider id recorded for usage/rate-limit tracking (defaults to `'anthropic'`). */
-  providerId?: string
 }
 
 export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; baseUrl: string }, opts: AnthropicChatOpts = {}): AsyncGenerator<StreamEvent> {
@@ -105,7 +102,6 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
     }))
   }
   const endpoint = opts.endpoint ?? `${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`
-  const providerId = opts.providerId ?? 'anthropic'
   const headers: Record<string, string> = opts.headers ?? { 'content-type': 'application/json', 'x-api-key': cfg.apiKey ?? '', 'anthropic-version': '2023-06-01' }
 
   const budgeted = claudeThinking(req.model) === 'budget'
@@ -139,7 +135,6 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
       body: JSON.stringify(payload),
       signal: req.signal,
       beforeSend: req.beforeSend,
-      onResponse: (r) => noteProviderResponse(providerId, r.headers, { model: req.model, status: r.status }),
     },
     req.onRetry,
   )
@@ -278,8 +273,6 @@ export const anthropic: Provider = {
   auth: 'api-key',
   defaultBaseUrl: 'https://api.anthropic.com',
   keyUrl: 'https://console.anthropic.com/settings/keys',
-  description: 'Claude con API key de la Console de Anthropic.',
-  cacheStrategy: 'Breakpoints cache_control explícitos en herramientas, system prompt y último mensaje, guardados una hora en los chats: cada turno lee el prefijo del anterior.',
   chat: (req, cfg) => anthropicChat(req, cfg),
   async models(cfg) {
     const body = await getJson(`${cfg.baseUrl.replace(/\/$/, '')}/v1/models?limit=100`, {

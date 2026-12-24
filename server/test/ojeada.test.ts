@@ -27,7 +27,7 @@ type Said = string | { calls: { name: string; args: unknown }[] }
 const model = { passes: [] as Call[], glances: [] as Call[], round: [] as Call[], pass: async (): Promise<Said> => 'NADA', glance: (_said: string): unknown => ({}), look: async (_told: string[]): Promise<Said> => 'NADA' }
 for (const [id, auth] of [['fake-ojeada-pago', 'api-key'], ['fake-ojeada-gratis', 'none']] as const)
   PROVIDERS.push({
-    id, label: 'Modelo de prueba', auth, defaultBaseUrl: 'https://modelo.invalid/v1', description: '', cacheStrategy: '',
+    id, label: 'Modelo de prueba', auth, defaultBaseUrl: 'https://modelo.invalid/v1', 
     async *chat(req: any): AsyncGenerator<any> {
       const told = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
       const call = { system: req.system, told, size: JSON.stringify([req.system, req.messages, req.tools]).length }

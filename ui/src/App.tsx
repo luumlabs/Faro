@@ -267,19 +267,8 @@ export function App() {
       const level = (e as CustomEvent<{ level?: Level }>).detail?.level
       openSettingsAt(level)
     }
-    const openPlace = (e: Event) => {
-      const next = (e as CustomEvent<{ place?: Place }>).detail?.place
-      if (next === 'bitacora' || next === 'faro') {
-        setSettings(false)
-        setPlace(next)
-      }
-    }
     window.addEventListener('faro:open-settings', open)
-    window.addEventListener('faro:open-place', openPlace)
-    return () => {
-      window.removeEventListener('faro:open-settings', open)
-      window.removeEventListener('faro:open-place', openPlace)
-    }
+    return () => window.removeEventListener('faro:open-settings', open)
   }, [])
   useEffect(() => {
     document.title = place === 'faro' ? 'Faro' : `${t(`ui.${place}`)} – Faro`

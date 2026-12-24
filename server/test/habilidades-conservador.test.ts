@@ -35,8 +35,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     fake.requests.push(structuredClone({ ...req, signal: undefined, onMove: undefined }))
     const r = (isCurator(req) ? fake.curator.shift()?.(req) : undefined) ?? { content: 'Listo.' }

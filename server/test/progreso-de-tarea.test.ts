@@ -48,8 +48,6 @@ PROVIDERS.push({
   label: 'Fake progreso',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push({ ...req, messages: [...req.messages] })
     const r = script(req, requests.length)

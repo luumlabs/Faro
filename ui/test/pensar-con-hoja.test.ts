@@ -585,7 +585,6 @@ test('the composer is the only model picker, returns focus and links to connecti
   const trigger = page.chip()!
   assert.ok(trigger)
   assert.equal(dom.document.querySelectorAll('.think-chip').length, 1)
-  assert.equal(mac.reads('/api/model-usage'), 0)
   await click(trigger)
   assert.ok(page.sheet())
   assert.equal(dispatched.includes('faro:open-settings'), false)

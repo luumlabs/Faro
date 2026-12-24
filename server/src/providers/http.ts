@@ -143,7 +143,7 @@ const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529])
 const LONGEST_WAIT_MS = 60_000
 
 /** The wait a provider asks for, in ms: in a header, or in the error itself. NaN when it says none. */
-function askedWait(res: Response, body: any): number {
+export function askedWait(res: Response, body: any): number {
   const after = res.headers.get('retry-after')
   if (after) return Number.isFinite(Number(after)) ? Number(after) * 1000 : Date.parse(after) - Date.now()
   // Venice reports reset as unix milliseconds.
@@ -252,7 +252,7 @@ export async function readTextBounded(res: Response, maxBytes: number, signal?: 
  */
 export async function postWithRetry(
   url: string,
-  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; tellsSoon?: boolean; beforeSend?: () => void; onResponse?: (res: Response) => void },
+  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; tellsSoon?: boolean; beforeSend?: () => void },
   onRetry?: (e: Extract<StreamEvent, { type: 'retry' }>) => void,
   attempts = 4,
 ): Promise<Response> {
@@ -276,17 +276,12 @@ export async function postWithRetry(
       if (!connectFailed(error)) reached = true
       lastError = error
     }
-    if (res) {
-      try {
-        init.onResponse?.(res)
-      } catch {}
-    }
     if (res?.ok) return res
     let body: unknown
     if (res) {
       body = await readErrorBody(res, init.signal)
       const refused = new ProviderError(errorMessage(body, `HTTP ${res.status}`), res.status, RETRYABLE.has(res.status), errorCode(body))
-      if (runsOut(refused) === 'out') refused.retryable = false
+      if (runsOut(refused) === 'out') Object.assign(refused, { retryable: false, back: Date.now() + askedWait(res, body) })
       lastError = refused
       if (!refused.retryable) break
     }

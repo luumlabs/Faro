@@ -1,6 +1,5 @@
-import { connectFailed, errorMessage, eventBody, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
+import { askedWait, connectFailed, errorMessage, eventBody, fetchUntilHeaders, getJson, readErrorBody, readSSE, retryWait } from './http.ts'
 import { friendly } from './chatgpt-oauth.ts'
-import { noteProviderResponse, noteProviderUsageError } from '../services/model-usage-state.ts'
 import { say, type Key } from '../i18n/index.ts'
 import { measuredCacheRead, ProviderError, refusedReply, runsOut, streamError, type ChatMessage, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type ToolCall, type Usage } from './types.ts'
 import { pastArgsText } from '../tools/args.ts'
@@ -180,20 +179,10 @@ async function send(req: ChatRequest, cfg: ProviderConfig): Promise<Response> {
       const err = new ProviderError(e?.message ?? 'fetch failed', undefined, true)
       last = cfg.extra.faroApiKey === true ? err : friendly(err, say('chatgpt.sinConexion'))
     }
-    if (res) {
-      const providerId = cfg.extra.faroApiKey === true ? 'openai' : 'chatgpt'
-      try {
-        noteProviderResponse(providerId, res.headers, { model: req.model, status: res.status })
-      } catch {}
-    }
     if (res?.ok) return res
     if (res) {
       refusal = await readErrorBody(res, req.signal)
-      last = Object.assign(chatgptError(res.status, refusal, cfg.extra.faroApiKey === true), { possiblyBilled: reached })
-      const providerId = cfg.extra.faroApiKey === true ? 'openai' : 'chatgpt'
-      try {
-        noteProviderUsageError(providerId, { status: res.status, code: last.code, message: last.message, headers: res.headers })
-      } catch {}
+      last = Object.assign(chatgptError(res.status, refusal, cfg.extra.faroApiKey === true), { possiblyBilled: reached, back: Date.now() + askedWait(res, refusal) })
       const input = body.input as any[]
       const sealed = input.filter((item) => item.type === 'reasoning' && !unopened.has(item.id))
       if (res.status === 400 && sealed.length && /encrypted/i.test(last.message)) {
@@ -350,8 +339,6 @@ export const chatgpt: Provider = {
   label: 'ChatGPT',
   auth: 'oauth',
   defaultBaseUrl: 'https://api.openai.com/v1',
-  description: 'Tu plan de ChatGPT, iniciando sesión con tu cuenta. Sin llaves ni pago por uso: cuenta en los límites de tu plan.',
-  cacheStrategy: 'Cada petición lleva el historial completo (store: false) con el razonamiento cifrado de vuelta; Faro mantiene el prefijo estable.',
   chat,
   models,
 }

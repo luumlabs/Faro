@@ -41,8 +41,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     script.reasoning.push(String(req.reasoning))
     const last = req.messages.at(-1)
@@ -391,7 +389,7 @@ test('at night a security notice waits (as a question for her waking up) and onl
 
 // ── Her rhythm follows her sleep ─────────────────────────────────────────────────────────────────────────
 
-test('learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the rest is a proposal for her «Sí»; the Mac’s own activity shapes the rhythm but is not «in Faro»', async () => {
+test('learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the Mac’s own activity shapes the rhythm but is not «in Faro»', async () => {
   assert.deepEqual(R.boundRhythm({ start: '22:15', end: '10:15' }), { start: '22:30', end: '07:30' }, 'a late pattern (Faro used 10:20–18:30)')
   assert.deepEqual(R.boundRhythm({ start: '21:00', end: '09:00' }), { start: '23:00', end: '08:00' }, 'Mac only on weekdays')
   assert.deepEqual(R.boundRhythm({ start: '23:30', end: '07:00' }), { start: '23:30', end: '07:00' }, 'a real night is kept')
@@ -404,18 +402,11 @@ test('learned quiet hours apply only within bounds (±2 h, ≤ 9 h); the rest is
   const r = R.rhythm(db, later)
   assert.deepEqual(r.quiet, { start: '22:30', end: '07:30' })
   assert.equal(r.source, 'learned')
-  assert.deepEqual(R.rhythmProposal(db, later), { start: '22:15', end: '10:15', nights: 7 })
-  assert.deepEqual(R.rhythmView(db, later).proposal, { start: '22:15', end: '10:15', nights: 7 })
-  // «Not that one», then «yes», as her answers to the proposal are stored.
-  db.setSetting('rhythm.dismissed', { start: '22:15', end: '10:15' })
-  assert.equal(R.rhythmProposal(db, later), null, 'not that one again')
-  db.setSetting('rhythm.confirmed', { start: '22:15', end: '10:15' })
-  db.run("DELETE FROM settings WHERE key = 'rhythm.dismissed'")
-  assert.deepEqual(R.rhythm(db, later).quiet, { start: '22:15', end: '10:15' })
-  assert.equal(R.rhythm(db, later).confirmed, true)
+  db.setSetting('rhythm.quiet', { start: '22:15', end: '10:15' })
+  assert.deepEqual(R.rhythm(db, later).quiet, { start: '22:15', end: '10:15' }, 'what she says applies as she said it')
 
   // Her Mac in use at 07:00 (not Faro): she is awake then, though she opens Faro at 10:20.
-  db.run('DELETE FROM settings WHERE key = ?', 'rhythm.confirmed')
+  db.run('DELETE FROM settings WHERE key = ?', 'rhythm.quiet')
   for (let d = 0; d < 8; d++) R.recordPresence(db, R.SYSTEM_DEVICE, day(d, 7, 0), 'system')
   assert.equal(R.learnedRhythm(db, new Date(later.getTime() + 11 * 60_000))!.end, '07:00')
   assert.equal(R.lastPresence(db, day(0, 8, 0), { inFaro: true }), null, 'the Mac being used is not Faro on her screen')
@@ -534,8 +525,6 @@ test('the routine is written right after her own turn, in her chat: an agent on 
     label: 'Plan',
     auth: 'oauth',
     defaultBaseUrl: 'http://fake.invalid',
-    description: '',
-    cacheStrategy: '',
     async models() {
       return [{ id: 'm', tools: true }]
     },
@@ -571,8 +560,6 @@ test('her request in a chat that carries her bank data is quoted to that chat’
     label: 'Memory model',
     auth: 'none',
     defaultBaseUrl: 'http://fake.invalid',
-    description: '',
-    cacheStrategy: '',
     async models() {
       return [{ id: 'u', tools: false }]
     },

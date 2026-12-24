@@ -399,7 +399,6 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'plugins.': 'which plugins are installed and on (their data/ folders are emptied)',
   'policy.revision': 'a counter',
   'power.': 'her power settings',
-  'prices.overrides': 'her own prices',
   'proactivity': 'her proactivity setting', 'proactivity.dailyUsd': 'her spending cap',
   'proton.': 'the state of the Proton set-up forms (no secret in them)',
   'provider.key.request': 'the private form to type a provider key',
@@ -429,9 +428,9 @@ const ERASED_SETTINGS_ARGS = [...ERASED_SETTINGS, ...ERASED_SETTING_PREFIXES.fla
 
 /**
  * Deletes what Faro knows and did: every table in ERASED_TABLES, its notebook, and the files that hold the same:
- * images, screenshots and attached documents (media/), the logs (logs/), the icons of visited sites (favicons/), the
- * page previews (previews/), the backups of faro.db (backups/), the copies of what Faro uploaded to a page
- * (runtimes/subidas), what plugins saved in their data/ folders and — when given — the work folder (~/Faro/Trabajo).
+ * images, screenshots and attached documents (media/), the logs (logs/), the page previews (previews/), the backups of
+ * faro.db (backups/), the copies of what Faro uploaded to a page (runtimes/subidas), what plugins saved in their data/
+ * folders and — when given — the work folder (~/Faro/Trabajo).
  * Faro itself, providers, the vault (with who may use each item) and paired devices stay: they are set-up, not memory,
  * and the privacy page says so. The browser is wiped by eraseAll().
  */
@@ -462,7 +461,6 @@ export function eraseData(db: Db, dataDir: string, opts: { workDir?: string } = 
   // …and the folder a video's picture was being made in, or a photo of her library exported to, should one be left
   // (tools/visual-media.ts poster, fromPhotos).
   removeFiles(join(dataDir, 'media'), (f) => /^(img|fil)_[a-z0-9]+(\.mime|\.txt)?$|^\.(cartel|fotos)-/.test(f))
-  removeFiles(join(dataDir, 'favicons'), () => true)
   // The link cards agents showed: addresses, titles, descriptions and pictures of the pages she looked at.
   removeFiles(join(dataDir, 'previews'), () => true)
   removeFiles(join(dataDir, 'sandbox'), () => true)

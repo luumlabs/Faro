@@ -19,7 +19,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { browserTools } = await import('../src/tools/browser.ts')
 
-PROVIDERS.push({ id: 'audit-result', label: 'Synthetic result', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
+PROVIDERS.push({ id: 'audit-result', label: 'Synthetic result', auth: 'none', defaultBaseUrl: 'http://invalid.test', 
   async *chat(req: any) {
     const called = req.messages.at(-1)?.role === 'tool'
     yield { type: 'done', usage: { input: 1, output: 1, cachedInput: 0 }, finishReason: called ? 'stop' : 'tool_calls', message: { role: 'assistant', content: called ? 'Resultado recibido' : '', ...(called ? {} : { toolCalls: [{ id: 'result-call', name: 'browser_verification', arguments: '{}' }] }) } } as any

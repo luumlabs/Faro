@@ -17,7 +17,7 @@ export const model = {
 }
 let made = 0
 PROVIDERS.push({
-  id: 'fake-faro', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-faro', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: ChatRequest) {
     model.calls.push(req)
     const out = await model.reply(req)

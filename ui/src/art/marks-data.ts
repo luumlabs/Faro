@@ -273,7 +273,7 @@ function flatten(d: string, step = 1): Run[] {
     if (s.c === 'Z') {
       const first = run.points[0]!
       const end = last()
-      if (Math.hypot(end.x - first.x, end.y - first.y) > 0.05) line(run, first.x, first.y)
+      if (Math.hypot(end.x - first.x, end.y - first.y) > 0.05) line(run, first.x, first.y, step)
       run.points.pop()
       run.closed = true
       run = null

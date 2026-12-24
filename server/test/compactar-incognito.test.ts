@@ -16,7 +16,7 @@ const { PROVIDERS } = await import(`${W}/providers/catalog.ts`)
 const asked: { provider: string; text: string }[] = []
 for (const id of ['fake-suyo', 'fake-memoria']) {
   PROVIDERS.push({
-    id, label: id, auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+    id, label: id, auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
     async *chat(req: any) {
       asked.push({ provider: id, text: req.messages.map((m: any) => m.content).join('\n') })
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Entendido.' } }

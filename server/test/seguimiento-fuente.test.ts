@@ -30,8 +30,6 @@ PROVIDERS.push({
   label: 'Fake source',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     script.calls++
     const said = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? ''

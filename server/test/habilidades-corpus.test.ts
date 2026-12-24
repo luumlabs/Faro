@@ -301,7 +301,7 @@ test('corpus: what is about her, a secret, a contact or an injection is still ca
 
 // ── What a false positive would break ────────────────────────────────────────────────────────────────────────────
 
-PROVIDERS.push({ id: 'fake-corpus', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: async function* () {}, models: async () => [{ id: 'm', tools: true, vision: false }] } as any)
+PROVIDERS.push({ id: 'fake-corpus', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', chat: async function* () {}, models: async () => [{ id: 'm', tools: true, vision: false }] } as any)
 
 const md = (name: string, line: string) => `---\nname: ${name}\ndescription: Cuando pida ${name}. Pasos.\n---\n# ${name}\n## Cuándo usarla\nSiempre.\n## Pasos\n1. Busca.\n2. ${line}\n`
 

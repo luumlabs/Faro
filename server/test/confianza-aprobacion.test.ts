@@ -32,8 +32,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const done = (content: string, calls: { name: string; args: unknown }[] = []): StreamEvent => {
       const k = ++n

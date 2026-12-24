@@ -17,13 +17,11 @@ test('a section title stands out: serif, bold, in ink, with a brush stroke under
   assert.match(label, /color: var\(--ink\);/)
   assert.doesNotMatch(label, /text-transform: uppercase|--ink-faint/)
   const stroke = rule('.bt-label::after')
-  // Its colour is the wash of its part of the page: the light by default (what asks for her hand), the sea for her
-  // day and the sand for what Faro told her. Always a wash token.
+  // Its colour is the wash of its part of the page: the light, and the sea for her day. Always a wash token.
   assert.match(stroke, /background: var\(--bt-wash, var\(--wash-light\)\);/)
   assert.match(stroke, /-webkit-mask: url\("data:image\/svg\+xml,/)
   assert.match(stroke, /\n  mask: url\("data:image\/svg\+xml,/)
   const css = readFileSync(new URL('../src/styles/bitacora.css', import.meta.url), 'utf8')
-  assert.match(css, /#bt-day,\n#bt-morrow \{\n  --bt-wash: var\(--wash-sea\);/)
-  assert.match(css, /#bt-told \{\n  --bt-wash: var\(--wash-sand\);/)
+  assert.match(css, /#bt-day \{\n  --bt-wash: var\(--wash-sea\);/)
   assert.doesNotMatch(css, /#bt-(ask|health) \{[^}]*--bt-wash:/, 'what needs her hand keeps the light')
 })

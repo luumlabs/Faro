@@ -66,7 +66,7 @@ async function* answer(req: ChatRequest): AsyncGenerator<StreamEvent> {
     message: { role: 'assistant', content: r.content ?? '', toolCalls: r.calls?.map((c, k) => ({ id: `p${i}_${k}`, name: c.name, arguments: JSON.stringify(c.args) })) },
   }
 }
-PROVIDERS.push({ id: 'fake-prof', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 1, cachedInput: 0.1, output: 4 } }] })
+PROVIDERS.push({ id: 'fake-prof', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 1, cachedInput: 0.1, output: 4 } }] })
 
 async function until(cond: () => boolean, ms = 5000) {
   const t0 = Date.now()

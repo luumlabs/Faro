@@ -12,12 +12,12 @@ import { PROVIDERS, providerById } from './catalog.ts'
 import { ChatGPTAuth, friendly } from './chatgpt-oauth.ts'
 import { GoogleAuth } from './google-oauth.ts'
 import { clearCommandCodeCache } from './commandcode.ts'
-import { cutCost, maxCost, type Price } from './prices.ts'
+import { cutCost, maxCost, resolvePrice, type Price } from './prices.ts'
 import { readingSpelledCalls } from './spelled-calls.ts'
 import { Budget } from '../services/budget.ts'
 import { embedPause, type EmbedPause } from './embed-pause.ts'
 import { noteProviderCall } from '../services/health.ts'
-import { clearModelUsageCache, noteProviderSuccess, noteProviderUsageError } from '../services/model-usage-state.ts'
+import { answersAgain, noteRunOut } from './run-out.ts'
 import { ProviderError, type ChatRequest, type ModelInfo, type Provider, type ProviderConfig, type StreamEvent, type Usage } from './types.ts'
 import { say } from '../i18n/index.ts'
 import { PREFERRED, supportedEfforts, resolveEffort, type ModelEffort } from '../../../shared/model-policy.ts'
@@ -25,8 +25,6 @@ import { PREFERRED, supportedEfforts, resolveEffort, type ModelEffort } from '..
 export interface ProviderStatus {
   id: string
   label: string
-  description: string
-  cacheStrategy: string
   auth: 'api-key' | 'oauth' | 'none'
   keyUrl?: string
   experimental: boolean
@@ -123,7 +121,7 @@ export class ProviderService {
             signedIn || key ? 1 : 0,
             now(),
           )
-          clearModelUsageCache('google')
+          answersAgain('google')
           this.embedPause.clear('google')
           bus.publish({ type: 'providers.updated' })
         })
@@ -148,8 +146,6 @@ export class ProviderService {
     return {
       id: p.id,
       label: p.label,
-      description: p.description,
-      cacheStrategy: p.cacheStrategy,
       auth: p.auth,
       keyUrl: p.keyUrl,
       experimental: !!p.experimental,
@@ -184,7 +180,7 @@ export class ProviderService {
       if (input.apiKey === null) await this.chatgpt.signOut()
       else if (input.enabled !== undefined) this.db.run('UPDATE providers SET enabled = ?, updated_at = ? WHERE id = ?', input.enabled ? 1 : 0, now(), id)
       this.changed(id)
-      clearModelUsageCache(id)
+      answersAgain(id)
       this.embedPause.clear(id)
       bus.publish({ type: 'providers.updated' })
       return this.status(p)
@@ -258,7 +254,7 @@ export class ProviderService {
 
   private configurationChanged(id: string) {
     this.changed(id)
-    clearModelUsageCache(id)
+    answersAgain(id)
     if (id === 'commandcode') clearCommandCodeCache()
     // A new key, address or on/off for a provider that refused embeddings is a reason to ask it again now: once it is
     // saved, not before (a request out with the old key may still be refused, and that must not outlive the change).
@@ -445,11 +441,11 @@ export class ProviderService {
     return undefined
   }
 
-  /** The price used for a call: the person's, the provider catalog's, or the seed table (providers/prices.ts). */
+  /** The price used for a call: the provider catalog's, or the seed table's (providers/prices.ts). */
   async price(providerId: string, model: string): Promise<Price | undefined> {
-    const flat = this.budget.price(providerId, model)
-    if (flat && (flat.source === 'subscription' || flat.source === 'free' || flat.source === 'person')) return flat
-    return this.budget.price(providerId, model, (await this.modelInfo(providerId, model))?.pricing)
+    const flat = resolvePrice(providerId, model)
+    if (flat && (flat.source === 'subscription' || flat.source === 'free')) return flat
+    return resolvePrice(providerId, model, (await this.modelInfo(providerId, model))?.pricing)
   }
 
   /**
@@ -623,7 +619,7 @@ export class ProviderService {
         const cost = this.budget.settle(ticket, ev.usage, price)
         closed = true
         noteProviderCall(this.db, p)
-        noteProviderSuccess(p.id)
+        answersAgain(p.id)
         const usage = { ...ev.usage, costUsd: cost.costUsd, costSource: cost.source }
         if (cost.unknown) Object.assign(usage, { costUnknown: true })
         yield { ...ev, usage }
@@ -639,9 +635,7 @@ export class ProviderService {
       // A call she stopped, or one this Faro refused to send, says nothing about the provider (services/health.ts).
       if (!req.signal?.aborted && !scopeRejected) {
         noteProviderCall(this.db, p, e, cfg.baseUrl)
-        try {
-          noteProviderUsageError(p.id, e)
-        } catch {}
+        noteRunOut(p.id, e)
       }
       throw e
     } finally {

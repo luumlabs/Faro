@@ -181,23 +181,22 @@
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
-/* What Faro tells of the story, or what the page says of itself when Faro said nothing. */
+/* What Faro says of a story is read whole or nearly: it is why it was brought. What the page says of itself (when Faro
+   said nothing) goes in the same letter, a tone quieter. */
 .ac-note,
 .ac-about {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
   overflow: hidden;
   margin: 0;
-  color: var(--ink-soft);
+  color: var(--ink);
+  font: 400 1rem/1.5 var(--serif);
   text-wrap: pretty;
 }
-.ac-note {
-  font: 400 0.9375rem/1.42 var(--serif);
-}
 .ac-about {
-  font: var(--t-small);
+  color: var(--ink-soft);
 }
 
 /* The ring that picks it: with a pointer it shows on coming near, or while she is picking. */
@@ -286,20 +285,6 @@
 }
 .ac-story .ac-meta {
   margin-bottom: 2px;
-}
-/* What Faro says of it is read whole or nearly: it is why it was brought. What the page says of itself (when Faro said
-   nothing) goes in the same letter, a tone quieter. */
-.ac-story .ac-note,
-.ac-story .ac-about {
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
-  font: 400 1rem/1.5 var(--serif);
-}
-.ac-story .ac-note {
-  color: var(--ink);
-}
-.ac-story .ac-about {
-  color: var(--ink-soft);
 }
 /* The picture, from side to side, with its height counted: it lets the next story show (the limit crops, it does
    not narrow). */

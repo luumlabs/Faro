@@ -32,7 +32,7 @@ test('revalidation: source deletion during active runtime removes the standalone
   const started = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const requests: string[] = []
-  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) {
+  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) {
     requests.push(JSON.stringify(request.messages))
     if (requests.length === 1) {
       started.resolve()

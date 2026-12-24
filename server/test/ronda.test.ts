@@ -14,7 +14,10 @@ const { reportAvailability } = await import('../src/services/availability.ts')
 const { backgroundConversation } = await import('../src/services/pass.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bus } = await import('../src/bus.ts')
-PROVIDERS.push({ ...PROVIDERS.find((p) => p.id === 'fake-faro')!, id: 'fake-pago', auth: 'api-key', defaultBaseUrl: 'https://pago.invalid/v1' } as any)
+PROVIDERS.push({
+  ...PROVIDERS.find((p) => p.id === 'fake-faro')!, id: 'fake-pago', auth: 'api-key', defaultBaseUrl: 'https://pago.invalid/v1',
+  models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 2, output: 10 } }],
+} as any)
 
 type Faro = Awaited<ReturnType<typeof boot>>
 const MIN = 60_000
@@ -203,7 +206,7 @@ const back = (inMs: number) => `VOLVER: ${localDay(inMs)} ${hhmm(new Date(Date.n
 /** Pays by use, with a price and money to spare: what a look says of the next one is what counts. */
 async function paidByUse(f: Faro) {
   await f.app.providers.configure('fake-pago', { apiKey: 'clave-inventada', enabled: true })
-  f.app.providers.budget.price = () => ({ input: 2, output: 10 }) as any
+  await f.app.providers.models('fake-pago')
   return f.app.agents.update(f.agent.id, { provider: 'fake-pago', model: 'm' })
 }
 const theirs = (f: Faro, laterMs: number) => names(f, new Date(Date.now() + laterMs)).filter((n) => n !== 'day')
@@ -393,7 +396,7 @@ test('how often: one of hers rests as long as it worked, within the part of the 
   const paid = f.app.agents.update(f.agent.id, { provider: 'fake-pago', model: 'm' })
   const { budget } = f.app.providers
   assert.equal(gap(f.app, paid, ten), 3 * HOUR, 'nobody knows its price')
-  budget.price = () => ({ input: 2, output: 10 }) as any
+  await f.app.providers.models('fake-pago')
   let spent = 0
   budget.aloneSpent = () => spent
   assert.equal(gap(f.app, paid, ten), 15 * MIN)

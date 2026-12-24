@@ -7,12 +7,12 @@ import { saysMost, subjectRoots, wordsOf } from '../memory/roots.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { quote } from '../memory/told.ts'
 import { agoWords } from '../memory/when.ts'
+import { resolvePrice } from '../providers/prices.ts'
+import { hasRunOut } from '../providers/run-out.ts'
 import { localNow, log, parseJson } from '../util.ts'
 import { bankCarried } from './bank-context.ts'
 import { horizonDue, lookAtHorizon } from './horizon.ts'
-import { canLook, meansOf, ownModel, readyToLook, savesBattery } from './means.ts'
-import { usageMode } from './model-usage.ts'
-import { passiveUsage } from './model-usage-state.ts'
+import { canLook, meansOf, ownModel, readyToLook, savesBattery, usageMode } from './means.ts'
 import { backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
 import { hersFirst } from './pass-tools.ts'
 import { DID, reactions } from './reactions.ts'
@@ -152,15 +152,14 @@ export function gap(app: App, agent: Agent, at = new Date()): number | undefined
   const mode = usageMode(agent.provider, agent.model)
   if (mode !== 'api') {
     if (app.providers.backgroundUseBlocked(agent.provider)) return undefined
-    const full = passiveUsage.get(agent.provider)?.exhausted
-    return full && (full.resetAt ? Date.parse(full.resetAt) : full.at + HOUR) > at.getTime() ? undefined : 20 * MIN
+    return hasRunOut(agent.provider, at.getTime()) ? undefined : 20 * MIN
   }
   const { budget } = app.providers
   const cap = budget.aloneCap()
   const gone = Math.min(1, (at.getHours() + at.getMinutes() / 60) / 22)
   if (cap && budget.aloneSpent() >= cap * 0.6 * (0.2 + 0.8 * gone)) return undefined
   // A price nobody knows is in no count: few enough not to matter whatever it is.
-  if (!budget.price(agent.provider, agent.model)) return 3 * HOUR
+  if (!resolvePrice(agent.provider, agent.model, app.providers.known(agent.provider, agent.model)?.pricing)) return 3 * HOUR
   return cap ? 15 * MIN : 12 * MIN
 }
 

@@ -901,7 +901,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
       <TrayContext.Provider value={tray}>
         <ReaderHost scope={chatEl} reset={id} foot={<Tray inReader />}>
           <div ref={chatEl} className="chat" data-stopping={stopping || undefined}>
-            <SkyBirds variant="chat" />
+            <SkyBirds />
             {/* The current conversation goes up in the app's one bar while Faro is the place in front
                 (ui/TopSlots.tsx): the thread starts right under it. The model has its one place, by the field she
                 writes in (chat/ThinkWith.tsx). */}

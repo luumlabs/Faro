@@ -29,8 +29,6 @@ PROVIDERS.push({
   label: 'Fake doctor',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     script.calls++
     const last = req.messages.at(-1)

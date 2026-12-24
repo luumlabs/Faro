@@ -17,7 +17,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 
 PROVIDERS.push({
-  id: 'fixture-hecho', label: 'Fixture hecho', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
+  id: 'fixture-hecho', label: 'Fixture hecho', auth: 'none', defaultBaseUrl: 'http://invalid.test', 
   async *chat() { throw new Error('the fixture never calls a model') },
   async models() { return [{ id: 'm', tools: true, vision: false }] },
 })

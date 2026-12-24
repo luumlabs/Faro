@@ -61,8 +61,6 @@ function fake(id: string, label: string, state: Fake, answer: string, vision = f
     label,
     auth: 'none',
     defaultBaseUrl: 'http://fake.invalid',
-    description: '',
-    cacheStrategy: '',
     async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
       state.calls++
       state.bytes?.push(req.messages.reduce((n, m) => n + (m.images ?? []).reduce((k, img) => k + Buffer.from(img.data, 'base64').length, 0), 0))

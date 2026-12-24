@@ -24,8 +24,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push(req)
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: '{"facts":[]}' } }
@@ -127,8 +125,6 @@ PROVIDERS.push({
   label: 'Lento',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     await new Promise((_, reject) => req.signal?.addEventListener('abort', () => reject(req.signal!.reason)))
   },
@@ -156,8 +152,6 @@ PROVIDERS.push({
   label: 'Actúa',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push(req)
     // First a step (an email sent, below), then a reply that never comes until the turn is stopped.
@@ -235,8 +229,6 @@ PROVIDERS.push({
   label: 'Sin crédito',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(): AsyncGenerator<StreamEvent> {
     if (brokeAnswers) {
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Hecho.' } }
@@ -280,8 +272,6 @@ PROVIDERS.push({
   label: 'Recordatorio',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const told = req.messages.some((m) => m.role === 'tool')
     const calls = told ? undefined : [{ id: 'n1', name: 'notify_user', arguments: JSON.stringify({ title: 'Llama al banco', body: 'Lo pediste para ahora.', nivel: 'ahora', por_que_ahora: 'lo_pidio' }) }]

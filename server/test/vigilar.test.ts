@@ -567,7 +567,7 @@ test('what woke it is a message of its own, read and never hers; the order only 
   const { PROVIDERS } = await import('../src/providers/catalog.ts')
   const fake = 'fake-watch-provenance'
   let wire = ''
-  PROVIDERS.push({ id: fake, label: 'Prueba', description: '', auth: 'none', defaultBaseUrl: 'http://fake.invalid', cacheStrategy: '',
+  PROVIDERS.push({ id: fake, label: 'Prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
     async *chat(req) {
       wire = JSON.stringify(req.messages)
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 5, cachedInput: 0 },

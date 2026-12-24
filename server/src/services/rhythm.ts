@@ -11,10 +11,8 @@ import { localDay } from '../util.ts'
  * after ≥ 5 h without any, across the night) and when she goes quiet.
  *
  * What it learns is applied only within bounds (each edge at most 2 h from 23:00–07:30, at most 9 h long): an
- * evening without Faro must not silence her mornings. Anything else is a proposal she confirms
- * («Parece que descansas de 23:30 a 7:15»), never applied in silence. Until there are enough nights, 23:00–07:30.
- * Hours she set by hand (rhythm.quiet) and her answer to a proposal (rhythm.confirmed, rhythm.dismissed) are
- * honoured as stored.
+ * evening without Faro must not silence her mornings. Until there are enough nights, 23:00–07:30. Hours she set by
+ * hand (rhythm.quiet) are honoured as stored.
  *
  * Everything here is plain functions of the database and a clock, so the tests can pass any time they like.
  */
@@ -32,12 +30,10 @@ export const NET_MINUTES = 30
 /** An early riser: a first presence this close to the end of her quiet hours (after a night) is her waking up. */
 export const EARLY_WAKE_MINUTES = 90
 const PRESENCE_KEEP_DAYS = 30
-/** Without her confirmation, a learned edge moves at most this far from the default… */
+/** A learned edge moves at most this far from the default… */
 export const MAX_SHIFT_MIN = 120
 /** …and the learned window is at most this long. */
 export const MAX_QUIET_MIN = 9 * 60
-/** A learned window this far from what applies is worth proposing to her. */
-const PROPOSE_DIFF_MIN = 30
 /** Presence from the Mac itself (keyboard, trackpad), not from Faro: it shapes her rhythm but is not «in Faro». */
 export const SYSTEM_DEVICE = 'mac-system'
 
@@ -49,10 +45,8 @@ export interface QuietHours {
 export interface Rhythm {
   quiet: QuietHours
   source: 'default' | 'learned' | 'manual'
-  /** What her heartbeats say, unbounded (what applies may be the bounded version of it, or her confirmed one). */
+  /** What her heartbeats say, unbounded (what applies may be the bounded version of it). */
   learned: (QuietHours & { nights: number }) | null
-  /** She confirmed a learned window in Ajustes: it applies as is. */
-  confirmed: boolean
   /** Her usual waking time: the end of the quiet hours. */
   wakeTypical: string
   /** wakeTypical + NET_MINUTES: the wake delivery goes out by then even without a heartbeat. */
@@ -167,9 +161,6 @@ export function boundRhythm(q: QuietHours): QuietHours {
   return { start: fromMinutes(s), end: fromMinutes(e) }
 }
 
-const far = (a: QuietHours, b: QuietHours, min = PROPOSE_DIFF_MIN) =>
-  Math.abs(clockDiff(toMinutes(a.start), toMinutes(b.start))) >= min || Math.abs(clockDiff(toMinutes(a.end), toMinutes(b.end))) >= min
-
 const learnedCache = new WeakMap<Db, { at: number; zone: string; since: string; value: (QuietHours & { nights: number }) | null }>()
 
 /** What the last WINDOW_DAYS say (cached for ten minutes; a new heartbeat clears it). */
@@ -187,33 +178,13 @@ export function learnedRhythm(db: Db, at = new Date()): (QuietHours & { nights: 
 
 const validQuiet = (q: QuietHours | null | undefined): q is QuietHours => !!q && validTime(q.start) && validTime(q.end)
 
-/**
- * Her quiet hours now: what she set by hand; else a learned window she confirmed; else what Faro learned, within
- * bounds (boundRhythm); else 23:00–07:30.
- */
+/** Her quiet hours now: what she set by hand; else what Faro learned, within bounds (boundRhythm); else 23:00–07:30. */
 export function rhythm(db: Db, at = new Date()): Rhythm {
   const manual = db.setting<QuietHours | null>('rhythm.quiet', null)
-  const confirmed = db.setting<QuietHours | null>('rhythm.confirmed', null)
   const learned = learnedRhythm(db, at)
   const hers = validQuiet(manual)
-  const ok = !hers && validQuiet(confirmed)
-  const quiet = hers ? { start: manual.start, end: manual.end } : ok ? { start: confirmed.start, end: confirmed.end } : learned ? boundRhythm(learned) : { ...DEFAULT_QUIET }
-  const source = hers ? 'manual' : ok || learned ? 'learned' : 'default'
-  return { quiet, source, learned, confirmed: ok, wakeTypical: quiet.end, netAt: fromMinutes(toMinutes(quiet.end) + NET_MINUTES) }
-}
-
-/**
- * A learned window worth showing her for a «Sí / Corregir» (GET /api/rhythm): it differs from what applies, she
- * did not set her hours by hand, and she did not already wave this one away.
- */
-export function rhythmProposal(db: Db, at = new Date()): (QuietHours & { nights: number }) | null {
-  const r = rhythm(db, at)
-  if (r.source === 'manual' || !r.learned) return null
-  const learned = r.learned
-  if (!far(learned, r.quiet)) return null
-  const dismissed = db.setting<QuietHours | null>('rhythm.dismissed', null)
-  if (validQuiet(dismissed) && !far(learned, dismissed)) return null
-  return learned
+  const quiet = hers ? { start: manual.start, end: manual.end } : learned ? boundRhythm(learned) : { ...DEFAULT_QUIET }
+  return { quiet, source: hers ? 'manual' : learned ? 'learned' : 'default', learned, wakeTypical: quiet.end, netAt: fromMinutes(toMinutes(quiet.end) + NET_MINUTES) }
 }
 
 // ── The clock of the quiet hours ──────────────────────────────────────────────────────────────────────────
@@ -378,7 +349,6 @@ export function rhythmView(db: Db, at = new Date()) {
     quietNow,
     wokeToday: woke ? wokeAt : null,
     lastPresenceAt: lastPresence(db, new Date(at.getTime() + 1))?.toISOString() ?? null,
-    proposal: rhythmProposal(db, at),
     vigia: { ...vigia, lastRunAt: last ? new Date(last).toISOString() : null, retryAt: retryAt ? new Date(retryAt).toISOString() : null, nextAt: nextAtIso, conversationId: (main && conversations[main.id]) ?? null, background: Object.values(conversations), today: passesToday(db, at) },
   }
 }

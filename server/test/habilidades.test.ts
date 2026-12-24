@@ -69,9 +69,9 @@ async function* answer(req: ChatRequest): AsyncGenerator<StreamEvent> {
     message: { role: 'assistant', content: r.content ?? '', meta: r.meta, toolCalls: r.calls?.map((c, k) => ({ id: `c${i}_${k}`, name: c.name, arguments: JSON.stringify(c.args) })) },
   }
 }
-PROVIDERS.push({ id: 'fake-hab', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'], pricing: { input: 1, cachedInput: 0.1, output: 4 } }] })
-PROVIDERS.push({ id: 'fake-hab-pago', label: 'Fake de pago', auth: 'api-key', defaultBaseUrl: 'https://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 0.1, cachedInput: 0.01, output: 0.4 } }] } as any)
-PROVIDERS.push({ id: 'fake-hab-oauth', label: 'Fake plan', auth: 'oauth', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'] }] })
+PROVIDERS.push({ id: 'fake-hab', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'], pricing: { input: 1, cachedInput: 0.1, output: 4 } }] })
+PROVIDERS.push({ id: 'fake-hab-pago', label: 'Fake de pago', auth: 'api-key', defaultBaseUrl: 'https://fake.invalid', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 0.1, cachedInput: 0.01, output: 0.4 } }] } as any)
+PROVIDERS.push({ id: 'fake-hab-oauth', label: 'Fake plan', auth: 'oauth', defaultBaseUrl: 'http://fake.invalid', chat: answer, models: async () => [{ id: 'm', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high', 'max'] }] })
 
 // ── Harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
 

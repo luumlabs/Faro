@@ -18,7 +18,7 @@ const ASKED: ControlName[] = [
   // the conversation's way down to its end, which floats over pieces and slides (views/Faro.tsx)
   'down',
   // articles
-  'ring', 'picked', 'quoteOpen', 'quoteClose', 'ask', 'compare', 'sum', 'size', 'bigger', 'smaller', 'web', 'handle',
+  'ring', 'picked', 'quoteOpen', 'quoteClose', 'ask', 'size', 'bigger', 'smaller', 'web', 'handle',
   // a thing Faro shows (chat/Products.tsx): one that has no picture of its own, and its stars
   'thing', 'star', 'starFull',
   // pictures (chat/Viewer.tsx, chat/Album.tsx): to keep one, to hand it on, and the line dragged between a before and an after

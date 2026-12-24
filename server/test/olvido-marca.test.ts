@@ -13,7 +13,7 @@ const { App } = await import(`${W}/app.ts`)
 const { bus } = await import(`${W}/bus.ts`)
 const { PROVIDERS } = await import(`${W}/providers/catalog.ts`)
 const { isMark } = await import(`${W}/agents/conversations.ts`)
-PROVIDERS.push({ id: 'fake-olvido-marca', label: 'Prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'm', tools: true }], async *chat() { yield { type: 'done', finishReason: 'stop', message: { role: 'assistant', content: 'ok' }, usage: { input: 1, output: 1, cachedInput: 0 } } } } as any)
+PROVIDERS.push({ id: 'fake-olvido-marca', label: 'Prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', models: async () => [{ id: 'm', tools: true }], async *chat() { yield { type: 'done', finishReason: 'stop', message: { role: 'assistant', content: 'ok' }, usage: { input: 1, output: 1, cachedInput: 0 } } } } as any)
 
 test('a forget that cleans a mark tells the screens nothing that would take it off', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-rev-marca-'))

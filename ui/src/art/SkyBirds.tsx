@@ -19,13 +19,7 @@ type BirdSpec = {
   dir: 'ltr' | 'rtl'
 }
 
-const HEADER_BIRDS: BirdSpec[] = [
-  { id: 'a', width: 28, top: '21%', dur: '46s', delay: '-13s', cycle: '5.8s', cycleBegin: '0s', opacity: 0.44, dir: 'ltr' },
-  { id: 'b', width: 20, top: '31%', dur: '58s', delay: '-19s', cycle: '6.4s', cycleBegin: '-2.3s', opacity: 0.3, dir: 'ltr' },
-  { id: 'c', width: 16, top: '14%', dur: '72s', delay: '-36s', cycle: '7.1s', cycleBegin: '-3.8s', opacity: 0.22, dir: 'rtl' },
-]
-
-const CHAT_BIRDS: BirdSpec[] = [
+const BIRDS: BirdSpec[] = [
   { id: 'a', width: 24, top: '13%', dur: '54s', delay: '-16s', cycle: '6.2s', cycleBegin: '0s', opacity: 0.36, dir: 'ltr' },
   { id: 'b', width: 17, top: '23%', dur: '68s', delay: '-42s', cycle: '6.9s', cycleBegin: '-2.9s', opacity: 0.22, dir: 'rtl' },
 ]
@@ -47,8 +41,7 @@ const KEY_TIMES = '0;0.05;0.10;0.15;0.20;0.26;0.31;0.36;0.41;0.46;0.52;0.60;0.80
 const KEY_SPLINES =
   '0.4 0 0.6 1;0.35 0 0.55 1;0.3 0 0.55 1;0.35 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.35 0 0.55 1;0.3 0 0.55 1;0.35 0 0.6 1;0.4 0 0.6 1;0.35 0 0.65 1;0.42 0 0.58 1;0.42 0 0.58 1'
 
-export function SkyBirds({ variant = 'header' }: { variant?: 'header' | 'chat' }) {
-  const birds = variant === 'chat' ? CHAT_BIRDS : HEADER_BIRDS
+export function SkyBirds() {
   const travel = useContext(SkyMotionContext)
   const viewPlace = useContext(ViewPlaceContext)
   const viewActive = useContext(ViewActiveContext)
@@ -96,11 +89,11 @@ export function SkyBirds({ variant = 'header' }: { variant?: 'header' | 'chat' }
       for (const shape of wings) shape.setCurrentTime(ms / 1000)
     })
     return () => { stop(); seen.disconnect() }
-  }, [reduced, viewActive, variant])
+  }, [reduced, viewActive])
 
   return (
-    <div ref={flock} className={`sky-birds sky-birds-${variant}`} data-gust={gustParity} style={gustStyle} aria-hidden="true">
-      {birds.map((b) => (
+    <div ref={flock} className="sky-birds" data-gust={gustParity} style={gustStyle} aria-hidden="true">
+      {BIRDS.map((b) => (
         <span
           key={b.id}
           className={`sky-bird sky-bird-${b.dir}`}

@@ -1,7 +1,7 @@
 import type { Db } from '../db.ts'
 import { Notifications } from './basics.ts'
-import { costOf, resolvePrice, usd, validPrice, type Price, type PriceOverride } from '../providers/prices.ts'
-import type { ModelInfo, Usage } from '../providers/types.ts'
+import { costOf, resolvePrice, usd, type Price } from '../providers/prices.ts'
+import type { Usage } from '../providers/types.ts'
 import { id, localDay, log, now, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
@@ -115,18 +115,6 @@ export class Budget {
     if (input.monthlyUsd !== undefined) next.monthlyUsd = capValue(input.monthlyUsd)
     this.db.setSetting('budget', next)
     return next
-  }
-
-  /** The person's own price for a model, `{ input, output, cachedInput? }` in US$ per million tokens. */
-  overrides(): Record<string, PriceOverride> {
-    const raw = this.db.setting<Record<string, unknown>>('prices.overrides', {}) ?? {}
-    const out: Record<string, PriceOverride> = {}
-    for (const [k, v] of Object.entries(raw)) if (validPrice(v)) out[k] = v
-    return out
-  }
-
-  price(provider: string, model: string, catalog?: ModelInfo['pricing']): Price | undefined {
-    return resolvePrice(provider, model, { override: this.overrides()[`${provider}/${model}`], catalog })
   }
 
   // ── The ledger ──
@@ -294,7 +282,7 @@ export class Budget {
         price_source: usage ? null : (input.source ?? 'estimate'),
         settled_at: now(),
       })
-      if (usage) this.settle(ticket, usage, this.price(input.provider, input.model))
+      if (usage) this.settle(ticket, usage, resolvePrice(input.provider, input.model))
     } catch (e: any) {
       log.warn('spend not recorded:', e?.message)
     }
@@ -387,87 +375,6 @@ export class Budget {
       active: s.dailyUsd !== null || s.monthlyUsd !== null,
       today: { ...today, remainingUsd: remaining(s.dailyUsd, today) },
       thisMonth: { ...thisMonth, remainingUsd: remaining(s.monthlyUsd, thisMonth) },
-    }
-  }
-
-  /**
-   * Read-only usage and cap summary for a single `(provider, model)`, backing the usage endpoint
-   * (GET /api/model-usage). Never writes to SQLite.
-   */
-  modelUsageSummary(input: { provider: string; model: string }) {
-    const todayDate = new Date()
-    const day = localDay(todayDate)
-    const month = localMonth(todayDate)
-    const weekStart = localDay(new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - 6))
-
-    const committedExpr = 'COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL THEN cost_usd ELSE reserved_usd END), 0)'
-    const tokensExpr = 'COALESCE(SUM(COALESCE(input, 0) + COALESCE(output, 0)), 0)'
-
-    const modelToday = this.db.get<{ usd: number; calls: number; tokens: number; unknown: number }>(
-      `SELECT ${committedExpr} AS usd, COUNT(*) AS calls, ${tokensExpr} AS tokens, COALESCE(SUM(unknown), 0) AS unknown
-       FROM model_spend WHERE day = ? AND provider = ? AND model = ?`,
-      day,
-      input.provider,
-      input.model,
-    )
-    const modelMonth = this.db.get<{ usd: number }>(
-      `SELECT ${committedExpr} AS usd
-       FROM model_spend WHERE month = ? AND provider = ? AND model = ?`,
-      month,
-      input.provider,
-      input.model,
-    )
-    const providerToday = this.db.get<{ calls: number; tokens: number }>(
-      `SELECT COUNT(*) AS calls, ${tokensExpr} AS tokens
-       FROM model_spend WHERE day = ? AND provider = ?`,
-      day,
-      input.provider,
-    )
-    const provider7d = this.db.get<{ calls: number; tokens: number }>(
-      `SELECT COUNT(*) AS calls, ${tokensExpr} AS tokens
-       FROM model_spend WHERE day BETWEEN ? AND ? AND provider = ?`,
-      weekStart,
-      day,
-      input.provider,
-    )
-
-    const s = this.settings()
-    let tightest: { capUsd: number; usedUsd: number; remainingUsd: number; ratio: number; period: Period } | undefined
-    for (const cap of this.caps()) {
-      const committed = this.totals(cap.period, cap.period === 'day' ? day : month).committedUsd
-      const remainingUsd = Math.max(0, cap.usd - committed)
-      const ratio = cap.usd > 0 ? remainingUsd / cap.usd : 0
-      // The real spending ceiling for the next call is the cap with the least remaining USD (tie-break: lower ratio, then day over month).
-      if (
-        !tightest ||
-        remainingUsd < tightest.remainingUsd - 1e-9 ||
-        (Math.abs(remainingUsd - tightest.remainingUsd) <= 1e-9 && ratio < tightest.ratio - 1e-9) ||
-        (Math.abs(remainingUsd - tightest.remainingUsd) <= 1e-9 && Math.abs(ratio - tightest.ratio) <= 1e-9 && cap.period === 'day' && tightest.period === 'month')
-      ) {
-        tightest = { capUsd: cap.usd, usedUsd: committed, remainingUsd, ratio, period: cap.period }
-      }
-    }
-
-    return {
-      model: {
-        todayUsd: Number(modelToday?.usd ?? 0),
-        monthUsd: Number(modelMonth?.usd ?? 0),
-        callsToday: Number(modelToday?.calls ?? 0),
-        tokensToday: Number(modelToday?.tokens ?? 0),
-        /** Today's calls whose price nobody knows: never counted as zero (this file's own rule). */
-        unknownCalls: Number(modelToday?.unknown ?? 0),
-      },
-      provider: {
-        callsToday: Number(providerToday?.calls ?? 0),
-        tokensToday: Number(providerToday?.tokens ?? 0),
-        calls7d: Number(provider7d?.calls ?? 0),
-        tokens7d: Number(provider7d?.tokens ?? 0),
-      },
-      caps: {
-        capDailyUsd: s.dailyUsd ?? undefined,
-        capMonthlyUsd: s.monthlyUsd ?? undefined,
-        tightest,
-      },
     }
   }
 }

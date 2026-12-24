@@ -119,11 +119,10 @@ async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<Stre
         authorization: `Bearer ${cfg.apiKey ?? ''}`,
         'anthropic-version': '2023-06-01',
       },
-      providerId: 'commandcode',
     })
     return
   }
-  yield* openAICompatChat(req, cfg, openAIQuirks, 'commandcode')
+  yield* openAICompatChat(req, cfg, openAIQuirks)
 }
 
 export const commandcode: Provider = {
@@ -132,8 +131,6 @@ export const commandcode: Provider = {
   auth: 'api-key',
   defaultBaseUrl: 'https://api.commandcode.ai/provider/v1',
   keyUrl: 'https://commandcode.ai/settings/keys',
-  description: 'API oficial de Command Code: Claude, GPT, Gemini y modelos abiertos con tus créditos o plan.',
-  cacheStrategy: 'Caché por modelo: breakpoints cache_control en Claude (/messages) y prefijo estable con prompt_cache_key en /chat/completions.',
   chat,
   models: fetchModels,
 }

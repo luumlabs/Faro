@@ -7,6 +7,7 @@ import { Db } from '../src/db.ts'
 import { Budget, BudgetError } from '../src/services/budget.ts'
 import { localDay } from '../src/util.ts'
 import { Media } from '../src/services/media.ts'
+import { costOf, seedPrice } from '../src/providers/prices.ts'
 import { embeddingCostUsd, imageCostUsd, speechCostUsd, transcribeCostUsd } from '../src/providers/side-prices.ts'
 
 /* Images, voice, web search and embeddings do not go through a model adapter: their cost is written down anyway. */
@@ -34,14 +35,13 @@ test('lo que cuesta una imagen o una voz queda en el registro de gasto y cuenta 
 
 test('a call known only by its tokens is counted at its model\'s price, and as one whose cost is unknown when nobody knows it', (t) => {
   const { db, budget } = fresh(t)
-  const talk = () => budget.record({ provider: 'google', model: 'voice-of-tests', purpose: 'voice', usage: { input: 1_000_000, cachedInput: 0, output: 100_000 } })
+  const talk = (provider: string, model: string) => budget.record({ provider, model, purpose: 'voice', usage: { input: 1_000_000, cachedInput: 0, output: 100_000 } })
   budget.record({ provider: 'google', model: 'voice-of-tests', purpose: 'voice', usage: { input: 0, cachedInput: 0, output: 0 } })
-  talk()
+  talk('google', 'voice-of-tests')
   assert.deepEqual({ ...db.get('SELECT state, input, output, cost_usd, unknown, price_source FROM model_spend')! }, { state: 'settled', input: 1_000_000, output: 100_000, cost_usd: null, unknown: 1, price_source: null })
   assert.equal(budget.status().today.unknownCalls, 1)
-  db.setSetting('prices.overrides', { 'google/voice-of-tests': { input: 3, output: 12 } })
-  talk()
-  assert.equal(budget.status().today.spentUsd.toFixed(2), '4.20')
+  talk('deepseek', 'deepseek-flash')
+  assert.equal(budget.status().today.spentUsd.toFixed(4), costOf({ input: 1_000_000, cachedInput: 0, output: 100_000 }, seedPrice('deepseek', 'deepseek-flash')!).toFixed(4))
 })
 
 test('un gasto de la propia Faro (alone) cuenta para su tope diario de lo que hace sola', (t) => {

@@ -4,16 +4,15 @@ import seed from './prices.json' with { type: 'json' }
 import type { ChatRequest, ModelInfo, Usage } from './types.ts'
 
 /*
- * What a model call costs, in US$. Prices come from three places, in this order, and none is invented:
- *   1. the person's own price for that model, where one is stored (`prices.overrides`), because they see the bill;
- *   2. the provider's catalog (Venice, OpenRouter and DeepSeek publish prices with their model list);
- *   3. the seed table in prices.json (list prices with the date they were checked); a version newer than the ones it
+ * What a model call costs, in US$. Prices come from two places, in this order, and none is invented:
+ *   1. the provider's catalog (Venice, OpenRouter and DeepSeek publish prices with their model list);
+ *   2. the seed table in prices.json (list prices with the date they were checked); a version newer than the ones it
  *      lists costs what the nearest of them does ('sibling', shown as «≈»), until its own price is written there.
  * A plan (ChatGPT) and a local model cost 0 and say why. Anything else is UNKNOWN: shown as unknown, never as
  * $0, and refused while a spending cap is on (services/budget.ts).
  */
 
-export type PriceSource = 'person' | 'catalog' | 'seed' | 'sibling' | 'subscription' | 'free'
+export type PriceSource = 'catalog' | 'seed' | 'sibling' | 'subscription' | 'free'
 
 /** US$ per million tokens. */
 export interface Price {
@@ -37,7 +36,7 @@ export interface LongContext {
   cacheWrite?: number
 }
 
-export interface PriceOverride {
+export interface ListPrice {
   input: number
   output: number
   cachedInput?: number
@@ -49,7 +48,7 @@ interface SeedProvider {
   source?: string
   free?: boolean
   subscription?: boolean
-  models?: Record<string, PriceOverride & { long?: LongContext }>
+  models?: Record<string, ListPrice & { long?: LongContext }>
 }
 
 const SEED = (seed as unknown as { providers: Record<string, SeedProvider> }).providers
@@ -65,15 +64,15 @@ const IMAGE_TOKENS_MAX = 6000
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
 
-/** A price the person typed or a file holds: two finite, non-negative numbers at least. */
-export function validPrice(p: unknown): p is PriceOverride {
+/** What can be counted with: two finite, non-negative numbers at least. */
+function validPrice(p: unknown): p is ListPrice {
   if (!p || typeof p !== 'object') return false
   const o = p as Record<string, unknown>
   return finite(o.input) && finite(o.output) && (o.cachedInput === undefined || finite(o.cachedInput)) && (o.cacheWrite === undefined || finite(o.cacheWrite))
 }
 
-function clean(p: PriceOverride): PriceOverride {
-  const out: PriceOverride = { input: p.input, output: p.output }
+function clean(p: ListPrice): ListPrice {
+  const out: ListPrice = { input: p.input, output: p.output }
   if (p.cachedInput !== undefined) out.cachedInput = p.cachedInput
   if (p.cacheWrite !== undefined) out.cacheWrite = p.cacheWrite
   return out
@@ -128,12 +127,11 @@ export function catalogPrice(provider: string, model: string, pricing: ModelInfo
   return out
 }
 
-export function resolvePrice(provider: string, model: string, opts: { override?: unknown; catalog?: ModelInfo['pricing'] } = {}): Price | undefined {
-  // A plan is not billed per token, whatever anyone types.
+export function resolvePrice(provider: string, model: string, catalog?: ModelInfo['pricing']): Price | undefined {
+  // A plan is not billed per token, whatever its catalog says.
   const flat = flatPrice(provider)
   if (flat?.source === 'subscription') return flat
-  if (validPrice(opts.override)) return { ...clean(opts.override), source: 'person' }
-  return catalogPrice(provider, model, opts.catalog) ?? seedPrice(provider, model)
+  return catalogPrice(provider, model, catalog) ?? seedPrice(provider, model)
 }
 
 /** The rates a request with `inputTokens` input tokens pays: its long-context tier's past the threshold. */

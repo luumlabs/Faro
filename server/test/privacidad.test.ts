@@ -38,8 +38,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push(req)
     const r = script(req)
@@ -347,8 +345,6 @@ test('erase: one complete list — proactivity, queues, scopes, logs, icons, bac
   mkdirSync(join(dir, 'logs'), { recursive: true })
   writeFileSync(join(dir, 'logs', 'server.log'), 'reflection: dropped «vive en Lima»\n')
   writeFileSync(join(dir, 'logs', 'server.log.1'), 'antiguo\n')
-  mkdirSync(join(dir, 'favicons'), { recursive: true })
-  writeFileSync(join(dir, 'favicons', 'mibanco.com.json'), '{}')
   mkdirSync(join(dir, 'previews'), { recursive: true })
   writeFileSync(join(dir, 'previews', 'abc123.json'), '{"final":"https://clinica.example/fertilidad?q=fiv"}')
   writeFileSync(join(dir, 'previews', 'abc123.img'), 'png')
@@ -367,7 +363,6 @@ test('erase: one complete list — proactivity, queues, scopes, logs, icons, bac
   assert.equal(app.db.get('SELECT sensitive_ok FROM agents WHERE id = ?', agent.id)!.sensitive_ok, '[]')
   assert.equal(statSync(join(dir, 'logs', 'server.log')).size, 0, 'emptied in place (the desktop keeps appending)')
   assert.equal(existsSync(join(dir, 'logs', 'server.log.1')), false)
-  assert.deepEqual(readdirSync(join(dir, 'favicons')), [])
   assert.deepEqual(readdirSync(join(dir, 'previews')), [])
   assert.deepEqual(readdirSync(join(dir, 'backups')), [])
   assert.deepEqual(readdirSync(work), [])

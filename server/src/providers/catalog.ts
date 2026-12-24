@@ -14,10 +14,9 @@ import { localModelHost } from '../host-paths.ts'
 import { say } from '../i18n/index.ts'
 
 /*
- * Cache strategy, per provider, in one sentence each, so the UI can explain it:
- * the agent runtime keeps the system prompt, tool list and history byte-stable and append-only, and puts
- * per-turn context (time, recalled memories) at the end of the newest user message. Each provider then adds
- * its own mechanism below (docs/models.md).
+ * The prompt cache: the agent runtime keeps the system prompt, tool list and history byte-stable and append-only, and
+ * puts per-turn context (time, recalled memories) at the end of the newest user message. Each provider then adds its
+ * own mechanism below (docs/how-it-works.md).
  * `req.cacheKey` is one per agent (`agent:<id>`): its conversations share tools and system prompt, so the key that
  * routes a request to a warm cache (prompt_cache_key, session_id, x-grok-conv-id) is the same for all of them.
  */
@@ -40,8 +39,6 @@ const deepseek = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://api.deepseek.com',
     keyUrl: 'https://platform.deepseek.com/api_keys',
-    description: 'API oficial de DeepSeek. Muy barato con caché.',
-    cacheStrategy: 'Caché de disco automática por prefijo; Faro mantiene el prefijo idéntico entre turnos y aísla tu caché con user_id.',
   },
   {
     body(req) {
@@ -117,8 +114,6 @@ const venice = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://api.venice.ai/api/v1',
     keyUrl: 'https://venice.ai/settings/api',
-    description: 'Inferencia privada, sin registros. Muchos modelos abiertos y comerciales.',
-    cacheStrategy: 'Caché automática por prefijo con prompt_cache_key por agente; sin el system prompt de Venice para no romper el prefijo.',
   },
   {
     async body(req, cfg) {
@@ -190,8 +185,6 @@ const openrouter = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     keyUrl: 'https://openrouter.ai/settings/keys',
-    description: 'Una llave para cientos de modelos (Claude, GPT, Gemini, Llama, Qwen…).',
-    cacheStrategy: 'Caché automática en la mayoría de modelos (DeepSeek, GPT, Gemini, Grok); para Claude y Qwen Faro marca cache_control, y cada agente se queda en el mismo proveedor de destino (session_id) para reutilizar su caché.',
   },
   {
     headers: () => ({ 'HTTP-Referer': 'https://github.com/luumlabs/faro', 'X-Title': 'Faro' }),
@@ -241,8 +234,6 @@ const openaiCompat = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://api.openai.com/v1',
     keyUrl: 'https://platform.openai.com/api-keys',
-    description: 'GPT con API key de la plataforma de OpenAI.',
-    cacheStrategy: 'Caché automática por prefijo (≥1024 tokens) con prompt_cache_key por agente.',
   },
   {
     body(req) {
@@ -268,8 +259,6 @@ const opencode = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://opencode.ai/zen/v1',
     keyUrl: 'https://opencode.ai/auth',
-    description: 'Modelos curados por OpenCode, pago por uso (Zen) con tu llave de OpenCode.',
-    cacheStrategy: 'Prefijo estable con prompt_cache_key; la caché depende del modelo de destino.',
     experimental: true,
   },
   { body: (req) => ({ prompt_cache_key: req.cacheKey }) },
@@ -284,8 +273,6 @@ const groq = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     keyUrl: 'https://console.groq.com/keys',
-    description: 'Inferencia ultrarrápida. Su plan gratis incluye Whisper para dictar por voz.',
-    cacheStrategy: 'Caché automática por prefijo en los modelos que la soportan; Faro mantiene el prefijo estable.',
   },
   {
     body(req) {
@@ -306,8 +293,6 @@ const xai = defineOpenAICompat(
     auth: 'api-key',
     defaultBaseUrl: 'https://api.x.ai/v1',
     keyUrl: 'https://console.x.ai',
-    description: 'Los modelos Grok de xAI.',
-    cacheStrategy: 'Caché automática por prefijo, guardada por servidor; Faro envía x-grok-conv-id para que cada agente vuelva al mismo.',
   },
   {
     // The cache lives in one server: `x-grok-conv-id` is what routes a Chat Completions request back to it
@@ -382,8 +367,6 @@ const local = defineOpenAICompat(
     auth: 'none',
     // Ollama's port on the computer this base runs on: from the container image, the computer running the container.
     defaultBaseUrl: `http://${localModelHost()}:11434/v1`,
-    description: 'Conecta tu servidor de modelos Ollama, LM Studio, llama.cpp u oMLX.',
-    cacheStrategy: 'El servidor local reutiliza su KV cache cuando el prefijo no cambia.',
   },
   {
     body: (req) => ({
@@ -401,7 +384,7 @@ const local = defineOpenAICompat(
 )
 const byTheCommonRoute = local.chat
 local.chat = (req, cfg) => (req.engine?.localEngine === 'ollama' ? ollamaChat(req, cfg, LOCAL_STARTS_MS) : byTheCommonRoute(req, cfg))
-// Not a brand but words: named in her language each time it is said (Ajustes › Modelo, the health board…).
+// Not a brand but words: named in her language each time it is said (Ajustes › Modelo de IA, the health board…).
 Object.defineProperty(local, 'label', { get: () => say('service.modeloLocal'), enumerable: true })
 
 export const PROVIDERS: Provider[] = [deepseek, venice, groq, anthropic, openai, chatgpt, gemini, xai, openrouter, commandcode, opencode, local]

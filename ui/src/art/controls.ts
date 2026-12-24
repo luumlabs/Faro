@@ -135,20 +135,6 @@ export const CONTROLS = {
     soft('M10.6 8L20.4 5.2M10.6 9.8L20.4 12.6', 0.5),
     soft('M2.4 20.2Q7 19.6 12.4 20.2', 0.7),
   ],
-  /** Compare: a balance, its beam and its two pans (sea and sand). */
-  compare: [
-    w('sea', 'M2.2 13.2Q4.7 17 7.4 13.2Z', 0.6),
-    w('sand', 'M16.6 13.2Q19.1 17 21.8 13.2Z', 0.75),
-    ink('M12 5.4L12 18.8'),
-    ink('M8.6 19.2L15.4 19.2'),
-    ink('M4.6 7.4Q12 6.4 19.4 7.4'),
-    soft('M4.6 7.6L2.6 13M4.6 7.6L6.8 13M19.4 7.6L17.2 13M19.4 7.6L21.4 13', 0.7),
-    ink('M2.2 13Q4.7 15.8 7.2 13'),
-    ink('M16.8 13Q19.3 15.8 21.8 13'),
-    f('ink', O(12, 5.2, 0.9), 0.86),
-  ],
-  /** Sum up: a sheet whose rows fold into two shorter ones. */
-  sum: [w('sand', R(5.4, 3.8, 13.2, 16.8, 1.4), 0.55), ink(R(5, 3.4, 14, 17.4, 1.6)), soft('M7.6 7.4L16.4 7.4M7.6 10L16.4 10M7.6 12.6L16.4 12.6'), ink('M7.6 15.8L13.6 15.8'), ink('M7.6 18L11.2 18')],
   /** The letter's size: rows of writing and a lens over them. */
   size: [w('sea', O(13.6, 9.2, 4.2), 0.5), soft('M3.6 12.4L8 12.4M3.6 15.6L12.6 15.6M3.6 18.8L16.4 18.8', 0.62), ink(ring(13.6, 9.2, 4.8)), k('M17 12.6L20.4 16', 1.3, 0.86)],
   /** Larger letter: two wide rows, written large. */

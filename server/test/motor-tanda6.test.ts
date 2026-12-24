@@ -24,8 +24,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push(JSON.parse(JSON.stringify({ ...req, signal: undefined, onRetry: undefined })))
     const r = await script(req)

@@ -13,7 +13,7 @@ const { refusedReply } = await import('../src/providers/types.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 let respond: (req: any) => Promise<any> | any
 const requests: any[] = []
-PROVIDERS.push({ id: 'audit4-turns', label: 'Synthetic', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+PROVIDERS.push({ id: 'audit4-turns', label: 'Synthetic', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: any) { requests.push(req); const message = await respond(req); yield { type: 'done', usage: { input: 1, output: 1, cachedInput: 0 }, finishReason: message.toolCalls?.length ? 'tool_calls' : 'stop', message: { role: 'assistant', ...message } } as any },
   async models() { return [{ id: 'fake', tools: true, vision: false }, { id: 'small', tools: true, vision: false, context: 8_000 }] },
 })

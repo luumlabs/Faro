@@ -245,7 +245,7 @@ test('FCR003/004: a real runtime routine receives scoped decisions and its own p
   const { createAsk, answerAsk } = await import('../src/services/attention.ts')
   const requests: any[] = []
   const provider = 'test-conversation-learning'
-  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) { requests.push(request); yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Resultado de fixture.' } } } } as any)
+  PROVIDERS.push({ id: provider, label: 'Fixture', auth: 'none', defaultBaseUrl: 'http://invalid', models: async () => [{ id: 'fixture', tools: true }], async *chat(request: any) { requests.push(request); yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Resultado de fixture.' } } } } as any)
   t.after(() => { const i = PROVIDERS.findIndex(p => p.id === provider); if (i >= 0) PROVIDERS.splice(i, 1) })
   const agent = app.agents.create({ template: 'research', provider, model: 'fixture' } as any)
   const past = app.conversations.create(agent.id)

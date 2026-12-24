@@ -48,7 +48,7 @@ test('a paired iPhone loses the HTTP receipt after SQLite commits; the message i
   const waitForWatch = new Promise<void>(resolve => { releaseWatch = resolve })
   let executions = 0
   const provider = {
-    id: 'qa-mobile-receipt', label: 'QA', description: 'Local fixture', auth: 'none' as const, defaultBaseUrl: 'http://unused.invalid', cacheStrategy: '',
+    id: 'qa-mobile-receipt', label: 'QA', auth: 'none' as const, defaultBaseUrl: 'http://unused.invalid', 
     async models() { return [{ id: 'fixture', tools: true, vision: false }] },
     async *chat(req: { messages: unknown[] }) {
       const hers = JSON.stringify(req.messages.at(-1)).includes(command)

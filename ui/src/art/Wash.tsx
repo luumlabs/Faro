@@ -33,39 +33,6 @@ const SCENES: Record<string, Blot[][]> = {
       { cx: 140, cy: 62, rx: 145, ry: 42, tone: 'rose', strength: 0.24, rotate: 4 },
     ],
   ],
-  /** Full day: an open sky and high, very light clouds. */
-  noon: [
-    [
-      { cx: 250, cy: 120, rx: 280, ry: 66, tone: 'sea', strength: 0.36, rotate: -2 },
-      { cx: 710, cy: 146, rx: 210, ry: 52, tone: 'sea', strength: 0.26, rotate: 3 },
-    ],
-    [
-      { cx: 580, cy: 70, rx: 185, ry: 48, tone: 'sand', strength: 0.32, rotate: -4 },
-      { cx: 220, cy: 64, rx: 125, ry: 34, tone: 'light', strength: 0.18, rotate: 4 },
-    ],
-  ],
-  /** Sunset: long, clean clouds at two heights. */
-  dusk: [
-    [
-      { cx: 220, cy: 136, rx: 280, ry: 66, tone: 'sea', strength: 0.44, rotate: -3 },
-      { cx: 680, cy: 126, rx: 225, ry: 58, tone: 'rose', strength: 0.34, rotate: 3 },
-    ],
-    [
-      { cx: 590, cy: 72, rx: 185, ry: 46, tone: 'light', strength: 0.38, rotate: -5 },
-      { cx: 170, cy: 68, rx: 150, ry: 38, tone: 'sea', strength: 0.24, rotate: 4 },
-    ],
-  ],
-  /** Night: dark clouds over the coast, apart, and a warm haze toward the lighthouse. */
-  night: [
-    [
-      { cx: 230, cy: 124, rx: 295, ry: 74, tone: 'sea', strength: 0.5, rotate: -3 },
-      { cx: 710, cy: 144, rx: 225, ry: 60, tone: 'sea', strength: 0.38, rotate: 3 },
-    ],
-    [
-      { cx: 560, cy: 68, rx: 195, ry: 46, tone: 'sand', strength: 0.28, rotate: 2 },
-      { cx: 675, cy: 76, rx: 105, ry: 34, tone: 'light', strength: 0.36, rotate: -6 },
-    ],
-  ],
   /** One quiet haze, behind a greeting or a card. */
   still: [
     [{ cx: 330, cy: 112, rx: 245, ry: 68, tone: 'sea', strength: 0.4, rotate: -3 }],

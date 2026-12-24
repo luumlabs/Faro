@@ -19,7 +19,7 @@ const { bus } = await import('../src/bus.ts')
 
 const ADMIN = 'a'.repeat(32)
 PROVIDERS.push({
-  id: 'fake-inicio', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-inicio', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   // A turn that stays at work until it is stopped.
   async *chat(req: any) {
     await new Promise((_, reject) => req.signal?.addEventListener('abort', () => reject(req.signal.reason ?? new Error('aborted')), { once: true }))

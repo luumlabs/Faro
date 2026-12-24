@@ -14,7 +14,7 @@ const { coreTools } = await import('../src/tools/core.ts')
 let plan: (req: any) => { deltas?: string[]; hold?: boolean; text?: string; calls?: { name: string; args: unknown }[] } = () => ({ text: 'ok' })
 let n = 0
 PROVIDERS.push({
-  id: 'fake-corte', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-corte', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: any) {
     const p = plan(req)
     for (const d of p.deltas ?? []) yield { type: 'text', delta: d }

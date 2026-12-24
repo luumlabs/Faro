@@ -87,7 +87,7 @@ test('full-window text and complete calls survive, unfinished tool JSON is not e
 test('runtime compacts before continuing a full window below its estimate; stored results remain whole', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-a4-window-'))
   const requests: ChatRequest[] = []
-  const fake = { id: 'fake-a4-window', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: 'https://fixture.invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'm', tools: true }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
+  const fake = { id: 'fake-a4-window', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: 'https://fixture.invalid', models: async () => [{ id: 'm', tools: true }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
     requests.push(r)
     yield { type: 'done', finishReason: requests.length === 1 ? 'model_context_window_exceeded' : 'stop', usage: { input: 10, output: 3, cachedInput: 0 }, message: { role: 'assistant', content: requests.length === 1 ? 'Primera ' : 'y segunda.' } }
   } }
@@ -117,7 +117,7 @@ test('runtime compacts before continuing a full window below its estimate; store
 test('known connect failures release a metered call; ambiguous resets, midstream failures and aborts retain it', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-a4-spend-')), db = new Db(dir), providers = new ProviderService(db, createSecretStore(dir))
   let code = 'ENOTFOUND', started = false, abort: AbortController | undefined
-  const fake = { id: 'fake-a4-spend', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: cfg.baseUrl, description: '', cacheStrategy: '', models: async () => [{ id: 'm', pricing: { input: 1, output: 10 } }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
+  const fake = { id: 'fake-a4-spend', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: cfg.baseUrl, models: async () => [{ id: 'm', pricing: { input: 1, output: 10 } }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
     if (started) { yield { type: 'text', delta: 'partial' }; throw new ProviderError('cut', undefined, true, 'stream_cut') }
     await postWithRetry(cfg.baseUrl, { headers: {}, body: '{}', signal: r.signal }, undefined, 1)
   } }

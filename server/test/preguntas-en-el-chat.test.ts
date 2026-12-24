@@ -39,8 +39,6 @@ PROVIDERS.push({
   label: 'Modelo de casa',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     // A turn at work: it waits here until the test lets it go.
     if (script.hold) await script.hold

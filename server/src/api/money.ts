@@ -1,7 +1,6 @@
 import type { App } from '../app.ts'
 import type { Principal } from './auth.ts'
 import { bus } from '../bus.ts'
-import { getModelUsage } from '../services/model-usage.ts'
 import { budgetWidens } from '../../../shared/widening.ts'
 
 /*
@@ -10,7 +9,7 @@ import { budgetWidens } from '../../../shared/widening.ts'
  */
 
 /** `prove()`: the Mac app passes; a paired phone must have signed this request with Face ID (api/proof.ts). */
-type Ctx = { body: any; query: URLSearchParams; who: Principal; prove: () => void }
+type Ctx = { body: any; who: Principal; prove: () => void }
 export interface MoneyRoute {
   method: string
   path: string
@@ -24,12 +23,6 @@ export function moneyRoutes(app: App, port: number): MoneyRoute[] {
   return [
     // The cap: per day and/or month.
     { method: 'GET', path: '/api/budget', handler: () => budget().status() },
-    // Remaining balance, plan usage or cap for the active chat model: read-only, no proof.
-    {
-      method: 'GET',
-      path: '/api/model-usage',
-      handler: ({ query }) => getModelUsage(app, { agentId: query.get('agentId') || undefined, refresh: query.get('refresh') === '1' }),
-    },
     // A lower cap, or a cap where there was none, is hers from anywhere. Raising one or taking it away lets Faro
     // spend more: the proof.
     {

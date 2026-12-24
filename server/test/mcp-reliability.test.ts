@@ -22,7 +22,7 @@ const args = { item: 'synthetic' }
 const script = { steps: 1, unoffered: undefined as string | undefined, onRequest: undefined as undefined | ((req: ChatRequest) => unknown), offered: [] as boolean[] }
 
 PROVIDERS.push({
-  id: 'mcp-reliability-fixture', label: 'MCP fixture', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
+  id: 'mcp-reliability-fixture', label: 'MCP fixture', auth: 'none', defaultBaseUrl: 'http://invalid.test', 
   async *chat(req) {
     const tool = req.tools?.find(t => t.name.endsWith('__probe'))
     script.offered.push(!!tool)

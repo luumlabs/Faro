@@ -14,7 +14,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 let held: Promise<void> = Promise.resolve()
 let fail = false
 PROVIDERS.push({
-  id: 'fake-modelos-clave', label: 'Prueba', auth: 'api-key', defaultBaseUrl: 'https://modelos.invalid/v1', description: '', cacheStrategy: '',
+  id: 'fake-modelos-clave', label: 'Prueba', auth: 'api-key', defaultBaseUrl: 'https://modelos.invalid/v1', 
   // The list depends on the account it is asked with, as a real provider's does.
   models: async (cfg: any) => {
     const key = cfg.apiKey

@@ -18,7 +18,7 @@ const { passRefusal } = await import('../src/gate/background.ts')
 const { publicMessage } = await import('../src/agents/conversations.ts')
 
 PROVIDERS.push({
-  id: 'fake-proactivity-audit', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-proactivity-audit', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const tools = req.messages.some((m) => m.role === 'tool')
     yield { type: 'done', usage: { input: 10, output: 1, cachedInput: 0 }, finishReason: tools ? 'stop' : 'tool_calls', message: { role: 'assistant', content: tools ? 'NADA' : '',

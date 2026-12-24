@@ -23,7 +23,7 @@ const { browserTools } = await import('../src/tools/browser.ts')
 const tool = (name: string) => browserTools.find((t) => t.name === name)! as Tool<any>
 
 PROVIDERS.push({
-  id: 'fixture-efecto', label: 'Fixture effect', auth: 'none', defaultBaseUrl: 'http://invalid.test', description: '', cacheStrategy: '',
+  id: 'fixture-efecto', label: 'Fixture effect', auth: 'none', defaultBaseUrl: 'http://invalid.test', 
   async *chat() { throw new Error('the fixture never calls a model') },
   async models() { return [{ id: 'm', tools: true, vision: false }] },
 })

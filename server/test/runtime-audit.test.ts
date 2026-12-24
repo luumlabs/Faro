@@ -14,7 +14,7 @@ const { eraseData } = await import('../src/gate/privacy.ts')
 
 let requests: any[] = []
 let providerWait: Promise<void> | undefined
-PROVIDERS.push({ id: 'audit-runtime', label: 'Synthetic audit', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+PROVIDERS.push({ id: 'audit-runtime', label: 'Synthetic audit', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: any) {
     requests.push(req)
     if (providerWait) await providerWait

@@ -33,7 +33,7 @@ const model = { told: [] as string[][], answer: (_said: string): string | Said =
 const allNow = (said: string) => JSON.stringify({ ahora: [...said.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])) })
 let calls = 0
 PROVIDERS.push({
-  id: 'fake-fuentes', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-fuentes', label: 'Modelo de prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: any): AsyncGenerator<any> {
     const users = req.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content as string)
     const after = req.messages.at(-1)?.role === 'tool'

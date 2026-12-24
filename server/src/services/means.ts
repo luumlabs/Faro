@@ -1,10 +1,9 @@
 import type { App } from '../app.ts'
 import { say } from '../i18n/index.ts'
 import { providerById } from '../providers/catalog.ts'
-import { isFreeVariant } from '../providers/prices.ts'
+import { flatPrice, isFreeVariant } from '../providers/prices.ts'
 import { UserError } from '../util.ts'
 import { availabilityStatus } from './availability.ts'
-import { usageMode } from './model-usage.ts'
 import { isOnThisComputer } from './side-providers.ts'
 
 /*
@@ -24,6 +23,14 @@ type Model = { provider: string; model: string }
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
+
+/** What using a model costs her: nothing per use (hers, or one given away), her plan, or paid by use. */
+export function usageMode(provider: string, model: string): 'free' | 'subscription' | 'api' {
+  const auth = providerById(provider)?.auth
+  const flat = flatPrice(provider)?.source
+  if (auth === 'oauth' || flat === 'subscription') return 'subscription'
+  return !provider || auth === 'none' || flat === 'free' || isFreeVariant(provider, model) ? 'free' : 'api'
+}
 
 /** A model of hers. (One a gateway gives away is free too, but only so many times a day: it is used like a plan.) */
 export const ownModel = (m: Model): boolean => !!m.provider && usageMode(m.provider, m.model) === 'free' && !isFreeVariant(m.provider, m.model)

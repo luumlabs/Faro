@@ -73,7 +73,7 @@ async function startMacServer() {
           JSON.stringify({
             me: { kind: 'device', deviceId: 'dev_synthetic' },
             agents: [{ id: 'agt_faro', name: 'Faro', role: 'main', glyph: 'faro', color: '', tagline: '', persona: '', provider: 'local', model: 'synthetic', reasoning: 'auto', tools: [], notes: '' }],
-            providers: [{ id: 'local', label: 'Local', description: '', cacheStrategy: 'none', auth: 'none', experimental: false, enabled: true, configured: true, baseUrl: '', defaultBaseUrl: '' }],
+            providers: [{ id: 'local', label: 'Local', auth: 'none', experimental: false, enabled: true, configured: true, baseUrl: '', defaultBaseUrl: '' }],
             approvals: [],
             running: [],
             handoffs: [],

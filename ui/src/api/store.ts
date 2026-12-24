@@ -169,8 +169,6 @@ export interface Approval {
 export interface Provider {
   id: string
   label: string
-  description: string
-  cacheStrategy: string
   /** 'oauth': signing in (ChatGPT) — the sheet shows components/ChatGPTSignIn instead of a key field. */
   auth: 'api-key' | 'oauth' | 'none'
   keyUrl?: string

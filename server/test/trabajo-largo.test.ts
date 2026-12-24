@@ -55,8 +55,6 @@ PROVIDERS.push({
   label: 'Fake',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     if (req.cacheKey === 'memory' || summaryAsked(req)) {
       summaries.push(req)

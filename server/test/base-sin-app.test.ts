@@ -156,7 +156,7 @@ test('show_image pictures no browser and no Mac on a Faro Server base, whatever 
 /** What the model was sent, turn by turn (a stand-in provider that only answers «ok»). */
 const sent: ChatRequest[] = []
 PROVIDERS.push({
-  id: 'fake-base', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-base', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     sent.push(req)
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'ok' } }

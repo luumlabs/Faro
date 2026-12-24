@@ -11,7 +11,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { bus } = await import('../src/bus.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-PROVIDERS.push({ id: 'fake-olvido-pantallas', label: 'Prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'm', tools: true }], async *chat() { yield { type: 'done', finishReason: 'stop', message: { role: 'assistant', content: 'ok' }, usage: { input: 1, output: 1, cachedInput: 0 } } } } as any)
+PROVIDERS.push({ id: 'fake-olvido-pantallas', label: 'Prueba', auth: 'none', defaultBaseUrl: 'http://fake.invalid', models: async () => [{ id: 'm', tools: true }], async *chat() { yield { type: 'done', finishReason: 'stop', message: { role: 'assistant', content: 'ok' }, usage: { input: 1, output: 1, cachedInput: 0 } } } } as any)
 
 test('a forget tells the open screens about the steps, the title, the notice and the Bitácora line it cleaned', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-olvido-pantallas-'))

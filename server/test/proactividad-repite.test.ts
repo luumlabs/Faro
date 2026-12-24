@@ -47,8 +47,6 @@ PROVIDERS.push({
   label: 'Modelo de casa',
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
-  description: '',
-  cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const last = req.messages.at(-1)
     const said = String([...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '')

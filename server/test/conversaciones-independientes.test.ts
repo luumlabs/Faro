@@ -25,7 +25,7 @@ const R = {
   calls: [] as ChatRequest[],
 }
 PROVIDERS.push({
-  id: 'fake-conversaciones', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
+  id: 'fake-conversaciones', label: 'Fake', auth: 'none', defaultBaseUrl: 'http://fake.invalid', 
   async *chat(req: ChatRequest) {
     R.calls.push(req)
     const content = await R.reply(req)
