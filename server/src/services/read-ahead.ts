@@ -54,7 +54,7 @@ export async function beginning(app: App, { agent, info, conversationId, hand, r
   const system = systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: howAtHand(hand, info) })
   const toolSpecs = specs(tools, app.host)
   const weight = app.runtime.weighs(agent)
-  const budget = contextBudget(app, info, fixedTokens(system, toolSpecs) * weight)
+  const budget = contextBudget(info, fixedTokens(system, toolSpecs) * weight)
   const history = chat ? forWindow(await app.conversations.providerHistory(chat, vision, Infinity, agent.provider, 'work', new Map(), inViewRoom(budget)), info) : []
   if (historyTokens(history) * weight > budget) return undefined
   const incognito = !!chat?.incognito

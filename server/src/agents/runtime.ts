@@ -2304,7 +2304,7 @@ export class Runtime {
     const fixed = () => fixedTokens(system, toolSpecs) * weight()
     const readHistory = async (interlude: boolean) => {
       keepTold()
-      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(app, info, fixed())))
+      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(info, fixed())))
       const seen = panel ? panel.over(history) : history
       const fits = forWindow(seen, info)
       return liveWindow && !interlude ? [...fits, liveWindow] : fits
@@ -2503,9 +2503,9 @@ export class Runtime {
         // review is near its budget. Keep the original transcript and all receipts.
         const closePass = !!means && passInput > means.reads && step === maxSteps - 1
         if (means && passInput > means.reads / 2) history = withSmallToolResults(history, 16_000)
-        const budget = contextBudget(app, info, fixed())
+        const budget = contextBudget(info, fixed())
         let tokens = historyTokens(history) * weight()
-        // A provider can fill its window before our estimate reaches the configured budget.
+        // A provider can fill its window before our estimate reaches the budget.
         if (windowFull) this.oversized.set(conversationId, tokens)
         if (tokens > budget || windowFull) {
           windowFull = false

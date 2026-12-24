@@ -163,10 +163,10 @@ export type StreamEvent =
     }
 
 /**
- * How much of a conversation goes to a model before its older part is summarized, unless she says otherwise
- * (`context.budgetTokens`). With what every request carries besides (its instructions and its tools, some 40 000 tokens)
- * the whole stays under 200 000: a model with that window still has room to answer, and no provider charges it as a
- * long request. More is not better past here: each summary is rarer, but every step reads and pays for all of it.
+ * How much of a conversation goes to a model before its older part is summarized. With what every request carries
+ * besides (its instructions and its tools, some 40 000 tokens) the whole stays under 200 000: a model with that window
+ * still has room to answer, and no provider charges it as a long request. More is not better past here: each summary is
+ * rarer, but every step reads and pays for all of it.
  */
 export const CONTEXT_BUDGET_TOKENS = 150_000
 

@@ -15,7 +15,7 @@ let respond: (req: any) => Promise<any> | any
 const requests: any[] = []
 PROVIDERS.push({ id: 'audit4-turns', label: 'Synthetic', auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
   async *chat(req: any) { requests.push(req); const message = await respond(req); yield { type: 'done', usage: { input: 1, output: 1, cachedInput: 0 }, finishReason: message.toolCalls?.length ? 'tool_calls' : 'stop', message: { role: 'assistant', ...message } } as any },
-  async models() { return [{ id: 'fake', tools: true, vision: false }] },
+  async models() { return [{ id: 'fake', tools: true, vision: false }, { id: 'small', tools: true, vision: false, context: 8_000 }] },
 })
 function fixture(t: any) {
   requests.length = 0; respond = () => ({ content: 'Done' }); setLanguage('es')
@@ -95,10 +95,10 @@ test('late routine orders include their scheduled time and lateness', () => {
 })
 
 for (const cut of ['stop', 'pause', 'quit']) test(`${cut} ends the turn while shared compaction remains pending`, async t => {
-  const { app, chat } = fixture(t); const held = gate(); t.after(held.open); let compacting = false
-  app.db.setSetting('context.budgetTokens', 1)
+  const { app, agent, chat } = fixture(t); const held = gate(); t.after(held.open); let compacting = false
+  app.agents.update(agent.id, { model: 'small' })
   app.reflection.compact = (async () => { compacting = true; await held.promise }) as any
-  app.runtime.send(chat.id, { text: 'Synthetic long history '.repeat(50), source: 'mac' })
+  app.runtime.send(chat.id, { text: 'Synthetic long history '.repeat(800), source: 'mac' })
   await until(() => compacting)
   if (cut === 'quit') app.runtime.stopAll()
   else { if (cut === 'pause') app.db.setSetting('paused', true); app.runtime.stop(chat.id) }

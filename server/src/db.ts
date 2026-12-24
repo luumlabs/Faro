@@ -1284,6 +1284,9 @@ export const MIGRATIONS: string[] = [
 
   // What came of a payment: its order, as the shop writes it. Whether it went through is in its status.
   `ALTER TABLE ledger ADD COLUMN order_number TEXT;`,
+
+  // How much of a chat its model reads, and how soon memory goes over it, are Faro's to know: no longer settings.
+  `DELETE FROM settings WHERE key IN ('context.budgetTokens', 'memory.reflectDelayMs');`,
 ]
 
 /**

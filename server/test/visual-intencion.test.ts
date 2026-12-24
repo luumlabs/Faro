@@ -72,7 +72,7 @@ test('only the opening provider request of an enabled chat sees the hint, and it
   }
 })
 
-test('the optional hint respects the local history budget and is dropped on the first context-limit retry', async () => {
+test('the optional hint respects the local history budget and is dropped on the first context-limit retry', async (t) => {
   const { app, agent, chat } = visualApp()
   const provider = PROVIDERS.find((p) => p.id === 'local')!
   const send = provider.chat
@@ -87,11 +87,11 @@ test('the optional hint respects the local history budget and is dropped on the 
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Listo.' } }
   }
   try {
-    // The history of this first message fits, but its suggested form would exceed the budget.
-    app.db.setSetting('context.budgetTokens', 56)
+    // A small model carries 4000 tokens of its chat: this one fits with her message, but its suggested form would exceed them.
+    t.mock.method(app.providers, 'modelInfo', async () => ({ id: 'm', name: 'm', context: 8_000 }))
+    app.conversations.add(chat.id, { role: 'assistant', content: 'a'.repeat(15_660), source: 'agent' })
     await app.runtime.turn(chat.id, { source: 'mac', text: comparison }, { depth: 0 })
     assert.deepEqual(seen, [false])
-    app.db.setSetting('context.budgetTokens', 100_000)
     refuseHint = true
     const fresh = app.conversations.create(agent.id)
     await app.runtime.turn(fresh.id, { source: 'iphone', text: comparison }, { depth: 0 })

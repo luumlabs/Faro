@@ -87,9 +87,9 @@ test('how many a day was a word before it was a number: the word is kept as its 
     db.close()
     return { now, budget }
   }
-  const few = settings({ 'notifications.level': 'pocos', 'ui.showReasoning': true, 'ui.showToolData': false, 'person.name': 'Ana' })
+  const few = settings({ 'notifications.level': 'pocos', 'ui.showReasoning': true, 'ui.showToolData': false, 'context.budgetTokens': 8000, 'memory.reflectDelayMs': 5000, 'person.name': 'Ana' })
   assert.equal(few.budget, 4)
-  assert.deepEqual(Object.keys(few.now).filter((k) => /^(notifications|ui|person)\./.test(k)), ['person.name'])
+  assert.deepEqual(Object.keys(few.now).filter((k) => /^(notifications|ui|context|memory|person)\./.test(k)), ['person.name'])
   assert.equal(settings({ 'notifications.level': 'muchos', 'attention.maxAlertsPerDay': null }).budget, 30)
   assert.equal(settings({ 'notifications.level': 'muchos', 'attention.maxAlertsPerDay': 6 }).budget, 6)
   assert.equal(settings({ 'notifications.level': 'normal' }).budget, 12)

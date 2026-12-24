@@ -399,7 +399,7 @@ export class SkillService {
         return hand.how ? reviewSystem(agent.name, memory, skills) : systemPrompt(app, agent, tools, memory, skills, { bank })
       }
       // As much of the conversation as the model can read at once beside all that; what is left waits for the next one.
-      const room = contextBudget(app, info, fixedTokens(standing() + REVIEW_PROMPT, toolSpecs)) / app.runtime.weighs(agent)
+      const room = contextBudget(info, fixedTokens(standing() + REVIEW_PROMPT, toolSpecs)) / app.runtime.weighs(agent)
       // One that ran out of steps, or of what they may read, is not read whole again: half of it and, if that is also too much, it is left.
       const key = `skills.retry:${conversationId}`
       const prior = app.db.setting<{ from: number; until: number; attempts: number; half?: number } | null>(key, null)

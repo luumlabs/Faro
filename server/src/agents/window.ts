@@ -1,4 +1,3 @@
-import type { App } from '../app.ts'
 import { CONTEXT_BUDGET_TOKENS, type ChatMessage, type ImagePart, type ModelInfo, type ToolSpec } from '../providers/types.ts'
 import type { Message } from './conversations.ts'
 
@@ -21,13 +20,11 @@ const SMALL_WINDOW = 100_000
 export const FOLDS_TO_FIT = 3
 
 /**
- * How much of a conversation goes to the model before its older part is summarized: her setting, within what the model
- * can read besides its instructions and its tools (`fixed`, in tokens). A model whose window is not known gets her
- * setting as it is.
+ * How much of a conversation goes to the model before its older part is summarized: CONTEXT_BUDGET_TOKENS, within what
+ * the model can read besides its instructions and its tools (`fixed`, in tokens) when its window is known.
  */
-export function contextBudget(app: App, info: Pick<ModelInfo, 'context'> | undefined, fixed = 0): number {
-  const hers = app.db.setting('context.budgetTokens', CONTEXT_BUDGET_TOKENS)
-  return info?.context ? Math.min(hers, Math.max(LEAST_CARRIED, Math.round((info.context - fixed) * WINDOW_SHARE))) : hers
+export function contextBudget(info: Pick<ModelInfo, 'context'> | undefined, fixed = 0): number {
+  return info?.context ? Math.min(CONTEXT_BUDGET_TOKENS, Math.max(LEAST_CARRIED, Math.round((info.context - fixed) * WINDOW_SHARE))) : CONTEXT_BUDGET_TOKENS
 }
 
 /** Rough token cost of an inlined image; base64 length says nothing about tokens. */

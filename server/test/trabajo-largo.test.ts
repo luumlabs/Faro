@@ -136,17 +136,13 @@ function setup() {
   return { app, agent, launch, says, sent, ctx, exec }
 }
 
-test('a conversation sends 150 000 tokens of itself unless she says otherwise, and never more than its model can read', () => {
-  const { app } = setup()
+test('a conversation sends 150 000 tokens of itself, and never more than its model can read', () => {
   assert.equal(CONTEXT_BUDGET_TOKENS, 150_000)
-  assert.equal(contextBudget(app, undefined), 150_000, 'a model whose window is not known')
-  assert.equal(contextBudget(app, { context: 1_000_000 }), 150_000)
-  assert.equal(contextBudget(app, { context: 200_000 }, 30_000), 119_000, 'room is left for its instructions, its tools and its answer')
-  assert.equal(contextBudget(app, { context: 64_000 }, 30_000), 23_800)
-  assert.equal(contextBudget(app, { context: 32_000 }, 30_000), 4_000, 'never so little that it loses the thread')
-  app.db.setSetting('context.budgetTokens', 60_000)
-  assert.equal(contextBudget(app, { context: 1_000_000 }, 30_000), 60_000, 'her setting')
-  assert.equal(contextBudget(app, { context: 64_000 }, 30_000), 23_800)
+  assert.equal(contextBudget(undefined), 150_000, 'a model whose window is not known')
+  assert.equal(contextBudget({ context: 1_000_000 }), 150_000)
+  assert.equal(contextBudget({ context: 200_000 }, 30_000), 119_000, 'room is left for its instructions, its tools and its answer')
+  assert.equal(contextBudget({ context: 64_000 }, 30_000), 23_800)
+  assert.equal(contextBudget({ context: 32_000 }, 30_000), 4_000, 'never so little that it loses the thread')
 })
 
 /** A chat of so many thousand tokens, with every tool Faro has, for a model that reads `window` tokens at most and refuses more. */
@@ -189,10 +185,10 @@ for (const [name, model, window] of [['one that reads 32 000 tokens', 'm32', 32_
 test('a summary the memory model cannot write is written by the agent\'s own; when neither can, the work goes on without waiting for it at every step', async (t) => {
   const { app, agent, says } = setup()
   app.db.setSetting('memory.model', { provider: 'fake-largo', model: 'memo' })
-  app.db.setSetting('context.budgetTokens', 3000)
+  app.agents.update(agent.id, { model: 'm64' })
   const long = () => {
     const c = app.conversations.create(agent.id)
-    for (let i = 0; i < 24; i++) app.conversations.add(c.id, { role: i % 2 ? 'assistant' : 'user', content: `Mensaje ${i} ${'palabra '.repeat(100)}`, source: i % 2 ? 'agent' : 'mac' })
+    for (let i = 0; i < 24; i++) app.conversations.add(c.id, { role: i % 2 ? 'assistant' : 'user', content: `Mensaje ${i} ${'palabra '.repeat(850)}`, source: i % 2 ? 'agent' : 'mac' })
     return c.id
   }
   script = (req) => (req.messages.filter((m) => m.role === 'tool').length < 6 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'Listo.' })
@@ -202,7 +198,7 @@ test('a summary the memory model cannot write is written by the agent\'s own; wh
   }
   const kept = long()
   await says(kept, 'Haz seis pasos')
-  assert.deepEqual(summaries.slice(0, 2).map((r) => r.model), ['memo', 'm'])
+  assert.deepEqual(summaries.slice(0, 2).map((r) => r.model), ['memo', 'm64'])
   assert.match(app.conversations.get(kept).summary, /^Qué se hace: el trabajo\./)
 
   summaries.length = 0
@@ -210,7 +206,7 @@ test('a summary the memory model cannot write is written by the agent\'s own; wh
   const none = long()
   await says(none, 'Haz seis pasos')
   assert.equal(app.conversations.messages(none).at(-1)!.content, 'Listo.')
-  assert.deepEqual(summaries.map((r) => r.model), ['memo', 'm'], 'once for the whole turn')
+  assert.deepEqual(summaries.map((r) => r.model), ['memo', 'm64'], 'once for the whole turn')
   // Some minutes later it is tried again.
   const now = Date.now
   t.mock.method(Date, 'now', () => now() + 6 * 60_000)

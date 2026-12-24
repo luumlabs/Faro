@@ -25,7 +25,8 @@ PROVIDERS.push({
     const toolCalls = 'calls' in r && r.calls ? r.calls.map((c) => ({ id: `call_${++made}`, name: c.name, arguments: JSON.stringify(c.args ?? {}) })) : undefined
     yield { type: 'done', finishReason: toolCalls ? 'tool_calls' : 'stop', usage: { input: ('input' in r && r.input) || 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: r.text ?? '', ...(toolCalls ? { toolCalls } : {}) } }
   },
-  models: async () => [{ id: 'm', tools: true, vision: false }],
+  // The second reads so little that it carries the least there is of a chat (agents/window.ts).
+  models: async () => [{ id: 'm', tools: true, vision: false }, { id: 'small', tools: true, vision: false, context: 8_000 }],
 } as any)
 
 /** The requests of her turns, not a side request of memory or of a title. */

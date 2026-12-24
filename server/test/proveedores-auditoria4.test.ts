@@ -84,7 +84,7 @@ test('full-window text and complete calls survive, unfinished tool JSON is not e
   assert.doesNotMatch(JSON.stringify(result.message.meta), /unfinished|not-stopped/)
 })
 
-test('runtime compacts before continuing a full window below its configured estimate; stored results remain whole', async t => {
+test('runtime compacts before continuing a full window below its estimate; stored results remain whole', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-a4-window-'))
   const requests: ChatRequest[] = []
   const fake = { id: 'fake-a4-window', label: 'Fixture', auth: 'none' as const, defaultBaseUrl: 'https://fixture.invalid', description: '', cacheStrategy: '', models: async () => [{ id: 'm', tools: true }], async *chat(r: ChatRequest): AsyncGenerator<StreamEvent> {
@@ -97,7 +97,6 @@ test('runtime compacts before continuing a full window below its configured esti
   let compactions = 0
   t.mock.method(app.reflection, 'compact', async () => { compactions++ })
   t.mock.method(app.reflection, 'compactSoon', () => {})
-  app.db.setSetting('context.budgetTokens', 1_000_000)
   app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: fake.id, model: 'm', reasoning: 'off' } as any)

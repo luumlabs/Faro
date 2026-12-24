@@ -603,7 +603,7 @@ export class Reflection {
     )
   }
 
-  schedule(conversationId: string, delayMs = this.app.db.setting('memory.reflectDelayMs', 120_000)) {
+  schedule(conversationId: string, delayMs = 120_000) {
     this.cancel(conversationId)
     const timer = setTimeout(() => {
       this.timers.delete(conversationId)

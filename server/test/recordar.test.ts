@@ -151,9 +151,9 @@ test('one thing is told once per window, and again when a summary folds the mess
   assert.equal(count(sent(turns().at(-1))), 1)
   for (let n = 0; n < 7; n++) {
     f.app.conversations.add(here, { role: 'user', content: `Duda ${n} sobre otra cosa`, source: 'mac' })
-    f.app.conversations.add(here, { role: 'assistant', content: `Respuesta ${n}.`, source: 'agent' })
+    f.app.conversations.add(here, { role: 'assistant', content: `Respuesta ${n}. ${'Sigue. '.repeat(500)}`, source: 'agent' })
   }
-  f.app.db.setSetting('context.budgetTokens', 1)
+  f.app.agents.update(f.agent.id, { model: 'small' })
   const after = await f.say(here, 'Entonces en el proyecto Atlas, ¿qué gestor?')
   assert.ok(f.app.conversations.get(here).summaryUntil > 0, 'the history was compacted')
   assert.equal(count(after), 1)
