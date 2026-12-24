@@ -33,8 +33,8 @@ const TXT = {
 /*
  * The notices that are not an agent's notify_user, and what the apps need to show every notice the same way on
  * the Mac and the iPhone:
- *   - the answer to what she asked for, when it is ready and she is not there to see it (or it took long), and the
- *     work that stopped half-way and waits for a word of hers;
+ *   - the answer to what she asked for, when it is ready and she is not there to see it (or it took long), also when it
+ *     comes in the middle of work that goes on, and the work that stopped half-way and waits for a word of hers;
  *   - a connection that needs them to sign in again;
  *   - the last day of the base in the private network: from then on her phone cannot reach it;
  *   - what Faro looks at for her and cannot see, and when it sees again;
@@ -72,6 +72,8 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
     for (const id of awaited(app)) waiting.set(id, Date.now())
   }
   goesOn()
+  /** A quick answer with her at one of her devices is seen on screen, unless she closed the panel it was for. */
+  const seen = (since: number) => Date.now() - since < LONG_RUN_MS && pushService(app).present()
   const off = bus.subscribe((e: FaroEvent) => {
     try {
       if (e.type === 'activity') {
@@ -79,7 +81,10 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
         const item = e.item as { kind: string; detail: { paused?: boolean } } | undefined
         if (item?.kind === 'pause' && !item.detail.paused) goesOn()
       } else if (e.type === 'message.created') {
-        const m = e.message as { role?: string; source?: string; conversationId?: string; createdAt?: string } | undefined
+        const m = e.message as { id: string; role?: string; source?: string; content: string; conversationId?: string; createdAt?: string } | undefined
+        // What it answers her in the middle of its work (agents/runtime.ts): that work may go on for the whole day.
+        const asked = m?.source === 'during-work' ? waiting.get(m.conversationId!) : undefined
+        if (m && asked && !seen(asked)) answeredMeanwhile(app, m.conversationId!, asked, m)
         if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId) return
         if (waiting.size > 200) waiting.clear()
         waiting.set(m.conversationId, Date.parse(m.createdAt ?? '') || Date.now())
@@ -98,8 +103,7 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
         waiting.delete(conversationId)
         const promised = wasPromised(app, conversationId)
         if (late) return
-        // A quick answer with her at one of her devices is seen on screen, unless she closed the panel it was for.
-        if (Date.now() - since < LONG_RUN_MS && !promised && pushService(app).present()) return
+        if (!promised && seen(since)) return
         const tell = () => e.error || e.stopped ? leftHalfway(app, conversationId, since) : answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
         const panel = panelOn(app, conversationId), at = performance.now()
         if (!panel || !pushService(app).macInUse()) return tell()
@@ -192,10 +196,10 @@ export function answersWaiting(db: App['db'], conversationId: string): number {
 
 /**
  * The agent already said something itself (notify_user, a question): one notice is enough. A handoff's own notice was
- * about the window or the Mac, not the answer.
+ * about the window or the Mac, not the answer, and one of an answer on the way is not how the work ended.
  */
 export const rangItself = (app: App, conversationId: string, since: number) =>
-  !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread NOT IN (?, ?))', conversationId, new Date(since).toISOString(), ...handoffThreads(conversationId))
+  !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread NOT IN (?, ?, ?))', conversationId, new Date(since).toISOString(), ...handoffThreads(conversationId), answerThread(conversationId))
 
 /**
  * What she asked for stopped half-way and waits for a word of hers: it failed, her screen locked, or Faro closed in
@@ -210,12 +214,27 @@ export function leftHalfway(app: App, conversationId: string, since = Date.now()
   tellOfChat(app, conversation, say('notices.quedoAMedias', { name: app.agents.get(conversation.agentId).name }), said || say('notices.loRetomo'), `cut:${line.id}`)
 }
 
+/**
+ * What it answered, in its first sentence; nothing of an incognito chat is kept, a notice's words included. A sentence
+ * that is not fit for a notice (looked at whole, before it is cut to size) leaves the fixed words instead.
+ */
+const firstWords = (conversation: Conversation, answer: { content: string } | undefined): string =>
+  answer && !conversation.incognito && fitForNotice(firstSentence(answer.content, 2000)) ? firstSentence(answer.content) : ''
+
+/** An answer told by itself, before the run it came in was over. */
+const answerKey = (messageId: string) => `answer:${messageId}`
+
+/** She wrote as it worked and put the phone away: its answer finds her, as anybody's would, and the work goes on. */
+function answeredMeanwhile(app: App, conversationId: string, since: number, answer: { id: string; content: string }) {
+  if (rangItself(app, conversationId, since)) return
+  const conversation = app.conversations.get(conversationId)
+  tellOfChat(app, conversation, say('notices.nameTeContesto', { name: app.agents.get(conversation.agentId).name }), firstWords(conversation, answer) || say('notices.tuRespuestaEstaLista'), answerKey(answer.id))
+}
+
 function answerReady(app: App, conversationId: string, agentId: string, since: number, runId: string, task?: Task) {
   if (rangItself(app, conversationId, since)) return
   const agent = app.agents.list().find((a) => a.id === agentId)
   if (!agent) return
-  // What it answered, in its first sentence; nothing of an incognito chat is kept, a notice's words included. A
-  // sentence that is not fit for a notice (looked at whole, before it is cut to size) leaves the fixed words instead.
   const conversation = app.conversations.get(conversationId)
   let title = say('notices.nameTermino', { name: agent.name })
   let privateTask = false
@@ -223,14 +242,16 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
     privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.tainted || !visibleTaskTitle(app, task))
     title = privateTask ? say('notices.tareaTerminada') : say('notices.terminoTarea', { title: task.title })
   }
-  const answer = conversation.incognito || privateTask ? undefined : [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
-  const said = answer && fitForNotice(firstSentence(answer.content, 2000)) ? firstSentence(answer.content) : ''
+  const answer = [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
+  // Told when she wrote and was not there (answeredMeanwhile), and nothing was left to do after it.
+  if (answer && app.notifications.sent(answerKey(answer.id))) return
+  const said = privateTask ? '' : firstWords(conversation, answer)
   // Identity of the fact (this run of this conversation), not a time window: the same run never notifies twice, and
   // two different runs of the same chat are two answers.
   tellOfChat(app, conversation, title, said || say('notices.tuRespuestaEstaLista'), `answer:${conversationId}:${runId || since}`)
 }
 
-/** The notice of a chat that has something for her: how its work ended. */
+/** The notice of a chat that has something for her: an answer, or how its work ended. */
 function tellOfChat(app: App, conversation: Conversation, title: string, body: string, key: string) {
   if (app.notifications.sent(key)) return
   const thread = answerThread(conversation.id)

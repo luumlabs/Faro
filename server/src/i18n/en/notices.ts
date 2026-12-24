@@ -7,6 +7,7 @@ export default {
   tareaTerminada: 'Task complete',
   terminoTarea: 'Task complete · {title}',
   nameTermino: '{name} is done',
+  nameTeContesto: '{name} answered you',
   tuRespuestaEstaLista: 'Your answer is ready.',
   quedoAMedias: '{name} stopped halfway',
   loRetomo: 'Write to me in the chat and I’ll pick it up.',

@@ -157,6 +157,38 @@ test('she is there and it was quick: nothing; it took long: the notice, wherever
   assert.equal(replies()[0]!.conversationId, other.id)
 })
 
+test('she wrote as it worked and put the phone away: its answer is told as it comes, and then how the work ended, unless that was all', async () => {
+  const { app, agent, push, phone, c, asks, finish, replies } = await setup()
+  /** What it answers in the middle of its work (agents/runtime.ts). */
+  const meanwhile = (content: string) => app.conversations.add(c.id, { role: 'assistant', source: 'agent', content, meta: { answers: 'msg_hers' } })
+  const waiting = () => replies().filter((n) => !n.read).map((n) => [n.title, n.body])
+  await asks()
+  meanwhile('Sí, se lo mandé esta mañana. Sigo esperando a que contesten.')
+  assert.deepEqual(waiting(), [[`${agent.name} te contestó`, 'Sí, se lo mandé esta mañana. Sigo esperando a que contesten.']])
+  // Its own words on the way to a step are nobody's answer.
+  app.conversations.add(c.id, { role: 'assistant', source: 'agent', content: 'Abro la página.', toolCalls: [{ id: 'k', name: 'browser_snapshot', arguments: '{}' }] })
+  app.conversations.add(c.id, { role: 'assistant', source: 'agent', content: 'Llega el jueves por la mañana.' })
+  finish()
+  assert.deepEqual(waiting(), [[`${agent.name} terminó`, 'Llega el jueves por la mañana.']], 'one waiting, and the last')
+  // Nothing was left to do after it: once is enough.
+  await asks()
+  const told = replies().length
+  meanwhile('Vale, lo dejo aquí y no les escribo más.')
+  finish()
+  assert.equal(replies().length, told + 1)
+  // Nothing of an incognito chat, nor a code sent to her, is said on a lock screen.
+  await asks()
+  meanwhile('Tu código es 481 592, úsalo antes de que caduque.')
+  assert.equal(replies()[0]!.body, 'Tu respuesta está lista.')
+  // With Faro in front of her on the phone she reads it there.
+  const id = await phone()
+  push.setPhoneState(id, true)
+  await asks()
+  const before = replies().length
+  meanwhile('Son 45.')
+  assert.equal(replies().length, before)
+})
+
 test('only what she asked for, that ended well, and that the agent did not already ring for', async () => {
   const { app, agent, c, turn, asks, finish, replies } = await setup()
   // Faro's own runs (a pass, a routine, another agent) have their own rules.

@@ -7,6 +7,7 @@ export default {
   tareaTerminada: 'Tarea terminada',
   terminoTarea: 'Tarea terminada · {title}',
   nameTermino: '{name} terminó',
+  nameTeContesto: '{name} te contestó',
   tuRespuestaEstaLista: 'Tu respuesta está lista.',
   quedoAMedias: '{name} se quedó a medias',
   loRetomo: 'Escríbeme en el chat y lo retomo.',
