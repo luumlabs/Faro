@@ -131,7 +131,7 @@ const CHARTS: Chart[] = [
   { type: 'bar', labels: ['Mayo', 'Junio', 'Julio', 'Agosto'], series: [{ name: 'Noches', values: [820, 1240, 1610, 1720] }, { name: 'Meta', values: [900, 1200, 1500, 1800] }] },
   { type: 'bar', horizontal: true, labels: ['Web propia', 'Recomendación', 'Anuncios', 'Redes', 'Ferias'], series: [{ name: 'Reservas', values: [400, 380, 120, 90, 40] }] },
   { type: 'line', labels: DAYS, series: [{ name: 'Una', values: [3, 5, 4, 6, 7, 6, 9] }, { name: 'Otra', values: [2, 3, 3, 4, 4, 5, 5] }] },
-  { type: 'pie', items: [{ label: 'Alquiler', value: 890 }, { label: 'Vida', value: 790 }, { label: 'Ocio', value: 240 }, { label: 'Ahorro', value: 380 }] },
+  { type: 'pie', slices: [{ label: 'Alquiler', value: 890 }, { label: 'Vida', value: 790 }, { label: 'Ocio', value: 240 }, { label: 'Ahorro', value: 380 }] },
   { type: 'scatter', xLabel: 'Precio', yLabel: 'Nota', series: [{ name: 'Costa', points: [{ x: 40, y: 7 }, { x: 80, y: 8.5 }] }, { name: 'Centro', points: [{ x: 60, y: 6 }, { x: 120, y: 9 }] }] },
   { type: 'heatmap', x: DAYS, y: ['Mañana', 'Tarde', 'Noche'], values: [[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6, 7, 8], [1, 1, 2, 2, 3, 9, 4]] },
   { type: 'radar', axes: ['Precio', 'Vistas', 'Cerca', 'Desayuno', 'Opiniones'], series: [{ name: 'Mirador', values: [6, 9, 7, 8, 9] }, { name: 'Plaza', values: [7, 6, 6, 9, 5] }], max: 10 },
@@ -210,8 +210,14 @@ test('what is as tall as what it says asks its sheet for the least it needs, and
   const roomy = await given(MONTH, 900)
   assert.equal(roomy.needs, short.needs)
   assert.ok(roomy.k > short.k && roomy.tall <= 900, 'with room to spare its letter is larger')
-  // What is drawn to the height it is given asks for none.
-  assert.ok(Number.isNaN((await given(CHARTS[0]!, 224)).needs))
+  // What is drawn to the height it is given asks for the least it can be drawn in, and with it is not drawn over the rest.
+  for (const chart of [CHARTS[0]!, CHARTS[3]!, CHARTS[7]!]) {
+    const tight = await given(chart, 60)
+    assert.ok(tight.tall > 60 && tight.needs >= tight.tall && tight.needs < 200, `${chart.type}: ${tight.needs} for ${Math.round(tight.tall)}`)
+    const least = await given(chart, tight.needs)
+    assert.ok(least.tall <= tight.needs, chart.type)
+    for (const h of [tight.needs, 224, 400]) assert.equal((await given(chart, h)).needs, tight.needs, chart.type)
+  }
   const css = readFileSync(new URL('../src/styles/deck.css', import.meta.url), 'utf8')
   assert.match(css, /\.slide-rest\[data-fills\] \{[^}]*min-height: max\(12em, var\(--needs, 0px\)\);/)
 })

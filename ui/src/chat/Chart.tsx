@@ -292,25 +292,28 @@ const TAKES = new Set<Chart['type']>(['bar', 'line', 'area', 'combo', 'histogram
 
 /**
  * How a chart is drawn in a place that has a height of its own (a wide sheet): with its letter as large as lets the
- * whole of it in, its legend too. `scale` is the sheet's letter. What is as tall as it says may need more than its
- * place has at any letter: the least it `needs`, whatever height it has now, is what makes its sheet grow.
+ * whole of it in, its legend too. `scale` is the sheet's letter. It may need more than its place has at any letter: the
+ * least it `needs`, whatever height it has now, is what makes its sheet grow.
  */
-export function toFit(c: Chart, locale: string, width: number, height: number, scale: number, today: string): { k: number; room?: number; needs?: number } {
+export function toFit(c: Chart, locale: string, width: number, height: number, scale: number, today: string): { k: number; room?: number; needs: number } {
   const takes = TAKES.has(c.type) && !(c.type === 'bar' && c.horizontal)
-  const letters = takes ? [1.15, 1, 0.88, 0.76] : [1.25, 1.15, 1.08, 1, 0.92, 0.84, 0.76, 0.7]
-  const tried: { k: number; room?: number; needs: number }[] = []
-  for (const letter of letters) {
-    const k = letter * scale
-    const [W, H] = [Math.floor(width / k), Math.floor(height / k)]
-    const room = takes ? H : undefined
+  const letters = (takes ? [1.15, 1, 0.88, 0.76] : [1.25, 1.15, 1.08, 1, 0.92, 0.84, 0.76, 0.7]).map((x) => x * scale)
+  /** How tall the whole of it comes out at a letter, in its own px: in the height it is given, if it takes one. */
+  const tall = (k: number, room?: number) => {
+    const W = Math.floor(width / k)
     const { frame, legend, parts, zoom, below = 0 } = plan(c, locale, W, '', { seed: 0, fresh: false, room, today })
     const list = legend.length * 25
-    const tall = !frame ? 0 : parts !== 'ring' ? frame.size.H + below + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list
-    if (takes && (tall <= H || letter === letters.at(-1))) return { k, room }
-    tried.push({ k, room, needs: Math.ceil(Math.ceil(tall) * k) })
+    return Math.ceil(!frame ? 0 : parts !== 'ring' ? frame.size.H + below + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list)
   }
-  const needs = Math.min(...tried.map((x) => x.needs))
-  return { k: (tried.find((x) => x.needs <= height) ?? tried.find((x) => x.needs === needs)!).k, needs }
+  if (takes) {
+    const least = letters.at(-1)!
+    const k = letters.find((x) => tall(x, Math.floor(height / x)) <= Math.floor(height / x)) ?? least
+    return { k, room: Math.floor(height / k), needs: Math.ceil(tall(least, 1) * least) }
+  }
+  const each = letters.map((k) => Math.ceil(tall(k) * k))
+  const needs = Math.min(...each)
+  const fits = each.findIndex((x) => x <= height)
+  return { k: letters[fits < 0 ? each.indexOf(needs) : fits]!, needs }
 }
 
 /** The points of every series at the category the light is on (a line of several): r 3.5 with a paper edge. */
