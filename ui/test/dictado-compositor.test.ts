@@ -42,17 +42,20 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   // Most cases exercise WAV dictation on a base that predates live previews.
   const previewOps: string[] = []
   let paired = false
+  /** The step of a live preview that the network cuts. */
+  let cut = ''
   const request = async (method: string, path: string, body: { op: string }) => {
     assert.equal(method, 'POST')
     assert.equal(path, '/api/voice/preview')
     if (!paired) throw Object.assign(new Error('Unsupported preview'), { status: 404 })
     previewOps.push(body.op)
+    if (body.op === cut) throw new TypeError('Load failed')
     if (body.op === 'start') return { ready: true }
     if (body.op === 'pcm') return { partial: 'frase en curso' }
     if (body.op === 'finish') return { text: 'la frase terminada' }
     return {}
   }
-  const voice = { request, localRetry: false, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
+  const voice = { request, onDevice: undefined as true | undefined, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
     where: undefined as string | undefined, hasAudio: true, autoFrame: false, open: () => Promise.resolve(),
     take: undefined as { audio: string; seconds: number } | undefined, sent: '',
     // What the last take was asked: how long it may run (after one that waits) and how long its end lingered; and a
@@ -96,7 +99,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
         cancel() { voice.cancelled++; this.over = true; this.settle?.(null) }
       }
       export const stopSpeaking = () => {}
-      export const transcribe = async (audio, where, signal, localRetry) => { voice.localRetry = localRetry; voice.uploads++; voice.sent = audio; voice.where = where; voice.signal = signal; return voice.transcript() }
+      export const transcribe = async (audio, where, signal, onDevice) => { voice.onDevice = onDevice; voice.uploads++; voice.sent = audio; voice.where = where; voice.signal = signal; return voice.transcript() }
     `,
   })
   let commits = 0
@@ -1012,6 +1015,85 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(host.querySelector('.dictation-preview'), null)
       assert.equal(written(), 'Borrador la frase terminada')
       assert.equal(sent.length, previous + 1)
+
+      // Written as she speaks, it is still a recording: cut in the middle, it is written down from it by itself, by the
+      // base's own engine and no other. She does not have to ask for it.
+      const waiting = /se transcribirá cuando vuelva|will be transcribed when it returns/
+      const byItself = (words: string, count: number) => {
+        assert.equal(voice.uploads, count, words)
+        assert.equal(voice.onDevice, true, words)
+        assert.ok(written().endsWith(words), written())
+        assert.equal(retry(), null, words)
+      }
+      let uploads = voice.uploads
+      const says = (words: string) => { voice.transcript = () => Promise.resolve(words) }
+      // The link goes while she speaks, and is back later.
+      says('dicho al irse la red')
+      await click(0)
+      await show('paired-preview', true, true)
+      await click(0)
+      assert.match(note(), waiting)
+      assert.equal(previewOps.at(-1), 'cancel', 'what is not going to end is let go at the base')
+      assert.equal(voice.uploads, uploads)
+      await show('paired-preview')
+      byItself('dicho al irse la red', ++uploads)
+      // The network fails before the page has noticed: at once from the recording, with the link up.
+      for (const step of ['pcm', 'finish']) {
+        cut = step
+        says(`cortado en ${step}`)
+        await click(0); await click(0)
+        byItself(`cortado en ${step}`, ++uploads)
+      }
+      // Nor could the recording be sent: it waits for the link, still for that engine alone.
+      cut = 'finish'
+      voice.transcript = () => Promise.reject(new TypeError('Load failed'))
+      await click(0); await click(0)
+      assert.match(note(), waiting)
+      assert.equal(voice.uploads, ++uploads)
+      says('dicho al volver la red')
+      await show('paired-preview', true, true)
+      await show('paired-preview')
+      byItself('dicho al volver la red', ++uploads)
+      // She leaves the app in the middle of it, or goes to another chat.
+      cut = ''
+      says('dicho al salir de la app')
+      const scene = (foreground: boolean) => act(async () => {
+        dom.window.dispatchEvent(Object.assign(new FakeEvent('faro:scene'), { detail: { foreground } }))
+      })
+      await click(0)
+      await scene(false)
+      await scene(true)
+      byItself('dicho al salir de la app', ++uploads)
+      says('dicho al cambiar de chat')
+      await click(0)
+      await show('paired-other')
+      assert.equal(voice.uploads, uploads)
+      await show('paired-preview')
+      byItself('dicho al cambiar de chat', ++uploads)
+      // The system takes the microphone away (a call): what was heard is offered to her, and without the link it waits
+      // for it; written down either way by that engine alone.
+      says('dicho hasta la llamada')
+      await click(0)
+      await act(async () => voice.interrupt())
+      assert.equal(voice.uploads, uploads)
+      await fire(retry()!, 'click', { detail: 0 })
+      byItself('dicho hasta la llamada', ++uploads)
+      says('dicho hasta la llamada, sin red')
+      await click(0)
+      await show('paired-preview', true, true)
+      await act(async () => voice.interrupt())
+      assert.match(note(), waiting)
+      await show('paired-preview')
+      byItself('dicho hasta la llamada, sin red', ++uploads)
+      // The first request never arrived: the base had not begun, so it is a dictation like any other, with the engine
+      // of her settings.
+      cut = 'start'
+      says('sin llegar a empezar')
+      await click(0); await click(0)
+      assert.equal(voice.uploads, ++uploads)
+      assert.equal(voice.onDevice, undefined)
+      assert.match(written(), /sin llegar a empezar$/)
+      assert.equal(sent.length, previous + 1)
     } else {
       const before = voice.uploads
       let key = ''
@@ -1068,12 +1150,14 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.deepEqual(sent.at(-1), { text: 'texto completo', spoken: true })
       assert.equal(sent.length, previous + 2)
       assert.equal(written(), '')
+      // Its live engine is cut: the recording is whole, and is written down from it at once, on this computer only.
       final = null
-      await direct('never upload')
-      assert.ok(retry())
-      assert.equal(sent.length, previous + 2)
-      assert.equal(voice.uploads, before)
-      await escape()
+      await direct('escrito desde la grabación')
+      assert.deepEqual(sent.at(-1), { text: 'escrito desde la grabación', spoken: true })
+      assert.equal(sent.length, previous + 3)
+      assert.equal(voice.uploads, before + 1)
+      assert.equal(voice.onDevice, true)
+      voice.transcript = () => Promise.resolve('dicho al cambiar de chat')
       await click(0)
       const late = publish
       const old = key
@@ -1081,39 +1165,48 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(active, 0)
       await act(async () => late({ key: old, partial: 'otro chat' }))
       assert.equal(host.querySelector('.dictation-preview'), null)
+      assert.equal(voice.uploads, before + 1, 'nothing of it is sent from another chat')
       await show('parakeet-direct')
-      assert.ok(retry(), 'a parked local take can be recovered by hand')
-      assert.equal(voice.uploads, before, 'returning to a chat cannot silently upload a local take')
-      assert.equal(sent.length, previous + 2)
-      await escape()
+      assert.equal(voice.uploads, before + 2)
+      assert.equal(voice.onDevice, true, 'back in its chat it is written down by itself, on this computer only')
+      assert.equal(written(), 'dicho al cambiar de chat')
+      assert.equal(sent.length, previous + 3)
+      await act(async () => ref.current!.fill(''))
       const visibility = (hidden: boolean) => act(async () => {
         Object.assign(dom.document, { hidden })
         dom.document.dispatchEvent(new FakeEvent('visibilitychange'))
       })
+      voice.transcript = () => Promise.resolve('dicho al ocultar')
       await click(0)
       await visibility(true)
       assert.equal(active, 0)
       assert.equal(calls.at(-1), 'cancel')
       await visibility(false)
-      assert.ok(retry(), 'an interrupted take is available for a manual retry')
-      await escape()
+      assert.equal(voice.uploads, before + 3)
+      assert.equal(voice.onDevice, true)
+      assert.equal(written(), 'dicho al ocultar')
+      await act(async () => ref.current!.fill(''))
       let finish!: (text: string) => void
       final = new Promise<string>(resolve => { finish = resolve })
-      await direct('never upload')
+      await direct('nunca')
       assert.equal(calls.at(-1), 'finish')
       await escape()
       assert.equal(active, 0)
       await act(async () => finish('ignorar esta respuesta tardía'))
-      assert.equal(voice.uploads, before)
-      assert.equal(sent.length, previous + 2)
+      assert.equal(voice.uploads, before + 3)
+      assert.equal(sent.length, previous + 3)
       assert.equal(written(), '')
+      // Nor could it be written from the recording: she is offered to try again, still on this computer only.
       final = null
-      await direct('recovered draft')
+      voice.transcript = () => Promise.reject(new Error('No pude escribir lo que dijiste.'))
+      await click(0); await click(0)
       assert.ok(retry())
+      voice.onDevice = undefined
+      voice.transcript = () => Promise.resolve('recovered draft')
       await fire(retry()!, 'click', { detail: 0 })
-      assert.equal(voice.localRetry, true, 'a failed live take can only be retried on the device')
+      assert.equal(voice.onDevice, true)
       assert.equal(written(), 'recovered draft')
-      assert.equal(sent.length, previous + 2, 'a recovered take is for review and never auto-sent')
+      assert.equal(sent.length, previous + 3, 'a recovered take is for review and never auto-sent')
       await click(0)
       assert.equal(active, 1)
       assert.ok(voiceTaken)
@@ -1122,7 +1215,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(calls.at(-1), 'cancel')
       assert.equal(written(), 'recovered draft', 'other-window input preserves the existing draft')
       assert.equal(retry(), null)
-      assert.equal(sent.length, previous + 2)
+      assert.equal(sent.length, previous + 3)
     }
   } finally {
     await act(async () => root.unmount())

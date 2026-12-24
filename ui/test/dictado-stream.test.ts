@@ -176,15 +176,17 @@ test('paired previews cancel in flight and a late response never surfaces in ano
   await assert.rejects(stream.finish())
 })
 
-test('a base without the preview endpoint falls back before sending a single sample', async () => {
-  let fallback = 0
-  const stream = chatDictation(pairedDictation(async ({ op }) => {
-    assert.equal(op, 'start')
-    throw { status: 404 }
-  }), () => assert.fail())!
-  stream.encode(16000).preview!.start(() => fallback++)
-  await flush()
-  assert.equal(fallback, 1)
-  assert.equal(await stream.finish(), null)
-  assert.equal(stream.localOnly, false)
+test('a base that does not write as she speaks, or that the first request never reached, falls back before sending a single sample', async () => {
+  for (const refusal of [{ status: 404 }, new TypeError('Load failed')]) {
+    let fallback = 0
+    const stream = chatDictation(pairedDictation(async ({ op }) => {
+      assert.equal(op, 'start')
+      throw refusal
+    }), () => assert.fail())!
+    stream.encode(16000).preview!.start(() => fallback++)
+    await flush()
+    assert.equal(fallback, 1)
+    assert.equal(await stream.finish(), null)
+    assert.equal(stream.localOnly, false)
+  }
 })

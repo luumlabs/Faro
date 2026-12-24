@@ -127,13 +127,13 @@ export function takeIsFull(samples: number, rate: number, seconds = MAX_TAKE_SEC
 export interface Take {
   audio: string
   seconds: number
-  /** A local stream was interrupted. A different decoder must never be tried automatically. */
-  manualRetry?: true
+  /** Her base's own engine had begun to write it down as she spoke: no other may hear it. */
+  onDevice?: true
 }
 
 /** A retry can outlive the recorder and the active model. Keep its original scope. */
 const copyTake = (take: Take): Take => ({
-  audio: take.audio, seconds: take.seconds, ...(take.manualRetry ? { manualRetry: true } : {}),
+  audio: take.audio, seconds: take.seconds, ...(take.onDevice ? { onDevice: true } : {}),
 })
 
 /**
@@ -261,7 +261,7 @@ export function joinTakes(first: Take, second: Take): Take | null {
   const sizes = new DataView(whole.buffer)
   sizes.setUint32(4, whole.length - 8, true)
   sizes.setUint32(40, whole.length - WAV_HEAD, true)
-  return { audio: base64Of(whole), seconds: first.seconds + second.seconds, ...(first.manualRetry || second.manualRetry ? { manualRetry: true } : {}) }
+  return { audio: base64Of(whole), seconds: first.seconds + second.seconds, ...(first.onDevice || second.onDevice ? { onDevice: true } : {}) }
 }
 
 /** What one attempt to write a take down came to: her words, a failure (the take is kept for a retry), or she was gone. */

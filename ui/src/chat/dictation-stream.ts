@@ -1,8 +1,9 @@
+import { neverArrived } from '../api/failed.ts'
 import type { DesktopBridge } from '../api/platform.ts'
 import { nextPcmBatch, VoiceWav, type VoicePreview } from '../api/voice-pcm.ts'
 import { guardOf, privateDictation } from '../components/private-input.ts'
 
-type Bridge = Pick<DesktopBridge, 'dictation' | 'onDictation'> & { batchPackets?: number }
+type Bridge = Pick<DesktopBridge, 'dictation' | 'onDictation'> & { batchPackets?: number; overLink?: true }
 type Post = (data: Record<string, unknown>, signal: AbortSignal) => Promise<{ ready?: boolean; partial?: string; text?: string }>
 
 /** One private stream on the paired base. Send each sample once, in 200–240 ms
@@ -13,6 +14,7 @@ export function pairedDictation(post: Post): Bridge {
   const active = new AbortController()
   return {
     batchPackets: 5,
+    overLink: true,
     onDictation(listener) {
       notify = listener
       return () => { notify = undefined }
@@ -30,8 +32,8 @@ export function pairedDictation(post: Post): Bridge {
       try {
         result = await post(body, AbortSignal.any([active.signal, timeout]))
       } catch (error) {
-        // Older bases do not implement previews. No audio has left the recorder yet.
-        if (op === 'start' && (error as {status?: number})?.status === 404) return false
+        // An older base does not write as she speaks, or this never reached it. No audio has left the recorder yet.
+        if (op === 'start' && ((error as {status?: number})?.status === 404 || neverArrived(error))) return false
         throw error
       }
       if (active.signal.aborted) return null
@@ -47,7 +49,8 @@ const maxPackets = 500 // 20 s at 40 ms each, including the desktop's 16 s cold-
 
 /**
  * One user-initiated take. No preview is committed to the editor, storage, or chat.
- * Only an explicit "unavailable" before the first packet may use normal WAV dictation.
+ * It is one way to have the words sooner, never the only one: cut, its recording is whole, and the same base writes it
+ * down with its own engine. Only an explicit "unavailable" before the first packet leaves the engine to her settings.
  */
 export function chatDictation(host: Bridge | undefined, show: (words: string) => void) {
   if (!host?.dictation || !host.onDictation || !globalThis.crypto?.randomUUID) return
@@ -115,7 +118,10 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
   }
 
   return {
+    /** Whether no engine but her base's own may hear this take from now on. */
     get localOnly() { return !!opening && !fallback },
+    /** Whether it goes over the link with the base (a phone), and so ends with it. */
+    overLink: host.overLink === true,
     encode: (rate: number) => new VoiceWav(rate, preview),
     cancel: () => close(),
     async finish(): Promise<string | null> {

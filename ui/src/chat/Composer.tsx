@@ -473,7 +473,7 @@ export const Composer = forwardRef<
       if (incognito) recorder.current?.cancel()
       const said = incognito ? null : recorder.current?.stop() ?? null
       const left = earlier && said ? joinTakes(earlier, said) ?? said : earlier ?? said
-      if (left && local) left.manualRetry = true
+      if (left && local) left.onDevice = true
       if (left && viewKey && !incognito) parkTake(viewKey, left, until, Date.now(), parkingBase.current)
       writing.current = null
       writingUntil.current = 0
@@ -496,8 +496,7 @@ export const Composer = forwardRef<
     const back = unparkTake(viewKey)
     if (!back) return
     kept.current.keep(back.take, conversationId)
-    if (back.take.manualRetry) offerVoiceRetry(t('chat.dictadoParcial'), back.until)
-    else offerVoiceRetry(t('chat.dictadoAlReconectar'), back.until, 'up')
+    offerVoiceRetry(t('chat.dictadoAlReconectar'), back.until, 'up')
   }, [conversationId, viewKey, incognito, locked, offerVoiceRetry])
 
   // The audio waits only as long as the line that offers the retry is on screen; one that waits for the link, until
@@ -1029,10 +1028,10 @@ export const Composer = forwardRef<
             else setNote(t('chat.microfonoInterrumpido'))
             return
           }
-          if (local) partial.manualRetry = true
+          if (local) partial.onDevice = true
           kept.current.keep(withWaiting(partial), conversationId)
           // Without the link what was recorded waits for it; with it, she is offered to have it written down.
-          if (!local && (noLink.current || waited)) waitForLink(undefined, noLink.current ? 'up' : waited || 'up')
+          if (noLink.current || waited) waitForLink(undefined, noLink.current ? 'up' : waited || 'up')
           else offerVoiceRetry(t('chat.dictadoParcial'))
         },
         room,
@@ -1101,7 +1100,10 @@ export const Composer = forwardRef<
       return
     }
     const take = withWaiting(heard)
-    if (noLink.current && !liveVoice.current?.localOnly) {
+    const live = liveVoice.current
+    // Without the link the Mac still writes what it was writing as she spoke; a phone's recording waits for it.
+    if (noLink.current && (!live?.localOnly || live.overLink)) {
+      if (live?.localOnly) take.onDevice = true
       closeLiveVoice()
       clearVoiceSuspension()
       setVoice('idle')
@@ -1133,14 +1135,13 @@ export const Composer = forwardRef<
       const stream = liveVoice.current
       const done = await dictate(kept.current, take, where, async (audio, id) => {
         if (stream) {
-          const local = await stream.finish().catch(error => {
-            if (stream.localOnly) take.manualRetry = true
-            throw error
-          })
+          const live = await stream.finish().catch(() => null)
           if (!here() || upload.signal.aborted) return ''
-          if (local !== null) return local
+          if (live !== null) return live
+          // It was cut (the network, she left the app, its engine): the recording is whole, and written down from it.
+          if (stream.localOnly) take.onDevice = true
         }
-        return transcribe(audio, id, upload.signal, take.manualRetry)
+        return transcribe(audio, id, upload.signal, take.onDevice)
       }, here)
       if ('gone' in done || !here()) return
       const suspended = voiceSuspension.current
@@ -1154,7 +1155,7 @@ export const Composer = forwardRef<
         // without it. One that ran out of its time, or that the Mac refused, is offered for a retry by hand.
         // (Never past the time it had left, when it had waited before: another try does not begin that anew.)
         const within = (limit: number) => (until ? Math.min(until, limit) : limit)
-        if (!take.manualRetry && neverArrived(done.failed)) { waitForLink(within(suspended?.until ?? Date.now() + linkWaitMs), suspended || noLink.current ? 'up' : 'back'); return }
+        if (neverArrived(done.failed)) { waitForLink(within(suspended?.until ?? Date.now() + linkWaitMs), suspended || noLink.current ? 'up' : 'back'); return }
         const why = timedOut(done.failed) ? t('chat.dictadoTardo') : ownWords(done.failed, 'chat.noPudeEscribirLoQueDijiste')
         offerVoiceRetry(why, within(suspended?.until ?? Date.now() + retryAudioMs))
         return

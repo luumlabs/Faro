@@ -128,7 +128,7 @@ test('the audio stays in memory: no storage, no file, no network is touched whil
 test('the composer and the panel offer the retry beside the failure line, and let the audio go when it is not on offer', () => {
   const composer = read('chat/Composer.tsx')
   // The failure goes through dictate(): a failed upload is kept; the retry takes it out and writes it down again.
-  assert.match(composer, /dictate\(kept\.current, take, where, async \(audio, id\) => \{[^]*?await stream\.finish\(\)[^]*?return transcribe\(audio, id, upload\.signal, take\.manualRetry\)\s+\}, here\)/)
+  assert.match(composer, /dictate\(kept\.current, take, where, async \(audio, id\) => \{[^]*?await stream\.finish\(\)[^]*?return transcribe\(audio, id, upload\.signal, take\.onDevice\)\s+\}, here\)/)
   // (The time the take had left goes with it into the new try.)
   assert.match(composer, /const again = kept\.current\.takeOut\(conversationId\)\n[^\n]*\n\s+const until = retryUntil\.current\n\s+dropVoiceRetry\(auto\)\n\s+setNote\(''\)\n\s+if \(again\) void writeDown\(again, auto, until\)/)
   // Esc is the field's only while the field is hers: under another place or a sheet it is left to them.
@@ -187,12 +187,12 @@ test('two takes said one after the other while the link was down become one, in 
   const bytes = (audio: string) => Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))
   const whole = joinTakes(first, second)!
   assert.equal(whole.seconds, 2.5)
-  const local = joinTakes(first, { ...second, manualRetry: true })!
+  const local = joinTakes(first, { ...second, onDevice: true })!
   const keeper = new KeptTake()
   keeper.keep(local, 'chat')
   const retry = keeper.takeOut('chat')!
-  assert.equal(retry.manualRetry, true, 'a locally recorded phrase must keep its scope across temporary storage')
-  assert.equal(joinTakes(retry, second)?.manualRetry, true)
+  assert.equal(retry.onDevice, true, 'a locally recorded phrase must keep its scope across temporary storage')
+  assert.equal(joinTakes(retry, second)?.onDevice, true)
   const a = bytes(first.audio)
   const b = bytes(second.audio)
   const joined = bytes(whole.audio)
