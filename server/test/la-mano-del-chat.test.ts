@@ -85,6 +85,45 @@ test('what it asks for stays for as long as the conversation remembers it, and o
   assert.ok(!names(turns().at(-1)).includes('browser_open'))
 })
 
+test('as it asks for others in the middle of a turn all of it is read again: what it no longer needs goes then, and not at her next message', async (t) => {
+  const f = await faro(t, { context: 32_768 })
+  await f.say(f.chat, 'Hola')
+  for (const page of ['uno', 'dos', 'tres']) {
+    f.app.conversations.add(f.chat, { role: 'assistant', content: '', toolCalls: [{ id: page, name: 'web_fetch', arguments: '{}' }] })
+    f.app.conversations.add(f.chat, { role: 'tool', toolCallId: page, toolName: 'browser_read', content: `Ahora en: ${page} — https://ejemplo.es/${page}\n\nLo que dice.\n\n## Elementos\n${'[e1] link «Leer más»\n'.repeat(40)}` })
+  }
+  f.app.memory.remember({ kind: 'preference', content: 'Prefiere el ferri de la mañana', agentId: f.agent.id, importance: 5, confidence: 1, pinned: true })
+  const lists = (r: ChatRequest) => r.messages.filter((m) => m.content.includes('[e1] link')).length
+  then({ name: 'more_tools', args: { groups: ['browser'] } })
+  await f.say(f.chat, '¿Cuál es mejor?')
+  const [asked, after] = turns().slice(-2) as [ChatRequest, ChatRequest]
+  assert.deepEqual([lists(asked), lists(after)], [3, 1])
+  assert.doesNotMatch(asked.system, /ferri de la mañana/)
+  assert.match(after.system, /ferri de la mañana/)
+  await f.say(f.chat, '¿Por qué?')
+  const next = turns().at(-1)!
+  assert.equal(next.system, after.system)
+  assert.deepEqual(next.messages.slice(0, after.messages.length), after.messages)
+  assert.doesNotMatch(sent(next).slice(sent(after).length), /ferri de la mañana/, 'and what it already says is not told again')
+})
+
+test('a connector that says it is there again brings no other tools: nothing is read again, and what changed about her is told in her next turn', async (t) => {
+  const f = await faro(t, { context: 200_000 })
+  let connectors = 'uno'
+  t.mock.method(f.app.mcp, 'signature', () => connectors)
+  await f.say(f.chat, 'Hola')
+  model.reply = () => {
+    if (connectors === 'dos') return 'Hecho.'
+    connectors = 'dos'
+    f.app.memory.remember({ kind: 'preference', content: 'Prefiere el ferri de la mañana', agentId: f.agent.id, importance: 5, confidence: 1, pinned: true })
+    return { calls: [{ name: 'task_list' }] }
+  }
+  await f.say(f.chat, '¿Qué tengo programado?')
+  const [asked, after] = turns().slice(-2) as [ChatRequest, ChatRequest]
+  assert.equal(after.system, asked.system)
+  assert.match(await f.say(f.chat, '¿Y mañana?'), /Ahora: .*ferri de la mañana/)
+})
+
 test('one it calls by its name without having asked is its own all the same, and brings the others like it', async (t) => {
   const f = await faro(t, { context: 32_768 })
   then({ name: 'task_list' })

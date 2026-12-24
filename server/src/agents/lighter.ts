@@ -1,4 +1,4 @@
-import { CONTEXT_BUDGET_TOKENS, type ChatMessage } from '../providers/types.ts'
+import type { ChatMessage } from '../providers/types.ts'
 
 /*
  * What a conversation no longer needs of what its tools read is left out of what the model is sent. What is stored
@@ -10,22 +10,13 @@ import { CONTEXT_BUDGET_TOKENS, type ChatMessage } from '../providers/types.ts'
  *  - A live Mac session reads hundreds of controls again for a one-field change. Of two readings in a row of the same
  *    window, the earlier one points at the later for the runs that are identical.
  *
- * It is done in batches: nothing goes until `batch` characters can go at once. Taking something out of the middle makes
- * whoever reads the conversation read again what comes after it, and an engine on her own computer may have to read it
- * all. In 41 real conversations (11,563 steps, Dec 2026) taking each page's list out as the next one opened changed
- * what had been read 1,357 times, some for a couple of hundred words, and she waited from twenty seconds to two minutes
- * each time; in batches of 100,000 characters it changes 74 times, and what a step carries grows by 1.6 %.
- *
- * What goes depends only on the messages before it, so what was taken out stays out and nothing else moves: the prefix
- * a provider keeps holds from one batch to the next.
+ * It goes when the conversation is to be read again anyhow: as a summary takes the place of its older part, or what is
+ * said before it changes (conversations.ts lighten). Until then it stays as it was read. Taking something out of the
+ * middle makes whoever reads the conversation read again what comes after it, and an engine on her own computer reads
+ * nearly all of it again, half way through an answer she is waiting for: a minute and a half (24 Dec 2026). Over the
+ * sizes of 17,500 real messages, letting go of it 100,000 characters at a time meant 40 such waits; this way there are
+ * none, with as many summaries as before and no more to carry from one step to the next.
  */
-
-/** What may wait to be taken out, in characters: a sixth of what a conversation may send of itself to its model. */
-export function batchOf(budgetTokens = CONTEXT_BUDGET_TOKENS): number {
-  const sixth = Math.floor((budgetTokens * 4) / 6)
-  // The budget of a smaller window moves a little with the tools at hand; the batches must not move with it.
-  return budgetTokens >= CONTEXT_BUDGET_TOKENS ? sixth : 2 ** Math.floor(Math.log2(Math.max(1, sixth)))
-}
 
 /** What the message at `at` can say in fewer words, from the one at `since` on. */
 interface Spare {
@@ -34,20 +25,11 @@ interface Spare {
   content: string
 }
 
-export function lighter(messages: ChatMessage[], batch = 0): ChatMessage[] {
-  const spares = [...leftPages(messages), ...repeatedRows(messages)].sort((a, b) => a.since - b.since || a.at - b.at)
+/** The conversation without it. Only what was spare within its first `settled` messages goes: the rest stays as it was read. */
+export function lighter(messages: ChatMessage[], settled = messages.length): ChatMessage[] {
   let out: ChatMessage[] | undefined
-  let waiting: Spare[] = []
-  let chars = 0
-  for (const [i, spare] of spares.entries()) {
-    waiting.push(spare)
-    chars += messages[spare.at]!.content.length - spare.content.length
-    // What one reading makes spare goes together.
-    if (spares[i + 1]?.since === spare.since || chars < batch) continue
-    out ??= messages.slice()
-    for (const { at, content } of waiting) out[at] = { ...messages[at]!, content }
-    waiting = []
-    chars = 0
+  for (const { at, since, content } of [...leftPages(messages), ...repeatedRows(messages)]) {
+    if (since < settled) (out ??= messages.slice())[at] = { ...messages[at]!, content }
   }
   return out ?? messages
 }

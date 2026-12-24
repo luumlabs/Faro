@@ -13,9 +13,10 @@ or llama.cpp is running on the computer where Faro lives, Faro finds it by itsel
 - **Your chat goes first.** Faro’s own work gives way when you write, and goes on once you are done.
 - **It reads while you write.** What the engine has to read before it can answer you, it reads when you open the chat or
   begin to write, not once you have sent the message.
-- **It does not read twice.** Every so often Faro lightens a long conversation in one go, and sums up its older part while
-  the engine still has it in mind. With Splash and llama.cpp it does not start over at midnight either, nor for the last
-  sentence of a task, and when there is a lot to read, the words “Reading the conversation” fill with ink as it goes.
+- **It does not read twice.** Faro adds to a conversation and leaves what the engine has already read as it is. When it
+  grows long, Faro sums up its older part and drops what is no longer needed, all in one go and while the engine still has
+  it in mind. With Splash and llama.cpp it does not start over at midnight either, nor for the last sentence of a task, and
+  when there is a lot to read, the words “Reading the conversation” fill with ink as it goes.
 - **Each model by its name.** If your engine puts a new model under the name of the one you had, Faro shows the name, the
   drawing and the levels of the one that answers you.
 - **If its program is closed**, on a Mac Faro opens Ollama or LM Studio and keeps your message until it answers.

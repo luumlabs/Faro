@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ConversationService } from '../src/agents/conversations.ts'
 import { Db } from '../src/db.ts'
 import { MemoryService } from '../src/memory/memory.ts'
 import { organizedProfile } from '../src/memory/organization.ts'
@@ -17,7 +18,7 @@ function fixture(t: TestContext) {
   const db = new Db(directory)
   const memory = new MemoryService(db)
   const agents: any[] = []
-  const app: any = { db, memory, agents: { list: () => agents }, activity: { add() {} } }
+  const app: any = { db, memory, conversations: new ConversationService(db, directory), agents: { list: () => agents }, activity: { add() {} } }
   const reflection = new Reflection(app)
   t.after(() => { db.close(); rmSync(directory, { recursive: true, force: true }) })
   return { db, memory, app, reflection, agents, directory }

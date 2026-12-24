@@ -67,6 +67,27 @@ test('what is read ahead is, to the letter, what her message will be asked with,
   assert.ok(!f.app.conversations.messages(f.chat.id, { includeHidden: true }).some((m) => m.content === '…'))
 })
 
+test('what the chat no longer needs goes only as its beginning changes, and her message is asked with the same', async (t) => {
+  const f = await faro(t)
+  await f.say('Compara estas páginas.')
+  const open = (page: string) => {
+    f.app.conversations.add(f.chat.id, { role: 'assistant', content: '', toolCalls: [{ id: page, name: 'browser_open', arguments: '{}' }] })
+    f.app.conversations.add(f.chat.id, { role: 'tool', toolCallId: page, toolName: 'browser_open', content: `Ahora en: ${page} — https://ejemplo.es/${page}\n\nLo que dice.\n\n## Elementos\n${'[e1] link «Leer más»\n'.repeat(40)}` })
+  }
+  const lists = async () => {
+    await f.other()
+    await f.ahead()
+    return f.asked().at(-1).messages.filter((m: any) => m.content.includes('[e1] link')).length
+  }
+  for (const page of ['uno', 'dos', 'tres']) open(page)
+  assert.equal(await lists(), 1, 'it has the tools of its browser at hand from here on')
+  open('cuatro')
+  assert.equal(await lists(), 2)
+  await f.say('¿Cuál es mejor?')
+  const [ahead, hers] = f.asked().slice(-2)
+  assert.deepEqual(hers.messages.slice(0, ahead.messages.length - 1), ahead.messages.slice(0, -1))
+})
+
 test('it is read once: not while the engine still has it in mind, nor for a chat Faro is already answering', async (t) => {
   const f = await faro(t)
   await f.say('Hola')

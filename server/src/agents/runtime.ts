@@ -1891,6 +1891,13 @@ export class Runtime {
     let promptBank = bankCarried(app.db, conversationId)
     const prompt = (bank: number) => systemPrompt(app, agent, tools, frozen.text, frozen.skills, { conversationId, bank, hand: howAtHand(hand, info) })
     let system = prompt(promptBank)
+    /** With other tools all of it is read again: its memory part is the one of now too, so that her next turn says the same. */
+    const rearm = () => {
+      tools = reach()
+      toolSpecs = specs(tools, app.host)
+      frozen = freezeMemory(app, conversation, agent, tools, new Date().toISOString(), true)
+      system = prompt(bankCarried(app.db, conversationId))
+    }
     // Her mode and rules as this prompt says them: a change in Ajustes during a long turn rebuilds it at the next step
     // (the gate applies it at once anyway; this keeps what the agent reads true).
     const nameOf = (agentId: string) => app.agents.list().find((a) => a.id === agentId)?.name
@@ -2437,9 +2444,7 @@ export class Runtime {
         // With a few at hand it also asks for more of them; and when she closes the panel it has them all.
         if (connectors !== reachNow()) {
           connectors = reachNow()
-          tools = reach()
-          toolSpecs = specs(tools, app.host)
-          if (hand !== chatHand || hand.how) system = prompt(bankNow)
+          rearm()
           if (panel && !panel.here && !left) {
             left = true
             this.note(conversationId, '(Tu persona cerró el panel y sigue con lo suyo. Termina el encargo por tu cuenta, con todas tus herramientas. Lo que digas lo leerá en este chat.)', turnOf)
@@ -3061,11 +3066,7 @@ export class Runtime {
         // other work, use the existing words-only closing request. Mixed batches keep the other tools available.
         if (visualsPaused && message.toolCalls.every(call => visualToolNames.has(call.name)) && !newerInputWaits()) ending = true
         // A plugin created in this turn is usable right away.
-        if (message.toolCalls.some((c) => c.name === 'plugin_create')) {
-          tools = reach()
-          toolSpecs = specs(tools, app.host)
-          system = prompt(bankCarried(app.db, conversationId))
-        }
+        if (message.toolCalls.some((c) => c.name === 'plugin_create')) rearm()
         if (images.length && vision && panel?.here) {
           const image = images.at(-1)!.image
           const ready = await forModel(Buffer.from(image.data, 'base64'), image.mime)

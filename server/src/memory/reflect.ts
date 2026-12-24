@@ -1191,6 +1191,7 @@ export class Reflection {
     if (conversation.tainted && !current.tainted) return false
     // The skills loaded before the cut, her words and a routine's order are said again beside it as they were (agents/in-view.ts).
     app.conversations.update(conversationId, { summary: `${summary.trim()}\n\n${recoveryNote(conversationId)}`, summaryUntil: lastSeq })
+    app.conversations.lighten(conversationId)
     log.info(`compacted ${conversationId} up to seq ${lastSeq}`)
     return true
   }

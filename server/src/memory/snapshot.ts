@@ -192,6 +192,9 @@ export function freezeMemory(
   const refresh = () => {
     const s: Snapshot = { v: 1, text: live.text, live: live.text, ids: live.ids, tools: key, summaryUntil: conversation.summaryUntil, at: now(), skills: liveSkills }
     writeSnapshot(app, conversation.id, s)
+    // Said otherwise, or to a service that has let go of it by now, the whole conversation is read again. An engine of
+    // hers may still have it in mind after more silence than that.
+    if (agent.provider !== 'local' || stored?.text !== s.text || stored.skills !== s.skills || stored.tools !== key) app.conversations.lighten(conversation.id)
     return { text: s.text, ids: s.ids, corrections: [], refreshed: true, skills: liveSkills }
   }
   if (stale) return refresh()

@@ -12,7 +12,7 @@ import { join } from 'node:path'
  * left. Steps averaged 80–90,000 tokens that day, enough to run through a provider's balance and a plan's limit.
  *   - the page in front keeps its outline, on every screen of it that was read (its references hold while it lives);
  *   - what was read on the pages it left stays, to quote and answer from;
- *   - it goes in batches, once and never back: what was already read of the conversation is not read again for a page;
+ *   - it goes once and never back, when the conversation is read again anyhow: it is never read again for a page;
  *   - nothing stored changes, and nothing but a browser's page reading is touched.
  */
 
@@ -20,7 +20,8 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { found } = await import('../src/agents/sheet.ts')
-const { batchOf, lighter, OLD_OUTLINE } = await import('../src/agents/lighter.ts')
+const { lighter, OLD_OUTLINE } = await import('../src/agents/lighter.ts')
+const { freezeMemory } = await import('../src/memory/snapshot.ts')
 const { snapshotText } = await import('../src/tools/browser.ts')
 const { herReplyInRoutine } = await import('../src/skills/review.ts')
 const { herWord } = await import('../src/skills/signals.ts')
@@ -94,67 +95,121 @@ test('one page, or none, is left alone; a reading changes once and never back, e
   assert.equal(lighter(short), short)
 })
 
-test('it goes in batches: between one and the next, each step only adds to what was read; what went stays out', () => {
-  const batch = 20_000
-  // Thirty pages, two screens of every third, as a turn that compares things reads them.
-  const messages: ChatMessage[] = [{ role: 'user', content: 'compara los treinta' }]
-  const listed = (m: ChatMessage) => /\[e0\] link/.test(m.content)
-  let before = lighter(messages, batch)
-  let changes = 0
-  let spare = 0
-  for (let page = 0; page < 30; page++) for (let screen = 0; screen < (page % 3 ? 1 : 2); screen++) {
-    const id = `${page}-${screen}`
-    messages.push({ role: 'assistant', content: '', toolCalls: [{ id, name: 'browser_open', arguments: '{}' }] })
-    messages.push(tool('browser_open', reading(`pagina${page}`, `lo que dice la ${id}`, 100), id))
-    const sent = lighter(messages, batch)
-    const kept = before.every((m, i) => sent[i]!.content === m.content)
-    if (!kept) {
-      changes++
-      // All that could go went at once: only the page in front keeps its list.
-      assert.deepEqual(sent.filter(listed).map((m) => m.toolCallId), Array.from({ length: screen + 1 }, (_, i) => `${page}-${i}`))
-    }
-    before.forEach((m, i) => assert.ok(listed(m) || !listed(sent[i]!), 'what went is back'))
-    spare = Math.max(spare, sent.reduce((n, m) => n + m.content.length, 0) - lighter(messages).reduce((n, m) => n + m.content.length, 0))
-    before = sent
-  }
-  const lists = messages.filter(listed).reduce((n, m) => n + m.content.length, 0)
-  assert.ok(changes >= 3 && changes <= lists / batch, `${changes} changes for ${lists} characters of readings`)
-  assert.ok(spare < batch, `${spare} characters more than the lightest`)
-  assert.ok(messages.every((m) => m.role !== 'tool' || listed(m)), 'the conversation itself is whole')
-})
-
-test('a batch is a sixth of what the conversation may send of itself, and does not move with the tools at hand', () => {
-  assert.equal(batchOf(), 100_000)
-  assert.equal(batchOf(150_000), 100_000)
-  // A model of 128,000: its budget goes from 72,000 to 68,000 as a group of tools comes in.
-  assert.equal(batchOf(72_000), batchOf(68_000))
-  assert.ok(batchOf(72_000) > 20_000 && batchOf(72_000) <= 48_000)
-  assert.ok(batchOf(4_000) >= 1_000 && batchOf(4_000) <= 2_667)
-  assert.ok(batchOf(0) >= 1)
-})
-
-test('the model is sent the lighter history; what is stored is whole', async () => {
+/** A chat where pages are read, and what its model is sent of it. */
+function browsing(provider = 'deepseek') {
   const dir = mkdtempSync(join(tmpdir(), 'faro-ligero-'))
   dirs.push(dir)
-  const app = new App({ dataDir: dir })
+  let app = new App({ dataDir: dir })
+  const agent = app.agents.update((app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider, model: 'uno' } as any)).id, { provider, model: 'uno' })
+  const c = app.conversations.create(agent.id)
+  app.conversations.add(c.id, { role: 'user', content: 'compara estas páginas', source: 'mac' })
+  return {
+    get app() { return app },
+    async restart() {
+      await app.stop()
+      app = new App({ dataDir: dir })
+    },
+    agent, id: c.id,
+    open(page: number, screen = 0) {
+      const id = `${page}-${screen}`
+      app.conversations.add(c.id, { role: 'assistant', content: '', toolCalls: [{ id, name: 'browser_open', arguments: '{}' }] })
+      return app.conversations.add(c.id, { role: 'tool', content: reading(`pagina${page}`, `lo que dice la ${id}`, 100), toolCallId: id, toolName: 'browser_open' })
+    },
+    sent: (from: object = {}) => app.conversations.history({ ...app.conversations.get(c.id), ...from }, false),
+    stored: () => app.conversations.messages(c.id, { includeHidden: true }).filter((m) => m.role === 'tool').map((m) => m.content),
+  }
+}
+const listed = (m: ChatMessage) => /\[e0\] link/.test(m.content)
+const lists = (sent: ChatMessage[]) => sent.filter(listed).map((m) => m.toolCallId)
+
+test('what was read stays to the letter from one step to the next; read again anyhow, all that is spare goes at once', async () => {
+  const f = browsing()
   try {
-    const main = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'deepseek-flash' } as any)
-    const c = app.conversations.create(main.id)
-    app.conversations.add(c.id, { role: 'user', content: 'revisa los comentarios nuevos', source: 'mac' })
-    const pages = ['ejemplo', 'ShowYourApp', 'ClaudeCode'].map((t) => reading(t, `lo que dice ${t}`))
-    pages.forEach((page, i) => {
-      app.conversations.add(c.id, { role: 'assistant', content: '', toolCalls: [{ id: `t${i}`, name: 'browser_open', arguments: '{}' }] })
-      app.conversations.add(c.id, { role: 'tool', content: page, toolCallId: `t${i}`, toolName: 'browser_open' })
-    })
-    const read = (budget?: number) => app.conversations.history(app.conversations.get(c.id), false, Infinity, undefined, 'work', undefined, budget).filter((m) => m.role === 'tool')
-    assert.deepEqual(read().map((m) => m.content), pages, 'so little is not worth reading the conversation again')
-    // The first list alone does not make a batch for a model that reads little; both do.
-    const sent = read(3_000)
-    assert.deepEqual(sent.map((m) => m.content.includes('[e0] link')), [false, false, true])
-    assert.deepEqual(sent.map((m) => /lo que dice (ejemplo|ShowYourApp|ClaudeCode)/.test(m.content)), [true, true, true])
-    assert.deepEqual(app.conversations.messages(c.id, { includeHidden: true }).filter((m) => m.role === 'tool').map((m) => m.content), pages)
+    let before = f.sent()
+    // Thirty pages, two screens of every third, as a turn that compares things reads them.
+    for (let page = 0; page < 30; page++) for (let screen = 0; screen < (page % 3 ? 1 : 2); screen++) {
+      f.open(page, screen)
+      const sent = f.sent()
+      assert.deepEqual(sent.slice(0, before.length), before, `page ${page}`)
+      before = sent
+    }
+    const whole = f.stored()
+    assert.equal(lists(before).length, 40)
+    f.open(30)
+    f.open(30, 1)
+    f.app.conversations.lighten(f.id)
+    const light = f.sent()
+    assert.deepEqual(lists(light), ['30-0', '30-1'], 'only the page in front keeps its list')
+    for (const m of light.filter((m) => m.role === 'tool')) assert.ok(m.content.includes(`lo que dice la ${m.toolCallId}`))
+    // And from there on it is the same again: the page that was in front stays as it was read once it is left too.
+    f.open(31)
+    assert.deepEqual(f.sent().slice(0, light.length), light)
+    assert.deepEqual(lists(f.sent()), ['30-0', '30-1', '31-0'])
+    assert.deepEqual(f.stored().slice(0, 40), whole, 'the conversation itself is whole')
   } finally {
-    await app.stop().catch(() => undefined)
+    await f.app.stop().catch(() => undefined)
+  }
+})
+
+test('read from another point than its turns read it from, there is nothing to keep: all that is spare goes', async () => {
+  const f = browsing()
+  try {
+    f.sent()
+    const first = f.open(0)
+    for (const page of [1, 2, 3]) f.open(page)
+    assert.deepEqual(lists(f.sent()), ['0-0', '1-0', '2-0', '3-0'])
+    assert.deepEqual(lists(f.sent({ summary: '', summaryUntil: first.seq })), ['3-0'])
+    // Nor is there once Faro has started again; and from there on it stays too.
+    await f.restart()
+    assert.deepEqual(lists(f.sent()), ['3-0'])
+    f.open(4)
+    assert.deepEqual(lists(f.sent()), ['3-0', '4-0'])
+  } finally {
+    await f.app.stop().catch(() => undefined)
+  }
+})
+
+test('it goes as what is said before the conversation changes, or once a service has let go of it; an engine of hers may still have it', async () => {
+  const tools = [{ name: 'browser_open', description: 'Abre una página.', parameters: { type: 'object', properties: {} } }] as any[]
+  for (const provider of ['local', 'deepseek']) {
+    const f = browsing(provider)
+    try {
+      const { app, agent } = f
+      /** Her next message comes after `hours` of silence. */
+      const next = (hours: number, at = tools) => {
+        const then = new Date(Date.now() - hours * 3_600_000).toISOString()
+        app.db.run("UPDATE conversations SET memory_snapshot = json_set(memory_snapshot, '$.at', ?) WHERE id = ? AND memory_snapshot != ''", then, f.id)
+        return freezeMemory(app, app.conversations.get(f.id), agent, at, then)
+      }
+      for (const page of [0, 1]) f.open(page)
+      next(0)
+      assert.deepEqual(lists(f.sent()), ['1-0'], 'nothing of it had been read yet')
+      f.open(2)
+      assert.equal(next(0).refreshed, false)
+      assert.deepEqual(lists(f.sent()), ['1-0', '2-0'])
+      // Five hours later, with the same said before it.
+      assert.equal(next(5).refreshed, true)
+      assert.deepEqual(lists(f.sent()), provider === 'local' ? ['1-0', '2-0'] : ['2-0'])
+      f.open(3)
+      app.memory.remember({ agentId: agent.id, kind: 'preference', content: 'Prefiere el té verde por la tarde', source: 'manual', pinned: true })
+      assert.match(next(5).text, /té verde/)
+      assert.deepEqual(lists(f.sent()), ['3-0'], 'its memory says something else')
+      f.open(4)
+      next(0, [...tools, { ...tools[0], name: 'browser_click' }])
+      assert.deepEqual(lists(f.sent()), ['4-0'], 'it has other tools at hand')
+      f.open(5)
+      app.db.run("UPDATE conversations SET memory_snapshot = json_set(memory_snapshot, '$.skills', 'las que tenía antes') WHERE id = ?", f.id)
+      next(5, [...tools, { ...tools[0], name: 'browser_click' }])
+      assert.deepEqual(lists(f.sent()), ['5-0'], 'it knows how to do something else')
+      // And a summary that takes the place of its older part: what stays after it is read again too.
+      for (const page of [6, 7, 8, 9]) f.open(page)
+      ;(app.reflection as any).complete = async () => 'Qué se hace: comparar páginas.'
+      assert.equal(await app.reflection.compact(f.id, agent), true)
+      assert.deepEqual(lists(f.sent()), ['9-0'])
+      assert.ok(f.sent().some((m) => m.toolCallId === '8-0'), 'not all of it was summarized')
+    } finally {
+      await f.app.stop().catch(() => undefined)
+    }
   }
 })
 

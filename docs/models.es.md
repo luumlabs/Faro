@@ -13,10 +13,10 @@ LM Studio, oMLX, Splash o llama.cpp está en marcha en el ordenador donde vive F
 - **Tu chat va primero.** El trabajo propio de Faro cede el paso cuando escribes y sigue cuando has terminado.
 - **Lee mientras escribes.** Lo que el motor tiene que leer antes de contestarte lo lee cuando abres el chat o empiezas a
   escribir, no cuando ya has enviado el mensaje.
-- **No lee dos veces.** Cada cierto tiempo, Faro aligera de una vez una conversación larga y resume su parte antigua
-  mientras el motor todavía la tiene presente. Con Splash y llama.cpp tampoco vuelve a empezar a medianoche ni para la
-  última frase de un encargo, y cuando hay mucho que leer, las palabras «Leyendo la conversación» se van entintando según
-  avanza.
+- **No lee dos veces.** Faro va añadiendo a la conversación y deja como está lo que el motor ya ha leído. Cuando se hace
+  larga, resume su parte antigua y quita lo que ya no hace falta, todo de una vez y mientras el motor todavía la tiene
+  presente. Con Splash y llama.cpp tampoco vuelve a empezar a medianoche ni para la última frase de un encargo, y cuando hay
+  mucho que leer, las palabras «Leyendo la conversación» se van entintando según avanza.
 - **Cada modelo, por su nombre.** Si tu motor pone un modelo nuevo bajo el nombre del que tenías, Faro enseña el nombre,
   el dibujo y los niveles del que te contesta.
 - **Si su programa está cerrado**, en una Mac Faro abre Ollama o LM Studio y guarda tu mensaje hasta que conteste.

@@ -25,7 +25,7 @@ import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } fr
 import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { inViewRoom, stillInView } from './in-view.ts'
-import { batchOf, lighter } from './lighter.ts'
+import { lighter } from './lighter.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
 import { ERASE } from '../services/erase.ts'
 
@@ -383,6 +383,8 @@ export class ConversationService {
   }
 
   private truncations = new Map<string, number>()
+  /** Up to which message each conversation has let go of what it no longer needs (lighter.ts), since Faro started. */
+  private lightUntil = new Map<string, number>()
 
   /** Moves whenever a stored message changes or goes (not when one is added): what was read of them holds until then. */
   get revision(): number {
@@ -534,6 +536,16 @@ export class ConversationService {
     })
     if (patch.summaryUntil !== undefined) this.dropOldCaptures(conversationId, patch.summaryUntil)
     if (publish) bus.publish({ type: 'conversation.updated', conversation: this.get(conversationId) })
+  }
+
+  /**
+   * The conversation is going to be read again from its first word: a summary took the place of its older part, or what
+   * is said before it changed. What it no longer needs of what its tools read goes with that.
+   */
+  lighten(conversationId: string): number {
+    const { last } = this.db.get<{ last: number }>('SELECT COALESCE(MAX(seq), 0) AS last FROM messages WHERE conversation_id = ?', conversationId)!
+    this.lightUntil.set(conversationId, last)
+    return last
   }
 
   /**
@@ -1241,7 +1253,7 @@ export class ConversationService {
   /**
    * Rebuild provider-neutral history; images are inlined only if the model can see them. `budget`: how much of itself the
    * conversation may send to its model, in tokens (window.ts contextBudget). By it goes how much is said again after a
-   * summary (in-view.ts) and how much waits to be taken out (lighter.ts).
+   * summary (in-view.ts).
    */
   history(conversation: Conversation, vision: boolean, throughSeq = Infinity, provider?: string, purpose: HistoryPurpose = 'work', pictures?: { decoded: ReadonlyMap<string, Picture | null>; pending: Map<string, Picture> }, budget = CONTEXT_BUDGET_TOKENS): ChatMessage[] {
     const out: ChatMessage[] = []
@@ -1270,6 +1282,10 @@ export class ConversationService {
       if (fits) shown += block.length
     }
     const leftOut = vision ? this.picturesLeftOut(window, imageBudget(provider), pictures?.decoded) : new Set<string>()
+    // Read from another point than its turns read it from (a skill review), all of it is new to its model.
+    const begins = this.db.get<{ summary_until: number }>('SELECT summary_until FROM conversations WHERE id = ?', conversation.id)?.summary_until
+    const lightUntil = begins === conversation.summaryUntil ? this.lightUntil.get(conversation.id) ?? this.lighten(conversation.id) : Infinity
+    const asRead = new Set<ChatMessage>()
     for (const m of window) {
       // Where her message is read, the key her screen sent it with, what she pointed to and the reader's pictures are
       // Faro's own bookkeeping, not something a provider replays. (`progressNotes`: what earlier versions left.)
@@ -1315,9 +1331,12 @@ export class ConversationService {
         toolName: m.toolName,
         meta: !interlude && Object.keys(replay).length ? replay : undefined,
       })
+      if (m.seq > lightUntil) asRead.add(out.at(-1)!)
     }
     // Only what survived pairing counts, and is pointed at: never an orphan or an omitted result.
-    const kept = lighter(pairToolCalls(out), batchOf(budget))
+    const paired = pairToolCalls(out)
+    const settled = paired.findIndex((m) => asRead.has(m))
+    const kept = lighter(paired, settled < 0 ? undefined : settled)
     const safeSummary = withoutAuthenticationAnswers(conversation.summary)
     if (!safeSummary.trim()) return kept
     // After the summary, what is not left to it: her words, a routine's order and the loaded skills, as they were (in-view.ts).
