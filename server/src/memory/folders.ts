@@ -245,13 +245,13 @@ export class Folders {
     return rows.map((r: any) => ({ kind: r.of, title: r.title, ref: r.ref, note: toNote(r) }))
   }
 
-  /** Keeps what was found. Nothing when there is nothing left to keep of it (it held a password or a code). */
+  /** Keeps what was found. Nothing when there is nothing left to keep of it (it held a password or a code), or she does not want it followed. */
   file(folderId: string, n: NewNote): FolderNote | undefined {
     const folder = this.get(folderId)
     const clean = (t: string) => (n.from ? onlyRead(t, n.from) : t)
     const text = flat(clean(n.text), TEXT)
     let ready = whole(clean(n.ready ?? ''), READY)
-    if (!text || detectStoredSecret(text)) return undefined
+    if (!text || folder.status === 'no' || detectStoredSecret(text)) return undefined
     if (ready && detectStoredSecret(ready)) ready = ''
     const at = n.at ?? new Date()
     const bank = Math.max(n.bank ?? 0, 0)

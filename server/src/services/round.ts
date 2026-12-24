@@ -284,8 +284,8 @@ const GIVES_NOTHING = { looks: 5, for: 21 * DAY }
 /** A look has ended: when the next one is, by what it said and by how many in a row found nothing. */
 function settle(app: App, s: Subject & { folder: Folder }, res: BackgroundResult, at: Date): void {
   const folder = app.folders.find(s.folder.id)
-  // It was closed or erased meanwhile; or it did not run (she paused Faro): it still waits.
-  if (!folder || res.status === 'skipped') return
+  // It was erased meanwhile, or she said she does not want it followed; or it did not run (she paused Faro): it still waits.
+  if (!folder || folder.status === 'no' || res.status === 'skipped') return
   const failed = res.status === 'failed' || res.status === 'incomplete'
   const found = !!(res.found?.note || res.found?.ready || res.notified || res.asked)
   const empty = found ? 0 : folder.empty + 1

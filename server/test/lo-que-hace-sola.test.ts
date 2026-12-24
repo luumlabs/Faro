@@ -149,6 +149,18 @@ test('what it keeps an eye on by itself, the newest found first; what is of no i
   assert.deepEqual(ownView(f.app)!.watched.map((w) => w.title), ['Exposición de Sorolla'])
 })
 
+test('that something is of no interest to her stands when she says it while Faro is looking at it: nothing of that look is kept', async (t) => {
+  const f = await faro(t)
+  const flights = f.app.folders.watch(f.agent.id, { title: 'Vuelos a Lisboa', why: 'Le gusta', ref: 'r1', every: 1440, nextAt: new Date().toISOString() })
+  model.reply = (r) => {
+    if (!/\[Ronda/.test(sent(r))) return 'NADA'
+    tellNotebook(f.app, flights.id, { status: 'no' })
+    return 'APUNTE: Han bajado a 60 €.\nVOLVER: no'
+  }
+  await lookNow(f.app, flights)
+  assert.deepEqual([f.app.folders.get(flights.id).status, f.app.folders.notes(flights.id), ownView(f.app)!.watched], ['no', [], []])
+})
+
 test('what it told her it would look at is said, with where it told her; what it planned by itself, or is about one thing in hand, is not', async (t) => {
   const f = await faro(t)
   inHand(f, 'Hotel de Lisboa')
