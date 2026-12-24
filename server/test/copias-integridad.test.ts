@@ -142,6 +142,40 @@ test('an update that does not go through, tried at every start, leaves the copie
   }
 })
 
+test('two updates in an evening leave the copies of the days before, the one before them and the last one; day by day the older ones go', async () => {
+  const dir = tmp(), db = new Db(dir), backups = new Backups(db, dir)
+  const name = (file: string | undefined) => file!.split('/').pop()!
+  /** The night goes by: every copy there is a day older. */
+  const night = () => {
+    for (const b of listBackups(dir)) {
+      const at = new Date(b.at)
+      at.setDate(at.getDate() - 1)
+      utimesSync(b.file, at, at)
+    }
+  }
+  try {
+    const days: string[] = []
+    for (let i = 0; i < 4; i++) {
+      days.unshift(name(await backups.backup('diaria')))
+      night()
+    }
+    const before = name(snapshotSync(db.raw, dir, 'antes-v55'))
+    await backups.backup('migrada')
+    snapshotSync(db.raw, dir, 'antes-v65')
+    const after = name(await backups.backup('migrada'))
+    assert.deepEqual(copies(dir), [after, before, days[0], days[1]])
+    night()
+    const next = name(await backups.backup('diaria'))
+    assert.deepEqual(copies(dir), [next, after, before, days[0]])
+    night()
+    const today = name(await backups.backup('diaria'))
+    assert.deepEqual(copies(dir), [today, next, after, before])
+  } finally {
+    await backups.stop()
+    db.close()
+  }
+})
+
 test('a page of the running faro.db goes bad: the copy of it is thrown away, the good copies stay, the debt stays owed and she is told once', async () => {
   const dir = tmp()
   const app = new App({ dataDir: dir, realMac: false })

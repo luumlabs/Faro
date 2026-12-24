@@ -2,7 +2,7 @@ import { DatabaseSync, backup as sqliteBackup, type DatabaseSyncOptions, type SQ
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Db } from '../db.ts'
-import { log } from '../util.ts'
+import { localDay, log } from '../util.ts'
 import { checkFile, scrub, type CopyJob } from './backup-scrub.ts'
 import { ERASE, INCOGNITO_IDLE_MS, type Erased } from './erase.ts'
 export { checkFile }
@@ -13,7 +13,8 @@ import { Worker } from 'node:worker_threads'
  *
  * - A rotating online copy (SQLite's backup API, page by page while Faro keeps working) at most once a day, one
  *   right after migrations ran, and one before migrations touch the only copy (VACUUM INTO, synchronous).
- * - Only the newest KEEP copies stay, in <data>/backups (0700, like the data folder). faro.db is a few MB.
+ * - Only KEEP copies stay, in <data>/backups (0700, like the data folder): the newest ones, but those an update makes
+ *   leave the copies of the days before where they are.
  * - A copy never keeps what Faro promised not to keep: incognito chats are taken out of it, and what is deleted on
  *   purpose (a conversation, a routine, a Cofre item) leaves the copies of other days too. A forgotten memory was told
  *   in many places: a fresh copy takes the place of them all.
@@ -507,9 +508,19 @@ function offThread(copyJob: CopyJob, onWorker?: (w: Worker) => void): Promise<bo
   })
 }
 
-/** Keeps the newest KEEP copies, and always `keepFile` (the copy just made, whatever its date says). */
+/**
+ * The copies in the order they matter. An update makes two at once, before and after it: of each day the newest and
+ * the first made before an update go ahead, newest day first, and what else was made that day after all of them.
+ */
+function byWorth(all: BackupFile[]): BackupFile[] {
+  const that = (b: BackupFile) => all.filter((o) => localDay(o.at) === localDay(b.at))
+  const first = all.filter((b) => b === that(b)[0] || b === that(b).findLast((o) => o.name.includes('-antes-v')))
+  return [...first, ...all.filter((b) => !first.includes(b))]
+}
+
+/** Keeps the KEEP copies that matter most, and always `keepFile` (the copy just made, whatever its date says). */
 function prune(dataDir: string, keep = KEEP, keepFile?: string) {
-  const all = listBackups(dataDir)
+  const all = byWorth(listBackups(dataDir))
   const kept = new Set(all.slice(0, keep).map((b) => b.file))
   if (keepFile && !kept.has(keepFile) && all.some((b) => b.file === keepFile)) {
     // One older copy gives its place.
