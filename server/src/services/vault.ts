@@ -167,7 +167,7 @@ export class Vault {
   private grants(itemId?: string): Map<string, string[]> {
     const rows = this.db.all<{ item_id: string; agent_id: string }>(
       `SELECT g.item_id, g.agent_id FROM vault_grants g JOIN agents a ON a.id = g.agent_id AND a.archived = 0
-       ${itemId ? 'WHERE g.item_id = ?' : ''} ORDER BY a.role = 'main' DESC, a.sort, a.created_at`,
+       ${itemId ? 'WHERE g.item_id = ?' : ''} ORDER BY a.role = 'main' DESC, a.sort, a.created_at, a.rowid`,
       ...(itemId ? [itemId] : []),
     )
     const by = new Map<string, string[]>()

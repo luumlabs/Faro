@@ -144,11 +144,28 @@ interface Route {
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** The small page a browser lands on after signing in somewhere for Faro. */
+/**
+ * The small page a browser lands on after signing in somewhere for Faro, on the app's paper and in its ink
+ * (ui/src/styles/tokens.css): a tick drawn by hand with its light, or a cross without it.
+ */
 function resultPage(title: string, body: string, ok: boolean) {
+  const mark = ok ? '<circle cx="77" cy="25" r="17"/><path d="M21 53c8 5 14 12 19 21C49 55 62 37 80 25"/>' : '<path d="M31 29c12 13 26 28 39 43"/><path d="M71 28C57 43 43 58 30 73"/>'
+  const css = `:root{--paper:#f5f5f5;--ink:#181818;--soft:#656565;--light:#e9cd88}@media(prefers-color-scheme:dark){:root{--paper:#141414;--ink:#f0f0f0;--soft:#aaa;--light:#5e4c27}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:26rem;padding:24px;text-align:center}
+h1{margin:14px 0 6px;font:400 30px/1.2 ui-serif,'New York','Iowan Old Style',Georgia,serif;text-wrap:balance}
+p{margin:0;color:var(--soft);text-wrap:balance}
+svg{width:84px;height:84px;overflow:visible}
+circle{fill:var(--light);filter:blur(9px);animation:lit .9s .35s ease-out both}
+path{fill:none;stroke:var(--ink);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:130;animation:drawn .55s cubic-bezier(.65,.05,.36,1) both}
+path+path{animation-delay:.18s}
+@keyframes drawn{from{stroke-dashoffset:130}}
+@keyframes lit{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){path,circle{animation:none}}`
   return new Raw(
     Buffer.from(
-      `<!doctype html><html lang="${language().lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Faro</title><style>body{font:16px -apple-system,system-ui;background:#f5f0e8;color:#1f1d1a;display:grid;place-items:center;height:100vh;margin:0}main{text-align:center;max-width:420px;padding:24px}h1{font:600 30px "Iowan Old Style",Georgia,serif;margin:12px 0}p{color:#5d574f}svg{width:72px;height:72px}path{fill:none;stroke:${ok ? '#5b8c5a' : '#c0573e'};stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:200;stroke-dashoffset:200;animation:d .6s cubic-bezier(.65,.05,.36,1) forwards}@keyframes d{to{stroke-dashoffset:0}}@media(prefers-reduced-motion:reduce){path{animation:none;stroke-dashoffset:0}}@media(prefers-color-scheme:dark){body{background:#171614;color:#efe9df}p{color:#b9b1a5}}</style><main><svg viewBox="0 0 100 100"><path d="${ok ? 'M22 52 L42 72 L80 30' : 'M30 30 L70 70 M70 30 L30 70'}"/></svg><h1>${esc(title)}</h1><p>${esc(body)}</p></main></html>`,
+      `<!doctype html><html lang="${language().lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Faro</title><style>${css}</style>` +
+        `<main><svg viewBox="0 0 100 100" aria-hidden="true">${mark}</svg><h1>${esc(title)}</h1><p>${esc(body)}</p></main></html>`,
     ),
     'text/html; charset=utf-8',
   )

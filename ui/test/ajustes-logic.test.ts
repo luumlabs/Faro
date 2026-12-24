@@ -240,7 +240,7 @@ test('an update says what it interrupts and that it goes on by itself, only whil
 test('the notification key in one line: what is true of it, and never what Apple answered', async () => {
   const { pushKeyLine } = await import('../src/ajustes/logic.ts')
   const { readFileSync } = await import('node:fs')
-  assert.deepEqual(pushKeyLine(undefined), { words: 'Sin la llave de avisos de tu cuenta de Apple, el dispositivo solo se entera con Faro abierto.', act: 'add', removable: false })
+  assert.deepEqual(pushKeyLine(undefined), { words: 'Sin la llave de avisos de tu cuenta de Apple, los avisos llegan tarde: al abrir Faro o cuando iOS lo despierta un momento.', act: 'add', removable: false })
   assert.deepEqual(pushKeyLine({ configured: false }), pushKeyLine(null))
   assert.deepEqual(pushKeyLine({ configured: true, enabled: true, teamId: 'ABCDE12345', keyId: 'K1' }), { words: 'Con llave (equipo ABCDE12345).', act: 'change', removable: true })
   assert.equal(pushKeyLine({ configured: true, enabled: false, teamId: 'ABCDE12345' }).words, 'La llave está guardada, pero apagada.')

@@ -81,7 +81,7 @@ export default {
   calendarioMac: 'Tu calendario de la Mac',
   calLinea: 'Mirar el calendario de tu Mac',
   calAlEncender: 'Al encenderlo, macOS te pedirá permiso.',
-  calAlEncenderMac: 'Al encenderlo, macOS te pedirá permiso en la Mac.',
+  calAlEncenderMac: 'Se enciende desde la Mac, donde macOS te pedirá permiso.',
   calEsperando: 'Espero a que contestes a macOS…',
   calSinPermiso: 'macOS todavía no me ha dado permiso.',
   calNegado: 'macOS no me deja verlo. Dame acceso en Ajustes del Sistema › Privacidad y seguridad › Calendarios.',

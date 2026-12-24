@@ -311,7 +311,9 @@ test('a bundled plugin she removed is offered back with its name and what it is,
 test('the calendar switch: off warns that macOS will ask; on without permission does not claim to read it', () => {
   assert.equal(CALENDAR_STATE, '/api/calendar/state?after=9007199254740991')
   assert.deepEqual(calendarWords({ enabled: false, permission: 'ask' }, true), { on: false, can: true, line: 'Al encenderlo, macOS te pedirá permiso.', retry: false })
-  assert.deepEqual(calendarWords({ enabled: false, permission: 'granted' }, false), { on: false, can: true, line: 'Al encenderlo, macOS te pedirá permiso en la Mac.', retry: false })
+  assert.deepEqual(calendarWords({ enabled: false, permission: 'granted' }, false), { on: false, can: false, line: 'Se enciende desde la Mac, donde macOS te pedirá permiso.', retry: false }, 'the server takes it only there')
+  assert.deepEqual(calendarWords({ enabled: true, permission: 'ask' }, false), { on: true, can: true, line: 'macOS todavía no me ha dado permiso.', retry: false }, 'from a phone it is only turned off')
+  assert.equal(calendarWords({ enabled: true, permission: 'granted', failed: true }, false).retry, false)
   assert.deepEqual(calendarWords({ enabled: true, permission: 'granted' }, true), { on: true, can: true, line: '', retry: false })
   assert.deepEqual(calendarWords({ enabled: true, permission: 'granted', failed: true }, true), { on: true, can: true, line: 'La última vez no pude leerlo.', retry: true })
   assert.deepEqual(calendarWords({ enabled: true, permission: 'ask' }, true), { on: true, can: true, line: 'macOS todavía no me ha dado permiso.', retry: true })

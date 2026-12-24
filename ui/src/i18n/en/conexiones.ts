@@ -81,7 +81,7 @@ export default {
   calendarioMac: 'Your Mac’s calendar',
   calLinea: 'Look at your Mac’s calendar',
   calAlEncender: 'When you turn it on, macOS will ask for your permission.',
-  calAlEncenderMac: 'When you turn it on, macOS will ask for your permission on the Mac.',
+  calAlEncenderMac: 'Turn it on from the Mac, where macOS will ask for your permission.',
   calEsperando: 'Waiting for your answer to macOS…',
   calSinPermiso: 'macOS has not given me permission yet.',
   calNegado: 'macOS will not let me see it. Give me access in System Settings › Privacy & Security › Calendars.',

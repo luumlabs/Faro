@@ -46,6 +46,10 @@ async function setup() {
   return { app, get, port, cleanup }
 }
 
+/** What each page draws: a tick with its light, or a cross of two strokes. */
+const DONE = /<circle [^>]*\/><path d="[^"]+"\/><\/svg>/
+const FAILED = /<svg [^>]*><path d="[^"]+"\/><path d="[^"]+"\/><\/svg>/
+
 const ATTACK = '<img src=x onerror=alert(1)>'
 const CALLBACKS = [
   { name: 'mcp', path: '/api/mcp/oauth/callback', bad: `?state=nope&code=x&error=denied&error_description=${encodeURIComponent(ATTACK)}` },
@@ -64,7 +68,7 @@ test('every open callback answers a page with no token, escapes what the caller 
     assert.match(r.type, /^text\/html/, c.name)
     assert.ok(!r.html.includes('<img'), `${c.name}: the markup of the query reached the page`)
     assert.ok(!/onerror=alert\(1\)>/.test(r.html), c.name)
-    assert.ok(r.html.includes('M30 30 L70 70'), `${c.name}: it is the failure page`)
+    assert.ok(FAILED.test(r.html), `${c.name}: it is the failure page`)
   }
   const mcp = await get(`/api/mcp/oauth/callback?error=x&error_description=${encodeURIComponent(ATTACK)}`)
   assert.ok(mcp.html.includes('&lt;img src=x onerror=alert(1)&gt;'), 'the description is shown, as text')
@@ -76,9 +80,9 @@ test('every open callback answers a page with no token, escapes what the caller 
 test('the Gemini sign-in is not kept when the account lists no model or the API is off in its project', async (t) => {
   const { app, get, port, cleanup } = await setup()
   const attempts: [string, () => Promise<unknown[]>, RegExp][] = [
-    ['no models', async () => [], /M30 30 L70 70/],
+    ['no models', async () => [], FAILED],
     ['API off', async () => { throw new Error('SERVICE_DISABLED: Generative Language API has not been used in project 1') }, /Generative Language API/],
-    ['no answer', async () => { throw new Error('socket hang up') }, /M30 30 L70 70/],
+    ['no answer', async () => { throw new Error('socket hang up') }, FAILED],
   ]
   for (const [what, models, shown] of attempts) {
     t.mock.method(app.providers.google as any, 'tokenRequest', async () => ({ access_token: 'tok', refresh_token: 'ref', expires_in: 3600 }))
@@ -88,7 +92,7 @@ test('the Gemini sign-in is not kept when the account lists no model or the API 
     const r = await get(`/api/providers/google/callback?state=${state}&code=abc`)
     assert.equal(r.status, 200, what)
     assert.match(r.html, shown, what)
-    assert.ok(!r.html.includes('M22 52 L42 72'), `${what}: not the success page`)
+    assert.ok(!DONE.test(r.html), `${what}: not the success page`)
     assert.equal(app.providers.google.session().signedIn, false, `${what}: no session was kept`)
     t.mock.restoreAll()
   }
@@ -97,7 +101,7 @@ test('the Gemini sign-in is not kept when the account lists no model or the API 
   t.mock.method(gemini as any, 'models', async () => [{ id: 'gemini-x' }])
   const { url } = await app.providers.google.start(port, { clientId: '123456789012-abcdefgh12.apps.googleusercontent.com', clientSecret: 'GOCSPX-fake' })
   const ok = await get(`/api/providers/google/callback?state=${new URL(url).searchParams.get('state')}&code=abc`)
-  assert.ok(ok.html.includes('M22 52 L42 72'))
+  assert.ok(DONE.test(ok.html))
   assert.equal(app.providers.google.session().signedIn, true)
   cleanup()
 })
@@ -124,10 +128,10 @@ test('OpenRouter sign-in exchanges one PKCE code, once', async (t) => {
   try {
     const url = callback.pathname + callback.search + '&code=fixture'
     const result = await get(url)
-    assert.match(result.html, /M22 52 L42 72/)
+    assert.match(result.html, DONE)
     assert.ok(!result.html.includes(token))
     assert.equal((await app.providers.config('openrouter')).apiKey, token)
-    assert.match((await get(url)).html, /M30 30 L70 70/)
+    assert.match((await get(url)).html, FAILED)
     assert.deepEqual(requests, ['https://openrouter.ai/api/v1/auth/keys'])
   } finally {
     cleanup()

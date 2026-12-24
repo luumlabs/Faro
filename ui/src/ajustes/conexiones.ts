@@ -370,13 +370,14 @@ export const calendarOn = (a: AppleCalendar | undefined) => !!a?.enabled && a.pe
 
 /**
  * The switch and its quiet line. Off, it warns that switching it on is what makes macOS ask; on without the permission,
- * it says so (it does not claim to be reading it) and lets her ask for it again.
+ * it says so (it does not claim to be reading it) and lets her ask for it again. macOS asks at the Mac, so both are
+ * done there: from a phone it is only turned off (server/src/api/calendar.ts).
  */
 export function calendarWords(a: AppleCalendar, onMac: boolean): { on: boolean; can: boolean; line: string; retry: boolean } {
   if (a.permission === 'unavailable') return { on: a.enabled, can: a.enabled, line: t('conexiones.calNoHay'), retry: false }
-  if (!a.enabled) return { on: false, can: true, line: t(onMac ? 'conexiones.calAlEncender' : 'conexiones.calAlEncenderMac'), retry: false }
-  if (a.permission === 'granted') return { on: true, can: true, line: a.failed ? t('conexiones.calFallo') : '', retry: !!a.failed }
-  return { on: true, can: true, line: t(a.permission === 'ask' ? 'conexiones.calSinPermiso' : 'conexiones.calNegado'), retry: true }
+  if (!a.enabled) return { on: false, can: onMac, line: t(onMac ? 'conexiones.calAlEncender' : 'conexiones.calAlEncenderMac'), retry: false }
+  if (a.permission === 'granted') return { on: true, can: true, line: a.failed ? t('conexiones.calFallo') : '', retry: onMac && !!a.failed }
+  return { on: true, can: true, line: t(a.permission === 'ask' ? 'conexiones.calSinPermiso' : 'conexiones.calNegado'), retry: onMac }
 }
 
 // ── «Qué puedo usar» ──
