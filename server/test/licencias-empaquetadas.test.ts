@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -82,6 +82,30 @@ test('a package with no text at all stops a version to publish, and is named; a 
     assert.equal(dev.status, 0, dev.stderr)
     assert.match(dev.stderr, /silent@1\.2\.3/)
     assert.match(section(dev.text, 'silent 1.2.3 (MIT)'), /No license text found in the package\./)
+  } finally {
+    w.done()
+  }
+})
+
+test('of what a Go binary is built from, each module carries its text, and Faro’s own tunnel code is not one of them', () => {
+  const w = workspace()
+  try {
+    const cache = join(w.dir, 'cache')
+    for (const [folder, text] of [['go', 'The Go authors'], ['cache/example.com/!wire@v1.2.3', 'The wire authors']] as const) {
+      mkdirSync(join(w.dir, folder), { recursive: true })
+      writeFileSync(join(w.dir, folder, 'LICENSE'), text)
+    }
+    // What `go version -m` and `go env` say of the framework the phones carry.
+    const go = join(w.dir, 'go-says')
+    writeFileSync(go, `#!/bin/sh\n[ "$1" = env ] && printf '%s\\n%s\\n' '${join(w.dir, 'go')}' '${cache}' && exit 0\nprintf 'tunnel: go1.27.4\\n\\tpath\\ttunnel\\n\\tdep\\tfaro/tsnet\\t(devel)\\t\\n\\tdep\\texample.com/Wire\\tv1.2.3\\th1:x=\\n'\n`)
+    chmodSync(go, 0o755)
+    const out = join(w.dir, 'GO_LICENSES.md')
+    const r = spawnSync(process.execPath, [LICENSES, '--strict', '--out', out, '--go', join(w.dir, 'tunnel')], { encoding: 'utf8', env: { ...process.env, FARO_GO: go } })
+    assert.equal(r.status, 0, r.stderr)
+    const text = readFileSync(out, 'utf8')
+    assert.match(section(text, 'example.com/Wire v1.2.3'), /The wire authors/)
+    assert.match(section(text, 'Go (runtime and standard library) 1.27.4'), /The Go authors/)
+    assert.doesNotMatch(text, /faro\/tsnet/)
   } finally {
     w.done()
   }

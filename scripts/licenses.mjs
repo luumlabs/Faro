@@ -175,6 +175,8 @@ for (const bin of opt.go) {
   const mods = []
   for (const line of info.split('\n')) {
     const f = line.trim().split('\t')
+    // Faro's own tunnel code, which the phones' framework takes as a module, is not somebody else's.
+    if (f[0] === 'dep' && f[1] === 'faro/tsnet') continue
     if (f[0] === 'dep') mods.push({ path: f[1], version: f[2] })
     else if (f[0] === '=>' && mods.length) {
       // Faro precomputes one public initialization hash in this pinned module. Its upstream notices still apply.

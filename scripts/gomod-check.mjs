@@ -9,11 +9,13 @@
  *   node scripts/gomod-check.mjs <module folder> [--ios]    exit 0: they match; 1: what differs, on stderr
  * Default target: darwin/arm64 without cgo (faro-tsnet), every package of the module. --ios: iOS arm64 with cgo and
  * the `ios` tag, and only the module's root package: that is what native/ios/build-tailscalekit.sh builds for the
- * iPhone app (libtailscale's other packages, tests and tools, need modules the build never fetches).
+ * iPhone app (libtailscale's other packages, tests and tools, need modules the build never fetches). That build takes
+ * Faro's own tunnel code (native/tsnet) in too, so the versions are the ones that both agree on in one workspace.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -86,13 +88,21 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const mod = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '.')
   const ios = process.argv.includes('--ios')
   const env = goTarget(ios)
+  const mains = ios ? [mod, resolve(import.meta.dirname, '../native/tsnet')] : [mod]
+  if (ios) {
+    const work = mkdtempSync(join(tmpdir(), 'faro-gomod-'))
+    process.on('exit', () => rmSync(work, { recursive: true, force: true }))
+    env.GOWORK = join(work, 'go.work')
+    execFileSync('go', ['work', 'init', ...mains], { cwd: work, env, stdio: ['ignore', 'ignore', 'inherit'] })
+  }
   const listed = execFileSync('go', ['list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{if .Replace}}{{.Replace.Path}} {{.Replace.Version}}{{else}}{{.Path}} {{.Version}}{{end}}{{end}}{{end}}', ...goPackages(ios)], { cwd: mod, env, encoding: 'utf8' })
   const modules = [...new Set(listed.split('\n').map((l) => l.trim()).filter((l) => l && !l.endsWith(' ')))].map((l) => {
     const [path, version] = l.split(' ')
     return { path, version }
   })
   const modcache = execFileSync('go', ['env', 'GOMODCACHE'], { cwd: mod, env, encoding: 'utf8' }).trim()
-  const diff = moduleDifferences(modules, goSum(readFileSync(join(mod, 'go.sum'), 'utf8')), modcache)
+  const sums = new Map(mains.flatMap((main) => [...goSum(readFileSync(join(main, 'go.sum'), 'utf8'))]))
+  const diff = moduleDifferences(modules, sums, modcache)
   if (diff.length) {
     for (const d of diff) console.error(`gomod: ${d}`)
     process.exit(1)
