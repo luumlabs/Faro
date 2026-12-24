@@ -59,10 +59,12 @@ for (const [name, kind] of Object.entries(KINDS)) {
   }
 
   test(`${name}: once saved, the next one Faro asks for shows its form, and what was said of the first leaves by itself`, async (t) => {
-    // The six seconds it is said for are a moment here.
-    const later = globalThis.window.setTimeout
-    globalThis.window.setTimeout = ((f: () => void, ms: number) => later(f, ms === 6000 ? 120 : ms)) as typeof later
-    t.after(() => void (globalThis.window.setTimeout = later))
+    // The six seconds it is said for pass when the test says so.
+    const { setTimeout: later, clearTimeout: drop } = globalThis.window
+    const held = new Map<unknown, () => void>()
+    globalThis.window.setTimeout = ((f: () => void, ms: number) => (ms === 6000 ? held.set(f, f) && f : later(f, ms))) as typeof later
+    globalThis.window.clearTimeout = ((id: Parameters<typeof drop>[0]) => void (held.delete(id) || drop(id))) as typeof drop
+    t.after(() => void Object.assign(globalThis.window, { setTimeout: later, clearTimeout: drop }))
     const waiting = [ask()]
     const c = await openChat(t, talks(), { answer: base(waiting) })
     await c.tell(secret(c), kind.secret)
@@ -70,7 +72,8 @@ for (const [name, kind] of Object.entries(KINDS)) {
     waiting[0] = ask()
     await c.hears({ type: kind.event, request: waiting[0] })
     assert.deepEqual([!!form(c), lines(c)], [true, [kind.said]], 'the form she is waited for in, whatever is said of the one before')
-    await new Promise((r) => setTimeout(r, 120))
+    for (const over of [...held.values()]) over()
+    await new Promise((r) => setTimeout(r, 20))
     assert.deepEqual([!!form(c), lines(c)], [true, []])
   })
 
