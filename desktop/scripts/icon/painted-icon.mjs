@@ -1,7 +1,7 @@
-// Fuente del icono de Faro. Su licencia es la AGPL-3.0-only con los términos adicionales de NOTICE.md: el nombre y
-// el icono de Faro no se conceden como marca (sección 7). TRADEMARKS.md lo explica en palabras sencillas.
+// The source of Faro's icon. Its license is the AGPL-3.0-only with the additional terms of NOTICE.md: Faro's name and
+// icon are not granted as a trademark (section 7). TRADEMARKS.md explains it in plain words.
 //
-// Una sola lámina de tinta para cada tamaño. Los catálogos nativos reciben sus propios fondos y formatos.
+// One plate of ink for every size. The native catalogs get grounds and formats of their own.
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MARK, PAPER } from './faro-art.mjs'
@@ -37,7 +37,7 @@ function bareWebp(data) {
     if (end > data.length) throw new Error('El WebP del lienzo está incompleto')
     if (['VP8X', 'ALPH', 'VP8 ', 'VP8L'].includes(type)) {
       const chunk = Buffer.from(data.subarray(offset, end))
-      if (type === 'VP8X') chunk[8] &= ~0x2c // Elimina las banderas ICCP, EXIF y XMP.
+      if (type === 'VP8X') chunk[8] &= ~0x2c // Clears the ICCP, EXIF and XMP flags.
       chunks.push(chunk)
     }
     offset = end
@@ -217,7 +217,7 @@ export async function buildLaunchCoast(ctx) {
 export async function buildPaintedIcon(ctx) {
   await prepare(ctx)
   const at = (p) => join(ctx.root, p)
-  // Respaldo .icns para macOS < 26.
+  // The .icns for macOS before 26 is made from this one (scripts/assemble-mac.sh).
   ctx.write(at('desktop/build/icon.png'), await render(ctx, 'dark', { frame: 'mac' }))
   for (const [size, suffix] of [[18, ''], [36, '@2x']]) {
     ctx.write(at(`desktop/build/FaroTrayTemplate${suffix}.png`), await smallMark(ctx, 'light', size, size, { ink: 0 }))
@@ -225,8 +225,8 @@ export async function buildPaintedIcon(ctx) {
   for (const look of ['light', 'dark']) {
     ctx.write(at(`ui/public/faro-beacon-${look}.webp`), await smallMark(ctx, look, 288, 288, { webp: true }))
   }
-  // Icon Composer (macOS 26+): capas transparentes para que macOS aplique el papel cálido en claro y el `system-dark`
-  // nativo del sistema en modo oscuro y tintado (idéntico al resto de apps nativas de Apple).
+  // Icon Composer (macOS 26+): transparent layers over a ground that macOS paints, the paper's grey and, at night,
+  // its own `system-dark`, as under Apple's apps. The tinted look takes the night's layer.
   const composer = at('desktop/build/AppIcon.icon')
   ctx.write(join(composer, 'Assets', 'painted-light.png'), await render(ctx, 'light-layer'))
   ctx.write(join(composer, 'Assets', 'painted-dark.png'), await render(ctx, 'dark-layer'))
@@ -252,8 +252,8 @@ export async function buildPaintedIcon(ctx) {
     'supported-platforms': { squares: ['macOS'] }
   }
   ctx.write(join(composer, 'icon.json'), J(icon, null, 2) + '\n')
-  // iOS / iPadOS: claro opaco sobre papel cálido; oscuro transparente (iOS pinta su fondo oscuro nativo idéntico
-  // al del resto de apps); tintado opaco en luminancia sobre negro.
+  // iOS and iPadOS: the light one opaque, on its paper; the dark one transparent (iOS lays its own dark ground, as
+  // under any app); the tinted one opaque, its luminance alone on near-black.
   const ios = at('mobile/ios/App/App/Assets.xcassets/AppIconFaro.appiconset')
   ctx.write(join(ios, 'AppIcon-512@2x.png'), await render(ctx, 'light', { opaque: true }))
   ctx.write(join(ios, 'AppIcon-dark.png'), await render(ctx, 'dark-layer', { opaque: false }))
@@ -301,6 +301,6 @@ export async function previewPaintedIcon(ctx, dir) {
   </style><header><h1>Faro</h1><p>La torre de la costa en tinta, en los tamaños del Mac y el iPhone.</p></header>
     <div class="pair">${tile('light','Claro')}${tile('dark','Oscuro')}</div>
     <div class="phone"><span>iPhone</span>${img(pictures.light.ios, 76)}${img(pictures.dark.ios, 76)}${img(pictures.tinted.ios, 76)}<span>Claro, oscuro y tintado</span></div>`
-  // capture() usa un renderer oculto; el PNG no requiere abrir ninguna aplicación personal.
+  // capture() uses a hidden renderer: making the PNG opens none of her apps.
   await ctx.capture(html, join(dir, 'faro-icon-review.png'), 984)
 }

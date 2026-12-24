@@ -13,9 +13,9 @@ export function encodePairingCode(payload: PairingPayload): string {
 }
 
 /**
- * Cómo se pide el código (`POST /api/pair/start {mode}`) y qué lleva dentro, según la red privada de la Mac: con ella
- * encendida, el nombre de la Mac en esa red (un código así solo se canjea a través de ella); sin ella, la dirección
- * local, que solo le sirve al simulador.
+ * How the code is asked for (`POST /api/pair/start {mode}`) and what it carries, by the computer's private network:
+ * with it on, the computer's name (or address) there, and such a code can only be redeemed through it; without it,
+ * the local address, which only the simulator can use.
  */
 export function pairingMode(net: { state?: string } | null | undefined): 'tailscale' | 'direct' {
   return net?.state === 'running' ? 'tailscale' : 'direct'

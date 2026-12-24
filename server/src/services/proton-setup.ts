@@ -55,13 +55,16 @@ export interface CliAsset {
 }
 
 export const PROTON_MANIFEST = {
-  /** Proton's Apple Team ID, as listed for Proton Mail Bridge. [sin verificar en una Mac real]: confirm with `codesign -dv`. */
+  /**
+   * Proton's Apple Team ID, as listed for Proton Mail Bridge. [not verified on a real Mac]: confirm with
+   * `codesign -dv`.
+   */
   teamId: '2SB5Z68H26',
   bridge: {
     name: 'Proton Mail Bridge',
     /**
      * The app's bundle identifier: what a copy must say it is before it is installed, and what the Mac helper never
-     * reads or drives (native/macctl Policy.swift lists the same one). [sin verificar en una Mac real]: confirm with
+     * reads or drives (native/macctl Policy.swift lists the same one). [not verified on a real Mac]: confirm with
      * `codesign -dv`.
      */
     bundleId: 'com.protonmail.bridge',

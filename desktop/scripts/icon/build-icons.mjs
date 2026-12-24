@@ -39,7 +39,7 @@ async function run(body) {
   })()`)
 }
 
-// ── PNG sin canal alfa (los iconos de iOS tienen que ser opacos) ──────────────────────────────────────────────────────
+// ── PNG without an alpha channel (iOS takes its light and tinted icons opaque) ───────────────────────────────────────
 const CRC = new Int32Array(256).map((_, n) => {
   let c = n
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1

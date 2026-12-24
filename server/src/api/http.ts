@@ -1173,7 +1173,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     }
     return app.vault.updateLogin(params.id!, clean)
   })
-  // Quién usó qué y cuándo (services/vault.ts, recordUse): sin valores, solo el rastro.
+  // Who used what and when (services/vault.ts, recordUse): no values, only the trail.
   on('GET', '/api/vault/uses', ({ query }) => app.vault.uses(query.get('item') ?? undefined, intParam(query.get('limit'), 50, 1, 200)))
   on('DELETE', '/api/vault/:id', async ({ params, prove }) => {
     prove()

@@ -1,4 +1,4 @@
-/* Faro, iPhone: los textos de permisos de iOS en español (la app los muestra en el idioma del iPhone). */
+/* Faro, iPhone: iOS permission texts in Spanish (shown in the iPhone's language). */
 "NSCameraUsageDescription" = "Para escanear el código de tu base y para tomar las fotos que le mandas a Faro.";
 "NSFaceIDUsageDescription" = "Faro usa Face ID para que apruebes pagos y contraseñas.";
 "NSLocalNetworkUsageDescription" = "Faro se conecta directamente con tu base en esta red para ir más rápido y en privado.";

@@ -1,15 +1,15 @@
-// Fuente del icono de Faro. Su licencia es la AGPL-3.0-only con los términos adicionales de NOTICE.md: el nombre y
-// el icono de Faro no se conceden como marca (sección 7). TRADEMARKS.md lo explica en palabras sencillas.
+// The source of Faro's icon. Its license is the AGPL-3.0-only with the additional terms of NOTICE.md: Faro's name and
+// icon are not granted as a trademark (section 7). TRADEMARKS.md explains it in plain words.
 //
-// Máscara squircle de macOS (824 en 1024 con sombra suave) y reducción escalonada de alta calidad para empaquetar
-// los maestros pintados de artwork/ en build-icons.mjs / painted-icon.mjs.
+// macOS's squircle mask (824 in 1024, with a soft shadow) and a stepped, high-quality reduction, to frame the painted
+// lighthouse (shared/faro-beacon.png) in build-icons.mjs / painted-icon.mjs.
 
 export const BOX = 824
 
 const rad = (deg) => (deg * Math.PI) / 180
 const f = (n) => Number(n.toFixed(2))
 
-/** Rectángulo con esquinas continuas (el «suavizado de esquinas» de Figma, 0.6 ≈ el de Apple). */
+/** A rectangle with continuous corners (Figma's «corner smoothing»; 0.6 is about Apple's). */
 export function squirclePath(x, y, w, h, r, s = 0.6) {
   const p = (1 + s) * r
   const arcMeasure = 90 * (1 - s)
@@ -43,8 +43,8 @@ function makeCanvas(size) {
 }
 
 /**
- * Coloca el arte en el lienzo del icono: 'mac' (squircle de 824 en (100,100) de 1024, con sombra) o
- * 'square' (el cuadro tal cual, a sangre: iPhone, iPad, Icon Composer).
+ * Sets the art on the icon's canvas: 'mac' (the squircle of 824 at (100,100) of 1024, with its shadow) or 'square'
+ * (the square as it is, to the edge: iPhone, iPad, Icon Composer).
  */
 export function composeIcon(art, { size, platform = 'mac', edge = false }) {
   const c = makeCanvas(size)
