@@ -702,7 +702,7 @@ export function vigiaPrompt(app: App, agentId: string, at = new Date(), folded: 
   const mail = news?.mail ?? null
   const { lastPass } = reviewSchedule(app.db, at)
   const asks = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
-  const pending = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly)
+  const pending = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly && !folded.some((f) => f.id === c.id))
   // New mail puts before it the looks that follow her mail, whatever their hour.
   const byMail = mail?.rows.length ? pending.filter((c) => c.source?.kind === 'mail').slice(0, 10) : []
   const checks = pending.filter((c) => !byMail.includes(c)).slice(0, 5)
@@ -1258,9 +1258,9 @@ const wakeBriefInFlight = new WeakSet<App>()
 /** Only a full pass sees her notes, her messages, the web and her connectors: there is one at least this often. */
 const FULL_MS = 12 * 3_600_000
 
-/** The checks a full pass takes with it: due within FOLD_MS, or by now those bound to their hour (a look at 18:35 is not the look at 19:00). */
+/** The checks a full pass takes with it: due within FOLD_MS, or by now those bound to their hour and those she was told of (a look at 18:35 is not the look at 19:00). */
 const toFold = (app: App, agentId: string, at: Date) =>
-  app.db.all<CheckRow>(`SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' AND ${timedCheck} AND ${notMargin} AND due_at <= ? AND (strict = 0 OR due_at <= ?) AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at LIMIT 5`, agentId, new Date(at.getTime() + FOLD_MS).toISOString(), at.toISOString(), at.toISOString())
+  app.db.all<CheckRow>(`SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' AND ${timedCheck} AND ${notMargin} AND due_at <= ? AND ((strict = 0 AND private = 1) OR due_at <= ?) AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at LIMIT 5`, agentId, new Date(at.getTime() + FOLD_MS).toISOString(), at.toISOString(), at.toISOString())
 
 /**
  * Every everyHours while she is awake (or a little before, with a check that is due), a review; never in her quiet

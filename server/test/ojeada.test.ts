@@ -123,6 +123,21 @@ test('with a model of hers there is a review every hour, and each is a full pass
   assert.deepEqual([model.passes.length, model.glances.length], [14, 0])
 })
 
+test('a review takes with it what Faro set for itself for a little later; what she was told it would look at waits for its hour', async (t) => {
+  const { app, agent, go } = await setup(t, 'fake-ojeada-gratis')
+  const plan = (what: string, own: boolean) => planCheck(app, { agentId: agent.id, conversationId: null, inMinutes: 85, reason: 'Lo espera', what, private: own }).check.id
+  const [own, hers] = [plan('Si Antonio contestó sobre la caldera', true), plan('Si ya se venden las entradas', false)]
+  const status = (id: string) => app.db.get<{ status: string }>('SELECT status FROM checks WHERE id = ?', id)!.status
+  await go(65 * MINUTE)
+  assert.deepEqual([model.passes.length, status(own), status(hers)], [1, 'done', 'pending'])
+  const [told] = model.passes[0]!.told
+  assert.match(told!, /para ahora:\n- Si Antonio contestó[^\n]*\n\n/)
+  assert.match(told!, /Revisiones que ya te apuntaste:\n[^\n]*Si ya se venden las entradas(?:\n\n|$)/, 'and what it looks at now is not among what waits')
+  await go(20 * MINUTE)
+  assert.equal(status(hers), 'done')
+  assert.match(model.passes[1]!.told[0]!, /^\[Revisión[^]*Qué mirar: Si ya se venden las entradas/)
+})
+
 /** From now on each look of its own takes three minutes a step, and goes on until it is told that its steps are ending. */
 function longLooks(app: InstanceType<typeof App>, agent: { id: string }, reviewIn: number) {
   inHand(app, agent, 'Reforma del baño', 'faltan dos presupuestos')
