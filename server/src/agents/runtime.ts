@@ -53,7 +53,7 @@ import {
   withinRoom, withoutPictures, withSmallToolResults,
 } from './window.ts'
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
-import { followUpDone, leftHalfway, waitsOnHer } from '../services/notices.ts'
+import { followUpDone, leftHalfway, rangItself, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
 import { id, localHour, log, parseJson, sha256, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
@@ -2193,6 +2193,12 @@ export class Runtime {
     }
     if (progressPersisted) syncProgress()
     const routineId = this.active.get(conversationId)?.currentItem?.routineId
+    // Somebody reads its last words: her chat, or a task whose end she was promised and nothing has told her yet.
+    const readAtTheEnd = () => {
+      if (tracksProgress) return true
+      const task = routineId && !opts.watchOnce ? app.tasks.find(routineId) : undefined
+      return !!task?.notifyOnCompletion && !task.incognito && !waitsOnHer(app, conversationId) && !rangItself(app, conversationId, workBegan)
+    }
     const canTakeIn = !opts.pass && !opts.background && !opts.alone && !opts.cap
     const active = this.active.get(conversationId)
     const markWatchPartial = () => {
@@ -2894,7 +2900,7 @@ export class Runtime {
           step--
           continue
         }
-        const wordless = !message.toolCalls?.length && !message.content.trim() && !ending && !inSight && tracksProgress && !result.unread && !TRUNCATED.has(result.finishReason)
+        const wordless = !message.toolCalls?.length && !message.content.trim() && !ending && !inSight && !result.unread && !TRUNCATED.has(result.finishReason) && readAtTheEnd()
         if (wordless && !askedForWords && step + 1 < maxSteps) {
           askedForWords = true
           app.conversations.add(conversationId, { role: 'user', content: NO_WORDS, source: 'continue', hidden: true, meta: { turnOf } })
@@ -2941,7 +2947,11 @@ export class Runtime {
             markWatchPartial()
             app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.respuestaCortada'), source: 'error' })
           }
-          if (wordless) app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.sinPalabras'), source: 'error' })
+          if (wordless) {
+            const { content } = app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.sinPalabras'), source: 'error' })
+            // Told as done, she would open it and find nothing.
+            if (!tracksProgress) throw new Error(content)
+          }
           answered = true
           break
         }
@@ -4476,7 +4486,7 @@ export class Runtime {
               return
             }
             // Reporting partial effects must not consume a watch's pending news or change its continuation/retry.
-            const message = acted ? say('runtime.routineFailedAfterActing', { title: task.title, message: e.message }) : e.message
+            const message = acted ? say('runtime.routineFailedAfterActing', { title: task.title, message: e.message.replace(/\.$/, '') }) : e.message
             safely(() => app.activity.add(task.agentId, acted ? 'uncertain' : 'error', say(acted ? 'runtime.seInterrumpioTitlePuedeQue' : 'runtime.falloTitleMessage', { title: task.title, message }), { taskId: task.id, conversationId: conversation.id }))
             // Never fail silently: the person hears about a routine that could not run (once for the same news: a
             // look that finds it again tries it again later, and says nothing more until a run of it is done). Once a

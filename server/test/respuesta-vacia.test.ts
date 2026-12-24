@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { boot, model, sent, turns } from './support/faro.ts'
+import { boot, model, sent, turns, type Reply } from './support/faro.ts'
 
 /*
  * A model that closes its turn without writing a word, as small ones do after a tool or after thinking. She asked for
@@ -65,6 +65,23 @@ test('only what the last step showed answers for it: something else was done aft
   await f.say(id, 'Hazme una tabla de los precios y mira qué sabes de esas tiendas')
   assert.deepEqual(read(f, id), ['De esas tiendas no tengo nada apuntado.'])
   assert.equal(turns().length, 4)
+})
+
+test('a task she was promised to hear of is asked for its answer too, and with none it is told as one that could not', async (t) => {
+  const f = await boot(t)
+  const origin = f.chat('Viaje', [])
+  const run = async (...replies: Reply[]) => {
+    const before = turns().length
+    model.reply = (req) => (String(req.cacheKey ?? '').startsWith('agent:') ? replies.shift() ?? '' : 'Vale.')
+    const { id } = f.app.tasks.create({ agentId: f.agent.id, title: 'Buscar vuelos', instructions: 'Busca vuelos para el viernes.', schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() }, originConversationId: origin, notifyOnCompletion: true })
+    await f.app.runtime.runTask(f.app.tasks.get(id))
+    const [notice] = f.app.db.all<{ title: string; body: string }>('SELECT title, body FROM notifications ORDER BY rowid DESC LIMIT 1')
+    return { asked: turns().length - before, outcome: f.app.tasks.get(id).lastOutcome, notice: `${notice?.title}: ${notice?.body}` }
+  }
+  assert.deepEqual(await run('', 'El más barato sale a las 9.'), { asked: 2, outcome: 'completed', notice: 'Tarea terminada · Buscar vuelos: El más barato sale a las 9.' })
+  assert.deepEqual(await run('', ''), { asked: 2, outcome: 'failed', notice: 'No pude hacer «Buscar vuelos»: El modelo terminó sin escribir ninguna respuesta. Pídemelo otra vez o elige otro en Ajustes › Modelo de IA.' })
+  // It told her itself: that is its end.
+  assert.deepEqual(await run({ calls: [{ name: 'notify_user', args: { title: 'Vuelos', body: 'El más barato sale a las 9.', nivel: 'ahora' } }] }, ''), { asked: 2, outcome: 'completed', notice: 'Vuelos: El más barato sale a las 9.' })
 })
 
 test('work of its own that has nothing to say stays silent', async (t) => {

@@ -194,7 +194,7 @@ export function answersWaiting(db: App['db'], conversationId: string): number {
  * The agent already said something itself (notify_user, a question): one notice is enough. A handoff's own notice was
  * about the window or the Mac, not the answer.
  */
-const rangItself = (app: App, conversationId: string, since: number) =>
+export const rangItself = (app: App, conversationId: string, since: number) =>
   !!app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND created_at >= ? AND alert = 1 AND (thread IS NULL OR thread NOT IN (?, ?))', conversationId, new Date(since).toISOString(), ...handoffThreads(conversationId))
 
 /**
