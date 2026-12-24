@@ -122,17 +122,17 @@
 /* Until the page's own code says which theme is in force (api/theme.ts), its ground already follows the device. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --paper: #191919;
+    --paper: #141414;
   }
 }
 /* By night: chosen, or the device's. */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --paper: #191919;
-  --paper-raised: #232323;
-  --composer-surface: #343434;
-  --paper-sunk: #2d2d2d;
+  --paper: #141414;
+  --paper-raised: #1e1e1e;
+  --composer-surface: #2d2d2d;
+  --paper-sunk: #282828;
   --paper-print: #f0f0f0;
   --ink: #f0f0f0;
   --beam: #c8c8c8;
@@ -144,11 +144,11 @@
   --line: rgb(255 255 255 / 0.10);
   --line-strong: rgb(255 255 255 / 0.20);
   --shade: 0 0 0;
-  --veil: color-mix(in srgb, #101010 62%, transparent);
-  --wash-sea: #454545;
-  --wash-light: #606060;
-  --wash-sand: #3a3a3a;
-  --wash-rose: #505050;
+  --veil: color-mix(in srgb, #0c0c0c 62%, transparent);
+  --wash-sea: #3f3f3f;
+  --wash-light: #5a5a5a;
+  --wash-sand: #343434;
+  --wash-rose: #4a4a4a;
   --glow-sea: #959595;
   --glow-light: #bcbcbc;
   --glow-sand: #888888;

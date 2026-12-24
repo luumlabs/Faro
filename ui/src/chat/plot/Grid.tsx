@@ -17,10 +17,10 @@ export const cellBox = (L: Pick<GridLayout, 'names' | 'cw' | 'ch' | 'gap'>, r: n
  */
 export const inkOf = (k: number): number => {
   const ink = Math.round(6 + 72 * Math.min(1, Math.max(0, k)))
-  return ink > 43 && ink < 48 ? (ink < 46 ? 43 : 48) : ink
+  return ink > 45 && ink < 50 ? (ink < 48 ? 45 : 50) : ink
 }
 /** What is written on a cell: ink while the cell is pale, black in the middle of the scale by day and by night, and paper on the deep ones. */
-export const wordsOn = (ink: number): '' | ' mid' | ' deep' => (ink < 48 ? '' : ink < 54 ? ' mid' : ' deep')
+export const wordsOn = (ink: number): '' | ' mid' | ' deep' => (ink < 50 ? '' : ink < 54 ? ' mid' : ' deep')
 
 /**
  * A grid of numbers: the more, the more ink, in one even scale, with paper between the cells. The highest is in the

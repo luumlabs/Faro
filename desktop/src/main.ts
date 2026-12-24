@@ -299,7 +299,7 @@ function lockToUi(wc: WebContents, hash?: string) {
 
 /** Behind the page, before it paints and while it loads: the page's own paper (`--paper` in ui/src/styles/tokens.css), light or dark. */
 function paperColor() {
-  return nativeTheme.shouldUseDarkColors ? '#191919' : '#F5F5F5'
+  return nativeTheme.shouldUseDarkColors ? '#141414' : '#F5F5F5'
 }
 
 /** Apariencia (Ajustes › Tú): the page sends it; it is kept here too so the window opens in it, with no flash. Until one is chosen, the Mac's, as in the page (ui/src/api/theme.ts). */

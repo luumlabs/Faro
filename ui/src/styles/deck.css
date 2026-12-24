@@ -14,7 +14,7 @@
  */
 .deck {
   /* The ground of a sheet at night, by day and by night: nearly black, and never the same as the page's. */
-  --night: color-mix(in srgb, var(--paper) 6%, #101010);
+  --night: color-mix(in srgb, var(--paper) 6%, #0a0a0a);
   display: grid;
   container: deck / inline-size;
   /*
