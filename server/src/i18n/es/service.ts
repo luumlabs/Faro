@@ -16,4 +16,5 @@ export default {
   elProveedorNoDevolvioModelos: 'El proveedor no devolvió modelos disponibles. Revisa el acceso de tu cuenta.',
   elProveedorRechazoLaClave: 'El proveedor rechazó la clave. Revisa la clave y sus permisos.',
   elProveedorNoRespondio: 'El proveedor no respondió correctamente. La conexión anterior se conserva.',
+  tareasSinTuPlan: 'Las tareas programadas no usan tu plan de {label} salvo que lo permitas en Ajustes › Modelo de IA.',
 }

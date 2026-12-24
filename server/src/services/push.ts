@@ -1018,7 +1018,7 @@ export class PushService {
     return p8 ? { teamId: s.teamId, keyId: s.keyId, p8 } : null
   }
 
-  /** Ajustes › Tu iPhone o iPad, the key for notices: the one from developer.apple.com, checked before it is kept. */
+  /** Ajustes › Dispositivos móviles, the key for notices: the one from developer.apple.com, checked before it is kept. */
   async configure(body: any) {
     if (body?.enabled === false && !body?.p8) {
       const s = this.settings()

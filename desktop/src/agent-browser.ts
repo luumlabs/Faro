@@ -1667,7 +1667,7 @@ export class AgentBrowser {
   }
 
   /**
-   * «Borrar todo su navegador», or the agent was deleted: its windows close and its whole profile (cookies, storage,
+   * «Cerrar todas» (Ajustes › Contraseñas y tarjetas), or the agent was deleted: its windows close and its whole profile (cookies, storage,
    * service workers, cache, HTTP auth) is wiped. `legacy` is the agent that owns the old shared profile.
    */
   private async forget(agentId: unknown, legacy: unknown) {
@@ -1739,7 +1739,7 @@ export class AgentBrowser {
     return { sites: ses ? sitesFrom(await ses.cookies.get({})) : [], storageCoverage: 'known-origins' }
   }
 
-  /** «Cerrar sesión en este sitio»: its cookies and the storage of its origins go; pages of it reload signed out. */
+  /** «Cerrar sesión» of one site: its cookies and the storage of its origins go; pages of it reload signed out. */
   private async signOut(agentId: unknown, legacy: unknown, site: string) {
     if (!SITE_RE.test(site)) throw new Error('Sitio inválido')
     const partition = partitionFor(agentId, legacy)

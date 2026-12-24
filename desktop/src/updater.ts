@@ -44,8 +44,8 @@ import {
  *   - Checks 45 s after launch and every 6 h (and on wake, if a check is overdue): the latest release's
  *     latest-mac.json, whose Ed25519 signature is checked with the key this build carries before anything in it is
  *     believed. Automatic checks are quiet: the page announces a new version once (api/updates.ts), errors only
- *     show in Ajustes › Estado.
- *   - «Actualizar ahora»: the zip is downloaded (progress to the page; what a cut leaves of it, the next try goes on
+ *     show in Ajustes › Esta Mac.
+ *   - «Actualizar»: the zip is downloaded (progress to the page; what a cut leaves of it, the next try goes on
  *     with), its size and SHA-256 checked, unzipped next to the app with ditto and the app verified (code signature,
  *     same signer, bundle id, newer version).
  *   - Then a detached helper (/bin/sh) is started and Faro quits through main.ts's clean quit. The helper waits for
@@ -90,7 +90,7 @@ export interface UpdateState {
   /** A newer version that did not stay on this Mac, and why (`rollback`: the person left it). It is not announced again on its own. */
   failedBefore?: { version: string; reason: string }
   /**
-   * The version this one replaced, still beside it: «Volver a la versión anterior» works until `until`. `dataMoved`:
+   * The version this one replaced, still beside it: she can go back to it until `until`. `dataMoved`:
    * the data has this version's format since, so there is no way back, and that is what is said meanwhile.
    */
   previous?: { version: string; build: number; until: string; dataMoved?: boolean }
@@ -333,7 +333,7 @@ function blockedNow(): UpdateBlock | undefined {
 }
 
 /**
- * «Actualizar ahora»: download, verify, hand over to the helper and quit. Resolves with the state (on success,
+ * «Actualizar»: download, verify, hand over to the helper and quit. Resolves with the state (on success,
  * 'restarting': the app quits a moment later). Never throws.
  */
 export const updateNow = singleInstall(async (): Promise<UpdateState> => {
@@ -527,7 +527,7 @@ export function confirmStarted() {
 
 /**
  * main.ts, when the server has just brought the data to this version's format. The version before cannot open it:
- * from here on nothing goes back to it, neither its helper if this one fails later nor «Volver a la versión anterior».
+ * from here on nothing goes back to it, neither its helper if this one fails later nor she from Ajustes.
  */
 export function dataMoved() {
   const j = readJournal()
@@ -580,7 +580,7 @@ export async function recoverFailedUpdate(expected: Release): Promise<boolean> {
 const installHelperAlive = (j: Journal) => helperAlive(helperOf(j).pid)
 
 /**
- * «Volver a la versión anterior»: from the dialog when this version cannot start, or from Ajustes while the previous
+ * Back to the previous version: from the dialog when this version cannot start, or from Ajustes while the previous
  * one is kept. The install helper, if it is still waiting, is asked to do it; otherwise a rollback helper is
  * started. Then Faro quits (the caller quits right after, so the helper finds it gone). False: nothing to go back to.
  */

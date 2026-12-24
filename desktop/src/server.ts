@@ -287,7 +287,7 @@ export class ServerProcess {
       // The packaged app loads its interface from its own files: only development answers pages on Vite's port
       // (api/http.ts ALLOWED_ORIGINS, api/ws.ts originAllowed).
       ...(app.isPackaged ? { FARO_PACKAGED: '1' } : {}),
-      // The Mac's languages, for «Idioma: Como tu Mac»: nothing personal, only language tags.
+      // The Mac's languages, for the automatic one: nothing personal, only language tags.
       FARO_SYSTEM_LANGUAGES: systemLanguages().join(','),
       FARO_SYSTEM_LOCALE: systemLocale(),
       PATH: loginPath(),

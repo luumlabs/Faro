@@ -755,7 +755,7 @@ export function resetNotices() {
 
 /**
  * Marks Bitácora notices as seen/read without navigating away, removing them from «Te aviso» immediately. Several at
- * once («Todo visto») are one call to the server and one repaint, not one per notice.
+ * once («Marcar todo como leído») are one call to the server and one repaint, not one per notice.
  */
 export function dismissNotices(ids: readonly string[]) {
   const mine = ids.filter(Boolean)

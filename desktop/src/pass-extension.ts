@@ -232,7 +232,7 @@ export class PassExtension {
     this.webBefore = undefined
     if (this.kept) rmSync(this.kept.file, { force: true })
   }
-  /** The whole profile was wiped («Borrar todo su navegador»): nothing of hers nor of the extension's is left to tell apart. */
+  /** The whole profile was wiped («Cerrar todas»): nothing of hers nor of the extension's is left to tell apart. */
   wiped() {
     this.webBefore = undefined
     if (this.kept) rmSync(this.kept.file, { force: true })

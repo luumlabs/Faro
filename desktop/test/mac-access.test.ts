@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { manualFix, parsePermissions, resetArgs } from '../src/mac-access-core.ts'
 
 /*
- * «Dar acceso a tu Mac» (src/mac-access-core.ts): whose row in System Settings decides for macctl, and «Reparar»,
+ * «Dar acceso» (src/mac-access-core.ts): whose row in System Settings decides for macctl, and «Reparar»,
  * which may only ever take Faro's own row out of one list.
  */
 

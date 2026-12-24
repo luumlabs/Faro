@@ -42,7 +42,7 @@ export default {
   primeroInstalaProtonPass: 'Primero instala Proton Pass',
   primeroIniciaSesionEnProton: 'Primero inicia sesión en Proton Pass',
   eligeAlMenosUnaBoveda: 'Elige al menos una bóveda',
-  passCliCambio: 'El pass-cli de esta Mac no es el mismo con el que conectaste Proton Pass, así que Faro no le da su acceso. Vuelve a conectarlo en Conexiones → Proton.',
+  passCliCambio: 'El pass-cli de esta Mac no es el mismo con el que conectaste Proton Pass, así que Faro no le da su acceso. Vuelve a conectarlo en Conexiones › Proton.',
   protonPassNoEstaConectado: 'Proton Pass no está conectado',
   referenciaDeProtonPass: 'Referencia de Proton Pass inválida',
   eseElementoYaNoEstaEnLas: 'Ese elemento ya no está en las bóvedas compartidas con Faro',

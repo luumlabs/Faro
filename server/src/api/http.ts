@@ -485,10 +485,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     return about(model, status)
   })
 
-  // Search by meaning on this Mac (services/local-embeddings.ts): how it stands, for any of her apps (Ajustes › Modelo
-  // de IA). Turning it on or off is the setting `localEmbeddings` (PATCH /api/settings, like the agent's faro_configure),
-  // whose change starts or stops the download; `embeddings.local` follows it. Removing takes the model off her Mac and
-  // turns it off.
+  // Search by meaning on this Mac (services/local-embeddings.ts): how it stands, for any of her apps (Ajustes ›
+  // Modelo de IA). Turning it on or off is the setting `localEmbeddings` (PATCH /api/settings, like the agent's
+  // faro_configure), whose change starts or stops the download; `embeddings.local` follows it. Removing takes the
+  // model off her Mac and turns it off.
   on('GET', '/api/embeddings/local', () => localEmbeddings(app).status())
   on('DELETE', '/api/embeddings/local', ({ who }) => {
     const local = localEmbeddings(app)

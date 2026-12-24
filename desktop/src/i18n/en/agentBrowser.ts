@@ -13,7 +13,7 @@ export default {
   verificationPage: 'This is a human-verification page: Faro does not read it or act on it. Use browser_verification to hand it to your person.',
   verificationFrame: '(human-verification frame from {host}: Faro does not read or touch it)',
   downloadVault: 'it is a password manager’s page, and no file is kept from there',
-  downloadIncognito: 'nothing is saved to the work folder in an incognito conversation',
+  downloadIncognito: 'nothing is saved to the work folder in an ephemeral conversation',
   downloadSecret: 'it has something from the Vault in it',
   downloadNoRoom: 'there is no room left on the disk',
   downloadCut: 'the download did not finish',

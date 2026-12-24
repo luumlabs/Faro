@@ -118,7 +118,7 @@ test('a page of Faro gets the address and the token once the server is up, whene
 test('every helper main launches from the bundle asks whether the bundle is still the one Faro opened from', () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
   assert.match(main, /watchPlaceForLaunches\(\(\) => place\.same\(\), \(\) => files\.changedNow\(\)\)/)
-  // macctl in Ajustes › Estado: the status and the request for Screen Recording.
+  // macctl in Ajustes › Esta Mac: the status and the request for Screen Recording.
   const access = read('mac-access.ts')
   assert.equal((access.match(/paths\.macctl\(\)/g) ?? []).length, 2)
   assert.equal((access.match(/!placeIntact\(\)/g) ?? []).length, 2)

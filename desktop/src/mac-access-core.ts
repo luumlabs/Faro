@@ -1,6 +1,6 @@
 import { t } from './i18n/index.ts'
 /*
- * «Dar acceso a tu Mac», the parts without Electron (tested in test/mac-access.test.ts).
+ * «Dar acceso» (mac-access.ts), the parts without Electron (tested in test/mac-access.test.ts).
  *
  * Whose permission it is. macOS does not grant Accessibility or Screen Recording to the process that asks but to its
  * "responsible" process: the app the person opened, which every program it starts inherits. Faro.app starts the

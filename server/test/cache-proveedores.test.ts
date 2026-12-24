@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * The prompt cache, provider by provider (docs/models.md): what a hit needs is that the start of a
+ * The prompt cache, provider by provider (docs/how-it-works.md): what a hit needs is that the start of a
  * request is byte-identical to the one before it, that each provider gets the parameter that routes or marks its
  * cache, and that the cached tokens it reports are read and charged at its cached rate.
  *

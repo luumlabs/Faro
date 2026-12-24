@@ -85,7 +85,7 @@ async function main() {
     await call('forget')
     await call('pass_open', { remote: true })
     const marker = await storage(`(async()=> (await Object.getOwnPropertyDescriptor(chrome,'storage').value.local.get('faroReviewMarker')).faroReviewMarker)()`)
-    assert.equal(marker, undefined, 'Borrar todo su navegador must also erase a previously unloaded extension')
+    assert.equal(marker, undefined, 'closing every session must also erase a previously unloaded extension')
   })
   const passURL = `https://pass.proton.me:${port}/`
   const ordinaryURL = `https://fixture.faro.test:${port}/`

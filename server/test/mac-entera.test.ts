@@ -168,7 +168,7 @@ test('1 terminal: shell_run says before running what each mode refuses (open and
       else assert.doesNotThrow(actual)
       assert.throws(() => shell.describe({ command: 'sqlite3 ~/Library/Application\\ Support/Faro/faro.db' }, w.ctx), mode === 'auto' ? /faro\.db, secrets\.enc, tailscale\/, backups\/, models\/ y el Llavero/ : /no puede entrar/)
       const net = (shell.describe({ command: 'curl -s 127.0.0.1:5006', network: true }, w.ctx) as Action).details.Red
-      assert.equal(net, mode === 'auto' ? 'Internet y los servicios de este Mac (nunca Faro)' : 'Internet (nunca este Mac)')
+      assert.equal(net, mode === 'auto' ? 'Internet y los servicios de esta Mac (nunca Faro)' : 'Internet (nunca esta Mac)')
     } finally {
       w.cleanup()
     }

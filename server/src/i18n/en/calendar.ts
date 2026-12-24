@@ -31,7 +31,7 @@ export default {
   alarmWhy: 'It is the reminder you set on your calendar.',
   untitled: 'Untitled event',
   unavailable: 'Connect to your Mac to view and organize its calendars.',
-  permission: 'Allow Faro to access Calendar in System Settings → Privacy & Security → Calendars.',
+  permission: 'Allow Faro to access Calendar in System Settings › Privacy & Security › Calendars.',
   invalid_event: 'Check the event title, dates and calendar.',
   invalid_focus: 'Give 5 to 720 minutes and a deadline in the next 7 days. Use zoned whole-minute start and end times within the interval for a trial.',
   invalid_range: 'Choose a range of up to three months.',

@@ -22,4 +22,9 @@ export default {
   iniciaSesionConChatgptEn: 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA para usar tu plan.',
   iniciaSesionConChatgptEn2: 'Inicia sesión con ChatGPT en Ajustes › Modelo de IA.',
   noPudeLeerTuSesion: 'No pude leer tu sesión de ChatGPT ahora mismo. Inténtalo de nuevo en un momento.',
+  sinUsoDelPlan: 'Iniciaste sesión con ChatGPT, pero no activaste el uso de tu plan en Faro. Vuelve a iniciar sesión y acéptalo, o elige otro modelo.',
+  sesionTerminada: 'Tu sesión de ChatGPT ya no es válida. Vuelve a iniciar sesión en Ajustes › Modelo de IA.',
+  registroDesconocido: 'OpenAI ya no reconoce el registro de Faro. Cierra la sesión de ChatGPT y vuelve a iniciarla.',
+  noPudeRenovar: 'No pude renovar tu sesión de ChatGPT ahora mismo. Inténtalo de nuevo en un momento.',
+  otraCuentaAlRenovar: 'OpenAI devolvió otra cuenta al renovar la sesión. Vuelve a iniciar sesión.',
 }

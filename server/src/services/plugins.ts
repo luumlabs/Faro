@@ -15,7 +15,7 @@ const MAX_OUTPUT = 2_000_000
  * Faro plugins: a folder with plugin.json, optional "instructions" (a skill the agents read), and optional
  * tools written in JavaScript. Each tool runs in its own Node process under Node's permission model: it can
  * read and write only its plugin folder, cannot start other programs, and gets its arguments as JSON on
- * stdin. Agents can write new plugins with plugin_create; a person approves the code before it is installed.
+ * stdin. Faro can write new ones with plugin_create: its step shows the whole code, and the gate says when it is asked.
  *
  *   plugins/<slug>/plugin.json   { name, description, en?: { name, description }, glyph, instructions, tools: [{ name, description, parameters, risk, file }] }
  *   plugins/<slug>/<tool>.mjs    export default async function (args) { return 'texto' | { text, data } }

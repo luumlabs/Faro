@@ -15,7 +15,7 @@ export default {
   aprendoEnChat: 'I track open work and prepare what you need. Tell me in chat what matters and when to let you know.',
   privacidadFaro: 'Faro privacy policy',
   privacidadBase: 'Where your data lives',
-  privacidadBaseTexto: 'Your base stores chats, memory and routines. Mobile devices protect access in secure storage. They can keep up to 50 drafts for 30 days, excluding incognito chats.',
+  privacidadBaseTexto: 'Your base stores chats, memory and routines. Mobile devices protect access in secure storage. They can keep up to 50 drafts for 30 days, excluding ephemeral chats.',
   alConectarIA: 'By connecting, you allow Faro to share messages, attachments and context with {name} when you use its AI.',
   alElegirIA: 'Choosing this service allows Faro to send messages, attachments and context to {label}.',
   privacidadModelos: 'What the model receives',
@@ -30,7 +30,7 @@ export default {
   herramientasGrupo: 'Tools',
   personalizacion: 'Personalization',
   privateSearchOnly: 'Private search',
-  privateSearchOnlyDetail: 'Only with DuckDuckGo, as in incognito.',
+  privateSearchOnlyDetail: 'Only with DuckDuckGo, as in an ephemeral chat.',
   leerReddit: 'Read Reddit with your account',
   leerRedditQue: 'When I look something up, I open a few pages with the session you have in my browser. I only read, and never vote or write.',
   claudeSubscription: 'The API key connects Claude to Faro chat. Your subscription works in Claude Code, which opens separately.',
@@ -133,7 +133,7 @@ export default {
   soloHoy: 'today only',
   hastaElDia: 'until {day}',
 
-  // 4. What it thinks with
+  // 4. AI model
   conQuePiensa: 'AI model',
   sinModelo: 'No model yet',
   sinAgente: 'I’m still opening. Try again in a moment.',
@@ -372,7 +372,7 @@ export default {
   // How hard it thinks: each model has its own levels.
   esfuerzo: 'How hard I think',
   esfuerzoQue: 'Higher effort can take longer and cost more.',
-  esfuerzoLocal: 'It holds for tasks and helpers too. On automatic, I fit it to each step.',
+  esfuerzoLocal: 'It holds for tasks and helpers too.',
   esfuerzoAuto: 'Automatic ({level})',
   esfuerzoNada: 'None',
   esfuerzoMinimo: 'Minimal',

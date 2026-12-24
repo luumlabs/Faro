@@ -44,7 +44,7 @@ import '../styles/ajustes.css'
  */
 
 export type Level = 'root' | 'tu' | 'trabajo' | 'reglas' | 'modelo' | 'conexiones' | 'iphone' | 'emparejar' | 'cofre' | 'mac' | 'datos'
-/** Where «back» goes from each page: the first page, except from pairing a phone, which lives inside «Tu iPhone o iPad». */
+/** Where «back» goes from each page: the first page, except from pairing a phone, which lives inside «Dispositivos móviles». */
 const PARENT: Partial<Record<Level, Level>> = { emparejar: 'iphone' }
 
 /**
@@ -375,7 +375,7 @@ export function readAjustesAhead() {
   if (platform !== 'desktop') for (const path of ['/api/mac/access', '/api/mac/update']) readAhead(path)
 }
 
-/** `start`: the level it opens on, when something outside sent her to one place of it («Con qué pienso», «Conexiones», «Esta Mac»). */
+/** `start`: the level it opens on, when something outside sent her to one place of it («Modelo de IA», «Conexiones», «Esta Mac»). */
 export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => void; start?: Level; jump?: number }) {
   const [requested, setLevel] = useState<Level | 'salud'>(start)
   const lastJump = useRef(jump)

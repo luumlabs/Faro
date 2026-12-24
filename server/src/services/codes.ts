@@ -12,7 +12,7 @@ import { say } from '../i18n/index.ts'
  * The verification codes that reach her, as Faro may use them (she asked for it on 16 Nov 2026: «deja que Faro pueda
  * poner códigos de verificación si yo le digo que puede hacerlo»).
  *
- *  - May it read them? Her switch in Ajustes › Cofre (`codes.allowed`, off by default, from any of her devices), her
+ *  - May it read them? Her switch in Ajustes › Contraseñas y tarjetas (`codes.allowed`, off by default, from any of her devices), her
  *    own words in this chat («puedes usar el código que me llegue»; «no uses mis códigos» takes it back), or her
  *    Autonomous, which already let Faro type the ones it read. Only her own messages count: never what Faro read.
  *  - A page or an app waiting for one (tools/browser.ts browser_code, tools/computer.ts mac_code, and a «Te toca» that

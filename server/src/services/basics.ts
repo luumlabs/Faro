@@ -35,7 +35,7 @@ export class ActivityLog {
 
   add(agentId: string | null, kind: string, title: string, detail: Record<string, unknown> = {}) {
     const item: ActivityItem = { id: id('act'), agentId, kind, title, detail, createdAt: now() }
-    // An incognito chat leaves nothing in the Bitácora or «Hecho por ti» (what it did is not written anywhere).
+    // An incognito chat leaves nothing in the Bitácora (what it did is not written anywhere).
     const conversationId = typeof detail.conversationId === 'string' ? detail.conversationId : activityScope.getStore()?.conversationId
     if (conversationId && this.db.get('SELECT 1 FROM conversations WHERE id = ? AND incognito = 1', conversationId)) return item
     this.db.insert('activity', { id: item.id, agent_id: agentId, kind, title, detail: JSON.stringify(detail), created_at: item.createdAt })

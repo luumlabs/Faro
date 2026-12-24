@@ -228,7 +228,7 @@ class BaseWindow(Gtk.ApplicationWindow):
         elif state in ("needs_login", "logged_out") and sign_in_url(url):
             action = label("Connect to Tailscale", "Conectar con Tailscale")
         elif state == "running":
-            action = label("Pair a device", "Vincular un dispositivo")
+            action = label("Connect a device", "Conectar un dispositivo")
         self.action.set_visible(bool(action))
         if action:
             self.action.set_label(action)
@@ -364,7 +364,7 @@ class BaseWindow(Gtk.ApplicationWindow):
 
     def show_pair(self, result):
         self.code, self.expires, png = result
-        win = Gtk.Window(title=label("Pair a device", "Vincular un dispositivo"), transient_for=self, modal=True)
+        win = Gtk.Window(title=label("Connect a device", "Conectar un dispositivo"), transient_for=self, modal=True)
         win.add_css_class("faro-base")
         self.pair_window = win
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -375,7 +375,7 @@ class BaseWindow(Gtk.ApplicationWindow):
         image = Gtk.Picture.new_for_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
         image.set_size_request(280, 280)
         box.append(image)
-        copy = Gtk.Button(label=label("Copy pairing code", "Copiar código de enlace"))
+        copy = Gtk.Button(label=label("Copy pairing code", "Copiar código de emparejamiento"))
         def copy_code(_):
             if time.time() < self.expires:
                 self.clip = Gdk.ContentProvider.new_for_value(self.code)

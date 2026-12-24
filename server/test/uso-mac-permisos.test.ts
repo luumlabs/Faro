@@ -89,7 +89,7 @@ test('no Accessibility: the agent hears whose permission it is, what still works
   assert.match(first.message, /UNA sola vez/)
   assert.match(first.message, /notify_user/)
   assert.match(first.message, /acceso-mac/)
-  assert.match(first.message, /Ajustes › Estado, pulsa «Dar acceso»/)
+  assert.match(first.message, /Ajustes › Esta Mac, pulsa «Dar acceso»/)
   assert.match(first.message, /quítalo con −/)
   assert.match(first.message, /iPhone/)
   // The Mac's window hears it once (MacAccessMoment), not at every failed step.

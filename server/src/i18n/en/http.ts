@@ -85,7 +85,7 @@ export default {
   soloDesdeLaAppDeLaMac: 'Only from the Mac app',
   pruebaDeFaceId: 'This gives Faro more room to act: confirm it on a paired mobile device, or do it from the Mac app.',
   confirmaloEnUnMovilVinculado: 'This gives Faro more room to act: confirm it on a paired mobile device.',
-  incognitoSeQueda: 'An incognito conversation that already has messages stays incognito. Start another conversation.',
+  incognitoSeQueda: 'An ephemeral conversation that already has messages stays ephemeral. Start another conversation.',
   activasteElAutomatico: 'You enabled autonomous mode',
   volvisteAPreguntar: 'You enabled careful mode',
   pusisteEnPausa: 'You paused Faro',

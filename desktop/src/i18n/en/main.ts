@@ -24,7 +24,7 @@ export default {
   salirDeFaro: 'Quit Faro',
   archivo: 'File',
   nuevaConversacion: 'New Conversation',
-  nuevaDeIncognito: 'New Incognito Conversation',
+  nuevaEfimera: 'New Ephemeral Conversation',
   onScreen: 'Faro on Screen',
   stopScreen: 'Stop Faro on Screen',
   screenShortcut: 'Faro on Screen Shortcut',

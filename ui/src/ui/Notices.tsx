@@ -139,7 +139,7 @@ export function Told({ lines, all, onAll }: { lines: (ToldLine & { id: string; a
                   </button>
                 )
               })()}
-              {/* A small drawn tick at the end of the line: the words are the line's, and «Todo visto» above says what it does. */}
+              {/* A small drawn tick at the end of the line: the words are the line's, and «Marcar todo como leído» above says what it does. */}
               <button type="button" className="told-dismiss" aria-label={`${t('avisos.marcarVisto')}: ${l.title}`} title={t('avisos.marcarVisto')} onClick={() => dismissNotice(l.id)}>
                 <ControlArt name="picked" className="told-tick" />
               </button>

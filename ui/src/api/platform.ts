@@ -87,7 +87,7 @@ export interface DesktopBridge {
   openExternal(url: string): void
   /** How this Mac confirms a sensitive action: Touch ID, or the login password where there is none. */
   strongProof?: 'touchid' | 'password'
-  /** The Mac's preferred languages (BCP 47) and its region locale, for «Idioma: Como tu Mac». */
+  /** The Mac's preferred languages (BCP 47) and its region locale, for the automatic language. */
   languages?: string[]
   locale?: string
   tailnet(): Promise<any>
@@ -96,7 +96,7 @@ export interface DesktopBridge {
   tailnetLogout?(): Promise<void>
   onTailnet(cb: (status: any) => void): () => void
   /**
-   * «Dar acceso a tu Mac»: Accessibility and Screen Recording for Faro, read live (never prompts), with the app whose
+   * «Dar acceso»: Accessibility and Screen Recording for Faro, read live (never prompts), with the app whose
    * row in System Settings decides (`app`), whether that is not this Faro (`mismatch`) and whether «Reparar» can run.
    */
   macAccess?(): Promise<{

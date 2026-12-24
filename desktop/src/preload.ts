@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   atItsData: () => ipcRenderer.invoke('faro:atItsData'),
   /** How this Mac confirms sensitive actions: 'touchid', or 'password' (macOS owner authentication, no Touch ID). */
   strongProof: boot.strongProof,
-  /** The Mac's region (i18n: «Idioma: Como tu Mac»). */
+  /** The Mac's region, for the automatic language (i18n). */
   locale: boot.locale ?? '',
   decideStrong: (approvalId: string, decision: string, rule?: unknown) => ipcRenderer.invoke('faro:decideStrong', approvalId, decision, rule),
   deleteRulesStrong: (ids: string[]) => ipcRenderer.invoke('faro:deleteRulesStrong', ids),
@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld('faroDesktop', {
   onVoiceTaken: (cb: () => void) => listen('faro:voiceTaken', () => cb()),
   askMicrophone: () => ipcRenderer.invoke('faro:askMicrophone'),
   ...(boot.managedByStore ? {} : {
-    /** «Dar acceso a tu Mac»: Accessibility and Screen Recording for Faro, read live, and whose row decides; never prompts. */
+    /** «Dar acceso»: Accessibility and Screen Recording for Faro, read live, and whose row decides; never prompts. */
     macAccess: () => ipcRenderer.invoke('faro:macAccess'),
     protectedSetup: (action: ProtectedSetupAction) => ipcRenderer.invoke('faro:protectedSetup', action),
     /** Opens System Settings at that permission's list (and only then asks macOS to put Faro on it). */
@@ -69,7 +69,7 @@ contextBridge.exposeInMainWorld('faroDesktop', {
     setLoginItem: (open: boolean) => ipcRenderer.invoke('faro:setLoginItem', open),
   }),
   setTheme: (pref: 'system' | 'light' | 'dark') => ipcRenderer.send('faro:setTheme', pref),
-  // Updates from GitHub Releases (desktop/src/updater.ts): the state, «Buscar actualizaciones», «Actualizar ahora».
+  // Updates from GitHub Releases (desktop/src/updater.ts): the state, «Buscar actualizaciones», «Actualizar».
   updates: boot.managedByStore ? undefined : {
     state: () => ipcRenderer.invoke('faro:updates:state'),
     check: () => ipcRenderer.invoke('faro:updates:check'),

@@ -13,7 +13,7 @@ export default {
   verificationPage: 'Es una página de verificación humana: Faro no la lee ni actúa en ella. Usa browser_verification para pasársela a tu persona.',
   verificationFrame: '(marco de verificación humana de {host}: Faro no lo lee ni lo toca)',
   downloadVault: 'es la página de un gestor de contraseñas, y de ahí no se guardan archivos',
-  downloadIncognito: 'en una conversación de incógnito no se guarda nada en la carpeta de trabajo',
+  downloadIncognito: 'en una conversación efímera no se guarda nada en la carpeta de trabajo',
   downloadSecret: 'lleva dentro un dato del Cofre',
   downloadNoRoom: 'no queda sitio en el disco',
   downloadCut: 'la descarga no terminó',

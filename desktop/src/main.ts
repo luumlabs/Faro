@@ -504,7 +504,7 @@ function buildMenu() {
       label: tx('main.archivo'),
       submenu: [
         { label: tx('main.nuevaConversacion'), accelerator: 'CmdOrCtrl+N', click: () => toMain('newConversation') },
-        { label: tx('main.nuevaDeIncognito'), accelerator: 'Shift+CmdOrCtrl+N', click: () => toMain('newIncognito') },
+        { label: tx('main.nuevaEfimera'), accelerator: 'Shift+CmdOrCtrl+N', click: () => toMain('newIncognito') },
         { type: 'separator' },
         { label: tx('main.preguntarAFaro'), accelerator: quickPreferred ?? undefined, registerAccelerator: false, click: showQuick },
         ...(companion?.menu(true) ?? []),
@@ -976,7 +976,7 @@ function registerIpc() {
   ipcMain.on('faro:bootstrap', (e) => {
     // strongProof: what strongConfirm will ask for, so the page names it («Touch ID» or «la contraseña de tu Mac»).
     const strongProof = process.platform === 'darwin' && systemPreferences.canPromptTouchID() ? 'touchid' : 'password'
-    // The Mac's region locale («Idioma: Como tu Mac»), only a tag.
+    // The Mac's region, for the automatic language: only a tag.
     e.returnValue = isFaroPage(e) ? { ...(process.mas ? { managedByStore: true } : {}), strongProof, locale: systemLocale() } : null
   })
   // Where the server is and the admin token, for Faro's own pages and nothing else. A page may open before the server
@@ -1077,13 +1077,13 @@ function registerIpc() {
     if (!isAppWindow(e)) throw new Error('No permitido')
     openTailnetLogin()
   })
-  // Ajustes › Tu iPhone o iPad › «Cerrar sesión»: only Faro's own window may sign this Mac out of Tailscale.
+  // Ajustes › Dispositivos móviles › «Cerrar sesión»: only Faro's own window may sign this Mac out of Tailscale.
   ipcMain.handle('faro:tailnetLogout', (e) => {
     if (!isAppWindow(e)) throw new Error('No permitido')
     return tailnet.logout()
   })
   if (!process.mas) {
-    // Ajustes › Estado, access to her Mac: the live status (never prompts) and «Abrir Ajustes» for each pane.
+    // Ajustes › Esta Mac, access to her apps: the live status (never prompts) and «Abrir Ajustes» for each pane.
     ipcMain.handle('faro:macAccess', (e) => {
       if (!isAppWindow(e)) throw new Error('No permitido')
       return macAccess()
@@ -1146,7 +1146,7 @@ function registerIpc() {
     if (!isAppWindow(e)) throw new Error('No permitido')
     return updater?.updateNow()
   })
-  // «Volver a la versión anterior» (Ajustes, while the previous version is kept): the helper swaps it back once Faro quits.
+  // Back to the previous version (Ajustes, while it is kept): the helper swaps it back once Faro quits.
   ipcMain.handle('faro:updates:rollback', (e) => {
     if (!isAppWindow(e)) throw new Error('No permitido')
     const ok = updater?.rollBack() ?? false

@@ -203,7 +203,7 @@ export class Vault {
     return !!this.db.get('SELECT 1 FROM vault_grants g JOIN agents a ON a.id = g.agent_id AND a.archived = 0 WHERE g.item_id = ? AND g.agent_id = ?', itemId, agentId)
   }
 
-  /** «Contraseñas que puede usar» in an agent's profile. */
+  /** The items this agent may use. */
   usableBy(agentId: string): VaultItem[] {
     // Expired ones stay on the profile; `expiresAt` tells the UI which those are.
     return this.list().filter((i) => i.agents.includes(agentId))

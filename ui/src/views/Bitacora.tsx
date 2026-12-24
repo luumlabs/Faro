@@ -121,7 +121,7 @@ export function activeRunsView(
   return out
 }
 
-/** «He hecho» while it is folded: the newest few lines of today's log; `hidden` wait behind «Ver todo». */
+/** «Historial de hoy» while it is folded: the newest few lines of today's log; `hidden` wait behind «Ver todo». */
 export function foldTimeline(done: readonly DoneItem[], expanded: boolean): { items: DoneItem[]; total: number; hidden: number } {
   const items = !expanded && done.length > TIMELINE_COLLAPSE ? done.slice(0, TIMELINE_COLLAPSE) : [...done]
   return { items, total: done.length, hidden: done.length - items.length }

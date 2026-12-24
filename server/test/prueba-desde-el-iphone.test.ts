@@ -714,7 +714,7 @@ test('16 · an incognito conversation that already has messages stays incognito,
   app.conversations.add(c.id, { role: 'user', content: 'Esto no lo guardes', source: 'iphone' } as any)
   for (const r of [await p.as('PUT', `/api/conversations/${c.id}/incognito`, { on: false }), await p.proved('PUT', `/api/conversations/${c.id}/incognito`, { on: false }), await mac('PUT', `/api/conversations/${c.id}/incognito`, { on: false }), await mac('PUT', `/api/conversations/${c.id}/incognito`, {})]) {
     assert.equal(r.status, 409, JSON.stringify(r.json))
-    assert.match(r.json.error, /incógnito/)
+    assert.match(r.json.error, /conversación efímera/)
   }
   assert.equal(incognito(), true)
   // Asking for what it is, is fine; and an ordinary conversation with messages can still become incognito.

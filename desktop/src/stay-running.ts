@@ -3,7 +3,7 @@ import { writeFileReplacing } from './safe-write.ts'
 import { join } from 'node:path'
 
 /**
- * «Quédate encendida»: the marker outside Faro that tells its supervisor whether a stop was intended.
+ * The marker outside Faro that tells its supervisor whether a stop was intended.
  *
  * Faro's tailnet node lives inside the app (the Electron process starts `faro-tsnet`), so when the app is not
  * running the iPhone has nothing to reach. A user LaunchAgent (scripts/faro-supervisor.sh, installed by

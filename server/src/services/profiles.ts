@@ -91,7 +91,7 @@ export class BrowserProfiles {
     return { connected: true, legacy: jar.legacy, sites, storageCoverage: 'known-origins' as const }
   }
 
-  /** «Cerrar sesión en este sitio»: its cookies and that site's storage, in this agent's profile only. */
+  /** «Cerrar sesión» of one site: its cookies and that site's storage, in this agent's profile only. */
   async signOut(agentId: string, site: unknown) {
     const s = String(site ?? '').trim().toLowerCase()
     if (!SITE_RE.test(s)) throw new UserError(say('profiles.sitioInvalido'))
@@ -100,7 +100,7 @@ export class BrowserProfiles {
     return { ...result, storageCoverage: 'known-origins' as const }
   }
 
-  /** «Borrar todo su navegador»: every sign-in, cookie, stored page data and cache of this agent's profile. */
+  /** «Cerrar todas»: every sign-in, cookie, stored page data and cache of this agent's profile. */
   async wipe(agentId: string) {
     this.needDesktop()
     await this.bridge.call('forget', { ...this.jar(agentId) })

@@ -37,7 +37,7 @@ import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
  *
  *  - Checks: an agent writes down when to look at something again and why (plan_check, 15 min – 7 days, at most
  *    20 pending each). When one is due, the agent gets what to look at and the reason, and decides whether to plan
- *    the next one. The person sees them in Ajustes («Lo que tengo pensado mirar») and may remove them; they are
+ *    the next one. The person sees them in Ajustes › Cómo trabajo and may remove them; they are
  *    never notices.
  *  - The vigía: while she is awake, a review of Faro's sources every hour or three, and between two of them code
  *    that sees what is new within minutes. The pass itself, with all its tools, is taken only when there is something

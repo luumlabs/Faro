@@ -1025,7 +1025,7 @@ describe('install helper', () => {
     const exitCode = await runHelper(p, true, old.pid!)
     assert.equal(exitCode, 0)
     assert.equal(readFileSync(join(p.target, 'which'), 'utf8'), 'new')
-    // Kept for «Volver a la versión anterior» (updater.ts removes it after KEEP_PREVIOUS_MS).
+    // Kept to go back to it (updater.ts removes it after KEEP_PREVIOUS_MS).
     assert.equal(readFileSync(join(p.backup, 'which'), 'utf8'), 'old')
     assert.equal(existsSync(p.stageDir), false)
     assert.equal(readFileSync(p.launches, 'utf8'), 'new\n')
@@ -1175,7 +1175,7 @@ describe('going back', () => {
     }
   })
 
-  test('«Volver a la versión anterior» after a good update: the rollback helper puts the kept version back', async () => {
+  test('going back to the previous version after a good update: the rollback helper puts the kept version back', async () => {
     const p = setup('later')
     // After a confirmed update: the new app in place, the previous one kept beside it, the journal still there.
     rmSync(p.stageDir, { recursive: true, force: true })

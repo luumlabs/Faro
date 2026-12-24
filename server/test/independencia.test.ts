@@ -224,7 +224,7 @@ test('the main agent of an existing install owns the old profile from the first 
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('«Su navegador»: its sites, «Cerrar sesión en este sitio» and «Borrar todo su navegador», in its own profile only', async () => {
+test('«Sesiones abiertas»: its sites, «Cerrar sesión» of one and «Cerrar todas», in its own profile only', async () => {
   const { app, faro, compras, desktop, cleanup } = setup()
   const { call, close } = http(app)
   desktop.jars.set('persist:faro-agent', [{ site: 'amazon.es', signedIn: true, cookies: 7 }])

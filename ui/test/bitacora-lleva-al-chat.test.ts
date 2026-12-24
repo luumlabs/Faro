@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 /*
  * Reported: the Bitácora said the morning summary was done, but not where to read it, with no way to go to its chat.
- *   - a line of «He hecho» that happened in a conversation is a button that opens it (the server says which:
+ *   - a line of «Historial de hoy» that happened in a conversation is a button that opens it (the server says which:
  *     server/test/bitacora-lleva-al-chat.test.ts); one with nowhere to go stays as words she can select;
  *   - the day's headline is the morning summary's: it opens the conversation where the summary was written;
  *   - both go where a notice would (openTarget): the chat, on that very conversation.
@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 
-test('a line of «He hecho» opens the conversation it happened in; with none, it is only words', () => {
+test('a line of «Historial de hoy» opens the conversation it happened in; with none, it is only words', () => {
   const page = read('views/Bitacora.tsx')
   assert.match(
     page,

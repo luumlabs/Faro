@@ -115,7 +115,7 @@ test('she asks, and the watch is set up: judged and shown as the terminal is, tr
   const action = await tool.describe(ask, ctx(m))
   // The terminal, running by itself: tier 2 in its own category (no «Siempre» for it), with its command and its network.
   assert.deepEqual([action.category, action.tier], ['shell', 2])
-  assert.deepEqual(action.details, { Cuándo: 'cuando cambie lo que miro cada 10 min', Instrucciones: ask.instructions, Comando: LIST, Red: 'Internet (nunca este Mac)' })
+  assert.deepEqual(action.details, { Cuándo: 'cuando cambie lo que miro cada 10 min', Instrucciones: ask.instructions, Comando: LIST, Red: 'Internet (nunca esta Mac)' })
   // A routine by the clock is what it was.
   assert.deepEqual([(await tool.describe({ ...ask, watch: undefined, daily_at: '09:00' }, ctx(m))).category, (await tool.describe({ ...ask, watch: undefined, daily_at: '09:00' }, ctx(m))).tier], ['tasks', 1])
   const r = await tool.run(ask, ctx(m))

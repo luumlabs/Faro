@@ -1,7 +1,7 @@
 /*
  * Faro's iOS app runs on the iPhone and on the iPad. What it says about the device in her hands names that one
  * («Conecta este iPad con Faro»), and what the Mac, the server and the app say about the devices she connects
- * names both («Tu iPhone o iPad»): she set Faro up on an iPad and Ajustes only spoke of connecting an iPhone.
+ * names both («Dispositivos móviles»): she set Faro up on an iPad and Ajustes only spoke of connecting an iPhone.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -68,7 +68,7 @@ test('whoever sends her to that page of Ajustes calls it by the name it has ther
     assert.equal(entry, lang === 'es' ? 'Dispositivos móviles' : 'Mobile devices')
     // The pairing screen of the device: where the code is, on the Mac.
     assert.ok(ui.bienvenida.dondeCodigo.includes(quoted(entry)), `${lang}: ${ui.bienvenida.dondeCodigo}`)
-    // The server's fixes and notices: «Ajustes › Tu iPhone o iPad».
+    // The server's fixes and notices: «Ajustes › Dispositivos móviles».
     const sent = Object.values(server as Catalog).flatMap((msgs) => Object.values(msgs).flatMap(texts)).filter((s) => s.includes('› ' + entry))
     assert.ok(sent.length >= 4, lang)
     for (const s of sent) assert.match(s, new RegExp(`› ${entry}(?![\\p{L} ])`, 'u'), `${lang}: ${s}`)

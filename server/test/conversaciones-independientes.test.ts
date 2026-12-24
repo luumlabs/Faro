@@ -194,14 +194,14 @@ test('two conversations at work at once: each reads only its own words, answers 
     R.reply = async (req) => {
       const text = said(req)
       if (text.includes('TikTok')) { await doors.tiktok.wait(req.signal); return 'Vídeo de TikTok publicado.' }
-      if (text.includes('DataAnnotation')) { await doors.labels.wait(req.signal); return 'Imágenes etiquetadas en DataAnnotation.' }
+      if (text.includes('Etiquetado')) { await doors.labels.wait(req.signal); return 'Imágenes etiquetadas en Etiquetado.' }
       return 'ok'
     }
     assert.equal((await h.call('POST', `/api/conversations/${tiktok}/messages`, { text: 'Sube el vídeo nuevo a TikTok', requestId: rid() })).status, 200)
-    assert.equal((await h.call('POST', `/api/conversations/${labels}/messages`, { text: 'Etiqueta las imágenes pendientes de DataAnnotation', requestId: rid() })).status, 200)
+    assert.equal((await h.call('POST', `/api/conversations/${labels}/messages`, { text: 'Etiqueta las imágenes pendientes de Etiquetado', requestId: rid() })).status, 200)
     await h.until(() => turns().length === 2)
     assert.ok(h.app.runtime.isRunning(tiktok) && h.app.runtime.isRunning(labels), 'both work at the same time')
-    const [one, two] = [turns().find((r) => said(r).includes('TikTok'))!, turns().find((r) => said(r).includes('DataAnnotation'))!]
+    const [one, two] = [turns().find((r) => said(r).includes('TikTok'))!, turns().find((r) => said(r).includes('Etiquetado'))!]
     assert.doesNotMatch(said(one), /Etiqueta las imágenes/, 'the TikTok turn never reads the other conversation\'s words')
     assert.doesNotMatch(said(two), /Sube el vídeo/, 'nor the other way round')
 
@@ -212,8 +212,8 @@ test('two conversations at work at once: each reads only its own words, answers 
     doors.labels.open()
     await h.idle()
     const words = (id: string) => h.app.conversations.messages(id).filter((m) => m.role === 'user' || (m.role === 'assistant' && m.source === 'agent')).map((m) => m.content)
-    assert.deepEqual(words(labels), ['Etiqueta las imágenes pendientes de DataAnnotation', 'Imágenes etiquetadas en DataAnnotation.'])
-    assert.ok(!words(tiktok).some((w) => /DataAnnotation/.test(w)), 'nothing of the other conversation lands in this one')
+    assert.deepEqual(words(labels), ['Etiqueta las imágenes pendientes de Etiquetado', 'Imágenes etiquetadas en Etiquetado.'])
+    assert.ok(!words(tiktok).some((w) => /Etiquetado/.test(w)), 'nothing of the other conversation lands in this one')
     assert.ok(!words(tiktok).includes('Vídeo de TikTok publicado.'), 'the stopped one did not finish')
   } finally { await h.cleanup() }
 })

@@ -86,7 +86,7 @@ export const providerConnect = defineTool<{ proveedor: string; llave?: string }>
   describe: (a) => ({ tool: 'provider_connect', category: 'memory', tier: 0, title: say('selfTools.pedirLaLlaveDeLabel', { label: keyProvider(a.proveedor)?.label ?? String(a.proveedor ?? '').slice(0, 40) }), details: {} }),
   async run(a, ctx) {
     const p = keyProvider(a.proveedor)
-    if (!p) return blocked(`Desde el chat se conectan los proveedores que usan una llave: ${keyProviders().map((x) => x.id).join(', ')}. Entrar con una cuenta (ChatGPT) o usar un modelo de su ${ctx.app.host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Con qué piensa.`, 'fix_request')
+    if (!p) return blocked(`Desde el chat se conectan los proveedores que usan una llave: ${keyProviders().map((x) => x.id).join(', ')}. Entrar con una cuenta (ChatGPT) o usar un modelo de su ${ctx.app.host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Modelo de IA.`, 'fix_request')
     if (!liveRequest(ctx)) return blocked(NOT_LIVE)
     const key = typeof a.llave === 'string' ? a.llave.trim() : ''
     if (key) return offer(ctx, p, key)

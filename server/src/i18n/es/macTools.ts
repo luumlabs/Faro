@@ -10,6 +10,6 @@ export default {
   detenerProcesosTerminal: 'Detener procesos de la terminal',
   alcanceTodos: 'todos',
   redSin: 'Sin red',
-  redInternet: 'Internet (nunca este Mac)',
-  redLocal: 'Internet y los servicios de este Mac (nunca Faro)',
+  redInternet: 'Internet (nunca esta Mac)',
+  redLocal: 'Internet y los servicios de esta Mac (nunca Faro)',
 }

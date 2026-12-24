@@ -1,4 +1,4 @@
-// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › Status).
+// What was granted and can be taken back (Settings › Rules and routines), and how the Mac is (Settings › This Mac).
 export default {
   siguienteRevision: 'Próxima revisión prevista {cuando}',
   ultimaRevision: 'Última revisión {cuando}',
@@ -62,7 +62,7 @@ export default {
 
   noPudeLeer: 'No pude leer todo lo que me has concedido.',
 
-  // La Mac (Ajustes › Estado)
+  // La Mac (Ajustes › Esta Mac)
   faltaApps: 'No puedo leer tus apps ni pulsar en ellas.',
   faltaPantalla: 'No puedo ver tu pantalla.',
   darAcceso: 'Dar acceso',

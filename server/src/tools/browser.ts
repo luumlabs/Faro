@@ -986,7 +986,7 @@ async function pointAction(ctx: ToolContext, x: unknown, y: unknown, effect: unk
 const SECRET_FIELD = 'Ese campo es una contraseña, un código o una tarjeta: no lo escribes tú. Usa browser_fill_login, browser_code para un código de acceso o browser_fill_card. Si hace falta intervención manual, usa browser_handoff.'
 /** Autonomous: what the agent hears when it would type into a password or card field something that is not hers. */
 const SECRET_FIELD_AUTO =
-  'Ese campo es una contraseña o una tarjeta. Consulta vault_accounts y usa browser_fill_login para la cuenta autorizada del Cofre; para pagar, payment_authorize y browser_fill_card. No inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre. Si solo ella puede completar el acceso en la página, pásale el control con browser_handoff.'
+  'Ese campo es una contraseña o una tarjeta. Consulta vault_accounts y usa browser_fill_login para la cuenta autorizada del Cofre; para pagar, payment_authorize y browser_fill_card. No inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes › Contraseñas y tarjetas. Si solo ella puede completar el acceso en la página, pásale el control con browser_handoff.'
 
 /** A code of her channels in a text the agent would type (her-codes.ts), not one she wrote in this conversation herself. */
 function channelText(ctx: ToolContext, text: unknown): boolean {
@@ -2408,7 +2408,7 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     const saved = !ctx.action.vaultItem && ctx.action.details.Tarjeta === 'Método guardado en el sitio'
     const card = saved ? undefined : pickCredential(cards, a.card, ctx.action?.vaultItem)
     const note2 = cardNote(ctx)
-    if (!card && !saved) throw new ToolError((note2 ? `No tienes ninguna tarjeta utilizable del Cofre.${note2}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' Pídele a tu persona que te dé una en Faro → Ajustes → Seguridad → Cofre.')
+    if (!card && !saved) throw new ToolError((note2 ? `No tienes ninguna tarjeta utilizable del Cofre.${note2}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' Pídele a tu persona que te dé una en Ajustes › Contraseñas y tarjetas.')
     // Allowed by a rule (a store trust, or an older «Siempre» with a limit): reserved only on a page whose total says so.
     if (ctx.grant?.ruleId) {
       await assertTotalShown(ctx, { amountCents, currency: ctx.action.currency!, ruleId: ctx.grant.ruleId }, domain)

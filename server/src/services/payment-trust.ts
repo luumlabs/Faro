@@ -340,7 +340,7 @@ export function applyPaymentTrust(ctx: ToolContext, plan: TrustPlan): Receipt {
           app.db.run('UPDATE ledger SET rule_id = ? WHERE rule_id = ?', rule.id, r.id)
         }
         result.ruleId = rule.id
-        result.reply = `Confianza guardada para ${d.domain}. ${d.instruction}. Se ve y se puede retirar en Ajustes → Contraseñas y tarjetas. Esto no programa compras ni constituye un encargo de gastar.`
+        result.reply = `Confianza guardada para ${d.domain}. ${d.instruction}. Se ve y se puede retirar en Ajustes › Contraseñas y tarjetas. Esto no programa compras ni constituye un encargo de gastar.`
       } else {
         for (const r of existing) app.policy.deleteRule(r.id)
         result.reply = `Confianza retirada para ${d.domain}. ${d.reply}`

@@ -22,4 +22,9 @@ export default {
   iniciaSesionConChatgptEn: 'Sign in with ChatGPT in Settings › AI model to use your plan.',
   iniciaSesionConChatgptEn2: 'Sign in with ChatGPT in Settings › AI model.',
   noPudeLeerTuSesion: 'I could not read your ChatGPT session right now. Try again in a moment.',
+  sinUsoDelPlan: 'You signed in with ChatGPT but didn’t turn on the use of your plan in Faro. Sign in again and accept it, or choose another model.',
+  sesionTerminada: 'Your ChatGPT session is no longer valid. Sign in again in Settings › AI model.',
+  registroDesconocido: 'OpenAI no longer recognizes Faro’s registration. Sign out of ChatGPT and sign in again.',
+  noPudeRenovar: 'I couldn’t renew your ChatGPT session right now. Try again in a moment.',
+  otraCuentaAlRenovar: 'OpenAI returned another account when the session was renewed. Sign in again.',
 }

@@ -23,13 +23,13 @@ test('«Faro» with its lighthouse, what waits and what works with their light, 
     { id: 'cnv_huerto', title: 'Huerto', stands: 'Falta comprar tierra' },
     { id: 'cnv_resumen', title: 'Resumen de la mañana', schedule: { type: 'daily', time: '08:00' } },
     { id: 'cnv_tiktok', title: 'TikTok' },
-    { id: 'cnv_data', title: 'DataAnnotation' },
+    { id: 'cnv_data', title: 'Etiquetado' },
     { id: 'cnv_vuelos', title: 'Vuelos a Tokio', stands: 'Comparando tres' },
     { id: 'cnv_japon', title: 'Viaje a Japón', updatedAt: daysAgo(2) },
   ]), { pulse: { running: { cnv_tiktok: 'agt_1', cnv_vuelos: 'agt_1' }, taskProgress: { cnv_tiktok: working('Abriendo TikTok Studio') }, codes: { cnv_data: { id: 'wait_1' } } } })
-  assert.deepEqual(sheet.names(), ['Faro', 'DataAnnotation', 'TikTok', 'Vuelos a Tokio', 'Huerto', 'Resumen de la mañana', 'Viaje a Japón'])
+  assert.deepEqual(sheet.names(), ['Faro', 'Etiquetado', 'TikTok', 'Vuelos a Tokio', 'Huerto', 'Resumen de la mañana', 'Viaje a Japón'])
   assert.deepEqual(sheet.row('Faro'), { line: 'Tu conversación de siempre', when: '', state: '', marked: [], mark: 'faro' })
-  assert.deepEqual(sheet.row('DataAnnotation'), { line: 'Te toca · pide un código', when: '', state: 'Te toca', marked: [], mark: 'dot' })
+  assert.deepEqual(sheet.row('Etiquetado'), { line: 'Te toca · pide un código', when: '', state: 'Te toca', marked: [], mark: 'dot' })
   assert.equal(sheet.row('TikTok').line, 'En marcha · Abriendo TikTok Studio')
   assert.equal(sheet.row('Vuelos a Tokio').line, 'En marcha', 'at work with no step yet: its state, and nothing beside it')
   // In the clock of her Mac (fmt.ts clock), as Ajustes says it.

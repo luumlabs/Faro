@@ -1140,7 +1140,7 @@ export interface RollbackOptions {
 }
 
 /**
- * «Volver a la versión anterior» (Ajustes, or the dialog when no install helper is around any more): once Faro
+ * Back to the previous version (Ajustes, or the dialog when no install helper is around any more): once Faro
  * quits, the backup goes back in place, the version left is noted («rollback», never offered again on its own)
  * and the previous one opens. Nothing is touched if there is no backup.
  */

@@ -246,7 +246,7 @@ test('«cómprala mañana si está por menos de 60 €»: the next day the follo
     assert.match(e.app.conversations.messages(task.conversationId!).at(-1)!.content, /compré la maleta de cabina/)
     // Spent: a second purchase the same morning, even under the cap, goes back to her.
     assert.equal(e.app.policy.evaluate(e.main.id, { tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar', details: {}, domain: SHOP, merchant: SHOP, amountCents: 1000, currency: 'EUR', paymentContext: { conversationId: task.conversationId!, routineId: task.id } }, true).effect, 'ask')
-    // «He hecho» says it in the Bitácora, in the language she reads: one line for the one payment, at the site that
+    // The day's history says it in the Bitácora, in the language she reads: one line for the one payment, at the site that
     // was paid, opening her chat. The reservation before it is not a payment and says nothing.
     const paidLines = () => doneForYou(e.app.activity.said(SAID_TOOLS), 20).filter((d) => d.kind === 'payment').map((d) => [d.text.replace(/\u00a0/g, ' '), d.conversationId])
     for (const [lang, line] of [['es', `Pagué 54,90 € en ${SHOP} · pedido ${ORDER}`], ['en', `I paid €54.90 at ${SHOP} · order ${ORDER}`]] as const) {

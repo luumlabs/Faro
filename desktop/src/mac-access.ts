@@ -7,7 +7,7 @@ import { t } from './i18n/index.ts'
 import { placeIntact } from './place-guard'
 
 /*
- * «Dar acceso a tu Mac»: the one-time step that lets agents use the person's apps.
+ * «Dar acceso» (Ajustes › Esta Mac): the one-time step that lets agents use the person's apps.
  *
  * macOS keeps both permissions per app, and for macctl that app is Faro: macctl runs under the server, which runs
  * under Faro, and macOS checks the app the person opened, which every program it starts inherits (the "responsible"

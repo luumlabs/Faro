@@ -884,12 +884,12 @@ function permissionText(code: PermissionCode, db?: SettingsDb, auto = false): st
   if (code === 'no_accessibility') {
     const ask = asked
       ? `Ya se le pidió a tu persona hace ${minutes} min: no se lo vuelvas a pedir ni lo reintentes. Sigue con lo que funciona; si todo depende de esto, díselo en una frase.`
-      : `Pídeselo a tu persona UNA sola vez, con notify_user (asunto «acceso-mac», nivel resumen): título «Faro necesita acceso a tu Mac», texto «Para usar tus apps por ti: en tu Mac, abre Faro › Ajustes › Estado, pulsa «Dar acceso» y activa ${who} en la lista que se abre. Si ${who} ya aparece activado ahí, pulsa «Reparar» (o quítalo con − y vuelve a añadirlo).» Si te escribe desde el iPhone, dile que esto se hace en su Mac. Después sigue con lo que sí funciona y no reintentes mac_ui.`
+      : `Pídeselo a tu persona UNA sola vez, con notify_user (asunto «acceso-mac», nivel resumen): título «Faro necesita acceso a tu Mac», texto «Para usar tus apps por ti: en tu Mac, abre Faro › Ajustes › Esta Mac, pulsa «Dar acceso» y activa ${who} en la lista que se abre. Si ${who} ya aparece activado ahí, pulsa «Reparar» (o quítalo con − y vuelve a añadirlo).» Si te escribe desde el iPhone, dile que esto se hace en su Mac. Después sigue con lo que sí funciona y no reintentes mac_ui.`
     return `macOS no le da a «${who}» el permiso de Accesibilidad, así que no puedo leer ni pulsar nada dentro de las apps. ${WHAT_STILL_WORKS} ${TERMINAL_APPS[auto ? 'auto' : 'ask']} ${ask}`
   }
   const ask = asked
     ? `Ya se le pidió a tu persona hace ${minutes} min: no se lo vuelvas a pedir.`
-    : `Si de verdad necesitas la captura, pídeselo a tu persona UNA sola vez con notify_user (asunto «acceso-mac», nivel resumen): «En tu Mac: Faro › Ajustes › Estado › Dar acceso, y activa ${who} en la lista de Grabación de pantalla».`
+    : `Si de verdad necesitas la captura, pídeselo a tu persona UNA sola vez con notify_user (asunto «acceso-mac», nivel resumen): «En tu Mac: Faro › Ajustes › Esta Mac › Dar acceso, y activa ${who} en la lista de Grabación de pantalla».`
   return `macOS no le da a «${who}» el permiso de Grabación de pantalla: solo hace falta para capturas. Lee la app sin captura (mac_ui sin screenshot), que casi siempre basta. ${ask}`
 }
 
@@ -1973,7 +1973,7 @@ const DELETE_KEYS = /(cmd|command|super|meta)\+(backspace|delete|del)$/i
 const TEXT_FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/
 /** What the agent hears in Autonomous when it would type into a password field something that is not hers. */
 export const SECURE_AUTO =
-  'Es un campo de contraseña. Consulta vault_accounts y usa la cuenta autorizada del Cofre para esta app, o para el sitio de la página si es un navegador (mac_set_text con cofre); no inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre. Si es el desbloqueo de la Mac o la autenticación del sistema, lo completa tu persona directamente en su pantalla; nunca pidas ni escribas su clave.'
+  'Es un campo de contraseña. Consulta vault_accounts y usa la cuenta autorizada del Cofre para esta app, o para el sitio de la página si es un navegador (mac_set_text con cofre); no inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes › Contraseñas y tarjetas. Si es el desbloqueo de la Mac o la autenticación del sistema, lo completa tu persona directamente en su pantalla; nunca pidas ni escribas su clave.'
 
 const NAMES = (words: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${words})(?![\p{L}\p{N}])`, 'iu')
 const CODE_NAMED = NAMES('c[oó]digos?|codes?|verificaci[oó]n|verification|otp|totp|2fa')

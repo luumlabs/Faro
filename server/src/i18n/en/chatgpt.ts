@@ -1,3 +1,16 @@
 export default {
-
+  limiteDelPlan: 'You’ve reached your ChatGPT plan’s usage limit for now. You can see your usage in ChatGPT’s own settings, under Usage, or choose another model to go on.',
+  usoNoDisponible: 'Your ChatGPT plan’s usage isn’t available right now. Try again in a moment.',
+  noDisponible: 'ChatGPT isn’t available right now. Try again in a moment.',
+  cuentaSinPermiso: 'Your ChatGPT account or workspace doesn’t allow using the plan from other apps. Choose another model in Settings › AI model.',
+  noLoAdmite: 'ChatGPT doesn’t support something Faro asked of it with this model. Try another ChatGPT model.',
+  formaRechazada: 'ChatGPT refused the way Faro talks to it. Update Faro.',
+  sesionNoAceptada: 'ChatGPT didn’t accept your session. If it keeps happening, sign in again in Settings › AI model.',
+  sinPermisoDelPlan: 'Faro isn’t allowed to use your ChatGPT plan. Sign in again and accept the use of the plan.',
+  sesionOPermiso: 'ChatGPT didn’t accept your session or the permission to use the plan. Sign in again in Settings › AI model.',
+  noPermitido: 'ChatGPT doesn’t allow this use from your account or your region.',
+  demasiadas: 'ChatGPT is getting too many requests right now. Try again in a moment.',
+  noPudo: 'ChatGPT couldn’t answer: {why}',
+  sinConexion: 'There’s no connection to ChatGPT. Check your internet and try again.',
+  cortada: 'ChatGPT’s answer was cut short. Try again.',
 }

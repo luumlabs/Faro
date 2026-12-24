@@ -1,3 +1,16 @@
 export default {
-
+  limiteDelPlan: 'Llegaste al límite de uso de tu plan de ChatGPT por ahora. Puedes ver tu uso en la configuración de ChatGPT, en Uso, o elegir otro modelo para seguir.',
+  usoNoDisponible: 'El uso de tu plan de ChatGPT no está disponible ahora mismo. Inténtalo de nuevo en un momento.',
+  noDisponible: 'ChatGPT no está disponible ahora mismo. Inténtalo de nuevo en un momento.',
+  cuentaSinPermiso: 'Tu cuenta o tu espacio de trabajo de ChatGPT no permite usar el plan desde otras apps. Elige otro modelo en Ajustes › Modelo de IA.',
+  noLoAdmite: 'ChatGPT no admite algo de lo que Faro le pidió con este modelo. Prueba con otro modelo de ChatGPT.',
+  formaRechazada: 'ChatGPT rechazó la forma en que Faro le habla. Actualiza Faro.',
+  sesionNoAceptada: 'ChatGPT no aceptó tu sesión. Si sigue pasando, vuelve a iniciar sesión en Ajustes › Modelo de IA.',
+  sinPermisoDelPlan: 'Faro no tiene permiso para usar tu plan de ChatGPT. Vuelve a iniciar sesión y acepta el uso del plan.',
+  sesionOPermiso: 'ChatGPT no aceptó tu sesión o el permiso de uso del plan. Vuelve a iniciar sesión en Ajustes › Modelo de IA.',
+  noPermitido: 'ChatGPT no permite este uso desde tu cuenta o tu región.',
+  demasiadas: 'ChatGPT recibe demasiadas peticiones ahora mismo. Inténtalo de nuevo en un momento.',
+  noPudo: 'ChatGPT no pudo responder: {why}',
+  sinConexion: 'No hay conexión con ChatGPT. Revisa tu internet e inténtalo de nuevo.',
+  cortada: 'La respuesta de ChatGPT se cortó antes de terminar. Inténtalo de nuevo.',
 }

@@ -7,7 +7,7 @@ export default {
   paraDictarPorVozConectaGroq: 'Para dictar por voz conecta Groq (gratis), Venice u OpenAI, o usa la voz de la Mac.',
   paraDictarConectaGroqVeniceUOpenAI: 'Para dictar por voz conecta Groq (gratis), Venice u OpenAI.',
   paraCrearImagenesConecta: 'Para crear imágenes conecta Venice u OpenAI, o un servidor local de imágenes.',
-  faltaLaDireccionDelServidor: 'Falta la dirección del servidor local (Ajustes → Voz).',
+  faltaLaDireccionDelServidor: 'Falta la dirección del servidor local.',
   enEstaConversacionElDictado: 'En esta conversación el dictado solo se hace en tu Mac, y su reconocimiento de voz no está instalado. Escríbelo, por favor.',
   elDictadoNoSaleDeTuBase: 'En esta conversación el dictado no sale de tu base, y en ella no hay reconocimiento de voz. Escríbelo, por favor.',
   elReconocimientoDeVozDeLaMac: 'El reconocimiento de voz de la Mac no está instalado (native/voice/build.sh).',

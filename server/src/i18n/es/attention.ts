@@ -29,7 +29,7 @@ export default {
   unlockReady: 'Ya la desbloqueé',
   unlockComputerReady: 'Ya lo desbloqueé',
   privateQuestion: '¿Puedes completar el acceso de forma privada?',
-  privateWhy: 'Tu encargo sigue pendiente. Usa Ajustes → Cofre para guardar la cuenta, o escribe el código directamente en la página mientras tienes el control.',
+  privateWhy: 'Tu encargo sigue pendiente. Usa Ajustes › Contraseñas y tarjetas para guardar la cuenta, o escribe el código directamente en la página mientras tienes el control.',
   privateReady: 'Ya está listo',
   privateWait: 'Ahora no puedo',
   privateAnswer: 'Introduce contraseñas y códigos en el campo privado del Cofre o en la página mientras tienes el control. No guardé esta respuesta; la pregunta sigue abierta.',

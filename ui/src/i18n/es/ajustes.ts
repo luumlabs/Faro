@@ -15,7 +15,7 @@ export default {
   aprendoEnChat: 'Sigo tus pendientes y preparo lo que necesitas. Dime en el chat qué te importa y cuándo prefieres que te avise.',
   privacidadFaro: 'Política de privacidad de Faro',
   privacidadBase: 'Dónde se guardan tus datos',
-  privacidadBaseTexto: 'Tu base guarda los chats, la memoria y las rutinas. El móvil protege el acceso en el almacén seguro del dispositivo. Puede conservar hasta 50 borradores durante 30 días, salvo en incógnito.',
+  privacidadBaseTexto: 'Tu base guarda los chats, la memoria y las rutinas. El móvil protege el acceso en el almacén seguro del dispositivo. Puede conservar hasta 50 borradores durante 30 días, salvo los de chats efímeros.',
   alConectarIA: 'Al conectar, autorizas a Faro a compartir mensajes, adjuntos y contexto con {name} cuando uses su IA.',
   alElegirIA: 'Al elegir este servicio, autorizas el envío de mensajes, adjuntos y contexto a {label}.',
   privacidadModelos: 'Qué recibe el modelo',
@@ -30,7 +30,7 @@ export default {
   herramientasGrupo: 'Herramientas',
   personalizacion: 'Personalización',
   privateSearchOnly: 'Buscar en privado',
-  privateSearchOnlyDetail: 'Solo con DuckDuckGo, como en incógnito.',
+  privateSearchOnlyDetail: 'Solo con DuckDuckGo, como en un chat efímero.',
   leerReddit: 'Leer Reddit con tu cuenta',
   leerRedditQue: 'Cuando busco, abro unas pocas páginas con la sesión que tengas en mi navegador. Solo leo: nunca voto ni escribo.',
   claudeSubscription: 'La clave de API conecta Claude al chat de Faro. Tu suscripción se usa en Claude Code, que se abre por separado.',
@@ -133,7 +133,7 @@ export default {
   soloHoy: 'solo hoy',
   hastaElDia: 'hasta el {day}',
 
-  // 4. Con qué piensa
+  // 4. Modelo de IA
   conQuePiensa: 'Modelo de IA',
   sinModelo: 'Todavía sin modelo',
   sinAgente: 'Todavía estoy abriendo. Vuelve a intentarlo en un momento.',
@@ -372,7 +372,7 @@ export default {
   // Cuánto piensa: los niveles los pone cada modelo.
   esfuerzo: 'Cuánto pienso',
   esfuerzoQue: 'Más esfuerzo puede aumentar la espera y el coste.',
-  esfuerzoLocal: 'Vale también para las tareas y los ayudantes. En automático, lo adapto a cada paso.',
+  esfuerzoLocal: 'Vale también para las tareas y los ayudantes.',
   esfuerzoAuto: 'Automático ({level})',
   esfuerzoNada: 'Nada',
   esfuerzoMinimo: 'Mínimo',

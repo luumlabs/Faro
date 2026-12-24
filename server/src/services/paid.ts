@@ -6,7 +6,7 @@ import type { LedgerEntry } from './vault.ts'
 export const amountOf = (p: Pick<LedgerEntry, 'amountCents' | 'currency'>): string => (p.amountCents > 0 ? `${(p.amountCents / 100).toFixed(2)} ${p.currency}` : '')
 
 /**
- * A payment that went out is one line of her day. What was paid and where rides with the row, so «He hecho» says it in the
+ * A payment that went out is one line of her day. What was paid and where rides with the row, so the Bitácora says it in the
  * language she reads now (services/today.ts), and what is known of it later is told on that same line.
  */
 export function tellPayment(app: Pick<App, 'activity'>, p: LedgerEntry, conversationId: string): void {

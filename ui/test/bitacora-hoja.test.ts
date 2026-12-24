@@ -14,7 +14,7 @@ import { inARow } from '../src/fmt.ts'
  *     wide window the day sits in the margin, beside the rest; in a narrow one it comes right after what needs her
  *     (it used to be the last thing, below every notice);
  *   - many notices do not bury the page: the first few show, the urgent ones always, the rest behind «Ver todo», and
- *     one touch («Todo visto») says she has seen them all, as one call to the Mac;
+ *     one touch («Marcar todo como leído») says she has seen them all, as one call to the Mac;
  *   - an answer that waited in a chat reads as what Faro answered and where, not as «Faro terminó» again and again
  *     (the Mac keeps one per chat: server/test/aviso-al-terminar.test.ts), and what asks for her attention goes first;
  *   - each thing at its hour: the next one of her day is said in the header, and from the evening tomorrow is on the
@@ -472,7 +472,7 @@ test('many notices fold after the first few; the urgent ones never fold away', (
   assert.equal(toldShown(many, true).length, 7)
 })
 
-test('«Ver todo» opens the rest and says how many there are; «Todo visto» clears them in one go', () => {
+test('«Ver todo» opens the rest and says how many there are; «Marcar todo como leído» clears them in one go', () => {
   const { line, draw, dismissed, sweeps } = notices()
   const many = Array.from({ length: 9 }, (_, i) => line(i + 1))
   let tree = draw(many)
@@ -490,14 +490,14 @@ test('«Ver todo» opens the rest and says how many there are; «Todo visto» cl
   assert.deepEqual(dismissed, [], 'one sweep, not nine separate dismissals')
 })
 
-test('one or two notices need neither: no «Ver todo» and no «Todo visto»', () => {
+test('one or two notices need neither: no «Ver todo» and no «Marcar todo como leído»', () => {
   const { line, draw } = notices()
   const tree = draw([line(1), line(2)])
   assert.equal(byClass(tree, 'told-line').length, 2)
   assert.equal(byClass(tree, 'bt-more').length, 0)
   assert.equal(byClass(tree, 'told-all').length, 0)
   assert.equal(draw([]), null)
-  // Six: all on the page, with «Todo visto» and nothing to unfold.
+  // Six: all on the page, with «Marcar todo como leído» and nothing to unfold.
   const six = draw(Array.from({ length: 6 }, (_, i) => line(i + 1)))
   assert.equal(byClass(six, 'told-line').length, 6)
   assert.equal(byClass(six, 'bt-more').length, 0)

@@ -21,7 +21,7 @@
 # Options
 #   --public-commit sha the public commit to tag (default: HEAD in FARO_PUBLIC_DIR or this checkout)
 #   --repo owner/name   where to publish (else FARO_RELEASE_REPO, else desktop/package.json faro.updates.repos[0]/repo)
-#   --notes "…" | --notes-file f   what the app shows under «Actualizar ahora» (default: «Mejoras y correcciones.»)
+#   --notes "…" | --notes-file f   what the app shows beside «Actualizar» (default: «Mejoras y correcciones.»)
 #   --draft             a draft release (installed copies do not see it until you publish it on GitHub)
 #   --allow-private     publish to a private repo anyway (installed copies cannot download from one)
 #   --dry-run           build, sign and verify without a GitHub upload. Apple still receives the build for

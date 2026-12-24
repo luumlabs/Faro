@@ -86,7 +86,7 @@ test('the Bitácora’s «Aprendí…» and the note «Aprendí algo de ti» ope
   assert.match(notices, /n\.learned\?\.length \? \(\n\s+<Learned key=\{n\.id\} ids=\{n\.learned\} className="notice-learned" onOpen=\{setReading\}>/)
   for (const lang of ['es', 'en']) assert.match(read(`i18n/${lang}/ui.ts`), /\n  hablarDeEsto: '[^']+',\n  loQueAprendi: '[^']+',/, lang)
   assert.match(read('i18n/en/ui.ts'), /hablarDeEsto: 'Talk about it'/)
-  // In «He hecho» the bubble's own lines are not that list's rows, and it floats over what comes after.
+  // In «Historial de hoy» the bubble's own lines are not that list's rows, and it floats over what comes after.
   const css = read('styles/bitacora.css')
   assert.match(css, /\.learned-list li,\n\.done \.learned-list li \{\n  display: block;/)
   assert.match(css, /\.bt-body > :has\(\.learned-bubble\) \{\n  position: relative;\n  z-index: 5;/)

@@ -86,7 +86,7 @@ $PLIST -c "Set :CFBundleIdentifier $BUNDLE_ID" "$INFO"
 $PLIST -c "Set :CFBundleShortVersionString $VERSION" "$INFO"
 $PLIST -c "Set :CFBundleVersion $BUILD" "$INFO"
 $PLIST -c "Set :CFBundleIconFile icon.icns" "$INFO"
-$PLIST -c "Add :NSAppleEventsUsageDescription string 'Faro usa Automatización para que tus agentes trabajen con Calendario, Recordatorios y Mensajes cuando se lo pides.'" "$INFO" 2>/dev/null || true
+$PLIST -c "Add :NSAppleEventsUsageDescription string 'Faro usa Automatización para trabajar con Calendario, Recordatorios y Mensajes cuando se lo pides.'" "$INFO" 2>/dev/null || true
 $PLIST -c "Add :NSCalendarsFullAccessUsageDescription string 'Faro importa citas de Apple a su calendario interno. Sólo cambia el calendario de Apple cuando lo pides y apruebas expresamente.'" "$INFO" 2>/dev/null || true
 $PLIST -c "Set :LSApplicationCategoryType public.app-category.productivity" "$INFO" 2>/dev/null || $PLIST -c "Add :LSApplicationCategoryType string public.app-category.productivity" "$INFO"
 # The helpers inside (macctl, faro-auth, faro-voice, the locked-use pieces) are built for macOS 14: the app says so
@@ -94,7 +94,7 @@ $PLIST -c "Set :LSApplicationCategoryType public.app-category.productivity" "$IN
 $PLIST -c "Set :LSMinimumSystemVersion 14.0" "$INFO" 2>/dev/null || $PLIST -c "Add :LSMinimumSystemVersion string 14.0" "$INFO"
 # Electron's own generic prompts for things Faro never uses.
 for unused in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription; do $PLIST -c "Delete :$unused" "$INFO" 2>/dev/null || true; done
-# Her folders: an agent that reads or saves a file there makes macOS ask, in Faro's words.
+# Her folders: when Faro reads or saves a file there macOS asks, in Faro's words.
 for folder in Desktop Documents Downloads; do
   $PLIST -c "Delete :NS${folder}FolderUsageDescription" "$INFO" 2>/dev/null || true
   $PLIST -c "Add :NS${folder}FolderUsageDescription string 'Faro abre o guarda aquí un archivo solo cuando se lo pides.'" "$INFO"
@@ -113,7 +113,7 @@ write_strings() { # $1 lproj, then key=value pairs
 }
 ES=(
   "NSCalendarsFullAccessUsageDescription=Faro importa citas de Apple a su calendario interno. Sólo cambia el calendario de Apple cuando lo pides y apruebas expresamente."
-  "NSAppleEventsUsageDescription=Faro usa Automatización para que tus agentes trabajen con Calendario, Recordatorios y Mensajes cuando se lo pides."
+  "NSAppleEventsUsageDescription=Faro usa Automatización para trabajar con Calendario, Recordatorios y Mensajes cuando se lo pides."
   "NSMicrophoneUsageDescription=Faro usa el micrófono para dictar. Toca de nuevo o suelta el botón para terminar y revisar el texto."
   "NSSpeechRecognitionUsageDescription=Faro convierte tus notas de voz en texto aquí mismo, en tu Mac."
   "NSDesktopFolderUsageDescription=Faro abre o guarda aquí un archivo solo cuando se lo pides."
@@ -122,7 +122,7 @@ ES=(
 )
 EN=(
   "NSCalendarsFullAccessUsageDescription=Faro imports Apple appointments into its own calendar. It changes Apple Calendar only when you explicitly request and approve it."
-  "NSAppleEventsUsageDescription=Faro uses Automation so your agents can work with Calendar, Reminders and Messages when you ask them to."
+  "NSAppleEventsUsageDescription=Faro uses Automation to work with Calendar, Reminders and Messages when you ask it to."
   "NSMicrophoneUsageDescription=Faro uses the microphone for dictation. Tap again or release the button to finish and review your text."
   "NSSpeechRecognitionUsageDescription=Faro turns your voice notes into text right here, on your Mac."
   "NSDesktopFolderUsageDescription=Faro opens or saves a file here only when you ask it to."

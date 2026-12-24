@@ -301,12 +301,12 @@ test('only on her own message, and only a provider that takes a key', async (t) 
   for (const proveedor of ['chatgpt', 'local', 'fake-config', 'https://evil.example', '']) {
     const r = await c.connect({ proveedor, llave: KEY })
     assert.equal(r.outcome, 'blocked', proveedor)
-    assert.match(r.content, /Desde el chat se conectan[^]*Ajustes › Con qué piensa/)
+    assert.match(r.content, /Desde el chat se conectan[^]*Ajustes › Modelo de IA/)
   }
   // A model of her own runs on her Mac, or on a Faro Server base on the base.
   for (const host of ['app', 'server'] as const) {
     const r = await fresh({ host }).chat().connect({ proveedor: 'local' })
-    assert.ok(r.content.includes(`Entrar con una cuenta (ChatGPT) o usar un modelo de su ${host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Con qué piensa.`), host)
+    assert.ok(r.content.includes(`Entrar con una cuenta (ChatGPT) o usar un modelo de su ${host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Modelo de IA.`), host)
   }
   // A background run, a pass, a continuation: no message of hers behind it.
   for (const extra of [{ background: true }, { pass: true }, { depth: 1 }, { humanMessageId: undefined }]) {

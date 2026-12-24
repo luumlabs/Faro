@@ -112,7 +112,7 @@ function osascript(script: string, argv: string[] = [], timeoutMs = 30_000): Pro
         const msg = stderr.trim()
         // Killed at our limit: Reminders already had the event, so this is not a plain failure (AppleTimeout).
         if ((error as { killed?: boolean }).killed || /\(-1712\)/.test(msg)) return reject(new AppleTimeout(msg || error.message))
-        if (/-1743|not authorized|no autorizado/i.test(msg)) return reject(new ToolError('macOS pidió permiso de Automatización: tu persona debe aceptarlo en la Mac (Ajustes → Privacidad → Automatización).'))
+        if (/-1743|not authorized|no autorizado/i.test(msg)) return reject(new ToolError('macOS pidió permiso de Automatización: tu persona debe aceptarlo en la Mac (Ajustes del Sistema › Privacidad y seguridad › Automatización).'))
         return reject(new ToolError(msg || error.message))
       }
       resolvePromise(stdout.trim())

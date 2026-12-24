@@ -82,7 +82,7 @@ function legacySettings(app: AppType) {
     // (Not in the handler as it was: her switch for the codes that reach her came on 16 Nov 2026.)
     useCodes: app.db.setting('codes.allowed', false),
     language: language().choice,
-    // (Not in the handler as it was: the main agent's model and effort, which «Con qué piensa» sets on the agent
+    // (Not in the handler as it was: the main agent's model and effort, which «Modelo de IA» sets on the agent
     // itself, read here too so a conversation can change them.)
     model: ((m) => (m ? `${m.provider}/${m.model}` : ''))(app.agents.main()),
     reasoning: app.agents.main()?.reasoning ?? 'auto',

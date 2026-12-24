@@ -8,7 +8,7 @@ import { join } from 'node:path'
  * Reported: the Bitácora said the morning summary was done, but not where to read it, with no way to go to its chat.
  * The line was words and nothing else, and the summary itself (what
  * needs her, the weather, what Faro proposes) was written where no screen showed it.
- *   - a line of «He hecho» carries the conversation it happened in, and so does the day's headline: the Bitácora
+ *   - a line of «Historial de hoy» carries the conversation it happened in, and so does the day's headline: the Bitácora
  *     opens it, and there she reads it whole and answers;
  *   - only while there is something to open: a conversation that is gone, a pass of the vigía or what several
  *     reflections learned lead nowhere, and the line stays as words;

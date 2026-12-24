@@ -1,5 +1,5 @@
 /*
- * Signing this Mac in to Tailscale (Ajustes › Tu iPhone o iPad › «Iniciar sesión», and the trouble notice): the node's
+ * Signing this Mac in to Tailscale (Ajustes › Dispositivos móviles › «Iniciar sesión», and the trouble notice): the node's
  * one-time login link opens in her own browser. Google refuses a sign-in inside an app's window («This browser or app
  * may not be secure»), and passkeys do not work there either: in her browser she uses the account and the passkeys
  * she already has, and nothing of that sign-in is kept by Faro. The Tailscale node finishes the login whichever

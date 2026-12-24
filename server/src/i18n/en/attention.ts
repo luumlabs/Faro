@@ -29,7 +29,7 @@ export default {
   unlockReady: 'I unlocked it',
   unlockComputerReady: 'I unlocked it',
   privateQuestion: 'Can you complete the sign-in privately?',
-  privateWhy: 'Your task is still pending. Save the account in Settings → Vault, or enter the code directly on the page while you have control.',
+  privateWhy: 'Your task is still pending. Save the account in Settings › Passwords and cards, or enter the code directly on the page while you have control.',
   privateReady: 'It is ready',
   privateWait: 'I cannot right now',
   privateAnswer: 'Enter passwords and codes in the private Vault field or on the page while you have control. I did not save this answer; the question is still open.',

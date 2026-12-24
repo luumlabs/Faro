@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * «He hecho» is today's log (services/today.ts doneToday), not «the last three things of any day»:
+ * «Historial de hoy» is today's log (services/today.ts doneToday), not «the last three things of any day»:
  *   - only what happened today, newest first, as many as the day had (the page folds them);
  *   - what repeats is said once: every sign-in of the day is one line that names the sites, the same task done
  *     several times is one line that says how many, and what the day's reflections learned is one «Aprendí…»;

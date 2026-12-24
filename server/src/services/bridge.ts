@@ -37,9 +37,9 @@ import { sanitizeInput, type RemoteInput } from './remote-input.ts'
  *   handback {sessionKey, controlId}  → {ok, controlId} («Listo, sigue» from the rendered live view)
  *   release {sessionKey}              → {ok}   (the handoff ended without her: Stop; the window goes back to the agent)
  *   control {sessionKey}              → {holder}
- *   forget {agentId, legacy}          → {ok}   («Borrar todo su navegador»: its profile is wiped)
- *   profile {agentId, legacy}         → {sites: [{site, signedIn, cookies}]}   («Su navegador»: domains only)
- *   signout {agentId, legacy, site}   → {ok, cookies}   («Cerrar sesión en este sitio»)
+ *   forget {agentId, legacy}          → {ok}   («Cerrar todas»: its profile is wiped)
+ *   profile {agentId, legacy}         → {sites: [{site, signedIn, cookies}]}   («Sesiones abiertas»: domains only)
+ *   signout {agentId, legacy, site}   → {ok, cookies}   («Cerrar sesión» of one site)
  *
  * `open` also carries {agentId, legacy}: the profile it browses in (services/profiles.ts says which, and owns wiping
  * it, even if the desktop is away then).

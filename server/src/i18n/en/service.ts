@@ -16,4 +16,5 @@ export default {
   elProveedorNoDevolvioModelos: 'The provider returned no available models. Check your account access.',
   elProveedorRechazoLaClave: 'The provider rejected the key. Check the key and its permissions.',
   elProveedorNoRespondio: 'The provider didn’t answer properly. The previous connection is kept.',
+  tareasSinTuPlan: 'Scheduled tasks don’t use your {label} plan unless you allow it in Settings › AI model.',
 }
