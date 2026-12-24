@@ -45,6 +45,7 @@ inside a search of your chats, does not open.
 - **Phones, from source.** A chat comes back in a fraction of the bytes, the first sign-in is asked once, and notices ring
   where nobody saw them.
 - **Your data.** What you delete leaves the older copies too. A damaged base is made again from all that can be read.
+  What leaves your Mac, and when, is on the [privacy page](docs/privacy.md).
 - **Gone.** The team of agents, Gemini Live in the panel, two settings that changed nothing.
 
 Early access: the local engines and Reddit have been tried against stand-ins, not in every version of the real thing.
@@ -91,7 +92,8 @@ como la vista previa al buscar en tus chats.
   confirma en dos pasos es un solo pago.
 - **Móviles, desde el código.** Un chat vuelve con muchos menos datos, la primera vez se entra una sola vez, y los avisos
   suenan donde nadie los vio.
-- **Tus datos.** Lo que borras sale también de las copias anteriores. Una base dañada se rehace con todo lo que se pueda leer.
+- **Tus datos.** Lo que borras sale también de las copias anteriores. Una base dañada se rehace con todo lo que se pueda
+  leer. Qué sale de tu Mac, y cuándo, está en la [página de privacidad](docs/privacy.es.md).
 - **Lo que se va.** El equipo de agentes, Gemini Live en el panel y dos ajustes que no cambiaban nada.
 
 Acceso anticipado: los motores locales y Reddit se han probado con imitaciones, no con todas las versiones de los de
