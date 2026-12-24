@@ -7,7 +7,7 @@
 
 <p align="center"><strong>Un asistente personal que no duerme, en tu propio ordenador.</strong><br>Gratis y de código abierto. Pensado primero para modelos que funcionan en casa.</p>
 
-<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.5/Faro-0.4.5-mac.zip"><strong>Descargar para Mac</strong></a> · <a href="#empieza">Linux, iPhone, iPad y Android</a> · <a href="#míralo-antes">Míralo antes</a> · <a href="README.md" lang="en">English</a></p>
+<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.6/Faro-0.4.6-mac.zip"><strong>Descargar para Mac</strong></a> · <a href="#empieza">Linux, iPhone, iPad y Android</a> · <a href="#míralo-antes">Míralo antes</a> · <a href="README.md" lang="en">English</a></p>
 
 ## Trabaja mientras tú no
 
@@ -95,9 +95,9 @@ Faro pregunta a la web de varias formas a la vez y abre las páginas en vez de f
 
 | Dispositivo | Descarga |
 | --- | --- |
-| Mac · Apple silicon, macOS 14+ | [Faro 0.4.5 · app firmada y notarizada](https://github.com/luumlabs/faro/releases/download/v0.4.5/Faro-0.4.5-mac.zip) |
+| Mac · Apple silicon, macOS 14+ | [Faro 0.4.6 · app firmada y notarizada](https://github.com/luumlabs/faro/releases/download/v0.4.6/Faro-0.4.6-mac.zip) |
 | Linux · Debian 12+, Ubuntu 24.04+ | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.4.5/faro-server_0.4.5-1_amd64.deb) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.4.5/faro-server_0.4.5-1_arm64.deb) · [Cómo instalarlo](docs/plataformas.es.md#instalar-faro-server-en-debian) · [Docker](docs/plataformas.es.md#iniciar-la-base-con-docker-compose) |
-| iPhone y iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.5/Faro-Mobile-GitHub.ipa) · [Firma con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) · Sin avisos push |
+| iPhone y iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.6/Faro-Mobile-GitHub.ipa) · [Firma con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) · Sin avisos push |
 | Android 7+ | [APK firmado](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
 
 [Última versión](https://github.com/luumlabs/Faro/releases/latest) · [Verificar descargas](docs/security-model.es.md#verifica-una-descarga-de-faro) · [Código para móviles](docs/mobile-source.es.md) · [Ayuda](https://luumlabs.github.io/Faro/index.html) · [Política de privacidad](https://luumlabs.github.io/Faro/privacidad.html)

@@ -3,6 +3,39 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.6] - 2026-12-24 · Mac early access
+
+For long work with a model on your own computer: fewer waits in the middle of an answer, and shorter ones. Your data keeps
+the format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privacy.md)
+
+- **Comparing pages no longer makes it start over.** As Faro went from page to page, it took out of the conversation the
+  list of what could be pressed on the ones it had left. A model on your own computer then had to read nearly all of it
+  again before it went on, up to a minute and a half. Now that goes only when the conversation is about to be read again
+  anyway.
+- **One summary instead of two.** When a long piece of work filled the conversation, Faro summed up what came before and
+  kept the whole of that work, so a second summary soon followed. Now the first one leaves room to go on.
+- **Many screenshots leave together.** Once a conversation held more pictures than fit in a request, each new one pushed
+  out another, and your model read it all again at every step. Now the oldest leave in one go, and the rest stay.
+
+With the sizes of five weeks of real conversations, the first two cut that waiting by about half.
+
+### En español · 0.4.6 · 2026-12-24
+
+Para el trabajo largo con un modelo en tu propio ordenador: menos esperas a mitad de una respuesta, y más cortas. Tus
+datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
+
+- **Comparar páginas ya no le hace volver a empezar.** Según pasaba de una página a otra, Faro quitaba de la conversación
+  la lista de lo que se podía pulsar en las que dejaba. Un modelo en tu propio ordenador tenía entonces que volver a
+  leerla casi entera antes de seguir, hasta un minuto y medio. Ahora eso solo se quita cuando la conversación se va a leer
+  otra vez de todos modos.
+- **Un resumen en lugar de dos.** Cuando un trabajo largo llenaba la conversación, Faro resumía lo de antes y dejaba
+  entero ese trabajo, así que al poco hacía falta otro resumen. Ahora el primero deja sitio para seguir.
+- **Muchas capturas salen juntas.** Cuando una conversación tenía más imágenes de las que caben en una petición, cada una
+  nueva echaba a otra, y tu modelo lo leía todo de nuevo en cada paso. Ahora las más antiguas salen de una vez, y el resto
+  se queda.
+
+Con los tamaños de cinco semanas de conversaciones reales, las dos primeras dejan esa espera más o menos en la mitad.
+
 ## [0.4.5] - 2026-12-24 · Mac early access
 
 A small one, for whoever changes model or Mac. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed.
