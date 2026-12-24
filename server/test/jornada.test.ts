@@ -349,8 +349,9 @@ test('a turn at work reads its clock when it has worked as long in a row as its 
   const { app, agent, says, all } = setup()
   const c = app.conversations.create(agent.id)
   // Fifty minutes of work in a row, all but three tenths of a second of them on the clock already; a break of six tenths.
+  // (Its last step is a little ahead: a loaded machine that takes its time to open the turn has not rested.)
   const now = Date.now()
-  writeRhythm(app.db, c.id, kept({ every: 50, rest: 0.01 }, now, { stretchBegan: now - 50 * MIN + 300 }))
+  writeRhythm(app.db, c.id, kept({ every: 50, rest: 0.01 }, now, { stretchBegan: now - 50 * MIN + 300, lastWorked: now + 5_000 }))
   // The model, as one that was asked to carry the job at a person's pace: it reads how long it has been at it, and stops.
   script = (req) => {
     const read = sent(req)
