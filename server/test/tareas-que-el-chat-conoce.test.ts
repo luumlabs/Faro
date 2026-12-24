@@ -23,6 +23,7 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { ownWork } = await import('../src/services/vigia.ts')
 const { upcomingNotices, watchNotices } = await import('../src/services/notices.ts')
+const { sha256, stableJson } = await import('../src/util.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
@@ -393,6 +394,38 @@ test('restart after migration drops a stale approval and will not repeat an inte
   assert.equal(app.tasks.get(task.id).enabled, false)
   assert.ok(app.conversations.messages(task.conversationId!).some(m => m.source === 'interrupted'))
   assert.equal(requests.length, 0)
+})
+
+test('a permission that 0.3.x left waiting outlives the update, and a yes given before it is carried out', async (t) => {
+  const { app, agent, c } = setup()
+  app.db.setSetting('autonomy', 'ask')
+  const ran: string[] = []
+  const remember = toolsFor(app, agent).find((x) => x.name === 'memory_remember')!
+  t.mock.method(remember, 'run', async (a: any) => (ran.push(a.text), { content: 'Hecho.' }))
+  // As 0.3.x kept them: asked in the chat, signed with a mandate, before the task took what that chat had read.
+  app.conversations.update(c.id, { tainted: true })
+  const { id, instructions, schedule, cap, agentId, createdBy, own } = app.tasks.create({ agentId: agent.id, originConversationId: c.id, title: 'Rutina',
+    instructions: 'Revisa el informe', schedule: { type: 'daily', time: '08:00' } })
+  const routineRef = { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted: false, mandate: null })) }
+  const left = (text: string, status: string, state: string) => {
+    const { approval } = app.approvals.ask({ agentId, conversationId: c.id, tainted: false, action: { tool: remember.name, category: 'memory', title: text, tier: 2, details: {} } })
+    app.db.update('approvals', approval.id, { status, step_state: state, ...(status === 'approved' ? { decided_at: new Date().toISOString(), decided_by: 'iphone' } : {}),
+      step: JSON.stringify({ tool: remember.name, args: { text }, key: text, depth: 0, background: true, alone: true, tainted: false, cap: null, routineRef }) })
+    return approval.id
+  }
+  const waiting = left('Por decidir', 'pending', 'asked')
+  left('Con su sí', 'approved', 'queued')
+  const told = 'Lo que dio un paso ya hecho'
+  app.db.insert('run_queue', { id: 'rq_told', conversation_id: c.id, kind: 'resume', input: JSON.stringify({ text: told, source: 'approval', hidden: true }),
+    opts: JSON.stringify({ depth: 0, background: true, alone: 'more', routineRef }), state: 'queued', created_at: new Date().toISOString() })
+  app.runtime.recover()
+  await until(() => ran.length === 1 && !app.runtime.isRunning(c.id))
+  assert.deepEqual(ran, ['Con su sí'])
+  assert.ok(requests.some((r) => JSON.stringify(r.messages).includes(told)))
+  assert.deepEqual(app.approvals.list('pending').map((a) => a.id), [waiting])
+  app.approvals.decide(waiting, 'approve', { by: 'desktop', strong: true })
+  await until(() => ran.length === 2 && !app.runtime.isRunning(c.id))
+  assert.deepEqual(ran, ['Con su sí', 'Por decidir'])
 })
 
 test('similar questions and notice threads in Main and two tasks never replace one another', async () => {

@@ -476,9 +476,19 @@ const involvesHer = (tool: Tool) => tool.name !== 'payment_result' && (tool.grou
 /** A step in a Mac app (not in the browser window). */
 const onMac = (tool: Pick<Tool, 'name'>) => tool.name.startsWith('mac_')
 
-function routineRef(task: Task) {
+function routineRef(task: Task, was: { tainted?: boolean; mandate?: null } = {}) {
   const { id, instructions, schedule, cap, agentId, createdBy, own, tainted } = task
-  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted })) }
+  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted, ...was })) }
+}
+
+/**
+ * Whether what a restart left waiting is still of this task: asked where it runs and, with a `revision`, under the
+ * orders it has now. Faro 0.3.x ran a task in the chat she asked for it in (whose `tainted` it takes on leaving) and
+ * signed its orders with a `mandate` too: that chat and that signature count until nobody updates from 0.3.x.
+ */
+function stillOf(task: Task, conversationId: string, revision?: string): boolean {
+  if (conversationId !== task.conversationId && conversationId !== task.originConversationId) return false
+  return !revision || [{}, { mandate: null }, { mandate: null, tainted: false }].some((was) => routineRef(task, was).revision === revision)
 }
 
 /** Opening an app and observing it have the same scope as observing a web page. The
@@ -4785,7 +4795,8 @@ export class Runtime {
       return false
     }
     if (r.kind === 'resume') {
-      if (r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)?.conversationId !== r.conversationId) return false
+      const task = r.opts.routineRef && app.tasks.find(r.opts.routineRef.id)
+      if (r.opts.routineRef && !(task && stillOf(task, r.conversationId))) return false
       if (!falls) {
         this.enqueue(r.conversationId, { kind: 'resume', input: r.input, opts: r.opts, rowId: r.id })
         return true
@@ -4914,7 +4925,7 @@ export class Runtime {
     const ref = s.step.routineRef
     if (ref) {
       const task = app.tasks.find(ref.id)
-      if (!task || task.agentId !== s.agentId || task.conversationId !== conversationId || routineRef(task).revision !== ref.revision) {
+      if (!task || task.agentId !== s.agentId || !stillOf(task, conversationId, ref.revision)) {
         if (s.status === 'pending') app.approvals.expire(s.approvalId, 'superseded')
         this.store.stepState(s.approvalId, 'dropped')
         if (task?.agentId === s.agentId && task.conversationId && app.conversations.get(task.conversationId).kind === 'task') {
@@ -4922,6 +4933,7 @@ export class Runtime {
         }
         return
       }
+      s.step.routineRef = routineRef(task)
     }
     if (s.stepState === 'running') {
       this.store.stepState(s.approvalId, 'done')
