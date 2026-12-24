@@ -4,19 +4,24 @@ import { normalize } from '../memory/roots.ts'
 import { jaccard, log } from '../util.ts'
 import { SKILL_SOFT_CAP, byteSize, compactSkillContent, duplicateRules, parseSkill, signatureTerms } from './format.ts'
 import { herLines } from './manage.ts'
-import { activityOf, type Skill } from './store.ts'
-import { bounded } from './review.ts'
+import { activityOf, learnedAlone, type Skill } from './store.ts'
 
 /*
  * The weekly curator, after Hermes Agent's agent/curator.py (MIT, © 2025 Nous Research). Phase 1 needs no model: what
- * the agent learned on its own and nobody used for 14 days is marked stale, archived at 30 (100 once used twice:
- * monthly and quarterly chores). Phase 2 is the consolidation pass (on here, off in Hermes, because she asked for
- * duplicates to be merged); its prompt and lists are built here, the loop runs in skills/index.ts. Like Hermes, it only
- * ever archives what the review or the curator wrote (`origin`), never what the agent saved in a conversation with her;
- * and never deletes.
+ * Faro learned on its own and nobody used for 14 days is marked stale, archived at 30 (100 once used twice: monthly and
+ * quarterly chores). Phase 2 is the consolidation pass (on here, off in Hermes, because she asked for duplicates to be
+ * merged); its prompt and lists are built here, the loop runs in skills/index.ts. It only ever touches what Faro
+ * learned on its own (store.ts `learnedAlone`), never what she taught or what was saved in a conversation with her
+ * (Hermes extends those), and it never deletes.
  */
 
 const DAY = 86_400_000
+/** Once a week. */
+export const CURATE_EVERY = 7 * DAY
+const STALE_AFTER = 14 * DAY
+const ARCHIVE_AFTER = 30 * DAY
+/** Used twice or more: a monthly or a quarterly chore. */
+const CHORE_AFTER = 100 * DAY
 /**
  * At most this many archived per agent and pass, oldest first (not in Hermes; its issue #146753: a clock jump archived
  * a whole library).
@@ -29,10 +34,8 @@ export interface PhaseOne {
   reactivated: number
 }
 
-const MANAGED = new Set(['review', 'curator'])
-
-/** What the curator may archive: learned on its own (a review or an umbrella), not what she taught. */
-export const managed = (s: Pick<Skill, 'origin' | 'taught'>) => MANAGED.has(s.origin) && !s.taught
+/** What the pass may touch. */
+const its = (s: Skill) => learnedAlone(s) && !s.pinned
 
 /** A skill long enough to slim on its own: the SKILL.md is read whole every time it is loaded. */
 export const LONG_SKILL = SKILL_SOFT_CAP
@@ -61,14 +64,14 @@ export interface CompactionSummary {
 }
 
 /**
- * Lossless deterministic compaction for an agent's live unpinned skills: removes trailing noise and exact duplicate
- * rules without inventing prose or dropping any unique line from «## Lo que pidió ella». Records an undoable
- * `'compact'` ledger entry without bumping `last_patched_at`.
+ * Lossless deterministic compaction of what Faro learned on its own: removes trailing noise and exact duplicate rules
+ * without inventing prose or dropping any unique line from «## Lo que pidió ella». Records an undoable `'compact'`
+ * ledger entry without bumping `last_patched_at`.
  */
 export function compactAgentSkills(app: App, agent: Agent): CompactionSummary {
   const store = app.skills.store
   const out: CompactionSummary = { compacted: 0, savedBytes: 0, skills: [] }
-  for (const s of store.list(agent.id).filter((sk) => !sk.pinned)) {
+  for (const s of store.list(agent.id).filter(its)) {
     const res = compactSkillContent(s.content)
     if (!res.changed || res.savedBytes <= 0) continue
     let parsed
@@ -129,28 +132,23 @@ function talkedAbout(app: App, s: Skill, since: Date): boolean {
 /** Phase 1 (apply_automatic_transitions, agent/curator.py L209-263), for one agent at `now`. */
 export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const store = app.skills.store
-  const staleDays = bounded(app.db, 'skills.curator.staleAfterDays', 14)
-  const archiveDays = bounded(app.db, 'skills.curator.archiveAfterDays', 30)
-  const rawUnused = app.db.setting<unknown>('skills.curator.unusedArchiveAfterDays', archiveDays)
-  const unusedArchiveDays = typeof rawUnused === 'number' && Number.isInteger(rawUnused) && rawUnused >= 1 ? rawUnused : archiveDays
   const routines = new Set(app.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
-  const managedLive = store.list(agent.id).filter((s) => managed(s) && !s.pinned)
+  const live = store.list(agent.id).filter(its)
   const out: PhaseOne = { stale: 0, archived: 0, reactivated: 0 }
   const due: Skill[] = []
   const t = now.getTime()
   const passAt = now.toISOString()
-  for (const s of managedLive) {
+  for (const s of live) {
     // A routine uses it, enabled or paused (Hermes: a cron job names it, even paused).
     if (s.routines.some((r) => routines.has(r))) continue
     const anchor = Date.parse(unusedClock(s))
-    const archiveAfter = s.useCount === 0 ? unusedArchiveDays : s.useCount >= 2 ? Math.max(archiveDays, 100) : archiveDays
-    const fresh = anchor > t - staleDays * DAY
-    if ((s.useCount === 0 && fresh) || (!fresh && talkedAbout(app, s, new Date(t - staleDays * DAY)))) {
+    const fresh = anchor > t - STALE_AFTER
+    if ((s.useCount === 0 && fresh) || (!fresh && talkedAbout(app, s, new Date(t - STALE_AFTER)))) {
       // Never used and young, or still talked about: left alone.
       if (s.state === 'stale') reactivate(app, s, out)
       continue
     }
-    if (anchor <= t - archiveAfter * DAY) due.push(s)
+    if (anchor <= t - (s.useCount >= 2 ? CHORE_AFTER : ARCHIVE_AFTER)) due.push(s)
     else if (!fresh && s.state === 'active') markStale(app, s, out, passAt)
     else if (fresh && s.state === 'stale') reactivate(app, s, out)
   }
@@ -165,10 +163,9 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   // pass go (a pass marked them on an earlier date), and the rest are marked stale now. A clock put right makes them
   // fresh again; real disuse archives them next week. Never «none for good»: a library she mostly stopped using
   // still gets tidied.
-  const limit = Math.max(3, Math.floor(managedLive.length / 2))
+  const limit = Math.max(3, Math.floor(live.length / 2))
   const jumped = due.length > limit
-  if (jumped) log.warn(`skills curator: ${agent.id} would archive ${due.length} of ${managedLive.length} skills at once; only those already stale are archived this pass`)
-  const interval = bounded(app.db, 'skills.curator.intervalHours', 168) * 3_600_000
+  if (jumped) log.warn(`skills curator: ${agent.id} would archive ${due.length} of ${live.length} skills at once; only those already stale are archived this pass`)
   const archive = due.filter(s => {
     const prior = previous[s.id]
     if (!prior && !jumped) return true
@@ -182,7 +179,7 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
       const lastMark = Date.parse(s.updatedAt)
       if (Number.isFinite(lastMark)) at = Math.min(t, lastMark)
     }
-    if (t - at >= interval) return true
+    if (t - at >= CURATE_EVERY) return true
     pending[s.id] = { at, activity, uses: s.useCount }
     return false
   }).slice(0, ARCHIVE_PER_PASS)
@@ -219,16 +216,14 @@ function reactivate(app: App, s: Skill, out: PhaseOne) {
 }
 
 /**
- * Whether phase 2 has anything to do for this agent: two or more live skills she did not pin, one of them the
- * agent's own learning — or one skill that is long or grew by half since its last consolidation (a lone skill
- * that only grows gets slimmed too) — and something written by a review or a conversation since its last
- * consolidation (or a pass that was cut and is still pending).
+ * Whether phase 2 has anything to do for this agent: two or more live skills Faro learned on its own — or one of them
+ * that is long or grew by half since its last consolidation (a lone skill that only grows gets slimmed too) — and
+ * something written by a review or a conversation since its last consolidation (or a pass that was cut and is still
+ * pending).
  */
 export function needsConsolidation(app: App, agent: Agent, since: string | undefined, pending: boolean): boolean {
-  const live = app.skills.store.list(agent.id).filter((s) => !s.pinned)
-  const merge = live.length >= 2 && live.some((s) => MANAGED.has(s.origin))
-  const slim = live.some((s) => overgrown(app, s))
-  if (!merge && !slim) return false
+  const live = app.skills.store.list(agent.id).filter(its)
+  if (live.length < 2 && !live.some((s) => overgrown(app, s))) return false
   if (pending) return true
   return !!app.db.get(
     "SELECT 1 FROM skill_events WHERE agent_id = ? AND actor IN ('review','turn') AND action IN ('create','patch','write_file') AND created_at > ? LIMIT 1",
@@ -254,15 +249,13 @@ function line(app: App, s: Skill, routines: Set<string>): string {
 }
 
 /**
- * The lists the curator reads: candidates (what it may archive once merged), the others (saved in a conversation
- * with her: it may extend them and use them as umbrellas, never archive them), and the 10 most alike pairs by
- * signature (not in Hermes; PR #75292). Pinned skills are in no list.
+ * The lists the curator reads: candidates (what it may rewrite, merge and archive), hers (taught by her, or saved in a
+ * conversation with her: only so that nothing repeats them), and the 10 most alike pairs by signature (not in Hermes;
+ * PR #75292). Pinned skills are in no list.
  */
-export async function curatorLists(app: App, agent: Agent): Promise<{ candidates: string[]; others: string[]; pairs: string[] }> {
+export async function curatorLists(app: App, agent: Agent): Promise<{ candidates: string[]; hers: string[]; pairs: string[] }> {
   const routines = new Set(app.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
   const live = app.skills.store.list(agent.id).filter((s) => !s.pinned)
-  const candidates = live.filter((s) => managed(s))
-  const others = live.filter((s) => !managed(s))
   const sigs = new Map(live.map((s) => [s.name, signatureTerms(s)]))
   const scores = new Map<string, [string, string, number]>()
   for (let i = 0; i < live.length; i++) {
@@ -279,8 +272,8 @@ export async function curatorLists(app: App, agent: Agent): Promise<{ candidates
   }
   const pairs = [...scores.values()].sort((a, b) => b[2] - a[2])
   return {
-    candidates: candidates.map((s) => line(app, s, routines)),
-    others: others.map((s) => line(app, s, routines)),
+    candidates: live.filter(its).map((s) => line(app, s, routines)),
+    hers: live.filter((s) => !its(s)).map((s) => line(app, s, routines)),
     pairs: pairs.slice(0, 10).map(([a, b, n]) => `- ${a} ↔ ${b} (${n.toFixed(2).replace('.', ',')})`),
   }
 }

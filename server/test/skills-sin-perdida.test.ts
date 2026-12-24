@@ -202,30 +202,30 @@ test('the curator keeps a skill she taught when nothing in it repeats, and the o
   assert.equal(original!.before!.content, bloated)
 })
 
-test('the weekly pass rewrites and archives nothing unless she turned it on', async (t) => {
+test('the weekly pass tidies up what Faro learned on its own, and leaves what is hers as it was', async (t) => {
   const { app, agent } = setup(t)
   const DAY = 86_400_000
   const now = new Date('2026-11-23T12:00:00Z')
-  const bloated = skill('compras-demo', ['## Pasos', ...Array.from({ length: 30 }, () => '- Comprueba el código postal antes de elegir la franja.')].join('\n'))
-  const a = app.skills.store.insert({ agentId: agent.id, name: 'compras-demo', category: null, title: 'Compras', description: 'Cuando pida usar compras-demo.', content: bloated, origin: 'review', sensitiveCategory: null })
-  const b = app.skills.store.insert({ agentId: agent.id, name: 'sin-uso-demo', category: null, title: 'Sin uso', description: 'Cuando pida usar sin-uso-demo.', content: skill('sin-uso-demo', '## Pasos\n1. Algo que nadie usó.'), origin: 'review', sensitiveCategory: null })
-  app.db.run('UPDATE skills SET created_at = ?, use_count = 3, last_used_at = ? WHERE id = ?', new Date(now.getTime() - 80 * DAY).toISOString(), new Date(now.getTime() - 2 * DAY).toISOString(), a.id)
-  app.db.run('UPDATE skills SET created_at = ? WHERE id = ?', new Date(now.getTime() - 90 * DAY).toISOString(), b.id)
+  const bloated = (name: string) => skill(name, ['## Pasos', ...Array.from({ length: 30 }, () => '- Comprueba el código postal antes de elegir la franja.')].join('\n'))
+  const add = (name: string, o: { origin?: 'review' | 'turn'; taught?: boolean; used?: number } = {}) => {
+    const row = app.skills.store.insert({ agentId: agent.id, name, category: null, title: name, description: `Cuando pida usar ${name}.`, content: bloated(name), origin: o.origin ?? 'review', taught: o.taught, sensitiveCategory: null })
+    app.db.run('UPDATE skills SET created_at = ?, use_count = ?, last_used_at = ? WHERE id = ?', new Date(now.getTime() - 90 * DAY).toISOString(), o.used ? 3 : 0, o.used ? new Date(now.getTime() - o.used * DAY).toISOString() : null, row.id)
+    return row
+  }
+  const used = add('compras-demo', { used: 2 })
+  const unused = add('sin-uso-demo')
+  const taught = add('ensenada-demo', { taught: true })
+  const inChat = add('en-un-chat-demo', { origin: 'turn' })
   // Last run eight days ago, her away for hours: the weekly pass is due.
   app.db.setSetting('skills.curator.lastRunAt', new Date(now.getTime() - 8 * DAY).toISOString())
-  app.db.setSetting('skills.curator.consolidate', false)
-
   await app.skills.maybeCurate(now)
-  assert.equal(app.skills.store.live(agent.id, 'compras-demo')!.content, bloated, 'nothing was rewritten')
-  assert.equal(app.skills.store.live(agent.id, 'sin-uso-demo')?.state, 'active', 'nothing was archived')
-  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), new Date(now.getTime() - 8 * DAY).toISOString(), 'the pass did not even start')
-
-  // Turned on, the same pass works as before: it compacts and archives, and keeps the original of what it compacted.
-  app.db.setSetting('skills.curator.enabled', true)
-  await app.skills.maybeCurate(now)
-  assert.notEqual(app.skills.store.live(agent.id, 'compras-demo')!.content, bloated)
-  assert.equal(app.skills.store.get(b.id)!.state, 'archived')
-  assert.equal(app.skills.store.events(a.id).find((e) => e.action === 'compact')!.before!.content, bloated)
+  assert.notEqual(app.skills.store.get(used.id)!.content, used.content, 'what it repeated is said once')
+  assert.equal(app.skills.store.events(used.id).find((e) => e.action === 'compact')!.before!.content, used.content)
+  assert.equal(app.skills.store.get(unused.id)!.state, 'archived')
+  for (const hers of [taught, inChat]) {
+    const now = app.skills.store.get(hers.id)!
+    assert.deepEqual([now.content, now.state], [hers.content, 'active'], hers.name)
+  }
 })
 
 test('she can pin a skill through the skill tool, and the pass leaves a pinned one alone; the background cannot pin', async (t) => {

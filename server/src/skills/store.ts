@@ -34,7 +34,7 @@ export interface Skill {
   state: SkillState
   /** She brought it back or wrote it herself: the curator never touches it. */
   pinned: boolean
-  /** She taught it (a review she asked for, a correction of hers): the curator may extend it, never archive it. */
+  /** She taught it (a review she asked for, a correction of hers): the curator never touches it. */
   taught: boolean
   sensitiveCategory: string | null
   /** Declared topic(s), kept across rewrites: a single label or a JSON array after consolidation; null if none. */
@@ -138,6 +138,9 @@ function toEvent(r: any): SkillEvent {
     createdAt: r.created_at,
   }
 }
+
+/** Learned by Faro on its own (a review, or an umbrella it made): what it may tidy up by itself. The rest is hers. */
+export const learnedAlone = (s: Pick<Skill, 'origin' | 'taught'>) => s.origin !== 'turn' && !s.taught
 
 /** Newest of used, viewed, patched; else created (the curator's clock, and the index's). */
 export function activityOf(s: Pick<Skill, 'lastUsedAt' | 'lastViewedAt' | 'lastPatchedAt' | 'createdAt'>): string {
@@ -324,7 +327,7 @@ export class SkillStore {
     this.uses.clear()
   }
 
-  /** She taught it: the curator may extend it, never archive it, and the daily cleanup leaves it. */
+  /** She taught it: the curator never touches it, and the daily cleanup leaves it. */
   markTaught(skillId: string) {
     this.db.run('UPDATE skills SET taught = 1 WHERE id = ? AND taught = 0', skillId)
   }

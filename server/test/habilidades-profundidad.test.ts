@@ -352,13 +352,14 @@ test('with the library full, what Faro learned and has gone unused the longest g
   const { app, faro, cleanup } = setup()
   const store = app.skills.store
   const old = new Date(Date.now() - 80 * 86_400_000).toISOString()
-  for (let i = 0; i < 50; i++) store.insert({ agentId: faro.id, name: `tarea-${i}`, category: null, title: 'x', description: `Tarea ${i}.`, content: md(`tarea-${i}`, `Tarea ${i}.`), origin: 'review', sensitiveCategory: null, taught: i === 0 })
+  for (let i = 0; i < 50; i++) store.insert({ agentId: faro.id, name: `tarea-${i}`, category: null, title: 'x', description: `Tarea ${i}.`, content: md(`tarea-${i}`, `Tarea ${i}.`), origin: i === 3 ? 'turn' : 'review', sensitiveCategory: null, taught: i === 0 })
   assert.match(asTurn(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita en la peluquería.') }]).text, /Ya tienes 50 habilidades.*las que llevan más tiempo sin usarse: «tarea-/)
-  app.db.run("UPDATE skills SET created_at = ? WHERE name IN ('tarea-0', 'tarea-7')", old)
+  app.db.run("UPDATE skills SET created_at = ? WHERE name IN ('tarea-0', 'tarea-3', 'tarea-7')", old)
   const r = asTurn(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita en la peluquería.') }])
   assert.match(r.text, /Archivada «tarea-7»/)
   assert.equal(store.countLive(faro.id), 50)
   assert.ok(store.live(faro.id, 'tarea-0'), 'she taught it')
+  assert.ok(store.live(faro.id, 'tarea-3'), 'saved in a chat with her')
   assert.equal(asTurn(app, faro, [{ action: 'restore', name: 'tarea-7' }]).ok, true)
   await cleanup()
 })
@@ -499,7 +500,7 @@ test('the guarded review reads verified observations, her args and a filtered fi
 
 // ── What she taught is kept ─────────────────────────────────────────────────────────────────────────────────────
 
-test('what she taught is never archived by the curator, and her rules travel word for word', async () => {
+test('what she taught is not touched by the curator, and her rules travel word for word', async () => {
   const { app, faro, cleanup } = setup()
   const curator = (ops: unknown, names: string[]) => applyOperations({ app, actor: 'curator', agent: faro, conversationId: null, runId: 'cur', clean: false, readMarks: marksFor(app, faro, names) } as any, ops)
   const asReview = (ops: unknown, taught: boolean) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: 'rv', clean: true, readMarks: new Map(), taught } as any, ops)
@@ -507,19 +508,18 @@ test('what she taught is never archived by the curator, and her rules travel wor
   asReview([{ action: 'create', name: 'revisar-bandeja', content: md('revisar-bandeja', 'Cuando pregunte qué tiene en el email.', '## Pasos\n1. Lista los correos.\n2. Cierra diciendo cuántos quedan sin leer.') }], false)
   const taught = app.skills.store.live(faro.id, 'resumir-correos')!
   assert.equal(taught.taught, true)
-  // The curator may extend it, never archive it.
+  // The curator reads it, so as not to repeat it, and that is all.
   const lists = await curatorLists(app, faro)
-  assert.ok(lists.others.some((l) => l.startsWith('- resumir-correos · origen=enseñada por ella')))
+  assert.ok(lists.hers.some((l) => l.startsWith('- resumir-correos · origen=enseñada por ella')))
   assert.ok(lists.candidates.some((l) => l.startsWith('- revisar-bandeja')))
-  assert.equal(curator([{ action: 'delete', name: 'resumir-correos', absorbed_into: 'revisar-bandeja' }], ['resumir-correos']).code, 'taught')
+  assert.equal(curator([{ action: 'delete', name: 'resumir-correos', absorbed_into: 'revisar-bandeja' }], ['resumir-correos']).code, 'hers')
   // Phase 1 leaves it, however long unused.
   app.db.run("UPDATE skills SET created_at = '2026-01-01T00:00:00Z'")
   phaseOne(app, faro, new Date('2026-11-03T12:00:00Z'))
   assert.equal(app.skills.store.live(faro.id, 'resumir-correos')?.state, 'active')
   assert.equal(app.skills.store.named(faro.id, 'revisar-bandeja')!.state, 'archived', 'learned on its own and unused: archived')
-  // Her lines: the curator cannot drop them.
   const drop = curator([{ action: 'patch', name: 'resumir-correos', old_string: '- Sin publicidad.\n', new_string: '' }], ['resumir-correos'])
-  assert.equal(drop.code, 'her_lines')
+  assert.equal(drop.code, 'hers')
   await cleanup()
 })
 

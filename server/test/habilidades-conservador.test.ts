@@ -59,8 +59,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-cur-'))
   let app = new App({ dataDir: dir })
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
-  // Off unless she turns it on: these tests are about the pass once she has (the default is checked below).
-  app.db.setSetting('skills.curator.enabled', true)
   const faro = app.agents.create({ template: 'main', role: 'main', provider: 'fake-cur', model: 'm', reasoning: 'off' } as any)
   const restart = () => {
     app.skills.stop()
@@ -97,24 +95,8 @@ const read = (app: AppT, agent: Agent, names: string[]) => new Map(names.map((na
 
 // ── 53 · When ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('curator: off by default — until she turns it on the upkeep does not even leave the mark, and a forced pass does nothing', async () => {
-  const { app, faro, cleanup } = setup()
-  app.db.run("DELETE FROM settings WHERE key = 'skills.curator.enabled'")
-  const old = skill(app, faro, 'sin-uso-viejo', { uses: 0, created: 90 })
-  await app.skills.maybeCurate(NOW)
-  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), '')
-  const report = await app.skills.curate({ now: NOW, force: true })
-  assert.deepEqual(report.agents, [])
-  assert.equal(state(app, faro, old.name), 'active')
-  app.db.setSetting('skills.curator.enabled', true)
-  await app.skills.maybeCurate(NOW)
-  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), NOW.toISOString(), 'turned on: the first call leaves the mark')
-  cleanup()
-})
-
 test('curator: the first call only leaves the mark; then weekly, and only with her away for 2 hours', async () => {
   const { app, cleanup } = setup()
-  app.db.setSetting('skills.curator.consolidate', false)
   const t0 = NOW
   await app.skills.maybeCurate(t0)
   assert.equal(app.db.setting('skills.curator.lastRunAt', ''), t0.toISOString())
@@ -130,11 +112,34 @@ test('curator: the first call only leaves the mark; then weekly, and only with h
   cleanup()
 })
 
+test('curator: with no room to learn anything new it does not wait for its week, and goes on once a day until there is', async () => {
+  const { app, faro, cleanup } = setup()
+  const { store } = app.skills
+  const old = (i: number) => skill(app, faro, `aprendida-${i}`, { uses: 0, created: 40 + i })
+  for (let i = 0; i < 12; i++) old(i)
+  for (let i = store.countLive(faro.id); i < 50; i++) skill(app, faro, `suya-${i}`, { origin: 'turn', uses: 1, used: 3, created: 80 })
+  const at = (h: number) => new Date(NOW.getTime() + h * 3_600_000)
+  await app.skills.maybeCurate(at(0))
+  // Twelve of twelve at once may be a clock that jumped: only marked. The next look is the one that archives.
+  assert.equal(store.countLive(faro.id), 50)
+  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), at(0).toISOString(), 'the first call was already a pass')
+  await app.skills.maybeCurate(at(23))
+  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), at(0).toISOString(), 'not twice in a day')
+  await app.skills.maybeCurate(at(24))
+  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), at(24).toISOString(), 'but the next day')
+  for (let day = 2; day <= 7; day++) await app.skills.maybeCurate(at(24 * day))
+  assert.equal(store.countLive(faro.id), 40, 'ten a pass')
+  assert.equal(store.list(faro.id).filter((s) => s.name.startsWith('suya-')).length, 38, 'hers are not what makes room')
+  const last = app.db.setting('skills.curator.lastRunAt', '')
+  await app.skills.maybeCurate(new Date(Date.parse(last) + 48 * 3_600_000))
+  assert.equal(app.db.setting('skills.curator.lastRunAt', ''), last, 'with room again, once a week')
+  cleanup()
+})
+
 // ── 54–55 · Phase 1 ────────────────────────────────────────────────────────────────────────────────────────────
 
 test('phase 1: stale at 14 days, archived at 30 (100 once used twice); young, pinned, routines and what she taught stay', async () => {
   const { app, faro, cleanup } = setup()
-  app.db.setSetting('skills.curator.consolidate', false)
   const routine = app.tasks.create({ agentId: faro.id, title: 'Revisar', instructions: 'x', schedule: { type: 'daily', time: '08:00' } })
   app.tasks.update(routine.id, { enabled: false })
   skill(app, faro, 'joven-sin-usar', { created: 10 })
@@ -177,7 +182,6 @@ test('phase 1: stale at 14 days, archived at 30 (100 once used twice); young, pi
 
 test('phase 1: too many at once (a clock that jumped) are only marked stale that pass; then archived; at most 10 per pass', async () => {
   const { app, faro, cleanup } = setup()
-  app.db.setSetting('skills.curator.consolidate', false)
   const archived = () => Number(app.db.get("SELECT COUNT(*) AS n FROM skills WHERE state = 'archived'")!.n)
   // Used two days ago, and the clock jumps two months ahead: all due at once, so they are only marked stale; once the
   // clock is right again they are fresh and back to active.
@@ -212,7 +216,6 @@ test('phase 1: too many at once (a clock that jumped) are only marked stale that
 
 test('phase 1: she reuses three of ten learned skills every week; the other seven are archived after 30 days, not kept forever', async () => {
   const { app, faro, cleanup } = setup()
-  app.db.setSetting('skills.curator.consolidate', false)
   const t0 = Date.parse('2026-01-01T12:00:00Z')
   const names = ['pedir-compra', 'resumir-correo', 'reservar-mesa', 'pagar-recibo-luz', 'planear-viaje', 'preparar-cita', 'buscar-vuelo', 'comparar-seguros', 'devolver-pedido', 'ordenar-fotos']
   for (const name of names) {
@@ -259,11 +262,21 @@ test('phase 2: merging needs absorbed_into, an umbrella that holds the content, 
   assert.equal(app.skills.store.lastEvent(merged.id)!.action, 'merge')
   assert.equal(JSON.parse(app.skills.store.lastEvent(merged.id)!.note).absorbedInto, 'compra-fruta')
   assert.deepEqual(app.skills.store.live(faro.id, 'compra-fruta')!.routines, [routine.id])
-  // Pinned: in no list and never touched; what she taught: extended and used as an umbrella, never archived.
+  // Pinned: in no list and never touched. Hers: neither rewritten, nor archived, nor an umbrella for anything.
   assert.match(curator(app, faro, [{ action: 'patch', name: 'fijada', old_string: 'Siempre que toque.', new_string: 'Siempre.' }], read(app, faro, ['fijada'])).text, /Las fijadas no se tocan/)
-  assert.match(curator(app, faro, [{ action: 'delete', name: 'suya', absorbed_into: 'compra-fruta' }]).text, /la guardó el agente en una conversación con tu persona/)
-  assert.equal(curator(app, faro, [{ action: 'patch', name: 'suya', old_string: '## Pasos', new_string: '## Fruta\nCompra fruta de temporada, madura, en el mercado.\n## Verdura\nElige verdura fresca del día y pide que la pesen aparte.\n## Pasos' }], read(app, faro, ['suya'])).ok, true)
-  assert.equal(curator(app, faro, [{ action: 'delete', name: 'compra-fruta', absorbed_into: 'suya' }]).ok, true)
+  const before = app.skills.store.version(app.skills.store.live(faro.id, 'suya')!.id)
+  for (const op of [
+    { action: 'delete', name: 'suya', absorbed_into: 'compra-fruta' },
+    { action: 'delete', name: 'compra-fruta', absorbed_into: 'suya' },
+    { action: 'patch', name: 'suya', old_string: '## Pasos', new_string: '## Fruta\nCompra fruta de temporada.\n## Pasos' },
+    { action: 'write_file', name: 'suya', file_path: 'references/fruta.md', file_content: '# Fruta\n- De temporada.' },
+  ]) {
+    const r = curator(app, faro, [op], read(app, faro, ['suya', 'compra-fruta']))
+    assert.equal(r.code, 'hers', JSON.stringify(op))
+    assert.match(r.text, /«suya» es de tu persona/)
+  }
+  assert.deepEqual(app.skills.store.version(app.skills.store.live(faro.id, 'suya')!.id), before)
+  assert.equal(state(app, faro, 'compra-fruta'), 'active')
   cleanup()
 })
 
@@ -302,7 +315,7 @@ test('phase 2: the copy reads both, merges them into the umbrella and archives t
 
 // ── 57–58 · When phase 2 runs ──────────────────────────────────────────────────────────────────────────────────
 
-test('phase 2: nothing new or switched off means no model call; a pass cut by the budget finishes at the next upkeep', async () => {
+test('phase 2: nothing new means no model call; a pass cut by the budget finishes at the next upkeep', async () => {
   const fixture = setup()
   let { app } = fixture
   const { faro, cleanup } = fixture
@@ -311,10 +324,6 @@ test('phase 2: nothing new or switched off means no model call; a pass cut by th
   await app.skills.curate({ now: NOW, force: true })
   assert.equal(fake.requests.length, 0, 'nothing written by a review or a conversation since')
   app.skills.store.event({ skill: app.skills.store.live(faro.id, 'correo-urgente')!, actor: 'turn', action: 'create' })
-  app.db.setSetting('skills.curator.consolidate', false)
-  await app.skills.curate({ now: NOW, force: true })
-  assert.equal(fake.requests.length, 0, 'consolidation off')
-  app.db.setSetting('skills.curator.consolidate', true)
   const id = `spd_${Date.now()}`
   app.db.insert('model_spend', { id, created_at: new Date().toISOString(), day: localDay(), month: localMonth(), provider: 'fake-cur', model: 'm', purpose: 'skills', state: 'settled', reserved_usd: 2, cost_usd: 2 })
   const cut = await app.skills.curate({ now: NOW, force: true })
@@ -369,7 +378,6 @@ test('phase 2: a sensitive line may move from a sister into an umbrella (which t
 test('curator replay: precise age boundaries preserve package fingerprints, real uses, taught and pinned skills', async () => {
   const { app, faro, cleanup } = setup()
   try {
-    app.db.setSetting('skills.curator.consolidate', false)
     const store = app.skills.store
     const make = (name: string) => skill(app, faro, name, { created: 0 })
     const dated = make('muestras-archivo')
@@ -413,16 +421,13 @@ test('curator replay: precise age boundaries preserve package fingerprints, real
   } finally { cleanup() }
 })
 
-test('curator replay: a retried jump across midnight and a backward clock wait for the configured observation interval', async () => {
+test('curator replay: a retried jump across midnight and a backward clock wait a week for the second observation', async () => {
   const { app, faro, cleanup } = setup()
   try {
-    app.db.setSetting('skills.curator.consolidate', false)
     for (let i = 0; i < 11; i++) skill(app, faro, `muestra-salto-${i}`, { created: 0 })
-    app.db.setSetting('skills.curator.intervalHours', 36)
     const pass = (when: number) => app.skills.curate({ now: new Date(when), force: true })
     const count = (state: string) => app.db.get('SELECT COUNT(*) AS n FROM skills WHERE state=?', state)!.n
     const jumped = NOW.getTime() + 140 * DAY + DAY / 2 - 1000 // 23:59:59 UTC
-    const hour = 3_600_000
     await pass(jumped)
     await pass(jumped + 15_000)
     assert.equal(count('archived'), 0, 'fifteen seconds across midnight is not another observation')
@@ -431,11 +436,11 @@ test('curator replay: a retried jump across midnight and a backward clock wait f
     await pass(jumped)
     const stillOld = jumped - 4 * DAY
     await pass(stillOld) // the clock moves back, but these skills are still past the archive age
-    await pass(stillOld + 36 * hour - 1)
+    await pass(stillOld + 7 * DAY - 1)
     assert.equal(count('archived'), 0, 'restart the observation at the corrected time')
-    await pass(stillOld + 36 * hour)
+    await pass(stillOld + 7 * DAY)
     assert.equal(count('archived'), 10)
-    await pass(stillOld + 72 * hour)
+    await pass(stillOld + 14 * DAY)
     assert.equal(count('archived'), 11)
   } finally { cleanup() }
 })
@@ -443,7 +448,6 @@ test('curator replay: a retried jump across midnight and a backward clock wait f
 test('curator replay: the oldest paused routine still protects a shared skill after ten newer routines disappear', async () => {
   const { app, faro, cleanup } = setup()
   try {
-    app.db.setSetting('skills.curator.consolidate', false)
     const store = app.skills.store
     const used = skill(app, faro, 'muestrario-compartido')
     const inherited = skill(app, faro, 'muestrario-consolidado')
@@ -463,7 +467,6 @@ test('curator replay: the oldest paused routine still protects a shared skill af
 test('curator replay: shrinking a suspect cohort cannot release the remaining skills, while normal expiry has no extra wait', async () => {
   const { app, faro, cleanup } = setup()
   try {
-    app.db.setSetting('skills.curator.consolidate', false)
     const store = app.skills.store
     const pass = (days: number, seconds = 0) => app.skills.curate({ now: new Date(NOW.getTime() + days * DAY + seconds * 1000), force: true })
     const usual = skill(app, faro, 'catalogo-habitual', { created: 0 })

@@ -12,7 +12,8 @@ import { specs, toolsFor } from '../tools/registry.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
 import { bus } from '../bus.ts'
 import { id, localDay, log, sleep } from '../util.ts'
-import { compactAgentSkills, curatorLists, needsConsolidation, phaseOne } from './curator.ts'
+import { compactAgentSkills, CURATE_EVERY, curatorLists, needsConsolidation, phaseOne } from './curator.ts'
+import { LIVE_MAX } from './format.ts'
 import { loopTime, maxInputTokens, REVIEW_CALLS, runSkillLoop, type LoopResult } from './loop.ts'
 import type { EvidenceSource } from './manage.ts'
 import { observe, type Observation } from './observe.ts'
@@ -523,27 +524,22 @@ export class SkillService {
   // ── The curator ───────
 
   /**
-   * Whether she turned the weekly tidy-up on (`skills.curator.enabled`). Off unless she did: the pass archives what
-   * nobody used, compacts and merges skills, and she may have taught any of them, so it never rewrites her library by
-   * itself. Read where a pass starts.
+   * The 5-minute upkeep (app.ts), with her away for 2 h: once a week, once a day while there is no room to learn
+   * anything new, and to finish a pass that was cut.
    */
-  private curatorOn(): boolean {
-    return this.app.db.setting<unknown>('skills.curator.enabled', false) === true
-  }
-
-  /** The 5-minute upkeep (app.ts): once a week with her away for 2 h, and to finish a pass that was cut. */
   async maybeCurate(at = new Date()) {
     const app = this.app
-    if (!this.curatorOn() || app.runtime.isPaused() || this.curating) return
+    if (app.runtime.isPaused() || this.curating) return
     const last = app.db.setting<string>('skills.curator.lastRunAt', '')
+    const full = app.agents.list().some((a) => this.store.countLive(a.id) >= LIVE_MAX)
     // The first time only leaves the mark (Hermes).
-    if (!last) return void app.db.setSetting('skills.curator.lastRunAt', at.toISOString())
-    const due = at.getTime() - Date.parse(last) >= bounded(app.db, 'skills.curator.intervalHours', 168) * 3_600_000
+    if (!last && !full) return void app.db.setSetting('skills.curator.lastRunAt', at.toISOString())
+    const due = !last || at.getTime() - Date.parse(last) >= (full ? 24 * 3_600_000 : CURATE_EVERY)
     const pending = app.db.setting<string[]>('skills.curator.pending', [])
     if (!due && !pending.length) return
     if (app.runtime.running().length > 0) return
     const seen = lastPresence(app.db, at)
-    if (seen && at.getTime() - seen.getTime() < bounded(app.db, 'skills.curator.minIdleHours', 2) * 3_600_000) return
+    if (seen && at.getTime() - seen.getTime() < 2 * 3_600_000) return
     await this.curate({ now: at, due })
   }
 
@@ -554,7 +550,7 @@ export class SkillService {
   async curate(o: { agentId?: string; now?: Date; force?: boolean; due?: boolean } = {}): Promise<CuratorReport> {
     const app = this.app
     const report: CuratorReport = { agents: [] }
-    if (this.curating || !this.curatorOn() || app.runtime.isPaused() || app.runtime.running().length || app.db.setting<unknown>('skills.enabled', true) === false) return report
+    if (this.curating || app.runtime.isPaused() || app.runtime.running().length || app.db.setting<unknown>('skills.enabled', true) === false) return report
     this.curating = true
     const at = o.now ?? new Date()
     const due = o.force || o.due !== false
@@ -584,13 +580,12 @@ export class SkillService {
           line.skipped = 'rules'
           continue
         }
-        const consolidate = app.db.setting<unknown>('skills.curator.consolidate', true) !== false
         if (due) {
           Object.assign(line, phaseOne(app, agent, at))
           const comp = compactAgentSkills(app, agent)
           if (comp.compacted) this.count({ 'curator:compacted': comp.compacted, 'curator:compacted_bytes': comp.savedBytes })
         }
-        if (!consolidate || !needsConsolidation(app, agent, consolidated[agent.id], pending.has(agent.id))) {
+        if (!needsConsolidation(app, agent, consolidated[agent.id], pending.has(agent.id))) {
           pending.delete(agent.id)
           continue
         }
@@ -650,7 +645,7 @@ export class SkillService {
         agent,
         system: curatorSystem(agent.name),
         tools: specs(tools, app.host),
-        messages: [{ role: 'user', content: `${CURATOR_PROMPT}\n\n${languageLine()}\n\n${curatorListText(lists.candidates, lists.others, lists.pairs)}` }],
+        messages: [{ role: 'user', content: `${CURATOR_PROMPT}\n\n${languageLine()}\n\n${curatorListText(lists.candidates, lists.hers, lists.pairs)}` }],
         reasoning: app.runtime.reasoningFor(agent, info, true),
         maxIterations: CURATOR_ITERATIONS,
         maxInputTokens: maxInputTokens(agent, info),

@@ -25,7 +25,7 @@ import { addedLines, checkWrite, topicOf } from './guard.ts'
 import type { Observation } from './observe.ts'
 import { PatchError, fuzzyReplace } from './patch.ts'
 import { mergePackage, mergeNote, parseMergeNote } from './package.ts'
-import { activityOf, type Skill, type SkillVersion } from './store.ts'
+import { activityOf, learnedAlone, type Skill, type SkillVersion } from './store.ts'
 import { mayLoadVersion, versionScope, versionRefusal } from './access.ts'
 import { joinTopics } from './topics.ts'
 
@@ -290,11 +290,19 @@ class Batch {
     const skill = this.store.live(this.ctx.agent.id, name)
     if (!skill) throw new OpError(`No tienes ninguna habilidad «${name}».`, 'no_skill')
     if (op.action === 'pin' || op.action === 'unpin') return this.pin(skill, op.action === 'pin')
-    if (this.ctx.actor === 'curator' && skill.pinned) throw new OpError('Las fijadas no se tocan.', 'pinned')
+    if (this.ctx.actor === 'curator') this.itsOwn(skill)
     if (op.action === 'patch') return this.patch(skill, op)
     if (op.action === 'write_file') return this.writeFile(skill, op)
     if (op.action === 'remove_file') return this.removeFile(skill, op)
     return this.remove(skill, op)
+  }
+
+  /** The curator changes only what Faro learned on its own and she did not pin. */
+  private itsOwn(skill: Skill) {
+    if (skill.pinned) throw new OpError('Las fijadas no se tocan.', 'pinned')
+    if (!learnedAlone(skill)) {
+      throw new OpError(`«${skill.name}» es de tu persona: te la enseñó o la guardaste hablando con ella. Léela si te hace falta, pero no la cambies, no la archives ni le pases nada.`, 'hers')
+    }
   }
 
   // ── create ──
@@ -370,7 +378,7 @@ class Batch {
 
   /** What the agent learned by itself and nobody holds on to, the longest unused first. */
   private idlest(): Skill[] {
-    return this.store.list(this.ctx.agent.id).filter((s) => !s.taught && !s.pinned && !s.routines.length).sort((a, b) => activityOf(a).localeCompare(activityOf(b)))
+    return this.store.list(this.ctx.agent.id).filter((s) => learnedAlone(s) && !s.pinned && !s.routines.length).sort((a, b) => activityOf(a).localeCompare(activityOf(b)))
   }
 
   /**
@@ -625,16 +633,14 @@ class Batch {
       this.lines.push(`Archivada «${skill.name}» con sus archivos. Puedes consultarla con skill_view(archived=true) y recuperarla con skill_manage restore.`)
       return
     }
-    // The curator archives only what it merged, only what the agent learned on its own, only into a live umbrella
-    // that really holds its content (Hermes skill_manager_guards.py L188-200 and L266-286; issues #143817, #144026).
+    // The curator archives only what it merged, and only into a live umbrella of its own that really holds its content
+    // (Hermes skill_manager_guards.py L188-200 and L266-286; issues #143817, #144026).
     const into = op.absorbed_into?.trim()
     if (!into) throw new OpError('Archivar sin paraguas no es tarea de esta pasada: de lo que no se usa se encarga la limpieza por días.', 'no_umbrella')
-    if (skill.origin === 'turn') throw new OpError(`«${skill.name}» la guardó el agente en una conversación con tu persona: amplíala o úsala como paraguas, pero no la archives.`, 'turn_skill')
-    if (skill.taught) throw new OpError(`«${skill.name}» la aprendiste porque tu persona te lo pidió: amplíala o úsala como paraguas, pero no la archives.`, 'taught')
     if (into === skill.name) throw new OpError('absorbed_into no puede ser ella misma.', 'self')
     const umbrella = this.store.live(this.ctx.agent.id, into)
     if (!umbrella) throw new OpError(`No tienes ninguna habilidad «${into}» donde absorberla.`, 'no_umbrella')
-    if (umbrella.pinned) throw new OpError('Las fijadas no se tocan.', 'pinned')
+    this.itsOwn(umbrella)
     let body = skill.content
     try {
       body = parseSkill(skill.content).body
