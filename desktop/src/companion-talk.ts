@@ -166,7 +166,7 @@ export class CompanionTalk {
 
   /** Her words, whole. They reach a Faro at work as a correction, or answer what it asks her. */
   say(text: string, bySpeaking = false): Promise<unknown> {
-    const { asks } = this, yes = asks && yesOrNo(text, asks === 'eyes' ? [] : asks.words)
+    const { asks } = this, yes = asks && yesOrNo(text, asks === 'eyes' ? [] : asks.words, bySpeaking)
     const waits = yes === 'wait' && bySpeaking, sees = asks === 'eyes' && typeof yes === 'boolean'
     if (!waits) this.asks = undefined
     if (waits || sees) {

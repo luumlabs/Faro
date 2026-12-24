@@ -39,9 +39,13 @@ export const nothingSaid = (text: string) => words(text).every(word => FILLER.te
 
 // What she can say with nothing in it to be read, each as `phrase` leaves it.
 const HEARD = 'aja|mhm|mm_hm|uh_huh|eso|entiendo|right|nice|i_see|got_it'.split('|')
-const FINE = ('si|sip|que_si|claro|por_supuesto|vale|ok|okay|okey|de_acuerdo|bien|muy_bien|esta_bien|me_parece_bien|perfecto|genial|exacto|correcto|eso_es|' +
-  'yes|yeah|yep|yup|sure|of_course|all_right|alright|perfect|great|good|sounds_good|looks_good|exactly|correct').split('|')
-const YES = [...FINE, ...'puedes|claro_que_puedes|dale|venga|adelante|sigue|continua|procede|hazlo|confirmo|confirmado|you_may|you_can|go_ahead|go_on|go_for_it|do_it|please_do|confirm|confirmed'.split('|')]
+const FINE = ('claro|por_supuesto|vale|ok|okay|okey|de_acuerdo|bien|muy_bien|esta_bien|me_parece_bien|perfecto|genial|exacto|correcto|eso_es|' +
+  'sure|of_course|all_right|alright|perfect|great|good|sounds_good|looks_good|exactly|correct').split('|')
+const SI = 'si|sip|que_si|yes|yeah|yep|yup'.split('|')
+/** What is said to Faro, or to anybody else in the room. */
+const LOOSE = [...FINE, ...'venga|sigue|continua|go_on'.split('|')]
+const CLEAR = [...SI, ...'puedes|claro_que_puedes|dale|adelante|procede|hazlo|confirmo|confirmado|you_may|you_can|go_ahead|go_for_it|proceed|do_it|please_do|confirm|confirmed'.split('|')]
+const YES = [...CLEAR, ...LOOSE]
 const NO = ('no|nope|nah|nada|que_no|claro_que_no|prefiero_que_no|todavia_no|aun_no|no_puedes|no_lo_hagas|no_hace_falta|no_es_necesario|no_quiero|ni_hablar|para_nada|' +
   "not_yet|not_now|not_really|no_need|no_way|i'd_rather_not|better_not|you_can't|you_may_not|don't|don't_do_it|do_not_do_it").split('|')
 const DROP = 'deja|dejalo|dejalo_estar|dejalo_asi|olvidalo|cancela|cancelalo|never_mind|forget_it|leave_it|cancel|cancel_it|cancel_that'.split('|')
@@ -61,7 +65,7 @@ const only = (text: string, these: string[], before: string[] = [], after = befo
 export const onlyNod = (text: string) => only(text, [...HEARD, ...YES, ...THANKS, 'keep_going'])
 
 /** «Vale», «a ver…» while Faro waits for her to do something: she is at it. */
-export const atIt = (text: string) => only(text, [...HEARD, ...FINE, ...THANKS, ...WAIT, 'veo', 'lo_veo', 'i_see_it'])
+export const atIt = (text: string) => only(text, [...HEARD, ...SI, ...FINE, ...THANKS, ...WAIT, 'veo', 'lo_veo', 'i_see_it'])
 
 /** What Faro says ends asking her something. */
 export const asksHer = (text: string) => /[?？]["'»”)\]*_]*\s*$/.test(text)
@@ -83,14 +87,16 @@ function echo(asked: string): { yes: string[]; no: string[] } {
 /**
  * Her yes or her no to what the glass asks, when that is all she says: `asked` is how it asks it, whose words she may
  * say back. `wait`: she has not decided yet. With any other word in it, or a question, it is something to be read.
+ * `aloud`: the microphone hears the room too, and a «vale» there may be to somebody else. A yes has to say that it is one.
  */
-export function yesOrNo(text: string, asked: string[] = []): boolean | 'wait' | undefined {
+export function yesOrNo(text: string, asked: string[] = [], aloud = false): boolean | 'wait' | undefined {
   if (text.includes('?') || text.length > 80) return
   const said = asked.map(phrase).filter(Boolean).map(echo)
-  const yes = only(text, [...YES, ...said.flatMap(s => s.yes)], [...NOW, ...WAIT], NOW)
+  const clear = [...CLEAR, ...said.flatMap(s => s.yes)]
+  const yes = aloud ? only(text, clear, [...NOW, ...WAIT, ...LOOSE], [...NOW, ...LOOSE]) : only(text, [...clear, ...LOOSE], [...NOW, ...WAIT], NOW)
   const no = only(text, [...NO, ...DROP, ...said.flatMap(s => s.no)], [...NOW, ...WAIT], NOW)
   if (yes !== no) return yes
-  return only(text, WAIT, [...YES, ...NO]) || only(text, HEARD, YES) ? 'wait' : undefined
+  return only(text, WAIT, [...YES, ...NO]) || only(text, [...HEARD, ...LOOSE], YES) ? 'wait' : undefined
 }
 
 /**

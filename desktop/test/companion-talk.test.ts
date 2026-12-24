@@ -189,6 +189,9 @@ test('a yes or a no answers what she has in front of her, and is a request like 
   assert.equal(sight().to, undefined)
   talk.asks = 'eyes'
   await say('Vale.')
+  await came(() => 'hearing' in events.at(-1)! && !(events.at(-1) as { hearing: boolean }).hearing)
+  assert.equal(sight().to, undefined, 'nor is one that may be to somebody else in the room')
+  await say('Sí.')
   await came(() => sight().to)
   assert.deepEqual(sight(), { on: true, to: 'cloud' })
   assert.deepEqual(events.at(-1), { hearing: false })
@@ -201,9 +204,15 @@ test('a yes or a no answers what she has in front of her, and is a request like 
 
   talk.asks = { approval: 'apr_1', words: ['Enviar el correo a Marta', 'Sí, envíalo'] }
   // She reads it before she answers: it is asked still, and there is nothing in that for Faro.
-  await say('Espera.')
-  await came(() => events.at(-1) && 'hearing' in events.at(-1)! && !(events.at(-1) as { hearing: boolean }).hearing)
-  assert.equal(f.said().length, 2)
+  for (const words of ['Espera.', 'Vale.']) {
+    await say(words)
+    await came(() => events.at(-1) && 'hearing' in events.at(-1)! && !(events.at(-1) as { hearing: boolean }).hearing)
+    assert.equal(f.said().length, 2)
+    assert.ok(talk.asks)
+  }
+  await talk.say('Vale')
+  assert.deepEqual(f.bodies.at(-1)!.body.answers, { approval: 'apr_1', yes: true }, 'written, there is nobody else it can be to')
+  talk.asks = { approval: 'apr_1', words: ['Enviar el correo a Marta', 'Sí, envíalo'] }
   await talk.say('Sí, mándalo')
   await talk.say('Pero cambia el saludo')
   talk.asks = undefined

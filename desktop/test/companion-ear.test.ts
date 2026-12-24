@@ -275,3 +275,13 @@ test('a yes or a no is all of what she says, in her words or in those of what sh
   answers(mail, true, 'A ver… sí')
   answers(mail, false, 'Espera, no')
 })
+
+test('out loud a yes says that it is one: a «vale» may be to somebody else in the room', () => {
+  const mail = ['Enviar el correo a Marta', 'Sí, envíalo']
+  const answers = (expected: ReturnType<typeof yesOrNo>, ...said: string[]) => { for (const text of said) assert.equal(yesOrNo(text, mail, true), expected, text) }
+  answers(true, 'Sí.', 'Sip', 'Que sí', 'Claro que sí', 'Puedes', 'Claro que puedes', 'Dale', 'Adelante', 'Hazlo ya', 'Procede', 'Confirmo', 'Yes, please.', 'Go ahead', 'You can', 'Do it', 'Proceed')
+  answers(true, 'Envíalo', 'Vale, mándaselo ya', 'Vale, sí', 'Sí, perfecto', 'Venga, dale', 'OK, go ahead', 'A ver… sí')
+  answers('wait', 'Vale.', 'Vale, vale', 'Ok', 'Venga', 'Perfecto, gracias', 'Muy bien', 'Claro', 'De acuerdo', 'Exacto', 'Sigue', 'Sounds good, thanks', 'Sure', 'Ajá, vale')
+  answers(false, 'No', 'No lo envíes', 'Déjalo', 'Mejor no', 'Not now')
+  answers(undefined, 'Sí, pero cambia el saludo', 'Vale, y luego llama a Luis')
+})
