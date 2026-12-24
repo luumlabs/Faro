@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import test, { type TestContext } from 'node:test'
 import { boot, model } from './support/faro.ts'
 import { ollama, type Answer } from './support/engines.ts'
-import { until } from './support/wait.ts'
+import { quickRetries, until } from './support/wait.ts'
 
 const { friendlyProviderError } = await import('../src/agents/runtime.ts')
 const { bus } = await import('../src/bus.ts')
@@ -15,11 +15,12 @@ const { macApps, modelHome, openProgram, wakeModel } = await import('../src/serv
 /** An engine of hers that can be closed and opened again at the same address. */
 async function program(t: TestContext, name = 'gema-4b') {
   const chats: any[] = []
+  const fails: { with?: Answer } = {}
   const routes: Record<string, (body: any) => Answer> = ollama({
     rows: [{ name, model: name, size: 4 * 1024 ** 3, digest: 'g' }],
     chat: (body) => {
       chats.push(body)
-      return { lines: [{ message: { role: 'assistant', content: 'Aquí estoy.' }, done: false }, { message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: 900, eval_count: 4 }] }
+      return fails.with ?? { lines: [{ message: { role: 'assistant', content: 'Aquí estoy.' }, done: false }, { message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: 900, eval_count: 4 }] }
     },
   })
   let server: Server | undefined
@@ -46,7 +47,7 @@ async function program(t: TestContext, name = 'gema-4b') {
   }
   await open()
   t.after(close)
-  return { open, close, chats, port: () => port, url: () => `http://127.0.0.1:${port}/v1` }
+  return { open, close, chats, fails, port: () => port, url: () => `http://127.0.0.1:${port}/v1` }
 }
 
 /** Faro thinking with a model of that program. `known`: it has been seen open since Faro started. */
@@ -109,6 +110,25 @@ test('an app of her Mac that was closed is opened by Faro when she asks for some
   await f.done()
   assert.equal(f.shown().at(-1), 'Aquí estoy.')
   assert.deepEqual(names, ['Ollama'], 'opened once')
+})
+
+test('a program that answers that it could not is told at once with its reason; one that is still loading is waited for', async (t) => {
+  quickRetries(t)
+  const f = await faro(t, { known: true })
+  await f.engine.open()
+  for (const why of ['unable to load model: gema-4b.gguf', 'llama runner process has terminated: exit status 2']) {
+    f.engine.fails.with = { status: 500, json: { error: why } }
+    f.send('¿Estás ahí?')
+    await f.done()
+    assert.equal(f.shown().at(-1), `error: No pude responder (Gema 4B): ${why}`)
+  }
+  f.engine.fails.with = { status: 503, json: { error: 'loading model' } }
+  f.send('¿Y ahora?')
+  await until(() => f.shown().at(-1)!.startsWith('relief: Gema 4B no responde'))
+  f.engine.fails.with = undefined
+  f.send('¿Sigues?')
+  await f.done()
+  assert.equal(f.shown().at(-1), 'Aquí estoy.')
 })
 
 test('another model she picks while Faro waits for the one that is closed is the one that answers', async (t) => {

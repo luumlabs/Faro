@@ -613,6 +613,8 @@ export function friendlyProviderError(e: any, label: string, model: string, home
   if (status === 401 || status === 403) return say('runtime.providerBadKey', { label, model, message: m.slice(0, 200) })
   if (status === 429 || /rate.?limit|too many requests/i.test(m)) return say('runtime.providerBusy', { label, model, message: m.slice(0, 200) })
   if (status === 404 || /model.*(not found|does not exist|no endpoints)/i.test(m)) return home ? say('runtime.modelNotThere', { label }) : say('runtime.providerModelGone', { label, model, message: m.slice(0, 200) })
+  // Why her own program could not is something she can put right.
+  if (home && status >= 500) return say('runtime.providerUnknown', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_busy') return say('runtime.providerStreamBusy', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_idle') return say('runtime.providerStreamIdle', { label, model, message: m.slice(0, 200) })
   if (streamBroke(e) || /terminated|other side closed|UND_ERR|socket hang up|se cortó/i.test(m)) return say('runtime.providerDisconnected', { label, model, message: m.slice(0, 200) })
@@ -2768,10 +2770,12 @@ export class Runtime {
             }
             // Work already under way waits for a failure that may pass, and asks again from this very step
             // (PATIENCE_WAITS_S). Not a background pass: the next one looks again.
-            // One of hers comes back when its program is opened, so there everything she asked for waits (but for what
-            // she says beside her window, which is answered at once); not when it has no room for the model.
+            // One of hers comes back when its program is opened, or has ended loading it, so there everything she asked
+            // for waits (but for what she says beside her window, which is answered at once). Whatever else its program
+            // answers is what she is told.
             const home = failed.provider === agent.provider ? modelHome(app, agent, cfg.baseUrl) : undefined
-            const underWay = !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue' || (!!home && !panel?.here && !noRoomFor(failed.e)))
+            const away = failed.e.code === 'no_connection' || (failed.e.status === 503 && !noRoomFor(failed.e))
+            const underWay = !opts.pass && (step > 0 || stepsBefore > 0 || input.source === 'continue' || (!!home && !panel?.here && away))
             if (underWay && mayPass(failed.e) && patience < PATIENCE_WAITS_S.length) {
               const waitMs = PATIENCE_WAITS_S[patience]! * 1000
               patience++
