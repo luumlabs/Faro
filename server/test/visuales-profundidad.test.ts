@@ -354,8 +354,8 @@ test('a trailing comma is forgiven; arithmetic in the JSON comes back with where
 test('the prompt makes her consider the piece before writing the data, without making a drawing compulsory', async () => {
   const { app, agent, cleanup } = setup()
   const prompt = systemPrompt(app, agent, toolsFor(app, agent), '')
-  assert.match(prompt, /think whether a piece tells it better\. Not every answer owes her a drawing/)
-  assert.match(prompt, /Not every answer owes her a drawing: if one sentence is enough, one sentence/)
+  assert.match(prompt, /think whether a piece tells it better\. Not every answer owes them a drawing/)
+  assert.match(prompt, /Not every answer owes them a drawing: if one sentence is enough, one sentence/)
   assert.doesNotMatch(prompt, /draw it by default/i)
   assert.match(prompt, /Real data only: a missing fact is said, never invented or drawn/)
   await cleanup()

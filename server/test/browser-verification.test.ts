@@ -516,7 +516,7 @@ test('no automated click on a verification: she is the one who proves she is hum
   for (const file of ['../src/agents/prompt.ts', '../src/tools/browser.ts', '../src/agents/runtime.ts', '../src/api/http.ts', '../src/gate/approvals.ts', '../src/gate/policy.ts']) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /click_once|VERIFICATION_CLICK_TOOL|verificationTarget/, file)
   }
-  assert.match(readFileSync(new URL('../src/agents/prompt.ts', import.meta.url), 'utf8'), /the one who proves she is human is your person; browser_verification hands her the page/)
+  assert.match(readFileSync(new URL('../src/agents/prompt.ts', import.meta.url), 'utf8'), /the one who proves they are human is your person; browser_verification hands them the page/)
   for (const x of browserTools) assert.doesNotMatch(x.description, /intento automático|clic nativo/, x.name)
 })
 

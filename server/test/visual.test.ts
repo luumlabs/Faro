@@ -360,7 +360,7 @@ test('what the visual tools teach draws clean, through a turn: a flow and milest
   // The provider sees the distinctions it needs before its first call, including the alternative to a redundant table.
   const firstRequest = requests[0]!
   assert.match(firstRequest.system, /Each numeric chart has a data table a tap away/)
-  assert.match(firstRequest.system, /show_slides when she needs something to present/)
+  assert.match(firstRequest.system, /show_slides when they need something to present/)
   const chartGuide = firstRequest.tools.find((tool) => tool.name === 'show_chart')!.description
   for (const form of [/range .*label,min,max/, /dumbbell .*label,before,after/, /progress .*expected/, /heatmap .*hábitos/, /gauge .*presupuesto/]) {
     assert.match(chartGuide, form)
@@ -378,10 +378,10 @@ test('what the visual tools teach draws clean, through a turn: a flow and milest
   assert.equal(metric.notes, 'Subió tres meses seguidos.')
   assert.deepEqual(metric.metrics[0].trend, [180, 260, 420])
   // Her files are named only to an agent that can find them; one that only draws gets the rest of the guide.
-  assert.match(systemPrompt(app, agent, toolsFor(app, agent), ''), /find_files\) are seen and heard in her chat/)
+  assert.match(systemPrompt(app, agent, toolsFor(app, agent), ''), /find_files\) are seen and heard in their chat/)
   const drawsOnly = { ...agent, tools: agent.tools.filter((group) => group !== 'files' && group !== 'mac') }
   const without = systemPrompt(app, drawsOnly, toolsFor(app, drawsOnly), '')
-  assert.match(without, /opens in her reader/)
+  assert.match(without, /opens in their reader/)
   assert.doesNotMatch(without, /find_files/)
   cleanup()
 })

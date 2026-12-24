@@ -891,7 +891,7 @@ test('3 passwords on the Mac: a password field the app does not mark as one is h
     assert.match(back.content, /te devolvió el control/)
     await assert.rejects(async () => handoff(auto.ctx, 'otro'), /Antes de devolverle el trabajo/)
     const agent: any = { id: 'agt_1', name: 'Manos', role: 'main', persona: '', tagline: '', tools: ['mac', 'browser'] }
-    assert.match(systemPrompt({ ...auto.app, plugins: { skills: () => [] }, agents: { list: () => [agent] } }, agent, [...computerTools, ...browserTools] as any, '', ''), /If a secret cannot be filled with the Cofre[^.]*ask her to type it[^.]*never look for it, copy it or read it anywhere else/)
+    assert.match(systemPrompt({ ...auto.app, plugins: { skills: () => [] }, agents: { list: () => [agent] } }, agent, [...computerTools, ...browserTools] as any, '', ''), /If a secret cannot be filled with the Cofre[^.]*ask them to type it[^.]*never look for it, copy it or read it anywhere else/)
   } finally {
     auto.cleanup()
     other.cleanup()
@@ -1137,7 +1137,7 @@ test('the system prompt carries the mode (cache-friendly: only the permissions s
     const prompt = systemPrompt(app, agent, tools as any, '', '')
     assert.match(prompt, /Entorno: apps de la Mac, navegador y terminal de Faro/)
     assert.match(prompt, /use the authorized Cofre entry with browser_fill_login/)
-    assert.match(prompt, /Never ask for, read or write her unlock password/)
+    assert.match(prompt, /Never ask for, read or write their unlock password/)
   } finally {
     w.cleanup()
   }

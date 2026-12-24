@@ -177,7 +177,7 @@ test('memory_remember follows the same rule; the constitution says it too', asyn
   const c = chat(app, faro, 'Hoy estoy fatal, el médico me ha cambiado la sertralina a 100 mg y me da sueño. ¿Me mueves la llamada de mañana a la tarde?')
   await assert.rejects(tool('memory_remember').run({ content: 'Toma sertralina 100 mg', kind: 'health' }, ctxOf(app, faro, c.id)), /solo se guarda si tu persona te pide que lo recuerdes/)
   const { systemPrompt } = await import('../src/agents/prompt.ts')
-  assert.match(systemPrompt(app, app.agents.get(faro.id), []), /only if she asks you to remember them or if it changes how you help her/)
+  assert.match(systemPrompt(app, app.agents.get(faro.id), []), /only if they ask you to remember it or if it changes how you help them/)
   await cleanup()
 })
 

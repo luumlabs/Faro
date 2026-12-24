@@ -74,7 +74,7 @@ test('the Mac app keeps the browser and paying; a development copy keeps them to
 test('what the agent reads of itself on a Faro Server base is true', async (t) => {
   const server = fresh(t, { host: 'server' })
   const prompt = systemPrompt(server.app, server.main, toolsFor(server.app, server.main), '', '')
-  assert.match(prompt, /^You are a Faro agent: you work from your person's base, a computer of hers that runs Faro Server without the Mac app/)
+  assert.match(prompt, /^You are a Faro agent: you work from your person's base, a computer of theirs that runs Faro Server without the Mac app/)
   assert.doesNotMatch(prompt, /# Using the web and the Mac/, 'no guide for a browser it does not have')
   // What the base has not is said as such: no permission or connection the person could give would bring it.
   assert.ok(prompt.endsWith('# Limits\nThis base has no browser, no Mac to drive and no payments.'), prompt.slice(-200))
@@ -92,7 +92,7 @@ test('what the agent reads of itself on a Faro Server base is true', async (t) =
   // The Mac app's agents read what they always read, word for word.
   const mine = fresh(t)
   const onTheApp = systemPrompt(mine.app, mine.main, toolsFor(mine.app, mine.main), '', '')
-  assert.ok(onTheApp.startsWith("You are a Faro agent: you work from your person's Mac and stay with her there and on her iPhone or iPad when her connections are available. Go by the system's current state; do not promise to be always connected.\n"))
+  assert.ok(onTheApp.startsWith("You are a Faro agent: you work from your person's Mac and stay with them there and on their iPhone or iPad when their connections are available. Go by the system's current state; do not promise to be always connected.\n"))
   assert.match(onTheApp, /# Using the web and the Mac/)
   assert.match(onTheApp, /\n- On the Mac, mac_ui first;/)
   assert.doesNotMatch(onTheApp, /# Limits/, 'nothing is switched off')
