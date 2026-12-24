@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { totalmem } from 'node:os'
 import type { ChatRequest } from '../src/providers/types.ts'
 import { BIG, engine, GB, K, ollama, type Answer } from './support/engines.ts'
+import { bus } from '../src/bus.ts'
 
 const { roomFor } = await import('../src/providers/local-engines.ts')
 const { contextTooLong } = await import('../src/agents/window.ts')
@@ -286,6 +287,45 @@ test('llama.cpp: how much it reads is what it was started with, and its template
   await f.chat({ model: 'casa.gguf', reasoning: 'high' })
   assert.equal((await f.app.providers.modelInfo('local', '../modelos/casa.gguf'))?.id, 'casa.gguf', 'chosen by its whole path, it is the same one')
   assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ enable_thinking: false }, undefined], [{ enable_thinking: true }, undefined]])
+})
+
+test('Splash and llama.cpp: how far it has read of a long conversation is told as it goes, to whoever has to wait for it', async (t) => {
+  for (const owned_by of ['splash', 'llamacpp']) {
+    const at = (processed: number, seconds: number, total = 60_000) => ({ choices: [{ delta: {} }], prompt_progress: { total, cache: 10_000, processed, time_ms: seconds * 1000 } })
+    const reads = [
+      // A second or two to go: there would be no time to read it.
+      [at(11_000, 0.5, 12_000)],
+      [at(10_000, 0), at(15_000, 2), at(15_100, 2.1), at(35_000, 9), at(58_000, 16), at(60_000, 17)],
+    ]
+    const f = await engine(t, {
+      'GET /v1/models': () => ({ json: { data: [{ id: 'casa', owned_by, context_length: 131_072 }] } }),
+      'POST /v1/chat/completions': (body) => ({ events: [...(body.tools?.length ? reads.shift() ?? [] : []), ...common['POST /v1/chat/completions']().events] }),
+    })
+    const { app } = f
+    const main = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'casa' } as any)
+    const agent = app.agents.update(main.id, { provider: 'local', model: 'casa' })
+    const chat = app.conversations.create(agent.id)
+    const told: number[] = []
+    t.after(bus.subscribe((e: any) => { if (e.type === 'message.delta' && e.kind === 'reading' && e.conversationId === chat.id) told.push(e.read) }))
+    const say = (text: string) => app.runtime.turn(chat.id, { text, source: 'mac' }, { depth: 0 })
+    await say('Hola')
+    assert.deepEqual(told, [])
+    await say('¿Y mañana?')
+    assert.deepEqual(told, [0.1, 0.5, 0.96, 1])
+    assert.equal(f.sent('POST /v1/chat/completions').find((b) => b.tools?.length)?.return_progress, true)
+  }
+})
+
+test('a long call says nothing while it is written, and yet it moves; not while it waits its turn, however often that is said', async (t) => {
+  const part = (text: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'show_table', arguments: text } }] } }] })
+  const f = await engine(t, {
+    'GET /v1/models': () => ({ json: { data: [{ id: 'casa', owned_by: 'splash' }] } }),
+    'POST /v1/chat/completions': () => ({ events: [...Array(3).fill({ choices: [{ delta: {} }], prompt_progress: { total: 900, cache: 100, processed: 100, time_ms: 0 } }), part('{"rows":'), part('[1,'), part('2]}'), { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }] }),
+  })
+  let moves = 0
+  const { told } = await f.chat({ model: 'casa', onMove: () => { moves++ } })
+  assert.equal(moves, 1 + 3)
+  assert.equal(told.filter((e) => e.type === 'tool_call').length, 1)
 })
 
 test('llama.cpp: one that serves several says in its list what each may read', async (t) => {

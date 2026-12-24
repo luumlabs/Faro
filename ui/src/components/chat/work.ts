@@ -209,6 +209,8 @@ export interface LineNow {
   note?: string
   /** The step it is about, if any: its drawing goes with the words. */
   row?: StepRow
+  /** How much of the conversation its model has read, from 0 to 1: that share of the words has taken the ink. */
+  read?: number
 }
 
 /** How long the words of a step that came out stay while Faro thinks of the next one. */
@@ -220,7 +222,7 @@ const STEP_STAYS_MS = 6000
  * permiso» while a card waits; the provider's retry as the line itself. `thinkingMs`: how long since the last step
  * ended, or since the run began when there has been none. `later`: it had already done something before these steps.
  */
-export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = false, thinkingMs = 0, progress, later = false }: { retries?: number; waiting?: boolean; thinkingMs?: number; progress?: TaskProgress; later?: boolean } = {}): LineNow {
+export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = false, thinkingMs = 0, progress, later = false, read }: { retries?: number; waiting?: boolean; thinkingMs?: number; progress?: TaskProgress; later?: boolean; read?: number } = {}): LineNow {
   // In a batch of calls the first one without a receipt is the one the base is on.
   const on = rows.findIndex((r) => r.state === 'waiting' || (!waiting && r.state === 'running'))
   if (on >= 0) return { key: `s${on}`, text: rowLine(rows[on]!), state: rows[on]!.state, note: rowNote(rows[on]!), row: rows[on] }
@@ -236,6 +238,7 @@ export function liveLine(rows: readonly StepRow[], { retries = 0, waiting = fals
   const last = rows.at(-1)
   // The base has begun a step whose call has not reached this screen yet.
   if (!last && progress?.status === 'running' && progress.currentStep) return { key: `p:${progress.round}:${progress.currentStep}`, text: plainStep(progress.currentStep), state: 'running' }
+  if (read !== undefined) return { key: 'read', text: tx('chat.leyendoLaConversacion'), state: 'thinking', read }
   if (last?.doing && thinkingMs < STEP_STAYS_MS) return { key: `s${rows.length - 1}`, text: last.doing, state: 'thinking', row: last }
   return { key: 't', text: thinkingWords(thinkingMs, later || !!last), state: 'thinking' }
 }
@@ -450,6 +453,9 @@ export function workEntries(events: readonly LineEvent[]): WorkEntry[] {
 /** The state an entry of steps is in: its last step's (a run is only ever of finished ones). */
 export const entryState = (rows: readonly StepRow[]): StepState => rows[rows.length - 1]!.state
 
+/** For how long it says that it reads her message. */
+export const READS_HERS_MS = 1_400
+
 /**
  * What the line says while Faro thinks, by how long it has been at it: reading her message, thinking, taking its time;
  * after a step, thinking what comes next; and past twenty seconds, that it is still at it.
@@ -457,7 +463,7 @@ export const entryState = (rows: readonly StepRow[]): StepState => rows[rows.len
 export function thinkingWords(ms: number, afterSteps: boolean): string {
   if (ms >= 20_000) return tx('chat.lineStillThinking')
   if (afterSteps) return tx('chat.pensandoQueSigue')
-  if (ms < 1_400) return tx('chat.leyendoTuMensaje')
+  if (ms < READS_HERS_MS) return tx('chat.leyendoTuMensaje')
   return ms < 7_000 ? tx('chat.pensando') : tx('chat.pensandoConCalma')
 }
 

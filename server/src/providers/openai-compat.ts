@@ -177,6 +177,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
   let ended = false
 
   const begun = () => !!(content || reasoning || calls.length)
+  let read = -1
 
   for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs: quirks.startMs, begun, calls: toolsOn, ended: () => ended })) {
     if (sse.data === '[DONE]') {
@@ -204,6 +205,9 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       }
       if (next.cost != null || chunk.cost != null) reported.cost = next.cost ?? chunk.cost
     }
+    // Splash and llama.cpp say how far they have read. While it waits its turn, that number stays where it was.
+    const { processed, total, cache, time_ms: ms } = chunk.prompt_progress ?? {}
+    if ([processed, total, cache, ms].every(Number.isFinite) && processed > read) req.onMove?.({ read: read = processed, of: total, kept: cache, ms })
     const choice = chunk.choices?.[0]
     if (!choice) continue
     // A server that does not stream gives its message whole.
@@ -223,6 +227,8 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       content += delta.content
       yield { type: 'text', delta: delta.content }
     }
+    // A long call is written without a word to tell.
+    if (delta.tool_calls?.length) req.onMove?.()
     for (const tc of delta.tool_calls ?? []) {
       const { name, arguments: args } = tc.function ?? {}
       const indexed = typeof tc.index === 'number'

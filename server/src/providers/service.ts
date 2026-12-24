@@ -492,12 +492,17 @@ export class ProviderService {
     const about = this.modelInfo(p.id, req.model)
     const info = await (req.signal ? untilAborted(about, req.signal) : about)
     const standing = standingOf(req)
-    // Readers serve an active conversation. Putting them below routine traffic
-    // can starve them for minutes, even when another generation slot is free.
-    // What is read ahead of her message goes like the message itself, which waits for it.
+    // Below the rest it can be left waiting for as long as anybody else has work there (local-turns.ts): only what
+    // nobody waits for. What is read ahead of her message goes like the message itself, which waits for it.
     const splashPriority = !this.onSplash(p.id, cfg, info) ? undefined : req.interactive || standing === 'ahead' ? 'foreground'
-      : standing === 'reading' ? 'normal' : standing === 'hers' ? undefined : 'background'
-    const send = (signal?: AbortSignal) => this.sent(p, { ...req, signal, splashPriority }, cfg, this.saidByIts(p.id, cfg) ? info : undefined)
+      : standing === 'patient' ? 'background' : standing === 'hers' ? undefined : 'normal'
+    const send = (signal?: AbortSignal, how: { onMove?: () => void; beside?: boolean } = {}) => this.sent(p, {
+      ...req, signal, splashPriority: how.beside ? 'normal' : splashPriority,
+      onMove: (far) => {
+        how.onMove?.()
+        req.onMove?.(far)
+      },
+    }, cfg, this.saidByIts(p.id, cfg) ? info : undefined)
     const turns = this.turnsOf(p.id, cfg, info)
     yield* turns ? turns.run(standing, req.signal, send, req.chat, req.ahead === 'writing') : send(req.signal)
   }

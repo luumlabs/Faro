@@ -618,12 +618,12 @@ function Hers({ text, said }: { text: string; said?: boolean }) {
 }
 
 function Work({ line }: { line: LineNow }) {
-  const { text, row } = useSteady(line, 700)
+  const { text, row, read } = useSteady(line, 700)
   const art = actionKind(row && { name: row.step.name, icon: row.view.icon })
   return <div className="os-work">
     {/* For a thought there is a lighthouse drawn already: the one above. */}
     {art !== 'think' && <ActionArt key={art} kind={art} />}
-    <span data-fit="start"><WorkPhrase text={text} wave /></span>
+    <span data-fit="start"><WorkPhrase text={text} wave read={read} /></span>
   </div>
 }
 

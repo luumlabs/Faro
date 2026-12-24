@@ -5,8 +5,8 @@ import { stillNow } from '../components/explore/motion.ts'
  * What Faro is doing, in words: the phrase of the activity line (chat/WorkLine.tsx). While it works a wave of light
  * runs through its letters: ink only, each letter from soft to full and back, one after the next (styles/chat.css
  * `work-wave`). When the line says something else the old words step up and out and the new ones come from below.
- * With less motion asked for they are plain words that change in place. A screen reader gets the words whole, once,
- * never letter by letter.
+ * With less motion asked for they are plain words that change in place. While its model reads, `read` of it from 0 to
+ * 1, that share of the letters has taken the ink. A screen reader gets the words whole, once, never letter by letter.
  */
 
 /** How long the words that leave take to go (chat.css `work-say-out`). */
@@ -19,8 +19,8 @@ interface Shown {
   width: number
 }
 
-/** The words letter by letter, each knowing its place in the wave (`--i`); a word never breaks in two. */
-function letters(text: string) {
+/** The words letter by letter, each knowing its place in the wave (`--i`); a word never breaks in two. The first `inked` have been read. */
+function letters(text: string, inked = 0) {
   let i = 0
   return text.split(/(\s+)/).map((part, k) => {
     if (!part) return null
@@ -33,7 +33,7 @@ function letters(text: string) {
         {Array.from(part).map((letter) => {
           const at = i++
           return (
-            <span key={at} style={{ '--i': at } as CSSProperties}>
+            <span key={at} style={{ '--i': at } as CSSProperties} data-inked={at < inked || undefined}>
               {letter}
             </span>
           )
@@ -43,10 +43,11 @@ function letters(text: string) {
   })
 }
 
-export const WorkPhrase = memo(function WorkPhrase({ text, wave }: { text: string; wave: boolean }) {
+export const WorkPhrase = memo(function WorkPhrase({ text, wave, read }: { text: string; wave: boolean; read?: number }) {
   const [swap, setSwap] = useState<{ out: Shown | null; into: string; n: number } | null>(null)
   const shown = useRef<HTMLSpanElement>(null)
-  const waving = wave && !stillNow()
+  const waving = wave && read === undefined && !stillNow()
+  const apart = waving || read !== undefined
   const last = useRef<Shown>({ text, waving, width: 0 })
   const count = useRef(0)
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -71,10 +72,10 @@ export const WorkPhrase = memo(function WorkPhrase({ text, wave }: { text: strin
           {out.waving ? letters(out.text) : out.text}
         </span>
       )}
-      <span key={text} ref={shown} className={`work-title${swap?.into === text ? ' in' : ''}${waving ? ' work-wave' : ''}`} aria-hidden={waving ? true : undefined}>
-        {waving ? letters(text) : text}
+      <span key={text} ref={shown} className={`work-title${swap?.into === text ? ' in' : ''}${waving ? ' work-wave' : ''}`} data-read={read === undefined ? undefined : ''} aria-hidden={apart || undefined}>
+        {apart ? letters(text, Math.round((read ?? 0) * text.length)) : text}
       </span>
-      {waving && <span className="sr">{text}</span>}
+      {apart && <span className="sr">{text}</span>}
     </span>
   )
 })

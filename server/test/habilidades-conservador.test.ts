@@ -38,7 +38,7 @@ PROVIDERS.push({
   description: '',
   cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
-    fake.requests.push(structuredClone({ ...req, signal: undefined }))
+    fake.requests.push(structuredClone({ ...req, signal: undefined, onMove: undefined }))
     const r = (isCurator(req) ? fake.curator.shift()?.(req) : undefined) ?? { content: 'Listo.' }
     const i = ++n
     yield { type: 'done', finishReason: r.calls ? 'tool_calls' : 'stop', usage: { input: 1000, output: 100, cachedInput: 0 }, message: { role: 'assistant', content: r.content ?? '', toolCalls: r.calls?.map((c, k) => ({ id: `c${i}_${k}`, name: c.name, arguments: JSON.stringify(c.args) })) } }

@@ -196,6 +196,9 @@ export interface Draft {
   retries?: number
   /** When the last thing happened in it (a word, a step): «Todavía pensando» counts from here. */
   at?: number
+  /** How much of the conversation its model has read, from 0 to 1, while it reads it; and when it last read some. */
+  read?: number
+  readAt?: number
 }
 
 export interface Toast {
@@ -1360,6 +1363,8 @@ function applyDeltas(previous: State['drafts'], list: readonly any[]): State['dr
       next = { messageId: e.messageId, text: '', reasoning: '', tools: [], retries: next?.retries }
     } else if (next === previous[id]) next = { ...next }
     next.at = e.at ?? Date.now()
+    next.read = e.kind === 'reading' && e.read < 1 ? e.read : undefined
+    if (e.kind === 'reading') next.readAt = next.at
     if (e.kind === 'text' || e.kind === 'tool_call') {
       if (e.kind === 'text') next.text += e.delta
       else next.tools = [...next.tools, e.delta]

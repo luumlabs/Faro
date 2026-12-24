@@ -55,7 +55,7 @@ const isCurator = (req: ChatRequest) => req.purpose === 'skills' && req.cacheKey
 const reviews = () => fake.requests.filter(isReview)
 let n = 0
 async function* answer(req: ChatRequest): AsyncGenerator<StreamEvent> {
-  fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined }))
+  fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined, onMove: undefined }))
   const pick = isObserve(req) ? fake.observe : isCurator(req) ? fake.curator : isReview(req) ? fake.review : req.cacheKey === 'memory' ? () => ({ content: '{}' }) : (fake.script.shift() ?? (() => ({ content: 'Hecho.' })))
   const r: Reply = pick(req) ?? { content: 'Hecho.' }
   const i = ++n

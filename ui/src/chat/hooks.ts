@@ -112,13 +112,13 @@ export function useMedia(id: string | undefined, side?: PictureSide): { url?: st
  * faster, what shows waits its time and then jumps to the newest. The same line with new words changes at once, and so
  * does an empty one: there is nothing there to finish reading.
  */
-export function useSteady<T extends { key: string; text: string; note?: string; state?: string }>(value: T, ms: number): T {
+export function useSteady<T extends { key: string; text: string; note?: string; state?: string; read?: number }>(value: T, ms: number): T {
   const [shown, setShown] = useState(value)
   const since = useRef(Date.now())
   const latest = useRef(value)
   latest.current = value
   const same = shown.key === value.key
-  const equal = same && shown.text === value.text && shown.note === value.note && shown.state === value.state
+  const equal = same && shown.text === value.text && shown.note === value.note && shown.state === value.state && shown.read === value.read
   useEffect(() => {
     if (equal) return
     if (same || ms <= 0) return setShown(latest.current)

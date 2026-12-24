@@ -86,6 +86,8 @@ export interface ChatRequest {
   json?: boolean
   /** Called when a transient failure is being retried before the stream starts. */
   onRetry?: (event: Extract<StreamEvent, { type: 'retry' }>) => void
+  /** Each sign that the model goes on with it: a piece of its answer or, where its engine says so, how much of the request it has read. */
+  onMove?: (far?: HowFar) => void
   /** One panel observation picked after the local model queue, only for the outgoing request. */
   monitorContext?: () => { message: ChatMessage; beforeSend: () => void } | undefined
   /** Internal scope check, immediately before every HTTP attempt. Never serialized. */
@@ -116,6 +118,14 @@ export interface ChatRequest {
   purpose?: 'skills'
   /** Who runs this base (App.host): where a provider names Faro's machine to the model, a Faro Server base is the base. */
   host?: 'app' | 'server'
+}
+
+/** How far an engine has got with reading a request, in tokens. `kept`: what it had in mind already; `ms`: how long it has been at it. */
+export interface HowFar {
+  read: number
+  of: number
+  kept: number
+  ms: number
 }
 
 export function isTokenCount(value: unknown): value is number {

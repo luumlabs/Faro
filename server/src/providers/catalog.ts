@@ -393,6 +393,7 @@ const local = defineOpenAICompat(
   {
     body: (req) => ({
       ...(req.splashPriority ? { priority: req.splashPriority } : {}),
+      ...(req.engine?.localEngine === 'splash' || req.engine?.localEngine === 'llamacpp' ? { return_progress: true } : {}),
       ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
       ...localThinking(req),
       // The output cap is specific to Qwen4. Other runners keep their own budgets.

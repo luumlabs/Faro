@@ -636,6 +636,7 @@ export default {
   teToca: 'Te toca',
   pensando: 'Pensando',
   leyendoTuMensaje: 'Leyendo tu mensaje',
+  leyendoLaConversacion: 'Leyendo la conversación',
   pensandoConCalma: 'Pensando con calma',
   pensandoQueSigue: 'Pensando qué sigue',
   faroRespondio: 'Faro respondió.',

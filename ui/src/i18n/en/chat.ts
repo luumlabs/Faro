@@ -621,6 +621,7 @@ export default {
   teToca: 'Your turn',
   pensando: 'Thinking',
   leyendoTuMensaje: 'Reading your message',
+  leyendoLaConversacion: 'Reading the conversation',
   pensandoConCalma: 'Taking a moment',
   pensandoQueSigue: 'Thinking what comes next',
   faroRespondio: 'Faro replied.',

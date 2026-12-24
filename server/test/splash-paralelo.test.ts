@@ -164,13 +164,46 @@ test('only the catalog of the actual Splash endpoint enables its wire priorities
   await ask({ auxiliaryRead: true, model: 'alias' })
   await ask({})
   await ask({ background: true })
+  await ask({ patient: true })
   await ask({ interactive: true }, Promise.resolve({ baseUrl: 'http://localhost:4321/v1', extra: {} }))
   engine = 'another-engine'
   await app.providers.configure('local', { baseUrl: 'http://localhost:8766/v1', enabled: true })
   await ask({ auxiliaryRead: true })
   await ask({ interactive: true })
-  assert.deepEqual(payloads.map(p => p.priority), ['foreground', 'normal', undefined, 'background', undefined, undefined, undefined])
+  assert.deepEqual(payloads.map(p => p.priority), ['foreground', 'normal', undefined, 'normal', 'background', undefined, undefined, undefined])
+  // It is asked how far it has read, too.
+  assert.deepEqual(payloads.map(p => p.return_progress), [true, true, true, true, true, undefined, undefined, undefined])
   assert(payloads.every(p => !('interactive' in p || 'auxiliaryRead' in p || 'splashPriority' in p)))
+})
+
+test('what nobody waits for, left waiting behind other programs of hers, is asked again as ordinary work; not while it moves', async t => {
+  const { app, agent } = visualApp()
+  await app.providers.configure('local', { baseUrl: endpoint, enabled: true })
+  t.mock.method(local, 'models', async () => [{ id: model, localEngine: 'splash' }])
+  const asked: ChatRequest[] = []
+  t.mock.method(local, 'chat', async function* (req: ChatRequest) {
+    asked.push(req)
+    if (req.splashPriority === 'background') await new Promise((_, no) => req.signal!.addEventListener('abort', () => no(req.signal!.reason)))
+    yield completion('Listo.')
+  })
+  const cfg = await app.providers.config('local')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const told: string[] = []
+  const look = (async () => {
+    for await (const ev of app.providers.get('local').chat({ model, agentId: agent.id, patient: true, reasoning: 'off', system: '', tools: [], messages: [{ role: 'user', content: 'Mira' }], userId: 'test', cacheKey: 'test' }, cfg)) if (ev.type === 'done') told.push(ev.message.content)
+  })()
+  const goes = async (seconds: number) => {
+    t.mock.timers.tick(seconds * 1000)
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate)
+    return asked.map(r => r.splashPriority)
+  }
+  await goes(0)
+  assert.deepEqual(await goes(40), ['background'])
+  asked[0]!.onMove!()
+  assert.deepEqual(await goes(40), ['background'])
+  assert.deepEqual(await goes(6), ['background', 'normal'])
+  await look
+  assert.deepEqual(told, ['Listo.'])
 })
 
 test('ambiguous labels get one fresh summary, genuine credentials never enter receipts or retries', async t => {

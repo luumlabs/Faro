@@ -18,7 +18,7 @@ import { withWindowAsks } from './support/window.ts'
  */
 
 interface View {
-  WorkPhrase: (p: { text: string; wave: boolean }) => ReactElement
+  WorkPhrase: (p: { text: string; wave: boolean; read?: number }) => ReactElement
   LEAVE_MS: number
 }
 
@@ -62,7 +62,7 @@ const places = (title: FakeElement) => title.querySelectorAll('.work-word').flat
 function mount(t: TestContext, text: string, wave: boolean) {
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
   const root = createRoot(host as unknown as Element)
-  const draw = (text: string, wave: boolean) => flushSync(() => root.render(createElement(view.WorkPhrase, { text, wave })))
+  const draw = (text: string, wave: boolean, read?: number) => flushSync(() => root.render(createElement(view.WorkPhrase, { text, wave, read })))
   draw(text, wave)
   let mounted = true
   const unmount = () => {
@@ -89,6 +89,23 @@ test('while it works a wave runs through the letters: each knows its place, a wo
   assert.deepEqual(places(title), [...'Leyendo'].map((l, i) => [l, i]).concat([...'tu'].map((l, i) => [l, 8 + i]), [...'mensaje'].map((l, i) => [l, 11 + i])))
   assert.equal(leaving(host).length, 0)
   assert.ok(!has(title, 'in'), 'the first words do not come in from anywhere')
+})
+
+test('while its model reads, the words take the ink as far as it has got, and stay where they are', (t) => {
+  const { host, draw } = mount(t, 'Pensando', true)
+  const inked = () => here(host)[0]!.querySelectorAll('[data-inked]').map(words).join('')
+  draw('Leyendo la conversación', true, 0)
+  const [title] = here(host)
+  assert.ok(title?.hasAttribute('data-read') && !has(title, 'work-wave'))
+  assert.equal(inked(), '')
+  draw('Leyendo la conversación', true, 0.4)
+  assert.equal(inked(), 'Leyendol')
+  draw('Leyendo la conversación', true, 1)
+  assert.equal(inked(), 'Leyendolaconversación')
+  assert.equal(here(host)[0], title, 'the same words')
+  assert.deepEqual(host.querySelectorAll('.sr').map(words), ['Leyendo la conversación'], 'a screen reader hears them once')
+  draw('Pensando', true)
+  assert.ok(has(here(host)[0]!, 'work-wave') && !here(host)[0]!.hasAttribute('data-read'))
 })
 
 test('held or done, the words are plain: nothing waves and nothing is said twice', (t) => {

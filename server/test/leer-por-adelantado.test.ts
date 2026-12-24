@@ -5,6 +5,7 @@ import { until } from './support/wait.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
+import { bus } from '../src/bus.ts'
 
 const { readAhead } = await import('../src/services/read-ahead.ts')
 
@@ -123,7 +124,8 @@ test('once a summary takes the place of its older part, what the chat begins wit
   assert.equal(f.asked().length, before + 4)
 })
 
-test('an engine that keeps several chats in mind is asked for hers too, as her message would be; not beside the one it is answering', async (t) => {
+/** Faro on an engine that keeps several chats in mind. `reads`: what it does before it answers. */
+async function splash(t: TestContext, reads: (req: ChatRequest) => unknown = () => {}) {
   const { app, agent, chat } = visualApp()
   t.after(cleanupVisualApps)
   app.agents.update(agent.id, { model: 'qwen4-35b-a3b', reasoning: 'auto' })
@@ -133,8 +135,14 @@ test('an engine that keeps several chats in mind is asked for hers too, as her m
   const asked: ChatRequest[] = []
   t.mock.method(local, 'chat', async function* (req: ChatRequest) {
     asked.push(req)
+    await reads(req)
     yield { type: 'done', finishReason: 'stop', usage: { input: 20, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Vale.' } } as StreamEvent
   })
+  return { app, chat, asked }
+}
+
+test('an engine that keeps several chats in mind is asked for hers too, as her message would be; not beside the one it is answering', async (t) => {
+  const { app, chat, asked } = await splash(t)
   // As Faro starts, nothing is known to be in its mind.
   await readAhead(app, chat.id, false)
   await readAhead(app, chat.id, true)
@@ -146,6 +154,25 @@ test('an engine that keeps several chats in mind is asked for hers too, as her m
   // A summary has taken the place of its older part: it is read at once, though it was read a moment ago.
   await readAhead(app, chat.id, false, true)
   assert.deepEqual(asked.slice(2).map((r) => r.ahead), ['looking'])
+})
+
+test('her message comes while it is being read, and waits for it: her chat says how much of it is read', async (t) => {
+  const told: number[] = []
+  t.after(bus.subscribe((e: any) => { if (e.kind === 'reading' && e.conversationId === chat.id) told.push(e.read) }))
+  let read: ((share: number) => void) | undefined
+  let finish = () => {}
+  const { app, chat } = await splash(t, (req) => req.ahead && new Promise<void>((resolve) => {
+    finish = resolve
+    read = (share) => req.onMove!({ read: share * 60_000, of: 60_000, kept: 0, ms: share * 20_000 })
+  }))
+  void readAhead(app, chat.id, true)
+  await until(() => !!read)
+  read!(0.25)
+  app.runtime.send(chat.id, { text: 'Hola', source: 'mac' })
+  read!(0.5)
+  assert.deepEqual(told, [0.5], 'nothing while she was still writing')
+  finish()
+  await until(() => !app.runtime.isRunning(chat.id))
 })
 
 test('a model in the cloud is asked nothing before her message comes', async (t) => {

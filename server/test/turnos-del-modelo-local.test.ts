@@ -29,12 +29,14 @@ function engine(t: TestContext, many = false) {
     pass,
     hasToRead: turns.hasToRead.bind(turns),
     forget: turns.forget.bind(turns),
-    ask(name: string, standing: Standing, signal?: AbortSignal, chat?: string, writing?: boolean) {
-      const wrote: { finish: () => void; tries: number; heard: string[]; over: Promise<void> } = { finish: () => {}, tries: 0, heard: [], over: Promise.resolve() }
-      async function* send(at?: AbortSignal): AsyncGenerator<StreamEvent> {
+    /** `stuck`: it is left waiting while it goes last. */
+    ask(name: string, standing: Standing, signal?: AbortSignal, chat?: string, writing?: boolean, stuck = false) {
+      const wrote: { finish: () => void; move: () => void; tries: number; heard: string[]; over: Promise<void> } = { finish: () => {}, move: () => {}, tries: 0, heard: [], over: Promise.resolve() }
+      async function* send(at?: AbortSignal, how: { onMove?: () => void; beside?: boolean } = {}): AsyncGenerator<StreamEvent> {
         const n = ++wrote.tries
-        log.push(`${name} ${n}`)
-        yield said(`a${n}`)
+        log.push(`${name} ${n}${how.beside ? ' beside' : ''}`)
+        wrote.move = () => how.onMove?.()
+        if (!stuck || how.beside) yield said(`a${n}`)
         await new Promise<void>((resolve, reject) => {
           wrote.finish = resolve
           at?.addEventListener('abort', () => reject(at.reason), { once: true })
@@ -186,7 +188,7 @@ test('one that answers several at once makes nobody wait and cuts nothing, and k
   await e.pass()
   assert.deepEqual(e.log, ['look 1', 'routine 1', 'reader 1', 'one 1', 'two 1'])
   // It is heard as it is written: nothing has to be told whole.
-  assert.deepEqual(all.map((a) => a.heard), Array(5).fill(['a1']))
+  assert.deepEqual(all.map((a) => a.heard), [[], ...Array(4).fill(['a1'])], 'but for what nobody reads')
   for (const a of all) a.finish()
   await Promise.all(all.map((a) => a.over))
   assert.deepEqual([e.hasToRead('compra', true), e.hasToRead('viaje', false)], [false, false])
@@ -202,6 +204,55 @@ test('one that answers several at once makes nobody wait and cuts nothing, and k
   // A summary took the place of its beginning: what was read of it is of no use.
   e.forget('regalo')
   assert.equal(e.hasToRead('regalo', false), true)
+})
+
+test('there, what goes last and gets nowhere is asked again on a par with the rest, one at a time, and what follows goes that way for a while', async (t) => {
+  const e = engine(t, true)
+  const stuck = (name: string) => e.ask(name, 'patient', undefined, undefined, undefined, true)
+  const [first, second] = [stuck('first'), stuck('second')]
+  await e.pass(40 * SECOND)
+  second.move()
+  await e.pass(4 * SECOND)
+  assert.deepEqual(e.log, ['first 1', 'second 1'])
+  await e.pass(2 * SECOND)
+  assert.equal(e.log.at(-1), 'first 2 beside', 'the other one had moved on: it was only reading')
+  await e.pass(60 * SECOND)
+  assert.equal(e.log.length, 3, 'one at a time')
+  first.finish()
+  await e.pass()
+  assert.deepEqual(e.log.slice(3).toSorted(), ['first over', 'second 2 beside'])
+  assert.deepEqual(first.heard, ['a2', 'b2'], 'told once, though it was asked twice')
+  // The engine leaves such work waiting: for some minutes it does not go last at all, unless one already goes beside.
+  const third = stuck('third')
+  second.finish()
+  await e.pass()
+  const fourth = stuck('fourth')
+  await e.pass()
+  assert.deepEqual(e.log.slice(5), ['third 1', 'second over', 'fourth 1 beside'])
+  for (const a of [fourth, third]) {
+    await e.pass(46 * SECOND)
+    a.finish()
+    await a.over
+  }
+  assert.deepEqual([third.heard, fourth.heard], [['a2', 'b2'], ['a1', 'b1']])
+  // Later it is tried again where it does not get in anybody's way.
+  await e.pass(11 * 60 * SECOND)
+  const late = e.ask('late', 'patient')
+  await e.pass()
+  late.finish()
+  await late.over
+  assert.deepEqual(e.log.slice(-2), ['late 1', 'late over'])
+  // One that is stopped while it is left waiting is not asked again, and nobody waits for it.
+  const stop = new AbortController()
+  const [one, gone] = [stuck('one'), e.ask('gone', 'patient', stop.signal, undefined, undefined, true)]
+  await e.pass(50 * SECOND)
+  stop.abort(new Error('stopped'))
+  await assert.rejects(gone.over, /stopped/)
+  one.finish()
+  await one.over
+  stuck('next')
+  await e.pass()
+  assert.deepEqual(e.log.slice(-6), ['one 1', 'gone 1', 'one 2 beside', 'gone stopped', 'one over', 'next 1 beside'])
 })
 
 test('there, the chat she writes in is read while another is answered; one she only looks at leaves the engine to the answer', async (t) => {

@@ -58,7 +58,7 @@ PROVIDERS.push({
   cacheStrategy: '',
   models: async () => [{ id: 'm', tools: true, vision: false, pricing: { input: 1, cachedInput: 0.1, output: 4 } }],
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
-    fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined }))
+    fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined, onMove: undefined }))
     const pick = isReview(req)
       ? fake.review
       : req.cacheKey.startsWith('skills:')

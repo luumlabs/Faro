@@ -858,6 +858,16 @@ button.work-line:focus-visible,
   display: inline-block;
 }
 
+/* While its model reads, the words take the ink with it. */
+[data-read] .work-word > span {
+  opacity: .4;
+  transition: opacity var(--slow) var(--ease-out);
+}
+
+[data-read] .work-word > [data-inked] {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* La ola: cada letra sube de suave a plena y vuelve, una tras otra. Empieza ya en marcha (retraso negativo), así
      la frase nueva no aparece entera y luego se apaga. */

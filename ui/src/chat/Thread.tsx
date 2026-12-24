@@ -208,7 +208,7 @@ function HelperActivity({ receipt, live }: { receipt: Message; live: boolean }) 
 }
 
 /** Faro's line and, under it, what it showed (components/chat/thread.ts `Piece`). `moved`: the run goes on under it. */
-const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved, isLast, waiting, retries, names }: { piece: Piece; conversationId: string; live: boolean; moved: boolean; isLast: boolean; waiting: boolean; retries?: number; names: Map<string, ToolName> }) {
+const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved, isLast, waiting, draft, names }: { piece: Piece; conversationId: string; live: boolean; moved: boolean; isLast: boolean; waiting: boolean; draft?: Draft; names: Map<string, ToolName> }) {
   const helpers = piece.saved.find(m => m.helpers?.length)
   // If the last thing it showed is its own window, that is where it goes on (chat/Window.tsx says where).
   const [over, setOver] = useState<HTMLElement | null>(null)
@@ -217,7 +217,7 @@ const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved
   const newest = worked && !piece.pictures.length ? piece.visuals.at(-1) : undefined
   return (
     <>
-      <WorkLine conversationId={conversationId} view={piece} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={retries} names={names} place={over} />
+      <WorkLine conversationId={conversationId} view={piece} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} read={draft?.read} readAt={draft?.readAt} names={names} place={over} />
       {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
       {piece.plain.map((m) => (
         <Prose key={m.id} text={m.content} className="said his" />
@@ -250,7 +250,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
       {label && <p className="mark">{label}</p>}
       {view.pieces.map((piece, i) => {
         const last = i === view.pieces.length - 1
-        return <PieceBlock key={i} piece={piece} conversationId={conversationId} live={live && last} moved={moved || (live && !last)} isLast={isLast && last} waiting={waiting && last} retries={last ? draft?.retries : undefined} names={names} />
+        return <PieceBlock key={i} piece={piece} conversationId={conversationId} live={live && last} moved={moved || (live && !last)} isLast={isLast && last} waiting={waiting && last} draft={last ? draft : undefined} names={names} />
       })}
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}
       {said && <Prose text={text} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} onClick={openQuote} />}

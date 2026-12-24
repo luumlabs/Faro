@@ -5,8 +5,8 @@
  * slower pace, and they forget the conversation they had read when they read something else. So her chat goes at once;
  * what Faro does by itself waits until her chat has been quiet for a moment, is cut when she asks for something, and
  * begins again afterwards. Splash answers several at once with her chat first, and keeps several chats in mind: there
- * nobody waits for a turn. On any of them, a chat the engine has forgotten is read again while she writes in it, not
- * while she waits (services/read-ahead.ts).
+ * nobody waits for a turn, and what matters is that what goes last is answered some time. On any of them, a chat the
+ * engine has forgotten is read again while she writes in it, not while she waits (services/read-ahead.ts).
  */
 import { untilAborted } from '../util.ts'
 import type { ChatRequest, StreamEvent } from './types.ts'
@@ -33,12 +33,22 @@ const REMEMBERS_MS = 20 * 60_000
  * second or two.
  */
 const KEEPS_MS = 5 * 60_000
+/**
+ * One that puts her chat first leaves for last what nobody waits for, and in some versions last means never while
+ * anybody else has work there, another program of hers for one: up to an hour (Splash before 1.7.5, Dec 2026). With no
+ * sign of it for this long it is asked again on a par with the rest, one at a time, and so is what follows for a while.
+ */
+const STILL_MS = 45_000
+const BESIDE_MS = 10 * 60_000
 
 interface Asking {
   standing: Standing
   until: number
   start(): void
 }
+
+/** Sends it to the engine. `onMove` hears each sign that it goes on with it; `beside`: on a par with the rest, not last. */
+type Send = (signal?: AbortSignal, how?: { onMove?: () => void; beside?: boolean }) => AsyncIterable<StreamEvent>
 
 interface Turn {
   /** Her chat asks for the engine: leave it, and ask again. */
@@ -56,6 +66,10 @@ export class LocalTurns {
   private mind = new Map<string, number>()
   private ahead?: { chat: string; writing: boolean; leave: AbortController; over: Promise<void> }
   private many: boolean
+  /** What it has left waiting, oldest first; whether one of them is being answered on a par with the rest; until when such work goes that way from the start. */
+  private still = new Set<() => void>()
+  private beside = false
+  private besideUntil = 0
 
   /** `many`: it answers several requests at once, and keeps several chats in mind (Splash). */
   constructor(many = false) {
@@ -66,13 +80,13 @@ export class LocalTurns {
    * The answer, once it is its turn. What can be cut is told whole, when it has ended: nobody reads it as it is written.
    * `writing`: she is writing in the chat that is read ahead.
    */
-  async *run(standing: Standing, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>, chat?: string, writing = false): AsyncGenerator<StreamEvent> {
+  async *run(standing: Standing, signal: AbortSignal | undefined, send: Send, chat?: string, writing = false): AsyncGenerator<StreamEvent> {
     if (standing === 'ahead') return yield* this.readAhead(chat!, writing, signal, send)
     if (standing === 'hers' && chat) await this.afterAhead(chat, signal)
     if (this.many) {
       const turn = this.begin(standing, 0, chat)
       try {
-        return yield* send(signal)
+        return yield* standing === 'patient' ? this.last(signal, send) : send(signal)
       } finally {
         turn.end()
       }
@@ -132,7 +146,7 @@ export class LocalTurns {
     await (signal ? untilAborted(ahead.over, signal) : ahead.over)
   }
 
-  private async *readAhead(chat: string, writing: boolean, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
+  private async *readAhead(chat: string, writing: boolean, signal: AbortSignal | undefined, send: Send): AsyncGenerator<StreamEvent> {
     if (!this.free(writing)) return
     this.ahead?.leave.abort()
     const leave = new AbortController()
@@ -150,6 +164,59 @@ export class LocalTurns {
       turn.end()
       ended()
     }
+  }
+
+  /** What nobody waits for, on an engine that leaves it for last: told whole, since it may be asked twice. */
+  private async *last(signal: AbortSignal | undefined, send: Send): AsyncGenerator<StreamEvent> {
+    let beside = !this.beside && Date.now() < this.besideUntil
+    if (beside) this.beside = true
+    try {
+      for (;;) {
+        const cut = new AbortController()
+        const lift = () => {
+          beside = true
+          cut.abort()
+        }
+        let timer: NodeJS.Timeout | undefined
+        const onMove = () => {
+          clearTimeout(timer)
+          this.still.delete(lift)
+          if (!beside) timer = setTimeout(() => {
+            this.still.add(lift)
+            this.liftNext()
+          }, STILL_MS).unref()
+        }
+        const told: StreamEvent[] = []
+        onMove()
+        try {
+          for await (const ev of send(signal ? AbortSignal.any([signal, cut.signal]) : cut.signal, { onMove, beside })) {
+            told.push(ev)
+            onMove()
+          }
+        } catch (e) {
+          if (signal?.aborted || !cut.signal.aborted) throw e
+        } finally {
+          clearTimeout(timer)
+          this.still.delete(lift)
+        }
+        if (cut.signal.aborted && told.at(-1)?.type !== 'done') continue
+        return yield* told
+      }
+    } finally {
+      if (beside) {
+        this.beside = false
+        this.liftNext()
+      }
+    }
+  }
+
+  private liftNext() {
+    const [next] = this.still
+    if (!next || this.beside) return
+    this.still.delete(next)
+    this.beside = true
+    this.besideUntil = Date.now() + BESIDE_MS
+    next()
   }
 
   private take(standing: Standing, until: number, signal?: AbortSignal, chat?: string): Promise<Turn> {

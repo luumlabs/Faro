@@ -69,7 +69,7 @@ export interface QuickTurnInput {
   after: number
   running: boolean
   /** The reply in flight. */
-  draft?: DraftLike & { retries?: number }
+  draft?: DraftLike & { retries?: number; read?: number }
   /** What the run left behind when it failed (the store's `errors`). */
   error?: string
   /** The tools of the permissions Faro asked for in this turn that still wait (`askedInTurn`). */
@@ -157,7 +157,7 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
 
   let line: LineNow | undefined
   // While it waits on her the sentence that says so is the line: «Espera tu permiso» is not said twice.
-  if (working) line = needs ? undefined : liveLine(rows, { retries: draft?.retries, thinkingMs: long ? 20_000 : 3_000 })
+  if (working) line = needs ? undefined : liveLine(rows, { retries: draft?.retries, read: draft?.read, thinkingMs: long ? 20_000 : 3_000 })
   else if (stretches.some((s) => s.stopped)) line = { key: 'stopped', text: tx('chat.lineStopped'), state: 'stopped' }
   else {
     // Each stretch says what it did by itself (a call left open before a permission was not finished by the next).

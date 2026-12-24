@@ -63,7 +63,7 @@ import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRo
 import { ProviderError, noRoomFor, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
 import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn, undoRelief, withHers } from './relief.ts'
 import { doorOf, modelHome, openProgram, unreachable, type ModelHome } from '../services/model-home.ts'
-import { inMind, readAhead } from '../services/read-ahead.ts'
+import { inMind, readAhead, tellHowFar } from '../services/read-ahead.ts'
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
@@ -2635,6 +2635,9 @@ export class Runtime {
                 chat: conversationId,
                 signal: generationSignal,
                 idleMs: app.db.setting<number>('model.idleMs', 0) || undefined,
+                onMove: tellHowFar((read) => {
+                  if (!generationSignal.aborted && (!awaitingHelpers || answerNow)) bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'reading', delta: '', read })
+                }),
                 onRetry: (e) => {
                   if (generationSignal.aborted) return
                   const tell = (delta: string) => bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'retry', delta, attempt: e.attempt + 1 })

@@ -38,7 +38,7 @@ PROVIDERS.push({
   description: '',
   cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
-    fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined }))
+    fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined, onMove: undefined }))
     const r = (fake.script.shift() ?? fake.fallback)(req)
     if (r.content) yield { type: 'text', delta: r.content }
     yield { type: 'done', finishReason: r.finishReason ?? 'stop', usage: { input: 1000, output: 100, cachedInput: 0 }, message: { role: 'assistant', content: r.content ?? '', toolCalls: r.toolCalls } }

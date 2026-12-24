@@ -5,11 +5,12 @@ import { systemPrompt } from '../agents/prompt.ts'
 import { withHers } from '../agents/relief.ts'
 import { contextBudget, FITS_SHARE, fixedTokens, forWindow, historyTokens } from '../agents/window.ts'
 import { freezeMemory, memorySection, skillsSection } from '../memory/snapshot.ts'
-import type { ChatRequest, ModelInfo, ProviderConfig, ReasoningLevel } from '../providers/types.ts'
+import type { ChatRequest, HowFar, ModelInfo, ProviderConfig, ReasoningLevel } from '../providers/types.ts'
 import { atHand, howAtHand, type AtHand } from '../tools/at-hand.ts'
 import { chatSpecs } from '../tools/chat-specs.ts'
 import { toolsFor } from '../tools/registry.ts'
 import { specs } from '../tools/types.ts'
+import { bus } from '../bus.ts'
 import { log } from '../util.ts'
 import { bankCarried } from './bank-context.ts'
 import { isBeside } from './companion-there.ts'
@@ -23,7 +24,8 @@ import { modelHome, openProgram } from './model-home.ts'
  * engine on her own computer keeps in mind only the last thing it read, or the last few, so once Faro has worked by
  * itself, or the older part of a chat has become a summary, that chat is read again from the start: ten or twenty
  * seconds, a minute and more for a long one, and that used to be while she looked at an empty screen. It is read when
- * she opens the chat, at her first key at the latest, and as soon as a summary has taken its place.
+ * she opens the chat, at her first key at the latest, and as soon as a summary has taken its place. What still has to
+ * be read while she waits is told as it goes, by the engines that say it.
  */
 
 /** Longer than this and her message may as well ask for it itself. */
@@ -82,9 +84,14 @@ export async function read(app: App, reading: Reading): Promise<void> {
   // Only its beginning is wanted. A service is let go of at its first word; an engine of hers is asked for one word and
   // ends by itself, since what it keeps of a request that was cut is its own affair.
   const hers = ownModel(reading.agent)
+  const { conversationId } = reading
   const asked: ChatRequest = {
     ...request, messages: [...request.messages, { role: 'user', content: '…' }],
     ahead: reading.writing ? 'writing' : 'looking', withinMs: WITHIN_MS, ...(hers ? { maxTokens: 1 } : {}),
+    // Her message came while it was being read, and waits for it.
+    onMove: tellHowFar((read) => {
+      if (app.runtime.isRunning(conversationId)) bus.publish({ type: 'message.delta', conversationId, messageId: 'ahead', kind: 'reading', delta: '', read })
+    }),
   }
   for await (const _ of app.providers.get(reading.agent.provider).chat(asked, reading.cfg)) if (!hers) break
 }
@@ -109,6 +116,21 @@ export async function inMind(app: App, conversationId: string): Promise<{ reques
   const weighs = (fixedTokens(request.system, request.tools) + historyTokens(request.messages)) * app.runtime.weighs(chat.agent)
   if (chat.info?.context && weighs > chat.info.context * FITS_SHARE) return undefined
   return { request, cfg: chat.cfg, provider: chat.agent.provider }
+}
+
+/** With less than this left to read there is nothing to tell: the words would be gone before they are read. */
+const WORTH_TELLING_MS = 3_000
+
+/** Tells, from 0 to 1, how much of what a model of hers has to read before it answers it has read. */
+export function tellHowFar(tell: (read: number) => void): (far?: HowFar) => void {
+  let told: number | undefined
+  return (far) => {
+    if (!far || far.of <= far.kept) return
+    const read = Math.floor((far.read - far.kept) / (far.of - far.kept) * 100) / 100
+    const left = read > 0 ? far.ms / read * (1 - read) : 0
+    if (told === undefined ? left < WORTH_TELLING_MS : read <= told) return
+    tell(told = read)
+  }
 }
 
 const underWay = new WeakMap<App, string>()

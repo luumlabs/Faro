@@ -199,6 +199,9 @@ test('between two steps the line goes on with the one that came out, for a momen
   assert.equal(liveLine(off, { thinkingMs: 100 }).text, 'Pensando qué sigue')
   // Nor is it kept once the work is over: the row says only what was done.
   assert.equal(stepRows({ conversationId: 'c', messages: done, live: false })[0]!.doing, undefined)
+  // What its model has to read before it goes on takes a while, and it says how far it has got.
+  assert.deepEqual(liveLine(rows, { read: 0.4, thinkingMs: 900 }), { key: 'read', text: 'Leyendo la conversación', state: 'thinking', read: 0.4 })
+  assert.equal(liveLine(stepRows({ conversationId: 'c', messages: [s], live: true }), { read: 0.4 }).text, 'Leyendo kitco.com')
   // The model is asked again: that is what she reads, not the step before.
   assert.equal(liveLine(rows, { retries: 1, thinkingMs: 100 }).text, 'Volviendo a consultar al modelo')
 })

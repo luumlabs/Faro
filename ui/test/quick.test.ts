@@ -120,6 +120,9 @@ test('the moment she asks: her question, Faro thinking, and nothing of the conve
   assert.equal(v.line?.text, 'Pensando')
   assert.equal(v.needs, undefined)
   assert.equal(v.failed, undefined)
+  // What its model reads before it answers, as far as it has got.
+  const reading = turnOf([...list, mine], after, { running: true, draft: { messageId: 'r', text: '', reasoning: '', tools: [], read: 0.4 } })
+  assert.deepEqual([reading.line?.text, reading.line?.read], ['Leyendo la conversación', 0.4])
   // Nothing happening for a while is said as it is.
   assert.equal(turnOf([...list, mine], after, { running: true, long: true }).line?.text, 'Todavía pensando')
 })

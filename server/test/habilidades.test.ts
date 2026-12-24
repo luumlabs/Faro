@@ -58,7 +58,7 @@ const turns = (agent?: Agent) => fake.requests.filter((r) => !r.purpose && r.cac
 
 let n = 0
 async function* answer(req: ChatRequest): AsyncGenerator<StreamEvent> {
-  fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined }))
+  fake.requests.push(structuredClone({ ...req, signal: undefined, onRetry: undefined, onMove: undefined }))
   const r = (isReview(req) ? fake.review(req) : req.cacheKey === 'memory' ? fake.reflect(req) : (fake.script.shift()?.(req) ?? fake.fallback(req))) ?? fake.fallback(req) ?? {}
   if (r.hold) await r.hold
   const i = ++n

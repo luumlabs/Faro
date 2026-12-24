@@ -259,6 +259,26 @@ test('one frame preserves interleaved drafts, retries and tool events without mu
   }
 })
 
+test('how far its model has read is known while it reads, and once it writes only when it was', () => {
+  const { store, emit } = openStore(undefined, true)
+  const say = (kind: string, more: object) => {
+    emit({ type: 'message.delta', conversationId: 'a', messageId: 'reply', kind, delta: '', ...more })
+    emit({ type: 'calendar.changed' })
+    const { read, readAt, reasoning } = store.getState().drafts.a
+    return [read, typeof readAt, reasoning]
+  }
+  try {
+    emit({ type: 'run.started', conversationId: 'a', agentId: 'agent' })
+    assert.deepEqual(say('retry', { delta: 'Espera' }), [undefined, 'undefined', ''])
+    assert.deepEqual(say('reading', { read: 0.4 }), [0.4, 'number', ''])
+    assert.deepEqual(say('reading', { read: 0.8 }), [0.8, 'number', ''])
+    assert.deepEqual(say('reasoning', { delta: 'Veamos' }), [undefined, 'number', 'Veamos'])
+    assert.deepEqual(say('reading', { read: 1 }), [undefined, 'number', 'Veamos'])
+  } finally {
+    store.detachClient()
+  }
+})
+
 test('a reload transfers a delivery receipt to the stored id and releases the temporary id', () => {
   const { store } = openStore()
   try {

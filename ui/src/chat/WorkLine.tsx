@@ -4,7 +4,7 @@ import { useStore } from '../api/store.ts'
 import { takenSurface, turnLive } from '../components/chat/live.ts'
 import type { Piece } from '../components/chat/thread.ts'
 import { heardDone, noteLine } from '../components/chat/turn.ts'
-import { burstLine, entryState, lineEvents, liveLine, OWED, progressView, rowLine, rowNote, rowWhy, stepRows, stepTook, TROUBLED, UNSURE, workEntries, workGlance, workSummary, type LineNow, type ProgressView, type StepRow, type WorkEntry } from '../components/chat/work.ts'
+import { burstLine, entryState, lineEvents, liveLine, OWED, progressView, READS_HERS_MS, rowLine, rowNote, rowWhy, stepRows, stepTook, TROUBLED, UNSURE, workEntries, workGlance, workSummary, type LineNow, type ProgressView, type StepRow, type WorkEntry } from '../components/chat/work.ts'
 import { pendingHandoff, type StepState, type ToolName } from '../components/chat/steps.ts'
 import { stillNow } from '../components/explore/motion.ts'
 import { stepKind } from '../components/chat/step-kind.ts'
@@ -182,6 +182,8 @@ export const WorkLine = memo(function WorkLine({
   isLast = false,
   waiting = false,
   retries = 0,
+  read,
+  readAt = 0,
   names,
   place,
 }: {
@@ -197,6 +199,9 @@ export const WorkLine = memo(function WorkLine({
   waiting?: boolean
   /** How many times in a row the model was asked again. */
   retries?: number
+  /** How much of the conversation its model has read, from 0 to 1, while it does; when it last read some. */
+  read?: number
+  readAt?: number
   names: Map<string, ToolName>
   /** Where Faro's window goes once it has shown how it left it: over that picture. Until then, under the line. */
   place?: HTMLElement | null
@@ -252,19 +257,19 @@ export const WorkLine = memo(function WorkLine({
     wasLive.current = false
     if (!moved) setHeard(heardDone(stopped ? t('chat.lineStopped') : t('chat.faroRespondio'), answer))
   }, [live, view.goesOn])
-  // How long it has been thinking: since its last step ended, by this screen's own clock (the base's may be another), or
-  // since the run began. What it says between steps follows it.
+  // How long it has been thinking: since its last step ended, by this screen's own clock (the base's may be another),
+  // since it had read the conversation or since the run began. What it says between steps follows it.
   const settled = rows.reduce((n, r) => n + (r.state === 'running' || r.state === 'waiting' ? 0 : 1), 0)
   const [ended, setEnded] = useState({ n: settled, at: settled || view.after ? Date.now() : 0 })
   if (ended.n !== settled) setEnded({ n: settled, at: Date.now() })
-  const from = Math.max(ended.at, since ?? 0)
-  const thinkingMs = from ? Math.max(0, now - from) : 0
+  const from = Math.max(ended.at, readAt, since ?? 0)
+  const thinkingMs = from ? Math.max(readAt ? READS_HERS_MS : 0, now - from) : 0
   const wanted = useMemo<LineNow>(() => {
-    if (working) return liveLine(rows, { retries, waiting, thinkingMs, progress, later: view.later })
+    if (working) return liveLine(rows, { retries, waiting, thinkingMs, progress, later: view.later, read })
     if (view.stopped) return { key: 'stopped', text: `${t('chat.lineStopped')}${summary.count ? ` · ${t('chat.nPasos', { n: summary.count })}` : ''}`, state: 'stopped' }
     if (!summary.text && pv?.hasDetails && pv.lastVerified) return { key: 'verified', text: pv.lastVerified, state: 'done' }
     return { key: 'sum', text: summary.text, state: 'done' }
-  }, [working, rows, retries, waiting, thinkingMs, progress, view.later, view.stopped, summary, pv])
+  }, [working, rows, retries, waiting, thinkingMs, progress, view.later, read, view.stopped, summary, pv])
   const line = useSteady(wanted, working ? 700 : 0)
 
   // The picture going away (its browser closed, it left the Mac) is not kept a place for either: the page comes
@@ -341,7 +346,7 @@ export const WorkLine = memo(function WorkLine({
         ) : <StateMark state={stopped ? 'stopped' : state === 'issue' ? 'failed' : 'done'} />}
       </span>
       <span className="work-text">
-        {words && <WorkPhrase text={words} wave={working && !held} />}
+        {words && <WorkPhrase text={words} wave={working && !held} read={working ? line.read : undefined} />}
         {(held || !working) && (
           <span className="work-meta">
             <span className={plainState ? 'work-state sr' : 'work-state'}>{stateWord}</span>
