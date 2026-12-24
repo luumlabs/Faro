@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import unquote, urlsplit
@@ -32,10 +33,22 @@ def anchors(path):
             for h in headings}
 
 
+def ask(request):
+    """GitHub, too busy for a moment (429, 5xx) or cut off, is asked again before a link is called broken."""
+    for pause in (2, 5, 10, 0):
+        try:
+            return urlopen(request, timeout=20)
+        except OSError as exc:
+            code = getattr(exc, "code", 503)
+            if not pause or (code != 429 and code < 500):
+                raise
+        sleep(pause)
+
+
 @cache
 def fetch(url):
     request = Request(url, headers={"User-Agent": "Faro-README-check"})
-    with urlopen(request, timeout=20) as response:
+    with ask(request) as response:
         return response.read()
 
 
@@ -43,7 +56,7 @@ def fetch(url):
 def release_asset_error(url):
     request = Request(url, headers={"User-Agent": "Faro-README-check", "Range": "bytes=0-0"})
     try:
-        with urlopen(request, timeout=20) as response:
+        with ask(request) as response:
             if response.status == 206:
                 span = response.headers.get("Content-Range", "")
                 if not re.fullmatch(r"bytes 0-0/(?:[1-9][0-9]*|\*)", span, re.I):
@@ -83,7 +96,7 @@ def public_target(url, root):
         if not re.fullmatch(r"https://github\.com/luumlabs/faro/releases/tag/[\w.-]+", url):
             return False
         request = Request(url, method="HEAD", headers={"User-Agent": "Faro-README-check"})
-        with urlopen(request, timeout=20) as response:
+        with ask(request) as response:
             return response.status == 200 and response.geturl() == url
     if parts.hostname == "github.com" and parts.path.startswith("/luumlabs/faro/releases/download/"):
         asset = re.fullmatch(r"/luumlabs/faro/releases/download/([\w.-]+)/([\w.-]+)", parts.path)

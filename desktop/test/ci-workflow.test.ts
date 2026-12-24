@@ -96,16 +96,21 @@ test('the README check follows linked thumbnails, both languages and links back 
   // from the public commit, or a download may exist only in an old roadmap.
   writeFileSync(join(root, 'ROADMAP.md'), '[Android](https://github.com/luumlabs/faro/releases/download/v1/Faro.apk)')
   writeFileSync(join(root, 'ROADMAP.es.md'), '[Versión](https://github.com/luumlabs/faro/releases/tag/v1)')
-  const simulate = (missing: string) => spawnSync('python3', ['-c', String.raw`
+  const simulate = (missing: string, busy = 0) => spawnSync('python3', ['-c', String.raw`
 import io, runpy, sys
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
-script, missing = sys.argv[1:]
+from urllib.error import HTTPError, URLError
+script, missing, busy = sys.argv[1:]
 root = Path(script).parents[1]
+asked = {}
 def reply(request, **kwargs):
     url = request.full_url
+    asked[url] = asked.get(url, 0) + 1
+    if asked[url] <= int(busy):
+        raise URLError('timed out') if asked[url] == 1 else HTTPError(url, 503, 'Backend.max_conn reached', {}, io.BytesIO())
     if url.endswith(missing) and missing:
+        assert asked[url] == 1, url
         if missing == 'poster.gif':
             return io.BytesIO(b'GIF89a different bytes')
         raise HTTPError(url, 404, 'Not Found', {}, io.BytesIO())
@@ -118,15 +123,20 @@ def reply(request, **kwargs):
     response.geturl = lambda: url
     return response
 sys.argv = [script, '--public']
-with patch('subprocess.check_output', return_value='7'*40), patch('urllib.request.urlopen', side_effect=reply):
+with patch('subprocess.check_output', return_value='7'*40), patch('urllib.request.urlopen', side_effect=reply), patch('time.sleep'):
     runpy.run_path(script, run_name='__main__')
-`, script, missing], { encoding: 'utf8' })
-  const published = simulate('')
-  assert.equal(published.status, 0, published.stderr)
+    assert missing or max(asked.values()) == int(busy) + 1, asked
+`, script, missing, String(busy)], { encoding: 'utf8' })
+  // A server too busy for a moment is asked again; one that never answers is told, and a missing file is not asked twice.
+  for (const busy of [0, 3]) {
+    const published = simulate('', busy)
+    assert.equal(published.status, 0, published.stderr)
+  }
+  assert.match(simulate('', 4).stderr, /poster\.gif: HTTP Error 503/)
   for (const target of ['poster.gif', 'demo.mp4', 'chat.png', 'Faro.apk', 'tag/v1']) {
     const missing = simulate(target)
     assert.equal(missing.status, 1, target)
-    assert.ok(missing.stderr.includes(target), missing.stderr)
+    assert.ok(missing.stderr.includes(target) && !missing.stderr.includes('Traceback'), missing.stderr)
   }
   writeFileSync(join(root, 'CHANGELOG.md'), '[Install](docs/removed.md)')
   assert.match(check().stderr, /CHANGELOG\.md: docs\/removed\.md/)
