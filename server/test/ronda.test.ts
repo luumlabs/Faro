@@ -8,6 +8,7 @@ import type { ChatRequest } from '../src/providers/types.ts'
 import type { Matter, MatterNews } from '../src/memory/matters.ts'
 
 const { gap, lookNow, nextLook, noteWhetherReady, roundTick, waiting } = await import('../src/services/round.ts')
+const { createAsk } = await import('../src/services/attention.ts')
 const { heldBack, savesBattery } = await import('../src/services/means.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
 const { backgroundConversation } = await import('../src/services/pass.ts')
@@ -117,6 +118,17 @@ test('a look has in mind all that her memory says of it, and what else the two h
   // In a chat with her, only what comes to mind first.
   const talk = await f.say(f.chat('Otra cosa', ['Hola', 'Hola']), 'Cuéntame del viaje a Lisboa')
   assert.ok(said.filter((what) => talk.includes(what)).length <= 5, talk)
+})
+
+test('it does not ask her how it went, nor again what she has not answered yet', async (t) => {
+  const f = await faro(t)
+  inHand(f, 'Cita del dentista', { dueAt: localDay(-DAY), hours: 72 })
+  createAsk(f.app, { agentId: f.agent.id, conversationId: null, originConversationId: null, question: '¿Te vale el martes para la revisión?', options: [{ label: 'Sí', then: 'Apúntala' }, { label: 'No', then: 'Busca otro día' }], origin: 'background', tainted: false, foreground: false })
+  model.reply = after([], 'APUNTE: nada nuevo')
+  await go(f)
+  const told = sent(looks()[0]!)
+  assert.match(told, /Su fecha ya pasó: [^\n]*sin preguntárselo/)
+  assert.match(told, /Preguntas suyas aún abiertas \(no las repitas[^\n]*\n- «¿Te vale el martes para la revisión\?»/)
 })
 
 test('what cannot wait rings, and opens what was found; the note knows it was told', async (t) => {

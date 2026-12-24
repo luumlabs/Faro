@@ -96,7 +96,7 @@ test('it reads the skills there are and writes none', async (t) => {
   assert.ok(names(first!).includes('skill_view') && !first!.system.includes('skill_manage'))
 })
 
-test('a look brings what they have in hand up to date; that it is over is hers to say once it has read outside', async (t) => {
+test('a look brings what they have in hand up to date; that it is over is hers to say once it has read outside, unless its date has passed', async (t) => {
   const f = await boot(t)
   const m = bathroom(f)
   const steps = await look(f, [
@@ -107,6 +107,9 @@ test('a look brings what they have in hand up to date; that it is over is hers t
   assert.deepEqual([now.state, now.turn, now.status], ['Llegó: 4.200 € con la mampara; falta que digas si sí', 'person', 'open'])
   assert.match(said(steps.at(-1)!).at(-1)!, /Se cierra cuando ella lo diga/)
   await look(f, [{ name: 'memory_update', args: { id: m.id, expired: true } }])
+  assert.equal(f.app.matters.get(m.id).status, 'done')
+  f.app.matters.set(m.id, { status: 'open', dueAt: '2020-03-02' })
+  await look(f, [{ name: 'memory_update', args: { id: m.id, expired: true } }], { tainted: true })
   assert.equal(f.app.matters.get(m.id).status, 'done')
 })
 

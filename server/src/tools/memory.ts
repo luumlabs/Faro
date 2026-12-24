@@ -1,7 +1,7 @@
 import { MEMORY_KINDS, containedIn, detectStoredSecret, terms } from '../memory/memory.ts'
 import { forgetSummary } from '../memory/forget.ts'
 import { memoryProvenance, type MemorySource } from '../memory/provenance.ts'
-import { howItStands, TURNS, type Matter } from '../memory/matters.ts'
+import { dueTime, howItStands, TURNS, type Matter } from '../memory/matters.ts'
 import { inHand, recollect } from '../memory/recollect.ts'
 import { quotedFrom } from '../memory/reflect.ts'
 import { open } from '../memory/reread.ts'
@@ -436,7 +436,8 @@ function changeMatter(ctx: ToolContext, a: { id: string; content?: string; expir
   const turn = TURNS[a.toca ?? '']
   if (!a.content && !a.expired && !turn) throw new ToolError('Falta en qué queda, a quién le toca, o expired si ya está hecho.')
   // What it has read by itself says how things stand, not that they are over: an email could close what she has pending.
-  if (a.expired && ctx.alone && ctx.tainted) throw new ToolError('Con lo que has leído fuera no lo des por hecho: di en content cómo está y a quién le toca. Se cierra cuando ella lo diga.')
+  // One whose date has passed would rest in a few days anyway, and it closes that one rather than ask her how it went.
+  if (a.expired && ctx.alone && ctx.tainted && !(m.dueAt && dueTime(m.dueAt) < Date.now())) throw new ToolError('Con lo que has leído fuera no lo des por hecho: di en content cómo está y a quién le toca. Se cierra cuando ella lo diga.')
   const next = ctx.app.matters.set(m.id, { ...(a.content ? { state: a.content } : {}), ...(turn ? { turn } : {}), ...(a.expired ? { status: 'done' as const } : {}) }, !!ctx.tainted)
   return { content: `Apuntado: ${howItStands(next, true)}` }
 }

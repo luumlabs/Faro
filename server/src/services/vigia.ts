@@ -5,7 +5,7 @@ import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { lockScreenText, nextRun, type DigestItem, type Notification, type Task } from './basics.ts'
-import { createAsk, expireAsks, listAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, type WakeCapture } from './attention.ts'
+import { createAsk, expireAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, type WakeCapture } from './attention.ts'
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
 import { canLook, heldBack, meansOf, readyToLook, savesBattery } from './means.ts'
@@ -701,7 +701,6 @@ const when = (iso: string) => new Date(iso).toLocaleString(language().locale, { 
 export function vigiaPrompt(app: App, agentId: string, at = new Date(), folded: CheckRow[] = [], quotes: Quote[] = [], news?: News, notes: FolderNote[] = []): string {
   const mail = news?.mail ?? null
   const { lastPass } = reviewSchedule(app.db, at)
-  const asks = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
   const pending = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly && !folded.some((f) => f.id === c.id))
   // New mail puts before it the looks that follow her mail, whatever their hour.
   const byMail = mail?.rows.length ? pending.filter((c) => c.source?.kind === 'mail').slice(0, 10) : []
@@ -722,14 +721,12 @@ export function vigiaPrompt(app: App, agentId: string, at = new Date(), folded: 
   ]
   for (const c of folded) quotes.push({ text: `${c.what}\n${c.reason}`, check: c.id })
   for (const c of [...byMail, ...checks]) quotes.push({ text: c.what, check: c.id })
-  for (const a of asks) quotes.push({ text: a.question, ask: a.id })
   for (const n of held.slice(0, 6)) quotes.push({ text: n.title, notice: n.id })
   if (folded.length)
     lines.push(
       `En esta misma pasada, mira también lo que te apuntaste para ahora:\n${folded.map((c) => `- ${c.what} (motivo: ${c.reason}${((rep) => (rep ? `; se repite ${everyWords(rep.every)}: la siguiente queda apuntada sola` : ''))(parseRepeat(c.repeat))})`).join('\n')}`,
     )
   if (byMail.length) lines.push(`Estas revisiones siguen su correo: mira si lo nuevo las resuelve. La que quede resuelta, quítala con plan_check cancelar; las demás esperan a su hora:\n${byMail.map((c) => `- (${c.id}) ${c.what} (motivo: ${c.reason})`).join('\n')}`)
-  if (asks.length) lines.push(`Preguntas suyas aún abiertas (no las repitas; una novedad sobre su asunto, con el mismo asunto, Faro la añade a su tarjeta):\n${asks.map((a) => `- «${a.question}»`).join('\n')}`)
   lines.push(...knownToday(app, agentId, at, quotes))
   const improductive = checks.filter((c) => c.improductive)
   if (improductive.length) lines.push(`Estas revisiones llevan al menos ${UNPRODUCTIVE_RUNS} intentos sin decirle ni preguntarle nada: si ya no sirven, quítalas con plan_check cancelar (Faro no las borra solo):\n${improductive.map((c) => `- (${c.id}) ${c.what.slice(0, 120)}`).join('\n')}`)
@@ -747,8 +744,6 @@ const whenOf = (start: string) => (start.length > 10 ? `el ${when(start)}` : `el
 function checkPrompt(app: App, r: CheckRow, at: Date, quotes: Quote[] = [], previous?: CheckSource | null, margin?: string): string {
   quotes.push({ text: [r.what, r.reason, r.done_when ?? ''].filter(Boolean).join('\n'), check: r.id })
   const late = at.getTime() - Date.parse(r.due_at) > LATE_CHECK_MS
-  const asks = listAsks(app.db, 'open').filter((a) => a.agentId === r.agent_id).slice(0, 5)
-  for (const a of asks) quotes.push({ text: a.question, ask: a.id })
   const source = parseCheckSource(r.source)
   const again = parseRepeat(r.repeat)
   // What the last one of a look that repeats saw: without it, each would begin from nothing.
@@ -772,7 +767,6 @@ function checkPrompt(app: App, r: CheckRow, at: Date, quotes: Quote[] = [], prev
       ...occurrences.map(o => `Occurrence: ${new Date(o.occurrence).toISOString()}, record ${o.id}${o.deleted ? ' (cancelled)' : ''}.`),
       r.done_when ? `Stop condition: ${r.done_when}. If it is met, cancel this check with plan_check (cancelar: ${r.id}).` : '',
       again ? 'Faro keeps this watch active after an alert.' : r.private ? 'This is a one-time private check.' : 'Faro stops this watch after its first delivered alert.',
-      asks.length ? 'Already open questions, do not ask them again:\n' + asks.map(a => '- ' + a.question).join('\n') : '',
       ...knownToday(app, r.agent_id, at, quotes),
       'For a matching change use notify_user, or ask_person if a decision is needed. Write the notification title and body, or the question and options, in English unless the person requested another language. A final response alone does not reach the person. If there is nothing to report, reply only NADA.',
     ].filter(Boolean).join('\n\n')
@@ -790,7 +784,6 @@ function checkPrompt(app: App, r: CheckRow, at: Date, quotes: Quote[] = [], prev
     ...(r.private ? [] : ['Le dijiste que lo mirarías.']),
     ...(r.done_when ? [`Terminado cuando: ${r.done_when}. Si ya se cumple, no hay nada que avisar: ${again ? `quítala (plan_check cancelar: ${r.id}) y no volverá` : 'cierra esta revisión y no te apuntes otra'}.`] : []),
     `Míralo ahora. ${hersFirst(app, r.agent_id)} Si cambió algo que tu persona pueda revisar, usar, decidir o desbloquear, díselo con notify_user (con su nivel) o pregúntale con ask_person. ${again ? `Se repite ${everyWords(again.every)}: la siguiente queda apuntada sola. Si ya no hace falta, quítala (plan_check cancelar: ${r.id}).` : source?.changesOnly && !r.private ? 'La vigilancia sigue activa hasta que le llegue un aviso o pregunta o se cancele la cita.' : planned ? `Miras antes de tiempo porque cambió lo que sigue. La revisión del ${when(planned.due_at)} (${planned.id}) sigue apuntada: con plan_check la mueves o la quitas si ya no hace falta.` : 'Si hace falta volver a mirar, apúntate la siguiente con plan_check y su motivo.'}`,
-    ...(asks.length ? [`Preguntas suyas aún abiertas (no las repitas):\n${asks.map((a) => `- «${a.question}»`).join('\n')}`] : []),
     ...knownToday(app, r.agent_id, at, quotes),
     FINAL_RULE,
     `Para el aviso o la pregunta usa el idioma en que tu persona pidió la vigilancia. Solo a falta de indicios del idioma de la petición, aplica esta preferencia de Faro: «${languageLine()}»`,
@@ -1333,13 +1326,11 @@ function glanceFacts(app: App, agentId: string, at: Date, lastPass?: number): st
   const list = (title: string, lines: string[]) => (lines.length ? `${title}:\n${lines.map((l) => `- ${l}`).join('\n')}` : '')
   const hands = inHand(app, { agentId, conversationId: backgroundConversation(app, agentId), bank: 0, clean: false, tainted: true })
   const checks = listChecks(app, { agentId }).filter((c) => c.status === 'pending' && !c.source?.changesOnly).slice(0, 8)
-  const asks = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
   const did = reactions(app.db, new Date(at.getTime() - 7 * 86_400_000), at).filter((r) => r.agentId === agentId && !r.hers && r.did).slice(0, 8)
   const facts = [
     `${localNow()}.`,
     list('Lo que tenéis entre manos', hands.map((t) => t.text)),
     list('Lo que te apuntaste para mirar', checks.map((c) => `${clip(c.what, 120)}${c.source?.kind === 'mail' ? ' (llegará por correo)' : ''}`)),
-    list('Preguntas suyas aún abiertas', asks.map((a) => a.question)),
     ...knownToday(app, agentId, at),
     list('Qué hizo con lo último que le contaste', did.map((r) => `${r.title}: ${DID[r.did!]}`)),
   ]

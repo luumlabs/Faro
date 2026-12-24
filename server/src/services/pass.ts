@@ -599,11 +599,14 @@ export const FINAL_RULE =
   'Lo que ella deba saber, díselo con notify_user o ask_person: tu respuesta final no le llega. Es tu apunte: una a tres frases con lo que has visto y lo que queda pendiente, con sus datos, y lo tendrás delante la próxima vez. Si no hay nada que contar ni hacer, responde solo: NADA'
 
 /**
- * What this agent already knows she decided or was told today: never asked or told again. `quotes`: what it quotes
- * of what agents wrote is added there (quotedWords).
+ * What this agent already asked her, and what it knows she decided or was told today: never asked or told again.
+ * `quotes`: what it quotes of what agents wrote is added there (quotedWords).
  */
 export function knownToday(app: Pick<App, 'db' | 'agents'>, agentId: string, at: Date, quotes: Quote[] = []): string[] {
   const lines: string[] = []
+  const open = listAsks(app.db, 'open').filter((a) => a.agentId === agentId).slice(0, 5)
+  for (const a of open) quotes.push({ text: a.question, ask: a.id })
+  if (open.length) lines.push(`Preguntas suyas aún abiertas (no las repitas; una novedad sobre su asunto, con el mismo asunto, Faro la añade a su tarjeta):\n${open.map((a) => `- «${a.question}»`).join('\n')}`)
   const since = new Date(at.getTime() - 24 * 3_600_000).toISOString()
   const answered = listAsks(app.db, 'answered').filter((a) => a.agentId === agentId && a.answer && a.answer.at >= since).slice(0, 5)
   for (const a of answered) quotes.push({ text: a.question, ask: a.id })
