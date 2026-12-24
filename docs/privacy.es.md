@@ -127,13 +127,14 @@ el Cofre vacío.
 1. En la Mac de antes, actualiza Faro. Si le diste acceso con la pantalla bloqueada, quítalo en *Ajustes › Esta Mac*. Después, sal de Faro.
 2. Pasa tu cuenta con [el asistente de Apple](https://support.apple.com/es-es/102613) mientras estrenas la Mac nueva: es entonces
    cuando [viajan tus llaveros](https://support.apple.com/es-es/guide/keychain-access/kyca1121/mac). También puede leer una copia de
-   Time Machine de la de antes.
+   Time Machine de la de antes. Si la nueva ya está en uso, lleva a mano la carpeta de Faro, al mismo sitio, y el llavero, como
+   explica esa página, **antes de abrir Faro allí**: sin su llave crea otra. macOS te pedirá la contraseña que tenía ese llavero.
 3. No vuelvas a abrir Faro en la de antes. Las dos harían el mismo trabajo, y tu móvil encontraría dos bases que dicen ser la misma.
 4. Abre Faro en la nueva y dale otra vez sus permisos en *Ajustes › Esta Mac*. Desde entonces se abre sola, como en la de antes.
 5. Antes de borrar la de antes, comprueba en la nueva que se abre una contraseña de tu Cofre y que tu móvil se conecta.
 
-Si Faro dice que no pudo abrir tus secretos, la llave no viajó. Están apartados, no perdidos: cuando la llave esté en el llavero,
-Faro los recupera al abrirse. Por eso la Mac de antes se borra al final.
+Si Faro dice que no pudo abrir tus secretos, la llave no viajó. Están apartados, no perdidos: cuando esa llave esté en el llavero,
+en lugar de la que Faro creó, los recupera al abrirse. Por eso la Mac de antes se borra al final.
 
 ## Acceso con la pantalla bloqueada y desinstalación
 

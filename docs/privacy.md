@@ -125,14 +125,16 @@ API keys and sign-ins of that folder. A copy of the folder alone opens with your
 1. On the old Mac, update Faro. If you gave it access with the screen locked, remove it in *Settings › This Mac*. Then quit Faro.
 2. Move your account with [Apple’s assistant](https://support.apple.com/en-us/102613) while you set the new Mac up for the first
    time: that is when [your keychains go along](https://support.apple.com/guide/keychain-access/copy-keychains-to-another-mac-kyca1121/mac).
-   It can also read a Time Machine backup of the old one.
+   It can also read a Time Machine backup of the old one. If the new one is already in use, take Faro’s folder to the same place and
+   the keychain by hand, as that page explains, **before you open Faro there**: without its key it makes another. macOS asks for the
+   password that keychain had.
 3. Do not open Faro on the old Mac again. Both would do the same work, and your phone would find two bases that say they are the same one.
 4. Open Faro on the new Mac and give it its permissions again in *Settings › This Mac*. From then on it opens by itself, as it did
    on the old one.
 5. Before you erase the old Mac, check on the new one that a password of your Vault opens and that your phone connects.
 
-If Faro says it couldn’t open your secrets, the key did not come along. They are set aside, not lost: when the key is in the
-keychain, Faro takes them back as it opens. That is why the old Mac goes last.
+If Faro says it couldn’t open your secrets, the key did not come along. They are set aside, not lost: when that key is in the
+keychain, in place of the one Faro made, Faro takes them back as it opens. That is why the old Mac goes last.
 
 ## Locked-screen access and uninstalling
 
