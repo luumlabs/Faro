@@ -5,7 +5,7 @@ import { directHuman } from '../services/payment-trust.ts'
 import { refreshHealth } from '../services/health.ts'
 import { SETTINGS, SettingRefused, applySetting, describeSettings, settingEntry, type SettingEntry, type Who } from '../settings/registry.ts'
 import { askHere } from '../services/setting-asks.ts'
-import { saysYes } from '../services/her-yes.ts'
+import { agrees } from '../services/her-yes.ts'
 import { ownModel } from '../services/means.ts'
 import { ENGINE_NAMES } from '../providers/local-engines.ts'
 import { say } from '../i18n/index.ts'
@@ -210,16 +210,17 @@ export function liveRequest(ctx: ToolContext): string | undefined {
 
 /**
  * Her yes to a question Faro's code put (ToolResult.question, the message `asked`): the first thing said in the
- * conversation after it, by her or by the agent, must be her own message behind this turn, and a plain yes
- * (saysYes). Not a later message, not one with words of the agent in between, not one a verification card already
+ * conversation after it, by her or by the agent, must be her own message behind this turn, and a yes to what it asks
+ * (agrees). Not a later message, not one with words of the agent in between, not one a verification card already
  * took as its answer. Nothing the model says or passes counts.
  */
-export function herYesTo(ctx: ToolContext, asked: { conversationId: string; messageId: string; seq: number }): boolean {
+export function herYesTo(ctx: ToolContext, asked: { conversationId: string; messageId: string; seq: number }, besides?: ReadonlySet<string>): boolean {
   const messageId = liveRequest(ctx)
   if (!messageId || asked.conversationId !== ctx.conversationId) return false
-  if (ctx.app.conversations.message(asked.messageId)?.seq !== asked.seq) return false
+  const question = ctx.app.conversations.message(asked.messageId)
+  if (question?.seq !== asked.seq) return false
   const reply = ctx.app.conversations.messages(ctx.conversationId, { afterSeq: asked.seq, includeHidden: true }).find((m) => m.role === 'assistant' || directHuman(m))
-  return !!reply && reply.id === messageId && saysYes(reply.content) && !reply.meta?.verificationReply
+  return !!reply && reply.id === messageId && !!agrees(reply.content, { question: question.content }, besides) && !reply.meta?.verificationReply
 }
 
 /** The value as the setting takes it: models write booleans and numbers as words. */

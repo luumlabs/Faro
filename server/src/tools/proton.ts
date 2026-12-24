@@ -28,8 +28,8 @@ import { defineTool, obj, str, type Tool, type ToolContext, type ToolQuestion, t
  *
  * Installing, and trusting a certificate of Bridge that changed, take more: her yes to a question the model never
  * words. The sentence is fixed and written by code as the agent's last words of the turn (ToolResult.question); the
- * offer remembers that message, and only the very next thing she writes there, if it is a plain yes (tools/self.ts
- * saysYes), answers it (herYes). A yes to anything else, a yes with other words in between, or a question nobody
+ * offer remembers that message, and only the very next thing she writes there, if it is a yes to it (tools/self.ts
+ * herYesTo), answers it (herYes). A yes to anything else, a yes with other words in between, or a question nobody
  * put, installs nothing: she is asked again.
  *
  * Mail only, for now: the calendar needs a private way in for links that carry a key, Drive its own connection, and
@@ -166,6 +166,9 @@ function refusal(ctx: ToolContext): string | undefined {
   return undefined
 }
 
+/** When she reinstalled it answers whether she did. */
+const WHEN = new Set('hoy ayer anoche esta semana pasada dias today yesterday this last week days ago'.split(' '))
+
 /**
  * Her yes to the question Faro put about this (tools/self.ts herYesTo: the very next thing said after the question,
  * hers, a yes); and for a certificate, only the one she was asked about.
@@ -174,7 +177,7 @@ function herYes(ctx: ToolContext, what: ProtonOffer['what'], fingerprint?: strin
   const offer = protonOffer(ctx.app)
   if (!offer || offer.what !== what) return false
   if (what === 'certificate' && (!fingerprint || normalizeFingerprint(offer.fingerprint) !== normalizeFingerprint(fingerprint))) return false
-  return herYesTo(ctx, offer)
+  return herYesTo(ctx, offer, what === 'certificate' ? WHEN : undefined)
 }
 
 /** The install question, in Faro's fixed words and her language; the offer is the message that carries it. */

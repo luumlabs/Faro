@@ -424,7 +424,7 @@ test('her yes is hers, and to Faro’s question: not from before, not a change o
   await c.step('descargar')
   assert.equal((await c.step('instalar')).outcome, 'blocked')
   // Anything that is not a yes installs nothing, and she is asked again.
-  for (const words of ['¿y eso es seguro?', 'no, todavía no', 'espera, cambia eso']) {
+  for (const words of ['¿y eso es seguro?', 'no, todavía no', 'espera, cambia eso', 'vale, luego te digo', 'bueno, si me lo explicas', 'of course, later']) {
     c.says(words)
     const r = await c.step('instalar')
     assert.equal(r.outcome, 'blocked', words)

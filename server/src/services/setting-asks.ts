@@ -10,7 +10,7 @@ import type { ToolContext } from '../tools/types.ts'
 import { sha256, UserError } from '../util.ts'
 import { createAsk, type AskOption, type NewAsk } from './attention.ts'
 import { lookable } from './connector-looks.ts'
-import { agrees, asksAgain, saysNo, speaksOf } from './her-yes.ts'
+import { agrees, asksFor, saysNo, speaksOf, type Asked } from './her-yes.ts'
 import { ownWorkNow } from './pass.ts'
 import { lookNow } from './round.ts'
 
@@ -77,44 +77,38 @@ export function settle(app: App, change: HerChange, who: Principal | undefined, 
   return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) ${(change.value && e!.then?.()) || 'Díselo en una línea; no hace falta que hagas nada más.'}`
 }
 
-/** The option her own words choose in one of these questions: a plain no, or a yes to what it asks, as it was put. */
-export function inWords(ask: Pick<Put, 'question' | 'options'>, text: string): AskOption | undefined {
-  const option = (no: boolean) => ask.options.find((o) => o.set && !!o.set.no === no)
-  if (saysNo(text)) return option(true)
-  const yes = option(false)
-  return yes && agrees(text, ask.question, yes.set!.value) ? yes : undefined
-}
-
 /** A question, and where it was put. */
 interface Put { conversationId: string; createdAt: string; question: string; origin: string | null; options: AskOption[] }
 
-const HERS = "role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone')"
+/** The option of a yes, or of a no. */
+const optionOf = (ask: Pick<Put, 'options'>, no: boolean) => ask.options.find((o) => o.set && !!o.set.no === no)
+const askedIn = (ask: Pick<Put, 'question' | 'options'>): Asked => ({ question: ask.question, value: optionOf(ask, false)?.set!.value })
+
+/** The option her own words choose in one of these questions: a plain no, or a yes to what it asks, as it was put. */
+export function inWords(ask: Pick<Put, 'question' | 'options'>, text: string): AskOption | undefined {
+  if (saysNo(text)) return optionOf(ask, true)
+  const yes = optionOf(ask, false)
+  return yes && agrees(text, askedIn(ask)) ? yes : undefined
+}
 
 /**
- * The same said in the chat, where the question is: only with the first thing she wrote there since it was put, and when
- * it is this that she answers. Where Faro asked her another thing too, or put this one by itself in the middle of a
- * chat, a bare yes may be for that: then it has to say what it is for, with two words of this question that the other
- * has not.
+ * The same said in the chat, where the question is. What she writes there answers the last thing Faro said, so a bare
+ * yes is for this question only when Faro had just put it, or was asking for it again, and spoke of nothing else. After
+ * anything else it has to say what it is for: with two words of this question that are not in what Faro said besides.
  */
 export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefined): AskOption | undefined {
   if (!m || m.conversationId !== ask.conversationId || m.createdAt < ask.createdAt) return undefined
-  if (app.db.get(`SELECT 1 FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND ${HERS}`, ask.conversationId, m.seq, ask.createdAt)) return undefined
   const chosen = inWords(ask, m.content)
   if (!chosen) return undefined
-  const others = alsoAsked(app, ask, m)
-  if (!others.length && ask.origin === 'chat') return chosen
-  const own = (agrees(m.content, ask.question, chosen.set!.value) ?? []).filter((w) => !others.some((q) => speaksOf(q, w)))
-  return own.length >= 2 ? chosen : undefined
-}
-
-/** What else Faro asked her since she last wrote there: in what it said, before or after putting this, and in its other questions. */
-function alsoAsked(app: Pick<App, 'db'>, ask: Put, m: Message): string[] {
-  const said = app.db.all<{ content: string }>(
-    `SELECT content FROM messages WHERE conversation_id = ? AND seq < ? AND seq > COALESCE((SELECT MAX(seq) FROM messages WHERE conversation_id = ? AND seq < ? AND ${HERS}), 0) AND role = 'assistant' AND hidden = 0 AND content != ''`,
-    ask.conversationId, m.seq, ask.conversationId, m.seq)
-  const open = app.db.all<{ question: string }>("SELECT question FROM asks WHERE conversation_id = ? AND status = 'open' AND question != ?", ask.conversationId, ask.question)
-  const asking = said.flatMap((r) => sentencesOf(r.content)).filter((s) => /¿|\?(?!\w)|\b(?:dime|av[ií]same|conf[ií]rmame|tell me|let me know)\b/i.test(s))
-  return [...asking, ...open.map((r) => r.question)].filter((q) => !asksAgain(q, ask.question))
+  const asked = askedIn(ask)
+  const before = app.db.get<{ seq: number; created_at: string }>("SELECT seq, created_at FROM messages WHERE conversation_id = ? AND seq < ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone') ORDER BY seq DESC LIMIT 1", ask.conversationId, m.seq)
+  const said = app.db.all<{ content: string }>("SELECT content FROM messages WHERE conversation_id = ? AND seq > ? AND seq < ? AND role = 'assistant' AND hidden = 0 AND content != ''", ask.conversationId, before?.seq ?? 0, m.seq).flatMap((r) => sentencesOf(r.content))
+  const open = app.db.all<{ question: string }>("SELECT question FROM asks WHERE conversation_id = ? AND status = 'open' AND question != ?", ask.conversationId, ask.question).map((r) => r.question)
+  const others = [...said, ...open].filter((s) => !asksFor(s, asked))
+  const justPut = ask.origin === 'chat' && ask.createdAt >= (before?.created_at ?? '')
+  if (!others.length && (justPut || said.some((s) => asksFor(s, asked)!.length))) return chosen
+  const own = agrees(m.content, asked) ?? []
+  return own.length >= 2 && !others.some((s) => speaksOf(s, own)) ? chosen : undefined
 }
 
 /** Where a message of hers was written, as the change it makes keeps it. */

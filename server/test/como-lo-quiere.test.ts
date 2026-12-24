@@ -23,7 +23,6 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { preferenceTools } = await import('../src/tools/preferences.ts')
-const { saysYes } = await import('../src/services/her-yes.ts')
 const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 
@@ -123,15 +122,6 @@ test('the instructions say when to ask and when to do, with no lock nor a tool f
   } finally {
     await app.stop().catch(() => undefined)
   }
-})
-
-test('a plain yes to a question Faro put: a yes, and nothing that asks for a change or says no', () => {
-  for (const s of ['sí', 'Sí, mándalo', 'dale', 'ok perfecto', 'está bien, envíalo', 'ahora sí, mándalo', 'puedes enviarlo', 'looks good, send it', 'go ahead']) assert.ok(saysYes(s), s)
-  for (const s of ['no', 'todavía no', 'espera', 'cambia el saludo', 'sí, pero quita la última frase', 'mejor pon «querida mamá»', '¿y si lo mandamos mañana?', 'wait, change the subject', '']) assert.equal(saysYes(s), false, s)
-  // A no after a word that starts like a yes, and a question about something else, are not a yes (2026-11-11).
-  for (const s of ['Claro que no', 'vale, no lo conectes', 'ok, ¿y el resumen?', 'sí, pero no lo mandes aún', 'ok pero nunca a ese correo', "sure, but don't send it", 'vale?']) assert.equal(saysYes(s), false, s)
-  // …and a «no» that is a yes still is one.
-  for (const s of ['sí, no hay problema', 'claro, ¿por qué no?', 'vale, cómo no', 'sure, why not']) assert.ok(saysYes(s), s)
 })
 
 test('«los correos enséñamelos siempre»: a standing instruction is in every agent\'s instructions, once, until she removes it', async (t) => {
