@@ -16,7 +16,7 @@ export interface PlotEnv {
   fresh: boolean
   /** How much larger than in the conversation it is drawn: 1 until a view drawn larger says otherwise. */
   scale: number
-  /** Its place has a height of its own (a wide sheet), and it draws itself to fill it and never past it. */
+  /** Its place has a height of its own (a wide sheet): it draws itself to fill it, never past it. */
   fill?: boolean
 }
 

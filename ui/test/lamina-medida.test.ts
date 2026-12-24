@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement, type ReactNode } from 'react'
 import type { PlotEnv } from '../src/chat/plot/context.ts'
 import { FITS } from '../src/components/chat/visual/deck.ts'
@@ -11,8 +12,8 @@ import { withWindowAsks } from './support/window.ts'
 
 /*
  * A wide sheet has one size (chat/sheet.ts): what a slide holds is written as large as fits in it, and what is drawn on
- * it (chat/Chart.tsx) takes the height it is given and never passes it. Nothing is laid out here: the test says what a
- * box measures. Invented data only.
+ * it (chat/Chart.tsx) takes the height it is given and never passes it; what is as tall as what it says asks for the
+ * least it needs, and its sheet grows. Nothing is laid out here: the test says what a box measures. Invented data only.
  */
 
 const STANDS = {
@@ -143,4 +144,53 @@ test('a chart on a wide sheet takes the height it is given and never passes it, 
       assert.ok(k >= 0.7 * (room.scale ?? 1), `${what}: its letter can be read`)
     }
   }
+})
+
+const MONTH = {
+  type: 'calendar',
+  view: 'month',
+  start: '2026-12',
+  events: [
+    { date: '2026-12-24', time: '21:00', title: 'Cena en casa de mamá' },
+    { date: '2027-01-04', time: '07:45', title: 'Vuelo a Tenerife', place: 'Terminal 4' },
+    { date: '2027-01-06', title: 'Comida con Clara y Leo' },
+  ],
+} as unknown as Chart
+
+test('what is as tall as what it says asks its sheet for the least it needs, and the sheet grows instead of being drawn over', async (t) => {
+  /** What goes around the drawing in its place on the sheet: its own title, a line of its own. */
+  const AROUND = 30
+  let height = 0
+  const real = FakeElement.prototype.getBoundingClientRect
+  const has = (el: FakeElement, name: string) => (el.getAttribute('class') ?? '').split(' ').includes(name)
+  FakeElement.prototype.getBoundingClientRect = function (this: FakeElement) {
+    return has(this, 'plot-box') ? { ...real.call(this), width: 552, height } : real.call(this)
+  }
+  Object.defineProperty(FakeElement.prototype, 'clientHeight', { configurable: true, get(this: FakeElement) { return has(this, 'plot-box') ? height : has(this, 'slide-rest') ? height + AROUND : 0 } })
+  t.after(() => {
+    FakeElement.prototype.getBoundingClientRect = real
+    delete (FakeElement.prototype as { clientHeight?: number }).clientHeight
+  })
+  /** A chart given this height: what it asks its place for, how tall it comes out and at what letter. */
+  const given = async (chart: Chart, h: number) => {
+    height = h
+    const host = await mount(t, createElement('div', { className: 'slide-rest' }, createElement(PlotContext as never, { value: { ...IN_DECK, fill: true, scale: 1 } }, createElement(Plot as never, { chart, locale: 'es' }))))
+    const k = Number(/scale\(([\d.]+)\)/.exec(host.querySelector('.pp-scaled-in')?.style.transform ?? 'scale(1)')![1])
+    const tall = host.querySelectorAll('svg.plot').reduce((sum, el) => sum + Number(el.getAttribute('height')) * k, 0)
+    return { needs: parseFloat(host.querySelector('.slide-rest')!.style.getPropertyValue('--needs')) - AROUND, tall, k }
+  }
+  const short = await given(MONTH, 224)
+  assert.ok(short.tall > 224, `a month with things outside it does not fit in 224 px: ${Math.round(short.tall)}`)
+  assert.ok(short.needs >= short.tall, `it asks for all of it: ${short.needs} for ${Math.round(short.tall)}`)
+  assert.ok(short.needs < short.tall + 40, 'and for little more than that')
+  // What it asks for is not what it has: given that much, it asks for the same, and the sheet does not go on growing.
+  const enough = await given(MONTH, short.needs)
+  assert.deepEqual([enough.needs, enough.k], [short.needs, short.k])
+  const roomy = await given(MONTH, 900)
+  assert.equal(roomy.needs, short.needs)
+  assert.ok(roomy.k > short.k && roomy.tall <= 900, 'with room to spare its letter is larger')
+  // What is drawn to the height it is given asks for none.
+  assert.ok(Number.isNaN((await given(CHARTS[0]!, 224)).needs))
+  const css = readFileSync(new URL('../src/styles/deck.css', import.meta.url), 'utf8')
+  assert.match(css, /\.slide-rest\[data-fills\] \{[^}]*min-height: max\(12em, var\(--needs, 0px\)\);/)
 })

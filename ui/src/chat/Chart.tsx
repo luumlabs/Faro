@@ -292,11 +292,13 @@ const TAKES = new Set<Chart['type']>(['bar', 'line', 'area', 'combo', 'histogram
 
 /**
  * How a chart is drawn in a place that has a height of its own (a wide sheet): with its letter as large as lets the
- * whole of it in, its legend too. `scale` is the sheet's letter.
+ * whole of it in, its legend too. `scale` is the sheet's letter. What is as tall as it says may need more than its
+ * place has at any letter: the least it `needs`, whatever height it has now, is what makes its sheet grow.
  */
-function toFit(c: Chart, locale: string, width: number, height: number, scale: number, today: string): { k: number; room?: number } {
+export function toFit(c: Chart, locale: string, width: number, height: number, scale: number, today: string): { k: number; room?: number; needs?: number } {
   const takes = TAKES.has(c.type) && !(c.type === 'bar' && c.horizontal)
   const letters = takes ? [1.15, 1, 0.88, 0.76] : [1.25, 1.15, 1.08, 1, 0.92, 0.84, 0.76, 0.7]
+  const tried: { k: number; room?: number; needs: number }[] = []
   for (const letter of letters) {
     const k = letter * scale
     const [W, H] = [Math.floor(width / k), Math.floor(height / k)]
@@ -304,9 +306,11 @@ function toFit(c: Chart, locale: string, width: number, height: number, scale: n
     const { frame, legend, parts, zoom, below = 0 } = plan(c, locale, W, '', { seed: 0, fresh: false, room, today })
     const list = legend.length * 25
     const tall = !frame ? 0 : parts !== 'ring' ? frame.size.H + below + legendRoom(legend, W) + (zoom ? RULER_ROOM : 0) : W >= RING_BESIDE ? Math.max(frame.size.H, list) : frame.size.H + 14 + list
-    if (tall <= H || letter === letters.at(-1)) return { k, room }
+    if (takes && (tall <= H || letter === letters.at(-1))) return { k, room }
+    tried.push({ k, room, needs: Math.ceil(Math.ceil(tall) * k) })
   }
-  return { k: scale }
+  const needs = Math.min(...tried.map((x) => x.needs))
+  return { k: (tried.find((x) => x.needs <= height) ?? tried.find((x) => x.needs === needs)!).k, needs }
 }
 
 /** The points of every series at the category the light is on (a line of several): r 3.5 with a paper edge. */
@@ -338,12 +342,18 @@ export function Plot({ chart: c, locale, width }: { chart: Chart; locale: string
   const phone = usePhone(env.where !== 'large')
   const view = useRoom(env.where === 'large')
   const across = width ?? measured
-  const { k, room } = useMemo(() => {
+  const { k, room, needs }: { k: number; room?: number; needs?: number } = useMemo(() => {
     if (env.where !== 'large') return env.fill && across && height ? toFit(c, locale, across, height, env.scale, today) : { k: Math.max(phone ? ON_PHONE : 1, env.scale), room: undefined }
     const large = largeScale(across)
     return { k: large, room: view === undefined ? undefined : Math.round(view / large) }
   }, [c, locale, across, height, env, phone, view, today])
   const W = Math.floor(across / k)
+  // Its place on the sheet is never less than what it needs (styles/deck.css `--needs`), with what goes around it there.
+  useLayoutEffect(() => {
+    const box = ref.current
+    const place = needs ? box?.closest<HTMLElement>('.slide-rest') : undefined
+    if (box && place) place.style.setProperty('--needs', `${place.clientHeight - box.clientHeight + needs!}px`)
+  }, [ref, needs, height])
   // The series in front: chosen from the legend, or shown for a moment by a cursor over its name.
   const [solo, setSolo] = useState<number>()
   const [peek, setPeek] = useState<number>()

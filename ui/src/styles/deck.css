@@ -307,14 +307,15 @@
 
   /*
    * A chart, a picture or a gallery takes the room the words leave and is drawn to it (chat/sheet.ts `fill`): a box of
-   * its own whose size nothing in it can change, and inside it a chain of boxes that each take all of it.
+   * its own whose size nothing in it can change, and inside it a chain of boxes that each take all of it. A drawing as
+   * tall as what it says asks for the least it needs (chat/Chart.tsx `toFit`), and the sheet grows if it has less.
    */
   .slide-rest[data-fills] {
     container-type: size;
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
-    min-height: 12em;
+    min-height: max(12em, var(--needs, 0px));
     margin-top: 0;
   }
   .slide-head + .slide-rest[data-fills] {
