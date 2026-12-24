@@ -161,7 +161,7 @@ export async function oneElementPage(url: string, element: Field = new Field(), 
     const id = randomUUID()
     await socket.receive({ id, op, params })
     const reply = socket.sent.find((m: { id: string }) => m.id === id)
-    if (reply?.error) throw new Error(reply.error)
+    if (reply?.error) throw Object.assign(new Error(reply.error), reply)
     return reply?.result
   }
   const bridge = {

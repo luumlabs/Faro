@@ -802,6 +802,8 @@ interface Stepped extends ViewReceipt {
   clipboardChanged?: boolean
   /** Typed a key at a time, and the field did not show the text as expected afterwards: not written again. */
   unconfirmed?: boolean
+  /** With `unconfirmed`: Enter was to send it, and was not pressed (a Mac app from before does not say). */
+  unsent?: boolean
   /** With `unconfirmed`: what the field holds instead (none on a password manager's page), and how much when that is only its start. */
   holds?: string
   kept?: number
@@ -1214,7 +1216,8 @@ async function keyVerification(ctx: ToolContext, key: string, consume = false) {
 
 /**
  * What presses, writes or sends in the page goes through here. From then on its work may be done, whatever comes back
- * (a timeout, a window that closed), unless the desktop gave up before touching the page (ToolContext.step).
+ * (a timeout, a window that closed), unless the desktop gave up before touching the page, or before the Enter that was
+ * to send what it wrote (ToolContext.step).
  */
 async function act<T = Stepped>(ctx: ToolContext, op: 'click' | 'clickAt' | 'type' | 'key' | 'select' | 'upload' | 'fill', params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
   ctx.signal?.throwIfAborted()
@@ -1222,7 +1225,9 @@ async function act<T = Stepped>(ctx: ToolContext, op: 'click' | 'clickAt' | 'typ
   const before = step.reached
   step.reached = true
   try {
-    return await ctx.app.bridge.call<T>(op, { sessionKey: ctx.conversationId, ...params }, { signal: ctx.signal, timeoutMs })
+    const r = await ctx.app.bridge.call<T>(op, { sessionKey: ctx.conversationId, ...params }, { signal: ctx.signal, timeoutMs })
+    if ((r as Stepped | undefined)?.unsent) step.reached = before
+    return r
   } catch (e) {
     if (e instanceof Untouched) step.reached = before
     throw e
@@ -1340,7 +1345,7 @@ async function typeText(ctx: ToolContext, d: Described, p: { ref: string; text: 
   // reading. What the field holds is said as the page shows it (never a password manager's, nor a code Faro put).
   if (r?.unconfirmed) {
     const holds = typeof r.holds === 'string' && !vaultHost(d.url) ? ` El campo ${r.kept ? `guarda ${r.kept} de ${r.of} caracteres` : 'muestra ahora'}: «${withoutCodesPut(ctx.conversationId, r.holds, HIDDEN)}${r.kept ? '…' : ''}».${r.focus ? ` El foco pasó a otro campo (${r.focus}): el resto pudo ir ahí.` : ''}` : ''
-    throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds} No lo volví a escribir para no duplicarlo: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
+    throw new ToolError(`Escribí el texto, pero el campo no lo muestra como esperaba (puede que la página se llevara una parte o lo leyera a su manera).${holds}${r.unsent ? ' No pulsé Enter: no se envió nada.' : ''} No lo volví a escribir para no duplicarlo: vuelve a leer la página antes de seguir y no lo repitas a ciegas.`)
   }
   return r
 }

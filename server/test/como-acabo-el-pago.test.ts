@@ -26,10 +26,11 @@ async function shop(t: TestContext) {
   app.db.setSetting('autonomy', 'auto')
   app.agents.update(f.agent.id, { tools: ['browser', 'credentials', 'payments', 'tasks', 'memory', 'notify'] } as any)
   const agent = app.agents.get(f.agent.id)
-  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', button: 'Pagar', url: CHECKOUT, lost: false }
+  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', button: 'Pagar', url: CHECKOUT, lost: false, typed: undefined as Record<string, unknown> | undefined }
   const pressed: string[] = []
   ;(app.bridge as any).call = async (op: string, p: any) => {
-    if (op === 'describe') return { ref: p.ref, tag: 'button', type: 'submit', role: 'button', label: page.button, submit: true, sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
+    if (op === 'type') return { url: page.url, title: 'Pago', ...page.typed }
+    if (op === 'describe') return { ref: p.ref, ...(page.typed ? { tag: 'input', type: 'text', role: 'textbox', label: 'Código postal', submit: false } : { tag: 'button', type: 'submit', role: 'button', label: page.button, submit: true }), sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
     if (op === 'click') {
       pressed.push(p.ref)
       if (page.lost) throw new Error('la ventana se cerró')
@@ -49,10 +50,11 @@ async function shop(t: TestContext) {
     return r
   }
   const read = (text: string, conversationId = conversation) => app.conversations.add(conversationId, { role: 'tool', toolName: 'browser_wait', toolCallId: `r${++n}`, content: text })
+  const authorize = (over: Partial<Parameters<typeof app.vault.authorize>[0]> = {}) =>
+    app.vault.authorize({ agentId: agent.id, conversationId: conversation, approvalId: 'apr_1', ruleId: null, merchant: 'Libros del Puerto', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: 'msg_1', ...over })
   /** A payment authorized by her, and its button pressed. */
   const pay = async (over: Record<string, unknown> = {}) => {
-    const conversationId = String(over.conversationId ?? conversation)
-    const entry = app.vault.authorize({ agentId: agent.id, conversationId, approvalId: 'apr_1', ruleId: null, merchant: 'Libros del Puerto', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: String(over.paymentIntentId ?? 'msg_1') })
+    const entry = authorize({ conversationId: String(over.conversationId ?? conversation), intentId: String(over.paymentIntentId ?? 'msg_1') })
     const out = await step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' }, over)
     return { entry, out }
   }
@@ -68,7 +70,7 @@ async function shop(t: TestContext) {
     return app.vault.ledger().find((e) => e.approvalId === card.id)
   }
   const day = () => doneForYou(app.activity.said(SAID_TOOLS), 20).filter((d) => d.kind === 'payment').map((d) => d.text.replace(/\u00a0/g, ' '))
-  return { ...f, agent, page, pressed, conversation, step, read, pay, buy, day }
+  return { ...f, agent, page, pressed, conversation, step, read, authorize, pay, buy, day }
 }
 
 test('a payment sent is told as sent; once the shop confirms it, with its order', async (t) => {
@@ -166,7 +168,7 @@ test('without a payment that went out there is nothing to write down', async (t)
 
 test('what a shop says goes on its own payment: with two waiting it is asked which, and one authorized and never sent hides none', async (t) => {
   const f = await shop(t)
-  const stationery = (intentId: string) => f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_2', ruleId: null, merchant: 'Papelería Sol', domain: 'papeleria.example', amountCents: 1200, currency: 'EUR', description: 'Cuadernos', vaultItem: null, intentId })
+  const stationery = (intentId: string) => f.authorize({ merchant: 'Papelería Sol', domain: 'papeleria.example', amountCents: 1200, intentId })
   const { entry: book } = await f.pay()
   const pens = stationery('msg_2')
   f.app.vault.mark(pens.id, 'submitted')
@@ -182,6 +184,21 @@ test('what a shop says goes on its own payment: with two waiting it is asked whi
   stationery('msg_3')
   await f.step('payment_result', { resultado: 'rechazado' })
   assert.deepEqual(ended(), [['confirmed', 'LP-2026-00412'], ['declined', null]])
+})
+
+test('an Enter that was never pressed pays nothing: nothing is told, and its permission is still good; without knowing, it may have paid', async (t) => {
+  const f = await shop(t)
+  const entry = f.authorize()
+  const enter = () => f.step('browser_type', { ref: 'e1', text: '28001', submit: true, efecto: 'pagar', para_que: 'Pagar el libro' })
+  f.page.typed = { unconfirmed: true, unsent: true, holds: '28' }
+  const out = await enter()
+  assert.match(out.content, /No pulsé Enter: no se envió nada\..* No se pagó nada: la autorización de este pago sigue valiendo\./)
+  assert.doesNotMatch(out.content, /No sé si|payment_result/)
+  assert.deepEqual([f.app.vault.entry(entry.id).status, f.day()], ['authorized', []])
+  // A Mac app from before does not say whether it pressed it.
+  f.page.typed = { unconfirmed: true, holds: '28' }
+  assert.match((await enter()).content, /No sé si el cambio llegó a hacerse.*payment_result/s)
+  assert.deepEqual([f.app.vault.entry(entry.id).status, f.day()], ['submitted', ['Envié el pago de 34,90 € en libros.example, sin confirmar']])
 })
 
 test('a purchase she approved on the page itself is told and written down the same way, also when its press may have been lost', async (t) => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { BrowserBridge } from '../src/services/bridge.ts'
+import { BrowserBridge, Untouched } from '../src/services/bridge.ts'
 import { browserTools } from '../src/tools/browser.ts'
 import type { Tool } from '../src/tools/types.ts'
 
@@ -104,6 +104,17 @@ test('a connection that takes the place of a live one: what was asked of the fir
 
 // Stop ends the run, but the body of a tool goes on after its run was cut: what it still has to send (the rest of a
 // batch of steps) must not reach her signed-in browser. An operation already sent is not recalled.
+test('a step that ended before doing its work (nothing pressed, or its Enter never sent) is told apart from one that may have done it', async () => {
+  const { bridge, desktop } = connected()
+  const said: Record<string, object> = { click: { untouched: true }, type: { unsent: true }, key: {} }
+  desktop.send = (raw) => {
+    const { id, op } = JSON.parse(raw)
+    if (id) desktop.emit('message', JSON.stringify({ id, error: 'No se pudo', ...said[op] }))
+  }
+  const undone = await Promise.all(Object.keys(said).map((op) => bridge.call(op, { sessionKey: 'cnv_1' }).then(() => undefined, (e) => e instanceof Untouched)))
+  assert.deepEqual(undone, [true, true, false])
+})
+
 test('after Stop nothing more is sent to the desktop, whether or not she holds the window', async () => {
   const { bridge, desktop } = connected()
   const stop = new AbortController()

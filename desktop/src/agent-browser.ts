@@ -801,8 +801,8 @@ export class AgentBrowser {
         ws.send(JSON.stringify({ id: msg.id, result }))
       } catch (e: any) {
         // `untouched`: it gave up before anything of it reached the page (its element covered, gone, switched off), so
-        // the server does not take it for a step that may have done its work.
-        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e), ...(s?.acted === acted ? { untouched: true } : {}) }))
+        // the server does not take it for a step that may have done its work; nor a text to be sent that was `unsent`.
+        ws.send(JSON.stringify({ id: msg.id, error: e?.message ?? String(e), ...(s?.acted === acted ? { untouched: true } : msg.params?.submit && e?.unsent ? { unsent: true } : {}) }))
       }
     })
     ws.on('close', () => {
@@ -1063,7 +1063,7 @@ export class AgentBrowser {
     for (let i = 0; i < chars.length; i++) {
       if (this.stopped || wc.isDestroyed()) throw new Error(tx('agentBrowser.documentChanged'))
       // Her stop, or her taking the page: not one character more.
-      if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw new Error(tx('agentBrowser.typingStopped', { i, n: chars.length }))
+      if (this.typeStopped(key, startedAt) || this.sessions.get(key) !== s || s.control !== 'agent') throw this.beforeEnter(tx('agentBrowser.typingStopped', { i, n: chars.length }))
       this.assertDocument(wc, expectedDocumentId)
       if (i) await goOn(i)
       this.sent(s)
@@ -1090,6 +1090,11 @@ export class AgentBrowser {
       }
       await new Promise((done) => setTimeout(done, pace))
     }
+  }
+
+  /** What stops a text before the Enter that sends it: it was written at most. */
+  private beforeEnter(message: string): Error {
+    return Object.assign(new Error(message), { unsent: true })
   }
 
   /** Milliseconds between characters typed by the agent (a long text goes faster, still a key at a time). */
@@ -3495,13 +3500,14 @@ export class AgentBrowser {
         const marked = pointer?.marked ? { marked: pointer.marked } : {}
         // Not what was typed: what the field holds instead goes with the answer (never a password manager's page).
         type Check = { ok: boolean; empty: boolean; unchanged: boolean; detailed: boolean; holds?: string; kept?: number; of?: number }
-        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
+        // Where the field is gone the page may have gone on by itself: only with it still there is it sure that nothing was sent.
+        const unconfirmed = (c?: Check) => ({ ...this.here(s), ...marked, unconfirmed: true, ...(p.submit && c?.detailed ? { unsent: true } : {}), ...(typeof c?.holds === 'string' && !vaultHost(wc.getURL()) ? { holds: c.holds, kept: c.kept, of: c.of, ...(focus ? { focus } : {}) } : {}) })
         // The page may take the focus from the field while it is typed in: to another one, where the rest goes (a date in
         // three boxes moves on by itself), or out of any, where no key more goes in, Enter included.
         let focus = ''
         const goOn = async (typed: number) => {
           const at = await this.liveDeadline(this.exec<string | null>(t.frame, pageScript(keysGoTo, { ref: t.ref, main: t.frame === wc.mainFrame })), AgentBrowser.FRAME_MS).catch(() => undefined)
-          if (at === null) throw new Error(tx('agentBrowser.typingAway', { i: typed, n: Array.from(text).length }))
+          if (at === null) throw this.beforeEnter(tx('agentBrowser.typingAway', { i: typed, n: Array.from(text).length }))
           focus = at ?? ''
         }
         const readCheck = async (): Promise<Check> => {
@@ -3510,7 +3516,7 @@ export class AgentBrowser {
           return { ok: raw === true, empty: false, unchanged: false, detailed: false }
         }
         const applyControlled = async () => {
-          if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
+          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: 0, n: Array.from(text).length }))
           this.assertDocument(wc, p.expectedDocumentId)
           const result = await this.write<string>(s, t.frame, pageScript(setValue, { ref: t.ref, text, append }), (r) => r === 'ok')
           if (result === 'missing') throw this.gone(s, t.ref)
@@ -3538,7 +3544,7 @@ export class AgentBrowser {
             check = await readCheck()
             typed = check.ok
             if (!typed) {
-              if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
+              if (check.empty || check.unchanged) throw this.beforeEnter(tx('agentBrowser.typeRejected', { ref: t.ref }))
               return unconfirmed(check)
             }
           }
@@ -3556,14 +3562,14 @@ export class AgentBrowser {
               check = await readCheck()
             }
             if (!check.ok && check.detailed) {
-              if (check.empty || check.unchanged) throw new Error(tx('agentBrowser.typeRejected', { ref: t.ref }))
+              if (check.empty || check.unchanged) throw this.beforeEnter(tx('agentBrowser.typeRejected', { ref: t.ref }))
               return unconfirmed(check)
             }
           }
         }
         if (p.submit) {
           // Stopped after the last character: nothing is sent.
-          if (this.typeStopped(String(p.sessionKey), startedAt)) throw new Error(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
+          if (this.typeStopped(String(p.sessionKey), startedAt)) throw this.beforeEnter(tx('agentBrowser.typingStopped', { i: Array.from(text).length, n: Array.from(text).length }))
           await goOn(Array.from(text).length)
           this.assertDocument(wc, p.expectedDocumentId)
           assertExpectedDomain(wc.getURL(), p.expectedDomain)

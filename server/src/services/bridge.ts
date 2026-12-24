@@ -131,7 +131,7 @@ export interface CallOptions {
   unseen?: boolean
 }
 
-/** An operation that ended before anything of it reached the page: nothing was pressed, written or sent. */
+/** An operation that ended before doing its work: nothing was pressed or sent (a text that was to be sent, written at most). */
 export class Untouched extends Error {}
 /** An agent's operation turned away here because of her hands on the window, in the sentence the agent reads. */
 export class ControlRefusal extends Untouched {}
@@ -657,7 +657,7 @@ export class BrowserBridge {
       if (!p) return
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
-      if (msg.error) p.reject(msg.untouched ? new Untouched(msg.error) : new Error(msg.error))
+      if (msg.error) p.reject(msg.untouched || msg.unsent ? new Untouched(msg.error) : new Error(msg.error))
       else p.resolve(msg.result)
     })
     socket.on('close', () => {

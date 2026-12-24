@@ -66,7 +66,7 @@ export interface ToolContext {
   grant?: { approvalId: string | null; ruleId: string | null; current?: () => boolean }
   /** What was described and judged; run() must act on exactly this (same site, same amount). */
   action?: import('../gate/policy.ts').Action
-  /** The step under way in the browser. `reached`: whether anything of it may have got to the page (tools/browser.ts act); while it is false, a failure changed nothing. */
+  /** The step under way in the browser. `reached`: whether it may have done its work on the page (tools/browser.ts act); while it is false, a failure left nothing done. */
   step?: { reached?: boolean }
   /** Handoff and verification reads never reopen a page that disappeared while being checked. */
   browserNoReopen?: boolean

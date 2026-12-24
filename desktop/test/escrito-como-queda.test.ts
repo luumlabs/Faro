@@ -128,6 +128,7 @@ test('a field that keeps a part of a long text: Enter is not pressed on half a m
     const said = await page.run('browser_type', { ref: 'e1', text, submit, efecto: 'enviar', para_que: 'Avisar de la avería' }).then(() => 'escrito', (e: Error) => e.message)
     assert.match(said, new RegExp(`El campo guarda 240 de ${text.length} caracteres: «Buenos días: escribo por la avería[^»]*…»`))
     assert.equal(field.keys.includes('Enter'), false)
+    assert.equal(/No pulsé Enter: no se envió nada\./.test(said), submit)
   }
 })
 
@@ -135,7 +136,7 @@ test('a page that takes the focus while it is typed in gets not one key more, En
   const lost = new Field()
   lost.focused = () => (lost.value.length < 5 ? '' : null)
   const { run } = await oneElementPage('https://avisos.test/', lost)
-  await assert.rejects(run('browser_type', { ref: 'e1', text: 'Llego tarde', submit: true, efecto: 'enviar', para_que: 'Enviar el aviso' }), /Escribí 5 de 11 caracteres y no pulsé nada más/)
+  await assert.rejects(run('browser_type', { ref: 'e1', text: 'Llego tarde', submit: true, efecto: 'enviar', para_que: 'Enviar el aviso' }), { message: /Escribí 5 de 11 caracteres y no pulsé nada más/, unsent: true })
   assert.equal(lost.value, 'Llego')
   assert.equal(lost.keys.includes('Enter'), false)
 
