@@ -1,39 +1,40 @@
 import { seedOf } from './marks-data.ts'
 
 /*
- * Qué dibujo le toca a cada cosa (los dibujos están en art/Marks.tsx): solo decide, no pinta.
+ * Which drawing each thing gets (art/Marks.tsx draws it): it only decides, it paints nothing.
  *
- *  · Una conexión: la marca del servicio; si no, un sello con sus iniciales y un color que sale de su nombre y no
- *    cambia.
- *  · Un proveedor de IA: su marca, por su id del catálogo de Faro.
- *  · Lo que Faro instaló para sí: su sello, nunca una marca.
- *  · Un enlace: la marca de la casa en cuyo sitio está.
+ *  · A connection: the service's mark; if there is none, a seal with its initials and a colour that comes from its name
+ *    and does not change.
+ *  · An AI provider: its mark, by its id in Faro's catalog.
+ *  · What Faro installed for itself: its seal, never a mark.
+ *  · A link: the mark of the house whose site it is on.
  *
- * Una marca dice «esto es de tal casa», y eso no se gana con un nombre: una conexión solo la lleva si su entrada del
- * catálogo es la de esa casa o si su dirección está en un sitio de esa casa (`sites`). Un servidor que solo se LLAMA
- * «Notion» lleva su sello. Lo que Faro instaló, nunca una marca.
+ * A mark says «this is such a house's», and a name does not earn that: a connection only carries it if its catalog
+ * entry is that house's or its address is on a site of that house (`sites`). A server that is only CALLED «Notion»
+ * carries its seal.
  *
- * Los nombres y las direcciones los escriben los servicios: es texto de fuera. De un nombre se lee un trozo acotado y
- * no salen más que un color y una, dos o tres letras A–Z/0–9; de una dirección, solo un identificador de esta lista.
+ * Names and addresses are written by the services: they are text from outside. Of a name a bounded piece is read, and
+ * no more comes out than a colour and one, two or three letters A–Z/0–9; of an address, only an identifier from this
+ * list.
  */
 
-/** Los objetos. */
+/** The objects. */
 export const GLYPH_IDS = ['car', 'plane', 'train', 'screen', 'plug', 'key'] as const
 export type GlyphId = (typeof GLYPH_IDS)[number]
 
-/** Los colores de un sello: aguadas que se llevan bien con el papel, de día y de noche. */
+/** The colours of a seal: washes that get on well with the paper, by day and by night. */
 export const SEAL_TONES = ['sea', 'sand', 'rose', 'light', 'teal', 'violet', 'pine', 'coral', 'sky', 'blue'] as const
 export type SealTone = (typeof SEAL_TONES)[number]
 
-/** Las marcas dibujadas, y dónde se gana cada una. */
+/** The marks that are drawn, and where each is earned. */
 interface Brand {
-  /** Sus entradas en el catálogo de conexiones (server/src/services/connectors.json), si no se llaman como la marca. */
+  /** Its entries in the catalog of connections (server/src/services/connectors.json), if not called like the mark. */
   entries?: string
-  /** Los sitios propios de la casa: una dirección que está en uno de ellos (o debajo) lleva su marca. */
+  /** The house's own sites: an address on one of them (or under it) carries its mark. */
   sites: string
 }
 const BRANDS = {
-  // Tiendas y servicios.
+  // Shops and services.
   amazon: { sites: 'amazon.com|amazon.es|amazon.co.uk|amazon.de|amazon.fr|amazon.it|amazon.ca|amazon.com.mx|amazon.com.br|audible.com' },
   apple: { sites: 'apple.com|icloud.com' },
   google: { entries: 'google-chat|google-contacts|google-tasks|google-workspace-local', sites: 'google.com|people.googleapis.com|chatmcp.googleapis.com|tasks.googleapis.com' },
@@ -57,7 +58,7 @@ const BRANDS = {
   booking: { sites: 'booking.com' },
   paypal: { sites: 'paypal.com' },
   mercadopago: { entries: 'mercado-pago', sites: 'mercadopago.com' },
-  // Las conexiones.
+  // Connections.
   notion: { sites: 'notion.com|notion.so' },
   todoist: { sites: 'todoist.com|todoist.net' },
   ynab: { sites: 'ynab.com' },
@@ -104,7 +105,7 @@ const BRANDS = {
   intercom: { sites: 'intercom.com|intercom.io' },
   homeassistant: { entries: 'home-assistant', sites: 'home-assistant.io' },
   brave: { entries: 'brave-search', sites: 'brave.com' },
-  // Los proveedores de IA.
+  // The AI providers.
   openai: { sites: 'openai.com' },
   chatgpt: { sites: 'chatgpt.com|chat.openai.com' },
   anthropic: { sites: 'anthropic.com|claude.ai|claude.com' },
@@ -127,14 +128,14 @@ export type BrandId = keyof typeof BRANDS
 
 export type MarkRef = { kind: 'brand'; id: BrandId } | { kind: 'glyph'; id: GlyphId } | { kind: 'seal'; tone: SealTone; letters: string }
 
-// ── El texto de fuera, en palabras ──
+// ── Text from outside, in words ──
 
-/** De un texto solo se mira el principio: lo que cabe en un nombre, y de sobra. */
+/** Only the beginning of a text is looked at: what fits in a name, and to spare. */
 const READ = 240
 const MOST_WORDS = 40
 const FOLD: Record<string, string> = { ø: 'o', ł: 'l', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i' }
 
-/** Las palabras de un texto de fuera: sin acentos, en minúscula, solo letras latinas y cifras. Acotado. */
+/** The words of a text from outside: no accents, lower case, only Latin letters and digits. Bounded. */
 export function markWords(text: unknown): string[] {
   if (typeof text !== 'string') return []
   const out: string[] = []
@@ -147,7 +148,7 @@ export function markWords(text: unknown): string[] {
     const ch = FOLD[raw] ?? raw
     const code = ch.charCodeAt(0)
     if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) word += ch
-    // Un acento suelto o un apóstrofo no parten la palabra («McDonald's», «Zürich»).
+    // A loose accent or an apostrophe does not split the word («McDonald's», «Zürich»).
     else if ((code >= 0x300 && code <= 0x36f) || ch === "'" || ch === '’' || ch === '‘') continue
     else flush()
     if (out.length >= MOST_WORDS) return out
@@ -158,9 +159,9 @@ export function markWords(text: unknown): string[] {
 
 const brandEntries = Object.entries(BRANDS) as [BrandId, Brand][]
 const each = (list: string | undefined) => (list ?? '').split('|').filter(Boolean)
-/** Cada entrada del catálogo de conexiones → su marca: la que se llama como la marca y las que ella dice. */
+/** Each entry of the catalog of connections → its mark: the one called like the mark, and those it names. */
 const ENTRIES = new Map<string, BrandId>(brandEntries.flatMap(([id, b]) => [id as string, ...each(b.entries)].map((entry) => [entry, id] as const)))
-/** Cada sitio propio de una casa → su marca. */
+/** Each of a house's own sites → its mark. */
 const SITES = new Map<string, BrandId>(brandEntries.flatMap(([id, b]) => each(b.sites).map((site) => [site, id] as const)))
 
 const brand = (id: BrandId): MarkRef => ({ kind: 'brand', id })
@@ -168,25 +169,25 @@ const glyph = (id: GlyphId): MarkRef => ({ kind: 'glyph', id })
 /** A key to a service, whichever it is. */
 export const keyMark = glyph('key')
 
-/** Palabras que un banco o una empresa llevan en el nombre y no lo distinguen de otro. */
+/** Words that a bank or a company has in its name and that do not tell it from another. */
 const PLAIN = new Set(
   'bank banco banca banque banc bancorp bankas the of de del la el los las y and e i na n a sa s plc ag nv inc ltd llc gmbh co corp group grupo uab se spa uk us usa es eu espana spain europe international mcp server app'.split(' '),
 )
 
-/** El sello de un nombre: sus iniciales (una, dos, o las tres de una sigla corta) y un color que no cambia. */
+/** The seal of a name: its initials (one, two, or the three of a short acronym) and a colour that does not change. */
 export function sealOf(name: unknown): { tone: SealTone; letters: string } {
-  // Lo que va entre paréntesis es una aclaración, no el nombre: «Exa (búsqueda web)» es Exa.
+  // What goes in brackets is an explanation, not the name: «Exa (búsqueda web)» is Exa.
   const text = typeof name === 'string' ? name.slice(0, READ) : ''
   const head = markWords(text.split('(')[0])
   const words = head.length ? head : markWords(text)
   const own = words.filter((word) => !PLAIN.has(word))
   const told = own.length ? own : words
   const letters = told.length === 1 && told[0]!.length <= 3 ? told[0]! : told.slice(0, 2).map((word) => word[0]).join('')
-  // El color sale de lo que el nombre tiene de propio: «Lloyds Bank» y «LLOYDS BANK PLC» llevan el mismo sello.
+  // The colour comes from what the name has of its own: «Lloyds Bank» and «LLOYDS BANK PLC» carry the same seal.
   return { tone: SEAL_TONES[seedOf(told.join(' ')) % SEAL_TONES.length]!, letters: letters.toUpperCase() }
 }
 
-/** La casa en cuyo sitio está una dirección: solo una página cifrada, en ese sitio o debajo de él (el más preciso). */
+/** The house on whose site an address is: only an encrypted page, on that site or under it (the most precise one). */
 export function brandOfAddress(url: unknown): BrandId | undefined {
   if (typeof url !== 'string' || !url || url.length > 2000) return undefined
   let host: string
@@ -205,9 +206,9 @@ export function brandOfAddress(url: unknown): BrandId | undefined {
 }
 
 /**
- * El dibujo de una conexión. La marca de una casa no se gana con un nombre: la lleva la entrada del catálogo de esa
- * casa (`catalogId`: el catálogo es de Faro) o una conexión cuya dirección está en un sitio de esa casa. Cualquier
- * otra — también un servidor que se llama a sí mismo «Notion» — lleva el sello de sus iniciales.
+ * A connection's drawing. A house's mark is not earned with a name: it goes to that house's catalog entry (`catalogId`:
+ * the catalog is Faro's) or to a connection whose address is on a site of that house. Any other, a server that calls
+ * itself «Notion» too, carries the seal of its initials.
  */
 export function connectionMark(c: { catalogId?: unknown; url?: unknown; name?: unknown }): MarkRef {
   const known = (typeof c.catalogId === 'string' ? ENTRIES.get(c.catalogId) : undefined) ?? brandOfAddress(c.url)
@@ -216,7 +217,7 @@ export function connectionMark(c: { catalogId?: unknown; url?: unknown; name?: u
   return seal.letters ? { kind: 'seal', ...seal } : glyph('plug')
 }
 
-/** Los proveedores de Faro (su catálogo, no texto de fuera) y la marca de cada uno. */
+/** Faro's providers (its catalog, not text from outside) and the mark of each. */
 const PROVIDER_BRANDS: Record<string, BrandId> = {
   openai: 'openai',
   chatgpt: 'chatgpt',
@@ -230,26 +231,23 @@ const PROVIDER_BRANDS: Record<string, BrandId> = {
   commandcode: 'commandcode',
   opencode: 'opencode',
 }
-/** Los programas de modelos locales que Faro busca en esta Mac, por el nombre que les da el propio Faro. */
+/** The local model programs Faro looks for where it runs, by the name Faro itself gives them. */
 const LOCAL_BRANDS: Record<string, BrandId> = { Ollama: 'ollama', 'LM Studio': 'lmstudio', oMLX: 'omlx', Splash: 'splash' }
 
-/**
- * El dibujo de un proveedor de IA en Ajustes › Modelo: su marca, por su id del catálogo de Faro; un modelo local, la
- * de Ollama o LM Studio por el nombre que les pone Faro, o la pantalla; uno que Faro aún no dibuja, su sello.
- */
+/** The houses OpenRouter names before the slash, and the mark of each. */
 const ROUTED_BRANDS = new Map<string, BrandId>([
   ['openai', 'openai'], ['anthropic', 'anthropic'], ['google', 'gemini'], ['x-ai', 'xai'], ['deepseek', 'deepseek'], ['qwen', 'qwen'],
 ])
 
-/** Las familias de modelos abiertos que Faro dibuja, por el principio de su propio nombre: Qwen, DeepSeek y gpt-oss (de OpenAI). */
+/** The families of open models Faro draws, by how their own name begins: Qwen, DeepSeek and gpt-oss (OpenAI's). */
 const LOCAL_FAMILIES: readonly (readonly [RegExp, BrandId])[] = [
   [/^qwen(?:[\d.:-]|$)/i, 'qwen'], [/^deepseek(?:[\d.:-]|$)/i, 'deepseek'], [/^gpt-oss(?:[\d.:-]|$)/i, 'openai'],
 ]
 
-/** La familia del modelo sólo se reconoce por el prefijo del catálogo o por el nombre de un modelo local. */
+/** A model's family is only known by the catalog's prefix or by a local model's name. */
 export function modelMark(provider: unknown, model: unknown): MarkRef | undefined {
   if (typeof model !== 'string') return undefined
-  // Un modelo local se reconoce por su propio nombre, lleve o no delante a quien lo publicó («editor/Qwen4-35B-GGUF»).
+  // A local model is known by its own name, with or without who published it in front («editor/Qwen4-35B-GGUF»).
   if (provider === 'local') {
     const own = model.slice(model.lastIndexOf('/') + 1)
     const family = LOCAL_FAMILIES.find(([name]) => name.test(own))
@@ -263,6 +261,10 @@ export function modelMark(provider: unknown, model: unknown): MarkRef | undefine
   return undefined
 }
 
+/**
+ * An AI provider's drawing: its mark, by its id in Faro's catalog; a local one, the mark of its program by the name
+ * Faro gives it (Ollama, LM Studio…), or the screen; one Faro does not draw yet, its seal.
+ */
 export function providerMark(id: unknown, label?: unknown): MarkRef {
   const known = typeof id === 'string' && Object.hasOwn(PROVIDER_BRANDS, id) ? PROVIDER_BRANDS[id] : undefined
   if (known) return brand(known)
@@ -274,13 +276,13 @@ export function providerMark(id: unknown, label?: unknown): MarkRef {
   return seal.letters ? { kind: 'seal', ...seal } : glyph('plug')
 }
 
-/** El dibujo de algo que Faro instaló para sí: su sello, nunca una marca (su nombre lo escribió quien lo hizo). */
+/** The drawing of something Faro installed for itself: its seal, never a mark (whoever made it wrote its name). */
 export function pluginMark(name: unknown, slug?: unknown): MarkRef {
   const seal = sealOf(markWords(name).length ? name : slug)
   return seal.letters ? { kind: 'seal', ...seal } : glyph('plug')
 }
 
-/** Cabeceras propias de cabeceras periodísticas y comercios conocidos, por su dominio real; si no, el dominio limpio. */
+/** The names of known newspapers and shops, by their real domain; for any other, the bare domain. */
 const MASTHEADS: Record<string, string> = {
   'theguardian.com': 'The Guardian',
   'nytimes.com': 'The New York Times',

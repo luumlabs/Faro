@@ -32,15 +32,16 @@ import { apart } from './ui/apart.tsx'
 import { Safe } from './ui/Safe.tsx'
 import { startShell } from './api/shell.ts'
 import { prepareAndroidDrafts } from './api/drafts.ts'
-// La última: el iPhone, más recogido (gana a la hoja de cada pantalla).
+// The last one: the phone, closer together (it wins over each screen's own sheet).
 import './styles/phone.css'
 
-// «?still»: todo aparece ya en su sitio, sin esperar a las entradas lentas (capturas, pruebas, y quien lo prefiera).
+// «?still»: everything is in its place at once, without waiting for the slow entrances (captures, tests, and whoever
+// prefers it).
 if (new URLSearchParams(location.search).has('still')) document.documentElement.dataset.still = ''
 
-// Con la ventana detrás de otra, minimizada u oculta (el panel de ⌥Espacio guardado), lo que se mueve solo se queda
-// quieto: nadie lo mira y repintarlo gasta batería (art.css `data-away`).
-// (Solo en la Mac se mira también el foco: en el iPhone la página no siempre dice tenerlo aunque esté delante.)
+// With the window behind another one, minimized or hidden (the ⌥Space panel put away), what moves by itself stays
+// still: nobody is looking, and painting it again costs battery (art.css `data-away`).
+// (Only on the Mac does the focus count too: on the iPhone the page does not always say it has it, even in front.)
 const inMac = 'faroDesktop' in window
 const away = () => {
   if (document.hidden || (inMac && !document.hasFocus())) document.documentElement.dataset.away = ''
@@ -56,7 +57,7 @@ else {
   away()
 }
 
-// «#quick»: el panel de ⌥Espacio, en su propia ventana de la Mac. Se conecta solo y no arranca el armazón.
+// «#quick»: the ⌥Space panel, in a window of its own on the Mac. It connects by itself and does not start the shell.
 const quick = location.hash === '#quick' && !Capacitor.isNativePlatform()
 // The last resort: anything that breaks while it is drawn leaves a way back, not a blank window on every device
 // (ui/Safe.tsx). The conversation's rows and the panel's answer have their own, closer ones.

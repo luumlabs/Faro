@@ -12,16 +12,16 @@ import { clock, dayShort } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 
 /*
- * Una pregunta de Faro: la frase, por qué la hace si hace falta, y sus respuestas, con la que recomienda primero.
- * Se puede contestar con palabras propias o dejar para más tarde, salvo las que solo admiten botones.
+ * A question of Faro's: the sentence, why it asks if that is needed, and its answers, the one it recommends first. It
+ * can be answered in her own words or left for later, except those that only take buttons.
  *
- * Una revisión de cambios en el Cofre es una pregunta distinta: enseña cada cambio entero (qué ficha, de qué
- * cuenta, cómo está y cómo quedaría, o que se borra, con sus sitios y cuándo se guardó) y solo se responde con sus
- * botones, con el sello de la tarjeta que se vio. Si varias fichas encajan con lo que pidió borrar, cada una lleva su
- * «Borrar esta» y ninguna va recomendada: elige ella.
+ * A review of changes in the Cofre is another kind of question: it shows each change whole (which entry, of which
+ * account, how it is and how it would be, or that it is deleted, with its sites and when it was saved) and is only
+ * answered with its buttons, with the seal of the card she saw. If several entries match what she asked to delete, each
+ * has its «Borrar esta» and none is recommended: she chooses.
  */
 
-/** Lo que estaba escribiendo, por pregunta: si la respuesta no llega, la tarjeta vuelve con sus palabras. */
+/** What she was writing, by question: if the answer does not get there, the card comes back with her words. */
 const kept = new Map<string, string>()
 
 function Sites({ sites }: { sites: string[] }) {
@@ -160,7 +160,7 @@ function Answers({ ask }: { ask: Ask }) {
   const live = useLink() === 'live'
   const buttonsOnly = choiceOnly(ask)
   const review = vaultReviewRequired(ask)
-  // La recomendada va primero; si no recomienda ninguna, la primera.
+  // The recommended one goes first and stands out; with none, the first one does.
   const options = [...ask.options].sort((a, b) => Number(b.recommended) - Number(a.recommended))
   const first = options.find((o) => o.recommended) ?? options[0]
 
@@ -181,12 +181,13 @@ function Answers({ ask }: { ask: Ask }) {
       void haptic('success')
     } catch (e) {
       const message = ownWords(e, 'chat.noPudeResponder')
-      // Rechazada por el servidor (por ejemplo, porque parecía una contraseña): lo escrito no se guarda para después.
+      // Refused by the server (because it looked like a password, say): what she wrote is not kept for later.
       const status = (e as { status?: number })?.status
       if (typeof status === 'number' && status >= 400 && status < 500) kept.delete(ask.id)
       // It read as a password and never left this screen: her words stay in the field, and the sentence says so there.
       if (e instanceof LooksSecret) setAsWritten(e.asWritten)
-      // La tarjeta se va mientras la respuesta viaja y vuelve si no llegó: el motivo se dice donde se vea.
+      // The card goes while the answer travels and comes back if it did not get there: the reason is said where it
+      // can be seen.
       else toast(ask.question.slice(0, 80), message, 'error')
       setError(message)
       setPicked(null)
@@ -194,9 +195,9 @@ function Answers({ ask }: { ask: Ask }) {
     }
   }
 
-  // Una revisión del Cofre que no trae sus cambios no se puede decidir desde aquí.
+  // A review of the Cofre that does not bring its changes cannot be decided from here.
   if (review && !ask.vaultEdit) return <p className="ask-note">{t('choiceCard.vaultOpenFullReview')}</p>
-  // Elegir cuál borrar: cada ficha con su botón, y aquí abajo solo «Ninguna».
+  // Choosing which one to delete: each entry with its button, and down here only «Ninguna».
   const picking = !!ask.vaultEdit?.pick
   if (writing && !buttonsOnly && !review)
     return (
@@ -281,12 +282,12 @@ function Answers({ ask }: { ask: Ask }) {
 }
 
 /**
- * `inChat`: dentro de la conversación, una duda de Faro es lo que dice él, sin hoja encima: la pregunta con su voz y las
- * respuestas debajo, pequeñas. Una revisión del Cofre sigue siendo su tarjeta entera.
+ * `inChat`: inside the conversation, a doubt of Faro's is something it says, with no sheet around it: the question in
+ * its voice and the answers under it, small. A review of the Cofre is still its whole card.
  */
 export function AskCard({ ask, inChat = false }: { ask: Ask; inChat?: boolean }) {
   const agent = useStore((s) => s.agents.find((x) => x.id === ask.agentId))
-  // Una pregunta ya contestada, retirada o caducada no ofrece botones vivos.
+  // A question already answered, withdrawn or expired offers no live buttons.
   if (ask.status !== 'open') return null
   const talk = inChat && !vaultReviewRequired(ask)
   return (
@@ -300,7 +301,9 @@ export function AskCard({ ask, inChat = false }: { ask: Ask; inChat?: boolean })
         </p>
       )}
       {vaultReviewRequired(ask) && ask.vaultEdit && !ask.vaultEdit.pick && <VaultChanges ask={ask} />}
-      {/* Si cambia lo que se pregunta o cómo se puede responder, lo escrito y lo elegido empiezan de cero. */}
+      {/*
+        * If what is asked or how it can be answered changes, what was written and what was chosen start from nothing.
+        */}
       <Answers key={askContract(ask)} ask={ask} />
     </article>
   )

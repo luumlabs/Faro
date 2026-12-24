@@ -7,11 +7,11 @@ import { healthAct } from '../components/health.ts'
 import { t } from '../i18n/index.ts'
 
 /**
- * Una cosa que no funciona, con lo que la arregla al lado y hecho por Faro hasta donde puede: los permisos de la Mac
- * se abren en su lista exacta (ajustes/Mac.tsx `MacGuide`), la red privada inicia su sesión, y lo demás lleva al
- * sitio de Ajustes donde se arregla. Las frases son las del servidor; aquí solo se añade la mano.
- * En la Bitácora y arriba en Ajustes lleva además «Ahora no» / «Quitar» (`onAside`): lo vio y puede esperar, así que
- * deja de estar ahí mientras siga siendo ese mismo fallo.
+ * Something that is not working, with what fixes it beside it, done by Faro as far as it can: the Mac's permissions
+ * open at their exact list (ajustes/Mac.tsx `MacGuide`), the private network starts its sign-in, and the rest leads
+ * to the place in Ajustes where it is fixed. The sentences are the server's; only the hand is added here. On the
+ * Bitácora and on top of Ajustes it also has «Ahora no» / «Quitar» (`onAside`): she saw it and it can wait, so it
+ * stops being there for as long as it is that same failure.
  */
 export function Trouble({ part: p, onAside, asideLabel }: { part: HealthPart; onAside?: () => void; asideLabel?: string }) {
   const act = healthAct(p.id, platform === 'desktop', !!window.faroDesktop?.tailnetLogin)

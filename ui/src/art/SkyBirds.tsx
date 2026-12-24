@@ -4,9 +4,8 @@ import './art.css'
 import { SkyMotionContext, ViewActiveContext, ViewPlaceContext } from './sky-motion.ts'
 
 /*
- * Palomitas minimalistas en trazo caligráfico tipo «check» / gaviota estilizada: un solo trazo fino de tinta con
- * puntas redondeadas (sin cuerpo realista) cuyas alas se articulan con flexibilidad real en muñecas y puntas
- * (dos aleteos fluidos con arrastre aerodinámico → planeo sereno), fundiéndose suavemente en el horizonte.
+ * Small birds in one thin stroke of ink with round ends, like a tick or a gull far away, with no body. The wings bend
+ * at the wrists and at the tips (two beats, then a calm glide), and they fade toward the horizon.
  */
 type BirdSpec = {
   id: string
@@ -31,9 +30,9 @@ const CHAT_BIRDS: BirdSpec[] = [
   { id: 'b', width: 17, top: '23%', dur: '68s', delay: '-42s', cycle: '6.9s', cycleBegin: '-2.9s', opacity: 0.22, dir: 'rtl' },
 ]
 
-// 7 poses de un solo trazo caligráfico (4 cúbicas idénticas, sin espacios para i18n-scan) en viewBox 48×32:
-// P1 alza alta en «check» · P2 impulso de hombros con puntas flexibles · P3 arco amplio de bajada ·
-// P4 batida profunda con empuje hacia arriba · P5 recuperación suave · P6/P6b planeo sereno en trazo tipo check.
+// Seven poses of one stroke in a box of 48 × 32, each of four cubics, so that one turns into the next (and without
+// spaces, which i18n-scan would take for words): P1 the wings high, like a tick · P2 the shoulders push and the tips
+// give · P3 the wide arc down · P4 the deep beat that lifts it · P5 recovery · P6 and P6B the glide.
 const P1 = 'M8.5,6.2C11.8,7.2,14.8,9.8,17.2,12.8C19.2,15.3,20.8,17.4,22,18.6C23.5,17,25.6,14.1,28.4,11.2C31.6,7.9,35.6,5.5,39.8,4.6'
 const P2 = 'M5.5,10.6C9.5,8.4,13.6,9.4,16.8,12.6C19,14.8,20.6,16.4,22,17.2C23.8,16,26.2,13.1,29.6,10.6C33.4,7.8,37.8,7.6,42.2,9.8'
 const P3 = 'M4.5,15.8C8.8,11.8,13.4,11.4,16.8,14C19,15.6,20.6,16.6,22,16.2C23.8,15.2,26.4,12.6,30.4,12.2C34.8,11.8,39,13.4,43.2,15.6'
@@ -42,7 +41,7 @@ const P5 = 'M7.2,19.6C10.4,18.2,13.6,15.6,16.8,15.2C19,15,20.6,16,22,16.8C23.8,1
 const P6 = 'M6.5,13.8C10.5,11.6,14.2,12.2,17.2,14.6C19.2,16.2,20.8,17.4,22,17.8C23.8,16.6,26.6,13.6,30.4,11.4C34.2,9.2,38,8.6,41.8,9'
 const P6B = 'M6.8,14.6C10.8,12.5,14.4,13,17.2,15.2C19.2,16.6,20.8,17.8,22,18.2C23.8,17,26.6,14.2,30.4,12.2C34.2,10.2,38,9.8,41.6,10.2'
 
-// Ritmo natural: 2 aleteos articulados y fluidos (0%–50%) seguidos de un planeo ligero con leve respiración (50%–100%).
+// Two beats of the wings in the first half, then a light glide that breathes a little.
 const WING_SEQ = `${P6};${P1};${P2};${P3};${P4};${P5};${P1};${P2};${P3};${P4};${P5};${P6};${P6B};${P6}`
 const KEY_TIMES = '0;0.05;0.10;0.15;0.20;0.26;0.31;0.36;0.41;0.46;0.52;0.60;0.80;1'
 const KEY_SPLINES =

@@ -1,28 +1,31 @@
 import type { GlyphId, SealTone } from './marks.ts'
 
 /*
- * Los dibujos pequeños de Faro —los objetos, el sello de lo que no tiene dibujo propio y la mano con la que se
- * dibuja todo—, de la misma mano que el faro (Lighthouse.tsx): unas pocas líneas de tinta con el pulso de
- * una mano y, debajo, una aguada pequeña de borde irregular. Las marcas de cada empresa están en brands.ts.
+ * Faro's small drawings (the objects, the seal of what has no drawing of its own, and the hand everything is drawn
+ * with), in the lighthouse's own hand (Lighthouse.tsx): a few lines of ink with the pulse of a hand and, under them, a
+ * small wash with an uneven edge. Each company's mark is in brands.ts.
  *
- * El faro tiembla con un filtro SVG (ruido que desplaza el trazo). Aquí hay veinte o treinta dibujos a la vez en
- * pantalla, y un filtro por dibujo se recalcula cada vez que se pinta; así que el temblor se calcula una sola vez,
- * en el propio trazado: el mismo ruido suave, aplicado a los puntos de la línea. A la pantalla llegan `<path>`
- * llanos, sin filtro ninguno. Cada dibujo se escribe en un lienzo de 24 × 24 con geometría sencilla.
+ * The lighthouse trembles through an SVG filter (noise that shifts the stroke). Here there are twenty or thirty
+ * drawings on screen at once, and a filter is worked out again each time its drawing is painted; so the tremor is
+ * worked out once, in the path itself: the same soft noise, applied to the points of the line. What reaches the
+ * screen are plain `<path>`s, with no filter at all. Each drawing is written on a canvas of 24 × 24 with simple
+ * geometry.
  */
 
 export type Tone =
-  /* La tinta y el papel de la interfaz (cambian con el día y la noche), y un blanco y un negro que no cambian. */
+  /* The interface's ink and paper (they change with day and night), and a white and a dark that hardly do. */
   | 'ink'
   | 'paper'
   | 'white'
   | 'dark'
-  /* Las cuatro aguadas de Faro. */
+  /* Faro's four washes. */
   | 'sea'
   | 'light'
   | 'sand'
   | 'rose'
-  /* La caja de acuarelas para las marcas: el color de cada casa, rebajado con agua. */
+  /*
+   * The box of watercolours: each house's colour, thinned with water (beside a name it is printed in ink: Marks.tsx).
+   */
   | 'red'
   | 'coral'
   | 'orange'
@@ -38,7 +41,7 @@ export type Tone =
   | 'pink'
   | 'grey'
 
-/** De dónde sale cada color: la tinta, el papel y las aguadas de tokens.css; la caja de acuarelas, de marks.css. */
+/** Where each colour comes from: the ink, the paper and the washes, tokens.css; the box of watercolours, marks.css. */
 export const PAINT: Record<Tone, string> = {
   ink: 'var(--ink)',
   paper: 'var(--paper)',
@@ -64,25 +67,25 @@ export const PAINT: Record<Tone, string> = {
   grey: 'var(--mk-grey)',
 }
 
-/** Una capa tal como se escribe: aguada (`w`), línea (`k`) o mancha pequeña y llena (`f`). */
+/** A layer as it is written: a wash (`w`), a line (`k`) or a small full stain (`f`). */
 export type Spec = readonly [kind: 'w' | 'k' | 'f', tone: Tone, d: string, opacity: number, width: number]
 
-/** Una aguada: color con agua, de borde irregular y con más pigmento donde se secó. */
+/** A wash: colour with water, with an uneven edge and more pigment where it dried. */
 export const w = (tone: Tone, d: string, o = 0.6): Spec => ['w', tone, d, o, 0]
-/** Una línea de tinta. */
+/** A line of ink. */
 export const k = (d: string, sw = 1.3, o = 0.86): Spec => ['k', 'ink', d, o, sw]
-/** Una pincelada de color. */
+/** A brushstroke of colour. */
 export const c = (tone: Tone, d: string, sw = 2, o = 0.9): Spec => ['k', tone, d, o, sw]
-/** Una mancha llena y pequeña (un punto, una letra calada). */
+/** A small full stain (a dot, a letter cut out). */
 export const f = (tone: Tone, d: string, o = 0.92): Spec => ['f', tone, d, o, 0]
 
-// ── Geometría para escribir los dibujos ──
+// ── Geometry to write the drawings with ──
 
 const n = (v: number) => String(Math.round(v * 100) / 100)
 const round2 = n
 const RAD = Math.PI / 180
 
-/** Un arco, en grados: 0 mira a la derecha y crece hacia abajo, como la pantalla. */
+/** An arc, in degrees: 0 looks right and grows downwards, like the screen. */
 export function arc(cx: number, cy: number, r: number, from: number, to: number, ry = r): string {
   const steps = Math.max(2, Math.ceil(Math.abs(to - from) / 18))
   let d = ''
@@ -92,9 +95,9 @@ export function arc(cx: number, cy: number, r: number, from: number, to: number,
   }
   return d
 }
-/** Un círculo cerrado (para una aguada). */
+/** A closed circle (for a wash). */
 export const O = (cx: number, cy: number, r: number, ry = r) => `${arc(cx, cy, r, 0, 342, ry)}Z`
-/** Un círculo a pluma: no cierra del todo donde empezó, como los que se hacen a mano. */
+/** A circle by pen: it does not quite close where it began, like those made by hand. */
 export function ring(cx: number, cy: number, r: number, ry = r, from = -70): string {
   let d = ''
   for (let i = 0; i <= 21; i++) {
@@ -104,19 +107,19 @@ export function ring(cx: number, cy: number, r: number, ry = r, from = -70): str
   }
   return d
 }
-/** Un rectángulo de esquinas redondas. */
+/** A rectangle with round corners. */
 export function R(x: number, y: number, wd: number, h: number, r = 2): string {
   const x2 = x + wd
   const y2 = y + h
   return `M${n(x + r)} ${n(y)}L${n(x2 - r)} ${n(y)}Q${n(x2)} ${n(y)} ${n(x2)} ${n(y + r)}L${n(x2)} ${n(y2 - r)}Q${n(x2)} ${n(y2)} ${n(x2 - r)} ${n(y2)}L${n(x + r)} ${n(y2)}Q${n(x)} ${n(y2)} ${n(x)} ${n(y2 - r)}L${n(x)} ${n(y + r)}Q${n(x)} ${n(y)} ${n(x + r)} ${n(y)}Z`
 }
-/** Un polígono cerrado: x, y, x, y… */
+/** A closed polygon: x, y, x, y… */
 export function poly(points: readonly number[]): string {
   let d = ''
   for (let i = 0; i + 1 < points.length; i += 2) d += `${i ? 'L' : 'M'}${n(points[i]!)} ${n(points[i + 1]!)}`
   return `${d}Z`
 }
-/** Una estrella de `tips` puntas. */
+/** A star with `tips` points. */
 export function star(cx: number, cy: number, outer: number, inner: number, tips = 5, turn = -90): string {
   const points: number[] = []
   for (let i = 0; i < tips * 2; i++) {
@@ -129,7 +132,7 @@ export function star(cx: number, cy: number, outer: number, inner: number, tips 
 
 type Seg = { c: 'M' | 'L' | 'Q' | 'C' | 'Z'; p: number[] }
 
-/** Lee un trazado escrito aquí (solo M L H V Q C Z, absolutos): nunca texto de fuera. */
+/** Reads a path written here (only M L H V Q C Z, absolute): never text from outside. */
 function parse(d: string): Seg[] {
   const out: Seg[] = []
   let x = 0
@@ -152,7 +155,7 @@ function parse(d: string): Seg[] {
   return out
 }
 
-/** El mismo trazado con cada punto movido. */
+/** The same path with every point moved. */
 function mapped(d: string, at: (x: number, y: number) => [number, number]): string {
   let out = ''
   for (const s of parse(d)) {
@@ -164,18 +167,18 @@ function mapped(d: string, at: (x: number, y: number) => [number, number]): stri
   }
   return out
 }
-/** Girado `deg` grados alrededor de un punto (por defecto, el centro del lienzo). */
+/** Turned `deg` degrees round a point (the centre of the canvas, unless told). */
 export function rot(d: string, deg: number, cx = 12, cy = 12): string {
   const cos = Math.cos(deg * RAD)
   const sin = Math.sin(deg * RAD)
   return mapped(d, (x, y) => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos])
 }
-/** Movido. */
+/** Moved. */
 export const shift = (d: string, dx: number, dy: number) => mapped(d, (x, y) => [x + dx, y + dy])
 
 /*
- * Las letras, escritas a mano: un alfabeto de palo propio (ninguna fuente de nadie), en una caja de 6 de alto. Con
- * él se escriben las iniciales de un sello y las letras de una marca.
+ * The letters, written by hand: a stick alphabet of its own (nobody's font), in a box 6 high. The initials of a seal
+ * and the letters of a mark are written with it.
  */
 const LETTERS: Record<string, readonly [width: number, d: string]> = {
   A: [4, 'M0 6L2 0L4 6M0.8 4L3.2 4'],
@@ -228,8 +231,8 @@ const LETTERS: Record<string, readonly [width: number, d: string]> = {
 const LETTER_GAP = 0.9
 
 /**
- * Unas letras a mano. `x` es el borde izquierdo (o el centro, con `center`), `y` el alto de las mayúsculas y `h` su
- * altura. `slant` las inclina; `squeeze` las estrecha; `gap` cambia el aire entre ellas.
+ * Some letters by hand. `x` is the left edge (or the middle, with `center`), `y` the top of the capitals and `h` their
+ * height. `slant` leans them; `squeeze` narrows them; `gap` changes the air between them.
  */
 export function T(text: string, x: number, y: number, h: number, opt: { center?: boolean; slant?: number; squeeze?: number; gap?: number } = {}): string {
   const s = h / 6
@@ -247,14 +250,14 @@ export function T(text: string, x: number, y: number, h: number, opt: { center?:
   return d
 }
 
-// ── La mano: cómo tiembla un trazo ──
+// ── The hand: how a stroke trembles ──
 
 type Point = { x: number; y: number; joint: boolean }
 type Run = { points: Point[]; closed: boolean }
 
 /**
- * Un trazado, en puntos seguidos: las curvas, muestreadas; las rectas, partidas para que puedan combarse. `step`
- * multiplica la distancia entre puntos (1 en los dibujos de 24; más en una forma de datos a escala de píxel).
+ * A path, in points one after another: the curves, sampled; the straight lines, split so that they can bend. `step`
+ * multiplies the distance between points (1 in the drawings of 24; more in a data shape at pixel scale).
  */
 function flatten(d: string, step = 1): Run[] {
   const runs: Run[] = []
@@ -301,7 +304,7 @@ function line(run: Run, x: number, y: number, step = 1) {
   for (let i = 1; i <= steps; i++) run.points.push({ x: from.x + ((x - from.x) * i) / steps, y: from.y + ((y - from.y) * i) / steps, joint: i === steps })
 }
 
-/** Ruido suave y repetible (el mismo dibujo tiembla siempre igual): dos octavas de ruido de valores. */
+/** Soft noise that can be repeated (the same drawing always trembles alike): two octaves of value noise. */
 function pulse(seed: number) {
   const hash = (ix: number, iy: number, salt: number) => {
     let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed + salt, 1274126177)
@@ -327,7 +330,7 @@ function pulse(seed: number) {
   ]
 }
 
-/** Dos tramos que se encuentran con más de este giro forman una esquina; con menos, la línea sigue de largo. */
+/** Two stretches that meet with more of a turn than this make a corner; with less, the line runs on. */
 const CORNER = Math.cos(32 * RAD)
 
 function corner(a: Point, b: Point, after: Point): boolean {
@@ -339,7 +342,7 @@ function corner(a: Point, b: Point, after: Point): boolean {
   return lengths < 1e-6 || (ux * vx + uy * vy) / lengths < CORNER
 }
 
-/** Los puntos, otra vez trazado: recto entre esquinas cercanas, en curva suave por todo lo demás. */
+/** The points, a path again: straight between near corners, a soft curve through everything else. */
 function trace(run: Run, n: (v: number) => string = round2): string {
   let pts = run.points
   const count = pts.length
@@ -352,7 +355,7 @@ function trace(run: Run, n: (v: number) => string = round2): string {
   if (run.closed) {
     const start = hard.indexOf(true)
     if (start < 0) {
-      // Sin esquinas (un círculo): una sola curva que pasa por los puntos medios.
+      // With no corners (a circle): one single curve through the midpoints.
       const mid = (i: number) => [(pts[i]!.x + pts[(i + 1) % count]!.x) / 2, (pts[i]!.y + pts[(i + 1) % count]!.y) / 2] as const
       const [mx, my] = mid(count - 1)
       d = `M${n(mx)} ${n(my)}`
@@ -362,7 +365,7 @@ function trace(run: Run, n: (v: number) => string = round2): string {
       }
       return `${d}Z`
     }
-    // Empieza en una esquina y vuelve a ella.
+    // It begins at a corner and comes back to it.
     pts = [...pts.slice(start), ...pts.slice(0, start), pts[start]!]
     const turned = [...hard.slice(start), ...hard.slice(0, start), true]
     return `${pieces(pts, turned, n)}Z`
@@ -384,7 +387,7 @@ function pieces(pts: Point[], hard: boolean[], n: (v: number) => string): string
   return d
 }
 
-/** Una capa ya dibujada: lo que se pone en un `<path>`. */
+/** A layer already drawn: what goes in a `<path>`. */
 export interface Stroke {
   d: string
   fill: Tone | null
@@ -394,11 +397,11 @@ export interface Stroke {
   width: number
 }
 
-/** Cuánto tiembla la tinta y cuánto se corre el agua, en unidades del lienzo de 24. */
+/** How much the ink trembles and how far the water runs, in units of the canvas of 24. */
 const INK = { amount: 0.42, wave: 7.5 }
 const WATER = { amount: 0.8, wave: 5.2, body: 0.72, pool: 0.34, rim: 0.42 }
 
-/** Pasa un dibujo por la mano. `seed` decide su temblor: el mismo dibujo sale siempre igual. */
+/** Passes a drawing through the hand. `seed` decides its tremor: the same drawing always comes out alike. */
 export function draw(specs: readonly Spec[], seed: number): Stroke[] {
   const move = pulse(seed)
   const out: Stroke[] = []
@@ -410,8 +413,8 @@ export function draw(specs: readonly Spec[], seed: number): Stroke[] {
     if (kind === 'k') out.push({ d: shaken(0, hand.amount), fill: null, fillOpacity: 0, stroke: tone, strokeOpacity: opacity, width })
     else if (kind === 'f') out.push({ d: shaken(0, hand.amount), fill: tone, fillOpacity: opacity, stroke: null, strokeOpacity: 0, width: 0 })
     else {
-      // La aguada: el agua, con su borde (donde se secó queda más pigmento), y dentro el pigmento que se posó, más
-      // denso y un poco caído. Dos capas llanas hacen lo que en el faro hace un filtro.
+      // The wash: the water, with its edge (more pigment stays where it dried), and inside it the pigment that settled,
+      // denser and sunk a little. Two plain layers do what a filter does in the lighthouse.
       out.push({ d: shaken(40, hand.amount), fill: tone, fillOpacity: opacity * WATER.body, stroke: tone, strokeOpacity: opacity * WATER.rim, width: 0.9 })
       const all = runs.flatMap((run) => run.points)
       const cx = all.reduce((sum, p) => sum + p.x, 0) / all.length
@@ -423,24 +426,23 @@ export function draw(specs: readonly Spec[], seed: number): Stroke[] {
 }
 const at = ([x, y]: [number, number]) => ({ x, y })
 
-/** Cómo tiembla una línea en la mano: `amount` y `wave` en las unidades del trazado. */
+/** How a line trembles in the hand: `amount` and `wave` in the units of the path. */
 export interface Shake {
   amount: number
   wave: number
-  /** Otro temblor de la misma semilla (la aguada usa 40 para el agua y 80 para el pigmento, como `draw()`). */
+  /** Another tremor of the same seed (a wash uses 40 for the water and 80 for the pigment, like `draw()`). */
   salt?: number
-  /** La distancia entre los puntos, por la de los dibujos (2,6 en una recta y 1,5 en una curva). */
+  /** The distance between points, times the drawings' own (2.6 on a straight line and 1.5 on a curve). */
   step?: number
-  /** Encogida hacia su centro y caída antes de temblar: el pigmento que se posó dentro de una aguada. */
+  /** Shrunk toward its centre and sunk before it trembles: the pigment that settled inside a wash. */
   settle?: { k: number; dx: number; dy: number }
-  /** Decimales que se guardan: 2 en un dibujo de 24, 1 a escala de píxel. */
+  /** Decimals kept: 2 in a drawing of 24, 1 at pixel scale. */
   digits?: number
 }
 
 /**
- * La mano de `draw()`, para una forma suelta: el mismo ruido suave aplicado a los puntos de un trazado (solo
- * M L H V Q C Z, escrito por la app), que sale siempre igual con la misma semilla. `draw()` no la usa: así lo que
- * ya dibuja no cambia en nada.
+ * The hand of `draw()`, for a loose shape: the same soft noise on the points of a path (only M L H V Q C Z, written by
+ * the app), which always comes out alike with the same seed. `draw()` does not go through it.
  */
 export function shake(d: string, seed: number, o: Shake): string {
   return prepareShake(d, seed, o.step)(o)
@@ -466,7 +468,7 @@ export function prepareShake(d: string, seed: number, step = 1) {
   }
 }
 
-/** Los puntos de una forma, ya posados: encogidos a `k` hacia su centro y caídos (dx, dy). */
+/** The points of a shape, settled: shrunk by `k` toward its centre and sunk by (dx, dy). */
 function settled(runs: Run[], { k, dx, dy }: NonNullable<Shake['settle']>): Run[] {
   const all = runs.flatMap((run) => run.points)
   const cx = all.reduce((sum, p) => sum + p.x, 0) / Math.max(1, all.length)
@@ -474,14 +476,14 @@ function settled(runs: Run[], { k, dx, dy }: NonNullable<Shake['settle']>): Run[
   return runs.map((run) => ({ closed: run.closed, points: run.points.map((p) => ({ ...p, x: cx + (p.x - cx) * k + dx, y: cy + (p.y - cy) * k + dy })) }))
 }
 
-/** De un nombre, un número: el temblor de cada dibujo es suyo y no cambia. */
+/** From a name, a number: each drawing's tremor is its own and does not change. */
 export function seedOf(key: string): number {
   let h = 2166136261
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
   return h >>> 0
 }
 
-// ── Los objetos ──
+// ── The objects ──
 
 export const GLYPHS: Record<GlyphId, readonly Spec[]> = {
   car: [
@@ -521,7 +523,7 @@ export const GLYPHS: Record<GlyphId, readonly Spec[]> = {
   key: [w('light', O(7.6, 12, 4.2), 0.75), k(ring(7.6, 12, 3.8)), k('M11.4 12L21 12M17.4 12L17.4 15.4M20.2 12L20.2 14.6'), k(ring(7.6, 12, 1.2), 1.1, 0.6)],
 }
 
-// ── El sello: una mancha del color de su nombre, con sus iniciales ──
+// ── The seal: a stain in its name's colour, with its initials ──
 
 const SEAL_BLOTS = [
   'M12 3Q18.4 2.6 20.6 8.4Q22.4 14.6 17.8 19Q12.6 22.6 7 19.6Q2 16 3.2 9.6Q5 3.6 12 3Z',
@@ -529,7 +531,7 @@ const SEAL_BLOTS = [
   'M12.6 3.2Q19 3.6 21 9.4Q21.8 15.6 17 19.6Q11.4 22.4 6.2 19Q1.8 14.6 3.6 8.6Q6.4 3 12.6 3.2Z',
 ]
 
-/** El sello de un nombre sin dibujo: una o dos iniciales a pluma sobre su mancha. */
+/** The seal of a name with no drawing: up to three initials by pen over its stain. */
 export function sealSpecs(tone: SealTone, letters: string, seed: number): Spec[] {
   const text = [...letters].filter((ch) => LETTERS[ch]).slice(0, 3).join('')
   const blot = w(tone, SEAL_BLOTS[seed % SEAL_BLOTS.length]!, 0.74)

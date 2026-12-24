@@ -550,7 +550,7 @@ export function Sessions({
                       <button type="button" className="btn" disabled={busy || !live} onClick={() => void remove(c.id)}>
                         {t('chat.borrar')}
                       </button>
-                      {/* El foco cae en «Cancelar»: un Intro repetido nunca borra. */}
+                      {/* The focus falls on «Cancelar»: an Enter pressed twice never deletes. */}
                       <button type="button" className="btn quiet" autoFocus onClick={dismissRow}>
                         {t('chat.cancelar')}
                       </button>

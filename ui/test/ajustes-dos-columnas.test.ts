@@ -72,7 +72,7 @@ test('the words of the model page exist in both languages', () => {
 
 test('one work-mode selector above pause and voice, with follow-up frequency still handled in chat', () => {
   const sheet = read('views/Ajustes.tsx')
-  const page = sheet.slice(sheet.indexOf('function Trabajo('), sheet.indexOf('// ── 3. Reglas y rutinas ──'))
+  const page = sheet.slice(sheet.indexOf('function Trabajo('), sheet.indexOf('// ── «Reglas y rutinas» ──'))
   assert.match(page, /aprendoEnChat[\s\S]*pausarFaro[\s\S]*ajustes\.voz/)
   const mode = page.slice(page.indexOf('ajustes.modoTrabajo'), page.indexOf('ajustes.seguimiento'))
   assert.match(mode, /value=\{settings\.autonomy\}/)

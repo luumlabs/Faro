@@ -882,7 +882,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return () => window.clearTimeout(ahead)
   }, [sheetAgent, live, running, id, version])
 
-  // La conversación que está mirando no le manda avisos de sí misma («Tu respuesta está lista»).
+  // The conversation she is looking at sends her no notices about itself («Tu respuesta está lista»).
   useEffect(() => (id && agent ? showingConversation(agent.id, id) : undefined), [agent?.id, id])
   useSeen(id, active && atItsEnd)
   const writing = useWriting(loaded ? id : undefined, active)
@@ -948,7 +948,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
               >
                 {problem ? (
                   <div className="chat-empty">
-                    {/* La frase es de Faro; el motivo, tal cual lo dijo el servidor, va debajo y en pequeño. */}
+                    {/* The sentence is Faro's; the reason, as the server said it, goes below and small. */}
                     <p className="chat-problem" role="alert">
                       {t('chat.noPudeAbrirla')}
                     </p>

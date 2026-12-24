@@ -8,10 +8,10 @@ import { elsewhere, type Pulse } from './conversation-list.ts'
 import { pulseIds, readSheet, sessionStatus, sheetShownLast, turnWhy, type Conversation } from './Sessions.tsx'
 
 /*
- * Lo otro que trabaja, en una sola línea: another of her conversations with this agent at work, or waiting for her,
- * while she is in this one. «● DataAnnotation · en marcha   Ir ›»: a tap and she is there. What waits for her goes
- * first («te toca», or that what she wrote there did not go); with more than one, the line names the first and how many
- * more (the sheet has them all, on top). Only this one's turn is drawn below, and only this one is stopped from here. A
+ * What else is at work, in one line: another of her conversations with this agent at work, or waiting for her, while
+ * she is in this one. «● DataAnnotation · en marcha Ir ›»: a tap and she is there. What waits for her goes first («te
+ * toca», or that what she wrote there did not go); with more than one, the line names the first and how many more
+ * (the sheet has them all, on top). Only this one's turn is drawn below, and only this one is stopped from here. A
  * hold of hers the strip beside it already shows (chat/Handoff.tsx HeldControlBar) is not said twice.
  */
 

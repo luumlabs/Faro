@@ -5,29 +5,29 @@ import { list } from '../fmt.ts'
 import { t, type Key } from '../i18n/index.ts'
 
 /*
- * Conexiones, antes de dibujarlas: lo que el servidor cuenta de cada servicio conectado como una palabra tranquila y
- * lo único que se puede hacer con él ahora; el catálogo, ordenado; lo que envía cada formulario; y lo que se puede
- * afirmar del calendario de la Mac. Sin React y sin DOM (ui/test/conexiones.test.ts).
+ * The connections, before they are drawn: what the server tells of each connected service as a calm word, and the one
+ * thing that can be done with it now; the catalog, in order; what each form sends; and what can be said of the Mac's
+ * calendar. No React and no DOM (ui/test/conexiones.test.ts).
  *
- * Todo lo que un servicio dice de sí mismo (su nombre, su descripción, su error) es texto de fuera: se enseña en una
- * línea, cortado y con lo invisible a la vista. Nunca es una instrucción y nunca es HTML.
+ * Everything a service says of itself (its name, its description, its error) is text from outside: it is shown on one
+ * line, cut short, with what is invisible made visible. It is never an instruction and never HTML.
  */
 
-// ── Texto de fuera ──
+// ── Text from outside ──
 
-/** Una ristra larga de letras y números puede ser una llave que el servicio repite en su error: no se enseña. */
+/** A long run of letters and digits may be a key the service repeats in its error: it is not shown. */
 const KEY_LIKE = /[A-Za-z0-9_+=-]{24,}/g
 
-/** Texto que escribió otro, para leerlo: una sola línea, lo invisible marcado, cortado a `max` caracteres. */
+/** Text somebody else wrote, to be read: one line, the invisible marked, cut at `max` characters. */
 export function outside(text: unknown, max = 60): string {
   if (typeof text !== 'string') return ''
   const flat = [...visible(text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ')).trim()]
   return flat.length <= max ? flat.join('') : `${flat.slice(0, max - 1).join('').trimEnd()}…`
 }
 
-// ── Apps y servicios ──
+// ── «Apps y servicios» ──
 
-/** Un servicio conectado, como lo da `GET /api/mcp` (lo que aquí se usa). */
+/** A connected service, as `GET /api/mcp` gives it (what is used here). */
 export interface Service {
   id: string
   name: string
@@ -37,7 +37,7 @@ export interface Service {
   toolCount?: number
   error?: string | null
   authUrl?: string | null
-  /** Su dirección (una conexión por http) y, si salió del catálogo, de qué entrada. */
+  /** Its address (a connection over http) and, if it came from the catalog, which entry it is. */
   url?: string | null
   catalogId?: string | null
   /** `ready | connecting | needs_sign_in | connected_without_tools | error | disabled` (server/src/services/mcp.ts). */
@@ -48,12 +48,12 @@ export interface Service {
 
 export type ServiceState = 'ready' | 'paused' | 'signin' | 'connecting' | 'empty' | 'down'
 
-/** La marca con la que el servidor dice «falta que ella entre» cuando no trae dirección. */
+/** How the server says she has to sign in when it gives no address for it (server/src/services/mcp.ts). */
 const SIGN_IN = 'Falta iniciar sesión'
 
 /**
- * Dónde está un servicio. «Conectado» solo se dice de uno que puede usarse ahora mismo: encendido, con conexión,
- * sin fallo y con algo que ofrecer. Todo lo demás tiene su propia palabra.
+ * How a service stands. «Conectado» is only said of one that can be used right now: on, connected, with no failure and
+ * with something to offer. Everything else has its own word.
  */
 export function serviceState(s: Service): ServiceState {
   if (!s.enabled) return 'paused'
@@ -76,8 +76,8 @@ const STATE: Record<ServiceState, Key> = {
 export type ServiceAction = 'pause' | 'resume' | 'signin' | 'retry'
 
 /**
- * Lo único que se ofrece junto a «Quitar». Entrar solo se ofrece en la Mac: la página del servicio devuelve el
- * navegador a esta Mac (127.0.0.1), y desde el iPhone no llegaría.
+ * The one thing offered beside «Quitar». Signing in is only offered where Faro runs: the service's page sends the
+ * browser back to that computer (127.0.0.1), and from a phone it would not get there.
  */
 export function serviceAction(state: ServiceState, onMac: boolean): ServiceAction | null {
   switch (state) {
@@ -102,7 +102,7 @@ export const ACTION: Record<ServiceAction, Key> = {
   retry: 'ajustes.reintentar',
 }
 
-/** Una línea de la lista: su nombre, su estado en una palabra y, si no responde, lo que dice (texto de fuera). */
+/** A line of the list: its name, its state in a word and, if it does not answer, what it says (text from outside). */
 export function serviceLine(s: Service): { name: string; state: ServiceState; words: string; says: string } {
   const state = serviceState(s)
   const says = state === 'down' && s.error && s.error !== SIGN_IN ? outside(s.error.replace(KEY_LIKE, '…'), 120) : ''
@@ -110,8 +110,8 @@ export function serviceLine(s: Service): { name: string; state: ServiceState; wo
 }
 
 /**
- * La página para entrar la da el servicio: es una dirección de fuera. Solo se abre si es una página cifrada (o de
- * esta misma Mac) y no lleva usuario ni contraseña dentro; si no, no se abre nada.
+ * The page to sign in at is given by the service: it is an address from outside. It is only opened if it is an
+ * encrypted page (or one on this same computer) with no user or password in it; if not, nothing is opened.
  */
 export function signInUrl(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > 8000) return null
@@ -125,7 +125,7 @@ export function signInUrl(raw: unknown): string | null {
   return url.protocol === 'https:' || isHere(url.href) ? url.href : null
 }
 
-/** El sitio de una dirección, para decirle a dónde se le abrió el navegador. */
+/** The site of an address, to tell her where her browser was opened. */
 export function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '')
@@ -135,25 +135,25 @@ export function hostOf(url: string): string {
 }
 
 export interface SignIn {
-  /** La página, ya comprobada por `signInUrl`. */
+  /** The page, already checked by `signInUrl`. */
   url: string
-  /** Su sitio, para decírselo antes de abrir nada. */
+  /** Its site, to tell her before anything is opened. */
   host: string
-  /** No es el sitio de la conexión ni el que el catálogo da para ella: se dice tal cual. */
+  /** It is neither the connection's site nor the one the catalog gives for it: it is said as it is. */
   foreign: boolean
 }
 
-/** El sitio de una dirección o de un dominio suelto («notion.so»), o nada. */
+/** The site of an address or of a bare domain («notion.so»), or nothing. */
 function siteOfAddress(raw: unknown): string {
   if (typeof raw !== 'string' || !raw || raw.length > 8000) return ''
   return hostOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`)
 }
 
 /**
- * A dónde lleva «Entrar», decidido antes de abrir nada. La página la dicta el servicio conectado, así que primero se
- * le dice a ella el sitio («Se abrirá X») y es ella quien va. `own` son las direcciones que ya son de esa conexión:
- * la suya y las que el catálogo da para su entrada. Si la página no está en ninguno de esos sitios (ni en esta Mac),
- * es `foreign` y la línea lo dice («no es el sitio de Notion»). Una dirección que no se puede abrir no da plan.
+ * Where «Entrar» leads, decided before anything is opened. The connected service dictates the page, so she is told the
+ * site first («Se abrirá X») and it is she who goes. `own` are the addresses already of that connection: its own and
+ * those the catalog gives for its entry. If the page is on none of those sites (nor on this computer), it is `foreign`,
+ * and the line says so («no es el sitio de Notion»). An address that cannot be opened gives no plan.
  */
 export function signInPlan(authUrl: unknown, own: readonly unknown[]): SignIn | null {
   const url = signInUrl(authUrl)
@@ -165,9 +165,9 @@ export function signInPlan(authUrl: unknown, own: readonly unknown[]): SignIn | 
 }
 
 /**
- * Casas que entran por una puerta con otro dominio que el suyo: la de Microsoft vive en microsoftonline.com y
- * live.com. Solo esas páginas exactas, y solo para una conexión que ya es de esa casa; sin esto la línea diría
- * «no es el sitio de Microsoft» de su propia página de entrada.
+ * Houses one enters by a door with another domain than theirs: Microsoft's is at microsoftonline.com and live.com. Only
+ * those exact pages, and only for a connection that is already that house's; without this the line would say «no es el
+ * sitio de Microsoft» of its own sign-in page.
  */
 const SIGN_IN_DOORS: { houses: string[]; doors: string[] }[] = [
   { houses: ['microsoft.com', 'cloud.microsoft', 'outlook.com', 'live.com', 'office.com'], doors: ['login.microsoftonline.com', 'login.live.com', 'login.microsoft.com'] },
@@ -175,7 +175,7 @@ const SIGN_IN_DOORS: { houses: string[]; doors: string[] }[] = [
   { houses: ['todoist.com', 'todoist.net'], doors: ['todoist.com'] },
 ]
 
-/** «Calendario y 2 servicios»: la línea de Ajustes. Nada se afirma de lo que todavía no se ha leído. */
+/** «Calendario y 2 servicios»: its line in Ajustes. Nothing is claimed of what has not been read yet. */
 export function connectionsLine(calendar: boolean | undefined, services: Service[] | undefined): string {
   const states = (services ?? []).map(serviceState)
   const ready = states.filter((s) => s === 'ready').length
@@ -185,7 +185,7 @@ export function connectionsLine(calendar: boolean | undefined, services: Service
   return calendar === undefined || services === undefined ? t('conexiones.ver') : t('conexiones.nada')
 }
 
-// ── El catálogo ──
+// ── The catalog ──
 
 export interface CatalogField {
   key: string
@@ -196,7 +196,7 @@ export interface CatalogField {
   helpUrl?: string
 }
 
-/** Una entrada de `GET /api/mcp/catalog` (lo que aquí se usa). */
+/** An entry of `GET /api/mcp/catalog` (what is used here). */
 export interface CatalogEntry {
   id: string
   name: string
@@ -208,21 +208,21 @@ export interface CatalogEntry {
   auth: 'oauth-dcr' | 'oauth-manual' | 'api-key' | 'none'
   oauthCallback?: string
   url?: string
-  /** El sitio de quien lo hace («notion.so»). */
+  /** The site of whoever makes it («notion.so»). */
   domain?: string
   fields: CatalogField[]
   docs?: string
   featured?: boolean
   developer?: boolean
   hidden?: boolean
-  /** Una preparación propia (Proton): no cabe en un formulario. */
+  /** A setup of its own (Proton): it does not fit in a form. */
   setup?: string
   installed?: { id: string } | null
 }
 
 export type How = 'account' | 'key' | 'ownApp' | 'mac' | 'macApp' | 'open'
 
-/** Cómo se conecta una entrada, para decirlo en dos palabras antes de que elija. */
+/** How an entry is connected, to say it in two words before she chooses. */
 export function entryHow(e: CatalogEntry): How {
   if (e.auth === 'oauth-dcr') return 'account'
   if (e.auth === 'api-key') return 'key'
@@ -232,17 +232,19 @@ export function entryHow(e: CatalogEntry): How {
 }
 
 /**
- * Lo que se puede ofrecer: lo que no está ya conectado, no está escondido, no necesita una preparación propia y
- * puede llegar a conectarse (una que pide «tu propia app» sin dejar dónde escribirla no conecta).
+ * What can be offered: what is not connected already, is not hidden, needs no setup of its own and can get to connect
+ * (one that asks for «your own app» with nowhere to write it does not).
  */
 export const connectable = (e: CatalogEntry) => !e.hidden && !e.setup && !e.installed && !(e.auth === 'oauth-manual' && !e.fields?.length)
 
-/** Elegirla ya la conecta: no hay nada que escribir. */
+/** Choosing it already connects it: there is nothing to write. */
 export const startsAtOnce = (e: CatalogEntry) => !e.fields?.length
 
 const HOW_RANK: Record<How, number> = { account: 1, open: 1, macApp: 2, mac: 2, key: 3, ownApp: 4 }
 
-/** El catálogo para elegir: lo destacado, luego lo que conecta en un paso, luego lo que pide más; filtrado por lo escrito. */
+/**
+ * To choose from: the featured first, then what connects in one step, then what asks for more; filtered as she types.
+ */
 export function catalogChoices(entries: CatalogEntry[], filter = ''): CatalogEntry[] {
   const q = filter.trim().toLocaleLowerCase()
   const rank = (e: CatalogEntry) => (e.featured ? 0 : HOW_RANK[entryHow(e)] + (e.developer ? 4 : 0))
@@ -253,8 +255,8 @@ export function catalogChoices(entries: CatalogEntry[], filter = ''): CatalogEnt
 }
 
 /**
- * Lo que se envía al conectar una entrada con campos: solo sus campos, sin espacios alrededor. Uno vacío no se envía
- * (el servidor pone su valor de fábrica); si es obligatorio y no tiene, se dice cuál falta y no se envía nada.
+ * What is sent to connect an entry with fields: only its fields, with no spaces around. An empty one is not sent (the
+ * server puts its own default); if it is required and has none, it says which is missing and nothing is sent.
  */
 export function catalogValues(e: CatalogEntry, form: Record<string, string>): { values: Record<string, string> } | { missing: string } {
   const values: Record<string, string> = {}
@@ -266,7 +268,7 @@ export function catalogValues(e: CatalogEntry, form: Record<string, string>): { 
   return { values }
 }
 
-// ── Añadir por dirección ──
+// ── «Añadir por dirección» ──
 
 function privateHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
@@ -275,7 +277,7 @@ function privateHost(hostname: string): boolean {
   return host === 'localhost' || host === '::1' || a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.local$/.test(host)
 }
 
-/** «mcp.uber.com» → «Uber»: un nombre para una conexión a la que ella no puso ninguno. */
+/** «mcp.uber.com» → «Uber»: a name for a connection she gave none. */
 export function nameFromAddress(hostname: string): string {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
   if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':')) return host
@@ -293,9 +295,9 @@ export interface AddressBody {
 }
 
 /**
- * Lo que envía «Añadir por dirección»: la dirección (cifrada, o de su propia red; sin usuario ni contraseña dentro),
- * la llave como cabecera `Authorization: Bearer …` solo si la escribió, y un nombre (el suyo, o el del sitio).
- * La llave nunca va en la dirección ni en el nombre.
+ * What «Añadir por dirección» sends: the address (encrypted, or on her own network; with no user or password in it),
+ * the key as an `Authorization: Bearer …` header only if she wrote one, and a name (hers, or the site's). The key
+ * never goes in the address or in the name.
  */
 export function byAddress(form: Record<string, string>): { body: AddressBody } | { problem: Key } {
   const raw = (form.url ?? '').trim()
@@ -309,13 +311,13 @@ export function byAddress(form: Record<string, string>): { body: AddressBody } |
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !url.hostname) return { problem: 'conexiones.direccionMala' }
   if (url.protocol === 'http:' && !privateHost(url.hostname)) return { problem: 'conexiones.direccionSinCifrar' }
   const key = (form.key ?? '').trim().replace(/^Bearer\s+/i, '')
-  // Una cabecera solo lleva letras, números y signos corrientes: ni espacios ni saltos de línea.
+  // A header only carries letters, digits and plain signs: no spaces and no line breaks.
   if (key && !/^[\x21-\x7e]+$/.test(key)) return { problem: 'conexiones.llaveMala' }
   const name = (form.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || nameFromAddress(url.hostname)
   return { body: { name, transport: 'http', url: url.href, headers: key ? { Authorization: `Bearer ${key}` } : {} } }
 }
 
-// ── Lo que he instalado ──
+// ── «Lo que he instalado» ──
 
 export interface Plugin {
   slug: string
@@ -325,7 +327,10 @@ export interface Plugin {
   enabled: boolean
 }
 
-/** Un plugin que trae Faro y ella borró: `GET /api/plugins/recoverable`; `POST /api/plugins/:slug/restore` lo devuelve. */
+/**
+ * A plugin Faro brings and she deleted: `GET /api/plugins/recoverable`; `POST /api/plugins/:slug/restore` puts it
+ * back.
+ */
 export interface RecoverablePlugin {
   slug: string
   name: string
@@ -334,22 +339,22 @@ export interface RecoverablePlugin {
 export const RECOVERABLE_PLUGINS = '/api/plugins/recoverable'
 export const restorePath = (slug: string) => `/api/plugins/${encodeURIComponent(slug)}/restore`
 
-/** Su nombre y qué es (texto de fuera), o, si no dice nada, que lo traía Faro y ella lo quitó. */
+/** Its name and what it is (text from outside) or, if it says nothing, that Faro brought it and she took it away. */
 export function recoverableWords(p: RecoverablePlugin): { name: string; what: string } {
   return { name: outside(p.name, 40) || outside(p.slug, 40), what: outside(p.description ?? '', 90) || t('conexiones.borradoQueTrajeFaro') }
 }
 
-/** Algo que Faro instaló: su nombre y qué es en pocas palabras (lo escribió quien lo hizo: texto de fuera). */
+/** Something Faro installed: its name and what it is in a few words (written by whoever made it: text from outside). */
 export function pluginWords(p: Plugin): { name: string; what: string } {
   const what = [outside(p.description, 90), p.network ? t('conexiones.usaInternet') : '', p.enabled ? '' : t('conexiones.pausado')].filter(Boolean).join(' · ')
   return { name: outside(p.name, 40) || outside(p.slug, 40), what }
 }
 
-// ── Tu calendario de la Mac ──
+// ── «Tu calendario de la Mac» ──
 
 /**
- * `GET /api/calendar/state` da los cambios del calendario desde un punto, y con ellos cómo está el de la Mac. Se
- * pide desde el punto más lejano posible: no vuelve ningún evento, solo el estado.
+ * `GET /api/calendar/state` gives the calendar's changes since a point and, with them, how the Mac's stands. It is
+ * asked for from the furthest point there is: no event comes back, only the state.
  */
 export const CALENDAR_STATE = `/api/calendar/state?after=${Number.MAX_SAFE_INTEGER}`
 
@@ -360,12 +365,12 @@ export interface AppleCalendar {
   failed?: boolean
 }
 
-/** Faro lo está leyendo de verdad: encendido y con el permiso de macOS. */
+/** Faro is really reading it: on, and with macOS's permission. */
 export const calendarOn = (a: AppleCalendar | undefined) => !!a?.enabled && a.permission === 'granted'
 
 /**
- * El interruptor y su línea tranquila. Apagado, avisa de que encenderlo es lo que hace que macOS pregunte; encendido
- * sin permiso, lo dice (no afirma que lo lee) y deja volver a pedirlo.
+ * The switch and its quiet line. Off, it warns that switching it on is what makes macOS ask; on without the permission,
+ * it says so (it does not claim to be reading it) and lets her ask for it again.
  */
 export function calendarWords(a: AppleCalendar, onMac: boolean): { on: boolean; can: boolean; line: string; retry: boolean } {
   if (a.permission === 'unavailable') return { on: a.enabled, can: a.enabled, line: t('conexiones.calNoHay'), retry: false }
@@ -374,7 +379,7 @@ export function calendarWords(a: AppleCalendar, onMac: boolean): { on: boolean; 
   return { on: true, can: true, line: t(a.permission === 'ask' ? 'conexiones.calSinPermiso' : 'conexiones.calNegado'), retry: true }
 }
 
-// ── Qué puedo usar ──
+// ── «Qué puedo usar» ──
 
 export interface Capability {
   group: string
@@ -402,7 +407,7 @@ const CAPABILITY: Record<string, Key> = {
   shell: 'conexiones.capShell',
 }
 
-/** Cada cosa que Faro puede usar, en palabras de ella; una que este código aún no conoce, con el nombre del servidor. */
+/** Each thing Faro can use, in her words; one this code does not know yet, by the server's name. */
 export function capabilityName(c: Capability, host: 'app' | 'server' = 'app') {
   if (c.group === 'apps' && c.calendarOnly) return t('conexiones.capCalendar')
   if (c.group === 'mac' && host === 'server') return t('conexiones.elEscritorioDeTrabajo')

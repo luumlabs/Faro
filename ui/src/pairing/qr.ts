@@ -1,7 +1,7 @@
 /*
- * El QR, dibujado con tinta: de la matriz de módulos (la da el paquete `qrcode`) a un solo trazo SVG, una tira por
- * cada racha horizontal de módulos oscuros. Así se pinta con `currentColor`, sin lienzo, sin imagen y sin HTML crudo.
- * `data` va por filas: el módulo (fila, columna) es `data[fila * size + columna]`.
+ * The QR, drawn in ink: from the matrix of modules (the `qrcode` package gives it) to a single SVG path, a strip for
+ * each horizontal run of dark modules. So it is painted with `currentColor`, with no canvas, no image and no raw
+ * HTML. `data` goes by rows: the module (row, column) is `data[row * size + column]`.
  */
 export function qrPath(size: number, data: ArrayLike<number>): string {
   let d = ''

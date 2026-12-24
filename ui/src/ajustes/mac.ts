@@ -2,17 +2,16 @@ import { visible } from '../components/approval-words.ts'
 import { t, type Key } from '../i18n/index.ts'
 
 /*
- * La Mac en «Estado», antes de dibujarla: qué acceso le falta a Faro y la única cosa que lo arregla, qué pasa con
- * la pantalla bloqueada (dicho como es), el paso que toca de la protección para usarla bloqueada, y los pocos
- * ajustes que Faro puede bajar hablando pero solo ella puede volver a subir. Sin React y sin DOM
- * (ui/test/mac-acceso.test.ts).
+ * Ajustes › Esta Mac, before it is drawn: what access Faro lacks and the one thing that fixes it, what happens while
+ * the screen is locked (said as it is), the step that is due in the protection for using it locked, and how awake it
+ * is kept. No React and no DOM (ui/test/mac-acceso.test.ts).
  */
 
-// ── Acceso a la Mac ──
+// ── Access to the Mac ──
 
 export type Pane = 'accessibility' | 'screen'
 
-/** Lo que dice la app de la Mac (window.faroDesktop.macAccess): los dos permisos y de quién es la fila que cuenta. */
+/** What the Mac app says (window.faroDesktop.macAccess): the two permissions, and whose row counts. */
 export interface MacAccess {
   accessibility: boolean
   screenRecording: boolean
@@ -24,11 +23,11 @@ export interface MacAccess {
 export const missingPanes = (a: Pick<MacAccess, 'accessibility' | 'screenRecording'>): Pane[] => [...(a.accessibility ? [] : (['accessibility'] as Pane[])), ...(a.screenRecording ? [] : (['screen'] as Pane[]))]
 
 export interface PaneTried {
-  /** Listas de Ajustes del Sistema que ella ya abrió desde aquí. */
+  /** Lists of System Settings she has already opened from here. */
   opened: ReadonlySet<Pane>
-  /** La que se está esperando ahora mismo (recién abierta). */
+  /** The one being waited for right now (just opened). */
   waiting: Pane | null
-  /** Volvió a Faro después de abrirla y, leído de nuevo, sigue faltando. */
+  /** She came back to Faro after opening it and, read again, it is still missing. */
   back: boolean
 }
 
@@ -36,45 +35,46 @@ export interface PaneLine {
   pane: Pane
   line: string
   detail: string
-  /** Lo único que lo arregla: abrir su lista, o quitar la fila vieja de Faro y volver a añadirla. */
+  /** The one thing that fixes it: opening its list, or taking Faro's old row out and adding it again. */
   act: 'grant' | 'repair'
 }
 
 /**
- * Un permiso que falta, en una línea con su única acción. Si ya abrió esa lista, volvió y sigue faltando, el
- * interruptor está apagado o es de una versión anterior de Faro: desde fuera no se distingue, así que se ofrece
- * «Reparar» donde esta copia puede hacerlo, y si no, los pasos a mano.
+ * A permission that is missing, in one line with its one action. If she already opened that list, came back and it is
+ * still missing, the switch is off or belongs to an earlier version of Faro: from outside there is no telling which,
+ * so «Reparar» is offered where this copy can do it and, where it cannot, the steps by hand.
  */
 export function paneLine(pane: Pane, access: MacAccess, tried: PaneTried): PaneLine {
   const line = t(pane === 'accessibility' ? 'concedido.faltaApps' : 'concedido.faltaPantalla')
-  // Mientras espera otra lista que acaba de abrir, de esta no se sabe nada nuevo: no se le ofrece quitar su fila.
+  // While it waits for another list she has just opened, nothing new is known of this one: taking its row out is not
+  // offered.
   const stale = tried.opened.has(pane) && (tried.back || tried.waiting === null)
   if (stale) return access.canRepair ? { pane, line, detail: t('concedido.repararQue'), act: 'repair' } : { pane, line, detail: t('concedido.quitaYVuelve'), act: 'grant' }
   if (tried.waiting === pane) return { pane, line, detail: t('concedido.esperando'), act: 'grant' }
-  // El ayudante responde por otra app que este Faro (en desarrollo): esa fila es la que hay que activar.
+  // The helper answers for another app than this Faro (in development): that row is the one to switch on.
   const other = access.mismatch && access.app?.name ? visible(access.app.name).slice(0, 60) : ''
   return { pane, line, detail: other ? t('concedido.permisoDeOtra', { name: other }) : '', act: 'grant' }
 }
 
-// ── Con la pantalla bloqueada ──
+// ── With the screen locked ──
 
-/** Lo que pasa de verdad con la pantalla bloqueada, según el interruptor y si la protección está lista. */
+/** What really happens while the screen is locked, by the switch and by whether the protection is ready. */
 export function lockedWords(on: boolean, protectionReady: boolean): string {
   if (!on) return t('concedido.bloqueadaNo')
   return t(protectionReady ? 'concedido.bloqueadaSi' : 'concedido.bloqueadaSinProteccion')
 }
 
-/** Lo que dice la app de la Mac de la protección (window.faroDesktop.protectedSetup('status')). */
+/** What the Mac app says of the protection (window.faroDesktop.protectedSetup('status')). */
 export interface ProtectionSetup {
   supported: boolean
   installed: boolean
   test: 'idle' | 'awaitingUnlock' | 'verified'
 }
 
-/** Lo que dice el servidor (GET /api/mac/protected-access): si de verdad funciona. */
+/** What the server says (GET /api/mac/protected-access): whether it really works. */
 export interface ProtectionStatus {
   available?: boolean
-  /** Si el control de la Mac pudo comprobar el servicio instalado y este le contestó (los antiguos no lo dicen). */
+  /** Whether the Mac's helper could check the installed service and had an answer from it (older ones do not say). */
   brokerReachable?: boolean
   guardianAccessibility?: boolean | null
   guardianInputMonitoring?: boolean | null
@@ -86,11 +86,11 @@ export type ProtectionAct = 'install' | 'permissions' | 'test' | 'finish'
 
 export interface ProtectionStep {
   line: string
-  /** El paso que toca, si hay uno. */
+  /** The step that is due, if there is one. */
   act?: ProtectionAct
-  /** Hay una prueba a medias que se puede dejar. */
+  /** There is a test half-way that can be left. */
   cancel?: boolean
-  /** Está instalada: se puede quitar. */
+  /** It is installed: it can be removed. */
   remove?: boolean
 }
 
@@ -98,9 +98,10 @@ const ACT_WORD: Record<ProtectionAct, Key> = { install: 'concedido.instalar', pe
 export const protectionActWord = (act: ProtectionAct) => t(ACT_WORD[act])
 
 /**
- * La protección para usar la Mac bloqueada, en una línea con el paso que toca. Sin instalar solo se menciona si ella
- * quiere usar la Mac bloqueada; instalada se enseña siempre, porque lo que puso con su contraseña de administrador
- * tiene que poder quitarlo. `status` sin llegar no es «lista»: se dice que no se sabe.
+ * The protection for using the Mac while it is locked, in one line with the step that is due. Not installed, it is
+ * only mentioned if she wants the Mac used while locked; installed, it is always shown, because she must be able to
+ * remove what she put there with her administrator password. A `status` that has not arrived does not mean ready: it
+ * says that it is not known.
  */
 export function protectionStep(setup: ProtectionSetup | null | undefined, status: ProtectionStatus | null | undefined, wanted: boolean): ProtectionStep | null {
   if (!setup?.supported) return null
@@ -108,15 +109,16 @@ export function protectionStep(setup: ProtectionSetup | null | undefined, status
   if (!setup.installed) return wanted ? { line: t('concedido.proteccionInstalar'), act: 'install' } : null
   if (!status) return { line: t('concedido.proteccionSinSaber'), remove: true }
   if (status.available === true) return { line: t('concedido.proteccionLista'), remove: true }
-  // Instalada y sin contestar, Faro no puede usar sus apps ni desbloqueada, y una prueba no pasaría: se quita y se vuelve a instalar.
+  // Installed and not answering, Faro cannot use her apps even unlocked, and a test would not pass: it is removed and
+  // installed again.
   if (status.brokerReachable === false) return { line: t('concedido.proteccionNoResponde'), remove: true }
   if (status.guardianAccessibility === false || status.guardianInputMonitoring === false) return { line: t('concedido.proteccionPermisos'), act: 'permissions', remove: true }
   return { line: t('concedido.proteccionProbar'), act: 'test', remove: true }
 }
 
-// ── La Mac, vista desde el iPhone ──
+// ── The Mac, seen from the iPhone ──
 
-/** Lo que lee el servidor de la Mac (GET /api/mac/access). */
+/** What the server reads on the Mac (GET /api/mac/access). */
 export interface RemoteMacAccess {
   available?: boolean
   accessibility?: boolean
@@ -124,8 +126,9 @@ export interface RemoteMacAccess {
 }
 
 /**
- * Una línea tenue en el iPhone: lo que le falta a Faro en la Mac (se da allí) y si deja las apps al bloquearse.
- * Vacía cuando no hay nada que decir. `known`: el tablero de estado ya dijo lo del acceso; no se repite.
+ * One faint line on the iPhone: what Faro lacks on the Mac (it is given there) and whether it leaves her apps when
+ * the Mac locks. Empty when there is nothing to say. `known`: the health board already said the part about access,
+ * and it is not said twice.
  */
 export function afarWords(access: RemoteMacAccess | null | undefined, whileLocked: unknown, known = false): string {
   const parts: string[] = []
@@ -138,7 +141,7 @@ export function afarWords(access: RemoteMacAccess | null | undefined, whileLocke
   return parts.join(' ')
 }
 
-/** El interruptor «Usar la Mac con la pantalla bloqueada»: encendido es `background`. Null mientras no se sabe. */
+/** The switch «Usar la Mac con la pantalla bloqueada»: on is `background`. Null while it is not known. */
 export function whileLockedOf(settings: Record<string, unknown> | null | undefined): boolean | null {
   const v = settings?.macWhileLocked
   return v === 'background' ? true : v === 'stop' ? false : null

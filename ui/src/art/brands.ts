@@ -2,24 +2,25 @@ import type { BrandId, MarkRef } from './marks.ts'
 import { arc, c, draw, f, GLYPHS, k, O, poly, R, ring, rot, sealSpecs, seedOf, shift, T, w as wash, type Spec, type Stroke, type Tone } from './marks-data.ts'
 
 /*
- * Las marcas, interpretadas: su silueta, sus huecos y los pesos con que se reconoce, vuelto a dibujar con la
- * mano de Faro como quien apunta un logotipo en un cuaderno, con pluma y un pincel. Todo sale de geometría
- * sencilla escrita aquí: ningún trazado, imagen ni tipografía de nadie. Las letras son las del alfabeto de
- * marks-data.ts.
+ * The marks, interpreted: the silhouette, the gaps and the weights each is known by, drawn again in Faro's hand as
+ * one jots a logo down in a notebook, with a pen and a brush. It all comes from simple geometry written here:
+ * nobody's path, image or typeface. The letters are those of the alphabet in marks-data.ts.
  *
- * Una marca solo se pone al lado de su propio nombre, para decir de qué servicio es una conexión, un modelo o un
- * enlace. Nunca en lo que es de Faro (cabeceras, tarjetas de permiso, avisos, el icono).
+ * A mark only goes beside its own name, to say which service a connection, a model or a link belongs to. Never on what
+ * is Faro's (headers, permission cards, notices, the icon).
  */
 
-/** La aguada de una marca lleva más pigmento que la de un objeto: su color es lo que se reconoce. La tinta, casi toda. */
+/**
+ * A mark's wash carries more pigment than an object's: its colour is what it is known by. The ink, nearly all of it.
+ */
 const w = (tone: Tone, d: string, o = 0.9): Spec => wash(tone, d, Math.min(1.3, o * (tone === 'ink' ? 1.4 : 1.14)))
-/** Una ficha de color (el fondo de tantas marcas) y un disco. */
+/** A tile of colour (the ground of so many marks) and a disc. */
 const tile = (tone: Tone, o = 0.86, r = 4.4) => w(tone, R(3, 3, 18, 18, r), o)
 const disc = (tone: Tone, o = 0.86, r = 9.2) => w(tone, O(12, 12, r), o)
-/** Una línea blanca sobre color, y una del color del papel sobre tinta. */
+/** A white line on colour, and one in the paper's colour on ink. */
 const wl = (d: string, sw = 1.5, o = 0.96) => c('white', d, sw, o)
 const pl = (d: string, sw = 1.5) => c('paper', d, sw, 0.96)
-/** Rayos desde un centro. */
+/** Rays from a centre. */
 function rays(cx: number, cy: number, from: number, to: number, count: number, turn = -90): string {
   let d = ''
   for (let i = 0; i < count; i++) {
@@ -34,19 +35,19 @@ const PAGE = 'M6 3.6L14.2 3.6L18.4 7.8L18.4 20.4L6 20.4Z'
 const PIN = 'M12 20.6Q5.8 13.4 5.8 9.6Q5.8 3.8 12 3.8Q18.2 3.8 18.2 9.6Q18.2 13.4 12 20.6Z'
 const PAYPAL_P = 'M6.8 19L8.8 5L13.4 5Q17 5.2 16.4 8.6Q15.8 12 11.8 12L8 12'
 
-// Para los proveedores de IA.
-/** Una cápsula de pie: media anchura `r`, largo `L`, centrada en (cx, cy). */
+// For the AI providers.
+/** An upright capsule: half-width `r`, length `L`, centred on (cx, cy). */
 function capsule(cx: number, cy: number, r: number, L: number): string {
   const t = cy - L / 2
   const b = cy + L / 2
   return `M${cx - r} ${t + r}Q${cx - r} ${t} ${cx} ${t}Q${cx + r} ${t} ${cx + r} ${t + r}L${cx + r} ${b - r}Q${cx + r} ${b} ${cx} ${b}Q${cx - r} ${b} ${cx - r} ${b - r}Z`
 }
-/** El nudo de OpenAI: seis eslabones inclinados, girados de 60 en 60 alrededor del centro, con el hueco en medio. */
+/** OpenAI's knot: six slanted links, turned by 60 round the centre, with the gap in the middle. */
 const knot = (out: number, r: number, L: number) => [0, 1, 2, 3, 4, 5].map((i) => {
   const top = 12 - out - (i % 3) * 0.12
   return rot(rot(capsule(12, top, r, L + (i % 2) * 0.3), 29 + (i % 2) * 3, 12, top), i * 60)
 }).join('')
-/** La chispa de Claude: rayos desiguales [ángulo, alcance] desde un centro pequeño. */
+/** Claude's spark: uneven rays [angle, reach, width] from a small centre. */
 const CLAUDE_RAYS = (
   [
     [-95, 10, 1.9], [-67, 6.2, 1.2], [-34, 8.9, 1.65], [-2, 6.5, 1.4],
@@ -59,31 +60,31 @@ const CLAUDE_RAYS = (
     const p = (d: number) => `${(12 + d * Math.cos(r)).toFixed(2)} ${(12 + d * Math.sin(r)).toFixed(2)}`
     return c(i === 1 || i === 8 ? 'light' : 'ink', `M${p(.8 + (i % 3) * .16)}L${p(to)}`, width, 0.97)
   })
-/** Un destello de cuatro puntas con los lados hacia dentro (Gemini); `b` los mete más o menos. */
+/** A four-pointed sparkle with its sides curved in (Gemini); `b` says how much. */
 function sparkle(cx: number, cy: number, r: number, b = 0.2): string {
   const q = (x: number, y: number) => `${(cx + x * r).toFixed(2)} ${(cy + y * r).toFixed(2)}`
   return `M${q(0, -1)}Q${q(b, -b)} ${q(1, 0)}Q${q(b, b)} ${q(0, 1)}Q${q(-b, b)} ${q(-1, 0)}Q${q(-b, -b)} ${q(0, -1)}Z`
 }
-/** Su mitad de arriba a la derecha: por donde Gemini se vuelve violeta. */
+/** Its upper right half: the lighter part of Gemini's. */
 function sparkleHalf(cx: number, cy: number, r: number, b = 0.2): string {
   const q = (x: number, y: number) => `${(cx + x * r).toFixed(2)} ${(cy + y * r).toFixed(2)}`
   return `M${q(0, -1)}Q${q(b, -b)} ${q(1, 0)}Q${q(b, b)} ${q(0.18, 0.18)}Q${q(-0.04, 0.04)} ${q(-0.18, -0.18)}Q${q(-b * 0.6, -b)} ${q(0, -1)}Z`
 }
 const WHALE = 'M2.4 14.4Q2.4 9.4 8.2 9.2Q13 9.2 15.4 12.6Q16.6 13.6 17.2 11Q17.4 8.4 15.4 5Q18 6 18.6 7.4Q19.2 5.6 21.4 4.8Q21.2 10 20 13.6Q18.6 18.4 13.6 18.6Q8 19 4.6 17.6Q2.4 16.6 2.4 14.4Z'
 const WHALE_BELLY = 'M4.6 16.4Q9 17.6 14 16.8Q17.4 16 18.8 13.4Q18.4 17.8 13.6 18.2Q8 18.6 4.6 17.2Z'
-/** El casco de una góndola: bajo y largo, la popa un poco alzada y la proa alta. */
+/** A gondola's hull: low and long, the stern raised a little and the bow high. */
 const GONDOLA = 'M2.4 10.4Q3.2 17.2 8 17.8L14.4 17.8Q18.2 17 18.8 8.8Q16.4 12.8 11.2 13Q5.6 13 2.4 10.4Z'
 /**
- * Uno de los tres brazos de Qwen: una barra gruesa de puntas en chaflán con su cabeza alzada en la punta de la
- * izquierda. Girado a 120° y a 240°, los tres dejan en medio un hueco en triángulo. Medido en su logotipo sobre una
- * rejilla de 48 y vuelto a escribir aquí, a la medida de las otras marcas.
+ * One of Qwen's three arms: a thick bar with chamfered ends, its head raised at the left end. Turned by 120° and 240°,
+ * the three leave a triangular gap in the middle. Measured on its logo over a grid of 48 and written again here, at the
+ * size of the other marks.
  */
 const QWEN_ARM = poly([9.95, 2.88, 12.23, 2.88, 13.37, 5.16, 18.69, 5.16, 19.83, 6.68, 19.83, 7.44, 18.69, 9.34, 8.62, 9.34, 7.29, 7.25])
-/** La llama: dos orejas largas, la cara larga y el hocico abajo. */
+/** The llama: two long ears, a long face and the muzzle at the bottom. */
 const LLAMA = 'M7.8 21.4L8 15.4Q6.2 14.4 6.1 11.4Q6 8.6 8.4 7.4L7.6 3.9Q7.4 2.3 8.8 2.5Q10.1 2.8 10.3 6.5Q12 6 13.7 6.5Q13.9 2.8 15.2 2.5Q16.6 2.3 16.4 3.9L15.6 7.4Q18 8.6 17.9 11.4Q17.8 14.4 16 15.4L16.2 21.4'
 
 export const BRAND_ART: Record<BrandId, readonly Spec[]> = {
-  // ── Tiendas y servicios ──
+  // ── Shops and services ──
   amazon: [k(T('a', 12, -1.2, 15, { center: true }), 1.7, 0.9), c('orange', 'M4 17.4Q11.4 22 19.4 17', 1.8, 0.95), c('orange', 'M16.6 15.8L19.8 16.6L18.2 19.6', 1.5, 0.95)],
   apple: [
     w('grey', 'M12 8.4Q9.8 6.8 7.8 7.4Q4.8 8.4 5 12.6Q5.2 16.8 7.8 19.2Q9.2 20.6 10.8 19.8Q12 19.2 13.2 19.8Q14.8 20.6 16.2 19.2Q17.8 17.6 18.4 15.6Q16 14.6 16 12Q16 9.8 18 8.8Q16.4 6.8 14.4 7.4Q13 7.8 12 8.4Z', 0.55),
@@ -118,10 +119,10 @@ export const BRAND_ART: Record<BrandId, readonly Spec[]> = {
   paypal: [c('sky', shift(PAYPAL_P, 2.8, 2.4), 2.4, 0.95), c('navy', PAYPAL_P, 2.4, 0.95)],
   mercadopago: [w('sky', O(12, 12, 9.8, 7.2), 0.92), k(ring(12, 12, 9.8, 7.2), 1.1, 0.6), wl('M6 12.6Q8.8 9.4 11.6 11.4L14 13.6', 1.4), wl('M18 12.6Q15.2 9.4 12.8 10.8L10.6 13', 1.4)],
 
-  // ── Las conexiones ──
+  // ── Connections ──
   notion: [k(R(4.2, 4, 15.8, 16.2, 2.4), 1.5, 0.9), k('M9 16.6L9 7.8L15 16.4L15 7.6', 2.1, 0.92), k('M7.4 16.8L10.4 16.8M7.6 7.8L9.4 7.8M13.6 7.4L16.4 7.4', 1, 0.8)],
   todoist: [tile('red', 0.9, 4.8), wl('M6.2 8.4L9.4 10.4L17.6 6.4', 1.6), wl('M6.2 12.2L9.4 14.2L17.6 10.2', 1.6), wl('M6.2 16L9.4 18L17.6 14', 1.6)],
-  // Un presupuesto: la Y de YNAB en blanco sobre su azul; PocketSmith, su P sobre verde azulado.
+  // A budget: YNAB's Y in white on its blue; PocketSmith, its P on a bluish green.
   ynab: [tile('blue', 0.9), wl(T('Y', 12, 6.4, 11.2, { center: true }), 2)],
   pocketsmith: [tile('teal', 0.9), wl(T('P', 12, 6.4, 11.2, { center: true }), 2)],
   linear: [disc('violet', 0.9, 9.6), wl('M4 13.4L10.6 20', 1.2), wl('M4.6 9.4L14.6 19.4', 1.2), wl('M6.8 6.2L17.8 17.2', 1.2)],
@@ -173,7 +174,7 @@ export const BRAND_ART: Record<BrandId, readonly Spec[]> = {
   homeassistant: [w('sky', 'M12 3L20.8 11.4L20.8 19.4Q20.8 20.8 19.4 20.8L4.6 20.8Q3.2 20.8 3.2 19.4L3.2 11.4Z', 0.95), wl('M12 20L12 10.8M12 16L8.8 13M12 13.8L15.2 11.2', 1.3), f('white', O(12, 9.8, 1.4)), f('white', O(8.2, 12.4, 1.3)), f('white', O(15.8, 10.6, 1.3))],
   brave: [w('orange', 'M12 21Q5.6 17.4 4.6 9.6L6 6.6L5.2 5L8.4 4.4L9.6 3.2L14.4 3.2L15.6 4.4L18.8 5L18 6.6L19.4 9.6Q18.4 17.4 12 21Z', 0.95), wl('M9 9.4L12 10.4L15 9.4M12 10.4L12 14M9.6 14.6L12 16.4L14.4 14.6', 1.1)],
 
-  // ── Los proveedores de IA ──
+  // ── The AI providers ──
   openai: [k(knot(4.7, 2.5, 9.3), 1.7, 0.97), c('sky', 'M5.4 15.8Q5.6 19 9.1 20', .65, .8)],
   chatgpt: [tile('ink', .99, 4.8), pl(knot(3.8, 2.05, 8.15), 1.45), c('light', 'M4.8 6.1L6.1 4.8', .78, .74)],
   anthropic: [...CLAUDE_RAYS, f('ink', O(12, 12, 1.35), .94)],
@@ -196,11 +197,11 @@ export const BRAND_ART: Record<BrandId, readonly Spec[]> = {
   splash: [w('sky', 'M12 3.7Q11.4 4.35 7.1 10.5Q3.95 16 8.25 19.55Q12.25 22.75 16.15 19.4Q20.1 16.2 17.1 10.6Q14.75 6.65 12 3.7Z', .93), k('M12 3.7Q11.4 4.35 7.1 10.5Q3.95 16 8.25 19.55Q12.25 22.75 16.15 19.4Q20.1 16.2 17.1 10.6Q14.75 6.65 12 3.7Z', 1.1, .87), pl('M9.45 11.15Q7.65 14.3 9.15 16.95', .95)],
 }
 
-// ── Del nombre de un dibujo a sus trazos ──
+// ── From a drawing's name to its strokes ──
 
 const drawn = new Map<string, Stroke[]>()
 
-/** Los trazos de un dibujo, ya pasados por la mano. Cada uno se calcula una vez y se guarda. */
+/** The strokes of a drawing, already through the hand. Each is worked out once and kept. */
 export function strokesOf(mark: MarkRef): Stroke[] {
   const key = mark.kind === 'seal' ? `seal:${mark.tone}:${mark.letters}` : `${mark.kind}:${mark.id}`
   let strokes = drawn.get(key)
@@ -208,7 +209,7 @@ export function strokesOf(mark: MarkRef): Stroke[] {
     const seed = seedOf(key)
     const specs = mark.kind === 'brand' ? BRAND_ART[mark.id] : mark.kind === 'glyph' ? GLYPHS[mark.id] : sealSpecs(mark.tone, mark.letters, seed)
     strokes = draw(specs, seed)
-    // Los sellos salen de nombres de fuera: que nadie pueda llenar la memoria a base de nombres.
+    // Seals come from names of outside: nobody can fill the memory with names.
     if (drawn.size > 600) drawn.clear()
     drawn.set(key, strokes)
   }

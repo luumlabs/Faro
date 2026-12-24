@@ -6,14 +6,14 @@ import { localModelName } from '../../../shared/model-name.ts'
 import { OPENROUTER_FREE, PREFERRED, REASONING_LEVELS, resolveEffort, supportedEfforts, type ModelEffort } from '../../../shared/model-policy.ts'
 
 /*
- * Lo que Ajustes dice, antes de dibujarlo: cada cosa del servidor (una regla, el estado de la red privada, una
- * actualización, lo que hay en el Cofre) como una frase. Sin React y sin DOM (ui/test/ajustes-logic.test.ts).
+ * What Ajustes says, before it is drawn: each thing of the server's (a rule, the state of the private network, an
+ * update, what the Cofre holds) as a sentence. No React and no DOM (ui/test/ajustes-logic.test.ts).
  */
 
-/** Un fallo, como frase: la del servidor tal cual, o la de Ajustes. */
+/** A failure, as a sentence: the server's own, or Ajustes'. */
 export const sentence = (e: unknown): string => ownWords(typeof e === 'string' ? new Error(e) : e, 'ajustes.noSePudo')
 
-// ── «No me preguntes más»: las reglas ──
+// ── «No me preguntes más»: the rules ──
 
 export interface Rule {
   id: string
@@ -35,12 +35,12 @@ export interface Rule {
   expiresAt: string | null
 }
 
-/** Una regla que todavía decide algo (el servidor devuelve también las caducadas). */
+/** A rule that still decides something (the server sends the expired ones too). */
 export const isLive = (r: Pick<Rule, 'expiresAt'>, now = Date.now()) => !r.expiresAt || Date.parse(r.expiresAt) > now
 
 /**
- * Quitar una regla viva de «pregúntame» o «nunca» deja a Faro hacer más: el servidor pide la prueba fuerte (Touch ID
- * en la Mac, Face ID firmado en el iPhone). Quitar un «sin preguntar» no pide nada. Como `removingWidens` del servidor.
+ * Removing a live «ask me» or «never» lets Faro do more: the server asks for the strong proof (Touch ID on the Mac, a
+ * Face ID signature on the iPhone). Removing a «do not ask me» needs none. Like the server's `removingWidens`.
  */
 export const removalNeedsProof = (r: Pick<Rule, 'effect' | 'expiresAt'>, now = Date.now()) => r.effect !== 'allow' && isLive(r, now)
 
@@ -96,22 +96,22 @@ export function ruleSentence(r: Rule, host: 'app' | 'server' = 'app', now = new 
   return t(EFFECT[r.effect] ?? 'ajustes.reglaPermite', { que: parts.join(', ') })
 }
 
-/** Lo que firma un iPhone con Face ID para borrarlo todo; como `eraseMessage()` del servidor. */
+/** What an iPhone signs with Face ID to erase everything; like the server's `eraseMessage()`. */
 export const eraseSigningMessage = (nonce: string) => `faro-erase:v1:${nonce}`
 
-/** La frase que hay que escribir para borrar: la de su idioma (el servidor acepta la de cualquiera). */
+/** The sentence she has to write to erase: the one in her language (the server takes it in any of them). */
 export const erasePhraseTyped = (typed: string) => typed.trim().toLocaleLowerCase() === t('ajustes.fraseBorrar')
 
-// ── Con qué piensa ──
+// ── What it thinks with ──
 
 export { PREFERRED }
-/** El que se ofrece primero a quien no tiene ninguno. */
+/** The one offered first to whoever has none. */
 export const RECOMMENDED = 'deepseek'
 
 export interface ModelInfo {
   id: string
   label?: string
-  /** De un modelo de la Mac: lo que distingue esta versión de otra con el mismo nombre (`localModelRows`). */
+  /** Of a model on the Mac: what tells this version from another of the same name (`localModelRows`). */
   detail?: string
   /** Other names its server lists it under. */
   aliases?: string[]
@@ -120,7 +120,7 @@ export interface ModelInfo {
   context?: number
   /** The program that serves a local one, when it has said which it is (server/src/providers/local-engines.ts). */
   localEngine?: string
-  /** Cuánto puede pensar, según su proveedor (server/src/providers: lo que el propio catálogo o el proveedor dicen). */
+  /** How much it can think, by its provider (server/src/providers: what the catalog itself or the provider says). */
   reasoning?: boolean
   reasoningLevels?: ModelEffort[]
   reasoningDefault?: ModelEffort
@@ -150,7 +150,7 @@ export const knownRows = (rows: ModelInfo[], known: ModelInfo[] | undefined): Mo
 export const modelNote = (provider: string, m: ModelInfo, current: string | undefined): string =>
   m.tools === false ? t('ajustes.soloConversa') : m.id === PREFERRED[provider] && m.id !== current ? t('ajustes.recomendado') : ''
 
-// ── Cuánto piensa ──
+// ── How much it thinks ──
 
 const EFFORT_WORD: Record<ModelEffort, Key> = {
   off: 'ajustes.esfuerzoNada',
@@ -163,10 +163,9 @@ const EFFORT_WORD: Record<ModelEffort, Key> = {
 }
 
 /**
- * Los niveles de esfuerzo que ese modelo admite de verdad (cada proveedor tiene los suyos: shared/model-policy.ts),
- * con «Automático» delante diciendo cuál elige Faro por su cuenta. Vacío cuando el modelo no deja elegir: entonces
- * no se enseña nada. `chosen` es el que recibe de verdad: si el que ella eligió con otro modelo no lo tiene este, el
- * más cercano que sí tiene.
+ * The levels of effort this model really takes (each provider has its own: shared/model-policy.ts), with «Automático»
+ * first, saying which one Faro picks by itself. Empty when the model leaves no choice: then nothing is shown. `chosen`
+ * is the one it really gets: if this model lacks the one she chose with another, the nearest it has.
  */
 export function effortChoices(provider: string, model: string, wanted: string | undefined, info?: ModelInfo): { options: { value: 'auto' | ModelEffort; label: string }[]; chosen: 'auto' | ModelEffort } {
   const levels = supportedEfforts(provider, model, info)
@@ -176,20 +175,20 @@ export function effortChoices(provider: string, model: string, wanted: string | 
   return { options, chosen: REASONING_LEVELS.includes(wanted as ModelEffort) ? resolveEffort(provider, model, wanted as ModelEffort, info) : 'auto' }
 }
 
-/** El modelo para estrenar un proveedor: el preferido si está en su lista, si no el primero que sabe usar herramientas. */
+/** The model a provider is first used with: the preferred one if its list has it, else the first that can use tools. */
 export function firstModel(provider: string, models: ModelInfo[]): string | undefined {
   const preferred = PREFERRED[provider]
-  // El catálogo puede llegar incompleto. Nunca sustituir la opción gratuita por el primer modelo de pago.
+  // The catalog may arrive incomplete: the free option is never swapped for the first paid model.
   if (provider === 'openrouter') return OPENROUTER_FREE
   if (preferred && (!models.length || models.some((m) => m.id === preferred))) return preferred
   return (models.find((m) => m.tools !== false) ?? models[0])?.id ?? preferred
 }
 
-// ── Los modelos de la Mac, por su nombre ──
+// ── The Mac's models, by name ──
 
 /**
- * Lo que dice el id de un modelo local, en las dos líneas de su renglón: su nombre (shared/model-name.ts), y en letra
- * pequeña lo que distingue una versión de otra (quién la publicó, cuánto se comprimió, en qué forma viene).
+ * What a local model's id says, in the two lines of its row: its name (shared/model-name.ts) and, in small print, what
+ * tells one version from another (who published it, how much it was squeezed, the form it comes in).
  */
 export function localModelWords(id: string): { name: string; detail: string } {
   const { name, owner, squeezed, packing } = localModelName(id)
@@ -197,12 +196,12 @@ export function localModelWords(id: string): { name: string; detail: string } {
   return { name, detail: capital(detail) }
 }
 
-/** El nombre de un modelo local, solo. */
+/** A local model's name, alone. */
 export const localModelLabel = (id: string): string => localModelWords(id).name
 
 /**
- * El nombre con que un programa de la Mac enseña un modelo que también lista con otro (shared/host-models.ts
- * `aliases`): elegido con el otro, en su lista se enciende este.
+ * The name under which a program on the Mac shows a model it also lists under another (shared/host-models.ts
+ * `aliases`): chosen by the other one, this is the one that lights up in its list.
  */
 export function listedName(server: { aliases?: Record<string, string> } | undefined, model: string | undefined): string | undefined {
   const aliases = server?.aliases
@@ -210,8 +209,8 @@ export function listedName(server: { aliases?: Record<string, string> } | undefi
 }
 
 /**
- * Los renglones de los modelos que sirve un programa de la Mac. Dos que se leerían igual (el mismo modelo, cargado
- * dos veces o con dos nombres) llevan además su id tal cual, para que se vea cuál es cuál.
+ * The rows of the models a program on the Mac serves. Two that would read the same (one model loaded twice, or under
+ * two names) carry their id as well, as it is, so that she can tell which is which.
  */
 export function localModelRows(ids: string[]): ModelInfo[] {
   const rows = ids.map((id) => ({ id, ...localModelWords(id) }))
@@ -223,7 +222,7 @@ export function localModelRows(ids: string[]): ModelInfo[] {
   })
 }
 
-/** La lista para elegir: el que usa ahora y el recomendado arriba, los demás como vienen; filtrada por lo escrito. */
+/** To choose from: the one in use and the recommended one first, the rest as they come; filtered by what she types. */
 export function modelChoices(provider: string, models: ModelInfo[], current: string | undefined, filter = ''): ModelInfo[] {
   const q = filter.trim().toLocaleLowerCase()
   const rank = (m: ModelInfo) => (m.id === current ? 0 : m.id === PREFERRED[provider] ? 1 : 2)
@@ -234,7 +233,7 @@ export function modelChoices(provider: string, models: ModelInfo[], current: str
     .map(([m]) => m)
 }
 
-/** «DeepSeek · deepseek-flash». Si su proveedor ya no está conectado, lo dice: con ese modelo no puede pensar. */
+/** «DeepSeek · deepseek-flash». If its provider is no longer connected it says so: with that model it cannot think. */
 export function modelLine(agent: { provider?: string; model?: string } | undefined, providers: ProviderLike[]): string {
   if (!agent?.provider) return t('ajustes.sinModelo')
   const provider = providers.find((p) => p.id === agent.provider)
@@ -244,9 +243,9 @@ export function modelLine(agent: { provider?: string; model?: string } | undefin
 }
 
 /**
- * Lo que dice la tarjeta de arriba de «Modelo de IA»: con qué modelo piensa, dónde corre y si de verdad puede pensar
- * con él (`lit`: el faro de la tarjeta tiene luz). `server` es el programa de la Mac que sirve el modelo local, cuando
- * se sabe cuál es (Splash, Ollama, LM Studio); `label`, el nombre que su servicio le da al modelo.
+ * What the card on top of «Modelo de IA» says: which model it thinks with, where that runs and whether it really can
+ * think with it (`lit`: the card's lighthouse has its light). `server` is the program on the Mac that serves the local
+ * model, when it is known (Splash, Ollama, LM Studio); `label`, the name its service gives the model.
  */
 export function nowThinking(
   agent: { provider?: string; model?: string } | undefined,
@@ -259,14 +258,15 @@ export function nowThinking(
   const label = provider?.label ?? agent.provider
   const local = agent.provider === 'local'
   const name = !agent.model ? label : local ? localModelLabel(agent.model) : known.label && known.label !== agent.model ? known.label : agent.model
-  // Mientras la lista no ha llegado no se sabe si sigue conectado: ni se dice que no lo está ni se enciende la luz.
+  // Until the list arrives it is not known whether it is still connected: nothing says it is not, and the light stays
+  // off.
   if (provider && provider.configured !== undefined && !isOn(provider)) return { name, where: t('ajustes.modeloSinConectar', { label }), lit: false, local }
   // On a Faro Server base the local model runs on the base.
   const where = local ? t(host === 'server' ? 'ajustes.dondeBase' : 'ajustes.dondeLocal', { server: known.server ?? label }) : t('ajustes.dondeNube', { label })
   return { name, where, lit: isOn(provider), local }
 }
 
-/** Un proveedor, con lo poco que estas frases necesitan de él. */
+/** A provider, with the little these sentences need of it. */
 export interface ProviderLike {
   id: string
   label: string
@@ -276,19 +276,19 @@ export interface ProviderLike {
   enabled?: boolean
 }
 
-/** Conectado de verdad: tiene su llave (o su sesión) y no está apagado. */
+/** Really connected: it has its key (or its session) and it is not switched off. */
 export const isOn = (p: Pick<ProviderLike, 'configured' | 'enabled'> | undefined) => !!p?.configured && !!p.enabled
 
 /**
- * Cómo se conecta un proveedor además de (o en vez de) pegar una llave: entrando con la cuenta de ChatGPT, o en un
- * toque en el navegador con OpenRouter. Las dos cosas las empieza solo la app de la Mac.
+ * How a provider is connected besides (or instead of) pasting a key: signing in with a ChatGPT account, or one tap in
+ * the browser with OpenRouter. Either begins only where Faro runs, never on a phone.
  */
 export function signInKind(p: Pick<ProviderLike, 'id' | 'auth'>): 'chatgpt' | 'openrouter' | null {
   if (p.auth === 'oauth') return p.id === 'chatgpt' ? 'chatgpt' : null
   return p.id === 'openrouter' && p.auth === 'api-key' ? 'openrouter' : null
 }
 
-/** Los que salen en «En la nube»: los de llave y los de entrar con una cuenta; uno experimental, solo si ya está conectado. */
+/** The ones listed in the cloud: with a key, or with an account; an experimental one only if already connected. */
 export function cloudProviders<P extends ProviderLike>(providers: P[]): P[] {
   return providers.filter((p) => (p.auth === 'api-key' || signInKind(p) !== null) && (!p.experimental || !!p.configured))
 }
@@ -305,8 +305,8 @@ export function providerState(p: ProviderLike, mainProvider: string | undefined)
 }
 
 /**
- * Lo que hay que decir arriba cuando Faro no puede pensar: el proveedor de su modelo ya no está conectado, o no tiene
- * modelo. Vacío si todo va bien, y también mientras no se sabe (la lista aún no ha llegado).
+ * What has to be said on top when Faro cannot think: its model's provider is no longer connected, or it has no model.
+ * Empty when all is well, and while it is not known (the list has not arrived yet).
  */
 export function thinkingTrouble(main: { provider?: string } | undefined, providers: ProviderLike[]): string {
   if (!main || !providers.length) return ''
@@ -317,13 +317,16 @@ export function thinkingTrouble(main: { provider?: string } | undefined, provide
   return providers.some(isOn) ? t('ajustes.sinPensarElige', { label }) : t('ajustes.sinPensarConecta', { label })
 }
 
-/** Lo que pasa si se desconecta: se borra su llave (o se cierra su sesión) y, si es con el que piensa, Faro se queda sin modelo. */
+/**
+ * If it is disconnected, its key is deleted (or its session closed) and, if Faro thinks with it, it has no model
+ * left.
+ */
 export function disconnectWords(p: ProviderLike, mainProvider: string | undefined, providers: ProviderLike[]): string {
   if (mainProvider === p.id) return providers.some((o) => o.id !== p.id && isOn(o)) ? t('ajustes.quitaEnUsoOtro') : t('ajustes.quitaEnUso')
   return p.auth === 'oauth' ? t('ajustes.quitaSesion') : t('ajustes.quitaLlave')
 }
 
-/** Un texto que viene de fuera, en una línea: sin marcas invisibles, sin saltos y sin pasarse de largo. */
+/** A text from outside, on one line: no invisible marks, no line breaks, and no longer than it should be. */
 export function clip(text: string | null | undefined, max = 90): string {
   const flat = visible(String(text ?? ''))
     .replace(/\s+/g, ' ')
@@ -334,16 +337,17 @@ export function clip(text: string | null | undefined, max = 90): string {
 export interface ChatgptStatus {
   signedIn: boolean
   email: string | null
-  /** Entró Y dejó que Faro use su plan: solo entonces el proveedor cuenta como conectado. */
+  /** She signed in AND let Faro use her plan: only then does the provider count as connected. */
   planUsage: boolean
-  /** Sin sesión, pero con una cuenta de antes a la que se puede volver. */
+  /** No session, but there is an account from before to go back to. */
   previousAccount: string | null
   allowBackground: boolean
 }
 
 /**
- * La sesión de ChatGPT en una frase y lo único que cabe hacer: entrar, o permitir el uso del plan si entró sin
- * aceptarlo. Entrar se empieza en la Mac; desde otro aparato la frase lo dice y no hay botón.
+ * The ChatGPT session in one sentence, and the only thing that can be done: sign in, or allow the use of the plan if
+ * she signed in without accepting it. Signing in begins on the Mac; on another device the sentence says so, and there
+ * is no button.
  */
 export function chatgptWords(s: ChatgptStatus | undefined, canSignIn: boolean, host: 'app' | 'server' = 'app'): { line: string; action: 'enter' | 'allow' | null } {
   if (!s) return { line: '', action: null }
@@ -354,13 +358,15 @@ export function chatgptWords(s: ChatgptStatus | undefined, canSignIn: boolean, h
   return canSignIn ? { line: t('ajustes.chatgptQue'), action: 'enter' } : { line: elsewhere, action: null }
 }
 
-// ── Lo que gasto ──
+// ── What it spends ──
 
 export interface SpendTotals {
   spentUsd: number
-  /** De lo gastado, lo que va al precio de la versión anterior de un modelo, porque el suyo aún no lo sé. */
+  /** Of what was spent, the part at the price of a model's previous version, because its own is not known yet. */
   estimatedUsd?: number
-  /** Respuestas a medias, o que fallaron después de enviarse: su reserva sigue contando contra el tope. */
+  /**
+   * Answers cut half-way, or that failed after they were sent: what was set aside for them still counts for the cap.
+   */
   heldUsd: number
   unknownCalls: number
   remainingUsd: number | null
@@ -372,7 +378,10 @@ export interface BudgetStatus {
   thisMonth: SpendTotals
 }
 
-/** «Este mes llevo gastado 1,24 $» («≈ 1,24 $» si una parte es aproximada), y debajo lo que hace falta saber: lo que queda hasta el tope y lo que no se pudo contar. */
+/**
+ * «Este mes llevo gastado 1,24 $» («≈ 1,24 $» if part of it is approximate) and, under it, what she needs to know: what
+ * is left up to the cap, and what could not be counted.
+ */
 export function spendWords(b: BudgetStatus): { line: string; detail: string } {
   const m = b.thisMonth
   const notes: string[] = []
@@ -384,19 +393,19 @@ export function spendWords(b: BudgetStatus): { line: string; detail: string } {
   return { line: t('ajustes.gastadoMes', { money: `${estimated ? '≈\u00a0' : ''}${money(m.spentUsd)}` }), detail: notes.join(' ') }
 }
 
-/** El tope como se enseña en su línea, exacto (sin redondear los céntimos, que es lo que ella escribió); vacío si no hay. */
+/** The cap as its line shows it, exact (no cents rounded away: it is what she wrote); empty if there is none. */
 export const capText = (usd: number | null | undefined) => (typeof usd === 'number' && Number.isFinite(usd) ? t('ajustes.dolares', { amount: num(usd, 4) }) : '')
 
-/** Cómo escribe los números su idioma: «1.234,5» o «1,234.5». */
+/** How her language writes numbers: «1.234,5» or «1,234.5». */
 export function separators(): { group: string; decimal: string } {
   const m = /^1(\D?)234(\D)5$/.exec(num(1234.5, 1))
   return { group: m?.[1] ?? '', decimal: m?.[2] ?? ',' }
 }
 
 /**
- * El tope que ella escribe, en dólares: «20», «12,50», «12.50», «20 $», «$1,084» (como lo escribe Faro en su idioma).
- * Vacío es «sin tope» (null). Lo que no se entiende sin dudar —letras, tres decimales, un signo— no vale: nunca sale
- * un NaN (que al enviarse se volvería null y quitaría el tope sin decirlo), ni un número adivinado.
+ * The cap she types, in dollars: «20», «12,50», «12.50», «20 $», «$1,084» (as Faro writes it in her language). Empty is
+ * «sin tope» (null). What cannot be understood beyond doubt (letters, three decimals, a sign) is not accepted: never a
+ * NaN (which would turn into null when sent, and take the cap away without a word), never a guessed number.
  */
 export function parseCap(text: string, sep = separators()): { ok: true; usd: number | null } | { ok: false } {
   const clean = String(text ?? '')
@@ -405,7 +414,8 @@ export function parseCap(text: string, sep = separators()): { ok: true; usd: num
   if (!clean) return { ok: true, usd: null }
   const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   let plain: string | undefined
-  // Con separador de miles, solo tal como lo escribe su idioma: «1.084» es mil ochenta y cuatro en español, no en inglés.
+  // With a thousands separator, only as her language writes it: «1.084» is a thousand and eighty-four in Spanish, not
+  // in English.
   if (sep.group && new RegExp(`^\\d{1,3}(${esc(sep.group)}\\d{3})+(${esc(sep.decimal)}\\d{1,2})?$`).test(clean)) plain = clean.split(sep.group).join('').replace(sep.decimal, '.')
   else if (/^\d{1,7}([.,]\d{1,2})?$/.test(clean)) plain = clean.replace(',', '.')
   if (plain === undefined) return { ok: false }
@@ -414,8 +424,8 @@ export function parseCap(text: string, sep = separators()): { ok: true; usd: num
 }
 
 /**
- * El tope que puso en la interfaz de antes y que la nueva no ofrece (uno al día): sigue parando a Faro, así que se dice
- * y se puede quitar. `clear` es lo que se le envía a `PUT /api/budget` para quitarlo.
+ * A cap a day, which this page does not offer (an older version did): one already set keeps stopping Faro, so it is
+ * said and can be taken away. `clear` is what `PUT /api/budget` is sent to take it away.
  */
 export function otherCaps(b: BudgetStatus): { key: string; words: string; clear: Record<string, unknown> }[] {
   return b.dailyUsd === null ? [] : [{ key: 'day', words: t('ajustes.topeAlDia', { money: money(b.dailyUsd) }), clear: { dailyUsd: null } }]
@@ -425,7 +435,7 @@ export function otherCaps(b: BudgetStatus): { key: string; words: string; clear:
 export const nothingSpent = (b: BudgetStatus): boolean =>
   !b.thisMonth.spentUsd && !b.thisMonth.heldUsd && !b.thisMonth.unknownCalls && b.monthlyUsd === null && !otherCaps(b).length
 
-// ── Tu iPhone o iPad ──
+// ── «Dispositivos móviles» ──
 
 export interface Tailnet {
   state?: string
@@ -434,13 +444,16 @@ export interface Tailnet {
   dnsName?: string
   ips?: string[]
   message?: string
-  /** Su último día en la red privada, si Tailscale le puso uno (ISO). */
+  /** Its last day on the private network, if Tailscale gave it one (ISO). */
   keyEnds?: string
-  /** Encendida, pero con algo que ella debe saber ya (la sesión no se pudo guardar): lo dice la app de la Mac, en su idioma. */
+  /** On, but with something she should know (the session could not be kept): the Mac app says it, in her language. */
   warning?: string
 }
 
-/** Hay una sesión de la red privada que se puede cerrar: encendida, o iniciada pero sin aprobar (cerrarla es la forma de entrar con otra cuenta). */
+/**
+ * There is a session of the private network that can be closed: on, or signed in but not approved (closing it is the
+ * way to use another account).
+ */
 export const tailnetHasSession = (net: Tailnet | null | undefined) => net?.state === 'running' || net?.state === 'needs_machine_auth'
 
 /** The private network helper publishes an enrollment link for the owner of this base. */
@@ -452,7 +465,7 @@ export function baseLoginUrl(net: Tailnet | null | undefined): string | undefine
   } catch {}
 }
 
-/** La red privada en una frase, y si lo que falta es que ella inicie sesión. */
+/** The private network in one sentence, and whether what is missing is that she signs in. */
 export function tailnetWords(net: Tailnet | null | undefined, host: 'app' | 'server' = 'app'): { line: string; login: boolean } {
   switch (net?.state) {
     case 'running':
@@ -472,7 +485,7 @@ export function tailnetWords(net: Tailnet | null | undefined, host: 'app' | 'ser
   }
 }
 
-/** Cuánto le queda al código, en palabras; vacío cuando ya caducó. */
+/** How long the code has left, in words; empty once it has expired. */
 export function expiryWords(msLeft: number): string {
   if (msLeft <= 0) return ''
   if (msLeft < 60_000) return t('ajustes.caducaEnseguida')
@@ -491,10 +504,10 @@ export function offerApplePushKey(devices: Device[], key?: PushKey): boolean {
   return !!key?.configured || devices.some(d => !d.revoked && (d.platform ?? 'ios') === 'ios')
 }
 
-/** «iPhone de Ana — visto hace 3 min». */
+/** «visto hace 3 min», under the device's name. */
 export const deviceSeen = (d: Device) => (d.lastSeenAt ? t('ajustes.visto', { when: ago(d.lastSeenAt) }) : t('ajustes.sinVer'))
 
-// ── Contraseñas y tarjetas ──
+// ── «Contraseñas y tarjetas» ──
 
 export interface VaultItem {
   id: string
@@ -507,7 +520,7 @@ export interface VaultItem {
   last4: string | null
   /** Who may use it: Faro, unless an older version kept it for an agent that is no longer there. */
   agents?: string[]
-  /** Si se le puso una fecha en la interfaz de antes: pasada esa fecha, el servidor ya no la ofrece. */
+  /** The expiry date an older version could give it: past that day the server no longer offers it. */
   expiresAt?: string | null
 }
 
@@ -518,7 +531,7 @@ export interface VaultBadge {
   tone: 'neutral' | 'code' | 'warn'
 }
 
-/** Etiquetas editoriales discretas para una ficha del Cofre: tipo y caducidad (nunca secretos). */
+/** The quiet labels of an entry of the Cofre: its kind and its expiry (never a secret). */
 export function vaultBadges(item: VaultItem, now = Date.now()): VaultBadge[] {
   const badges: VaultBadge[] = []
   if (item.kind === 'card') {
@@ -537,7 +550,7 @@ export function vaultBadges(item: VaultItem, now = Date.now()): VaultBadge[] {
 
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-/** Filtro rápido del Cofre por nombre, sitio, usuario, marca/últimos 4 o tipo (jamás toca secretos). */
+/** The Cofre's quick filter: by name, site, user, brand, last four digits or kind (it never touches a secret). */
 export function vaultFilter(items: VaultItem[], query: string, kind: VaultKindFilter = 'all', now = Date.now()): VaultItem[] {
   const q = fold(query.trim())
   return items.filter((item) => {
@@ -566,7 +579,10 @@ export function vaultFilter(items: VaultItem[], query: string, kind: VaultKindFi
   })
 }
 
-/** Lo que se ve de algo guardado: su nombre y dónde sirve, o la marca y los cuatro últimos números. Nunca el secreto. */
+/**
+ * What is seen of a kept thing: its name and where it is used, or the brand and the last four digits. Never the
+ * secret.
+ */
 export function vaultWords(item: VaultItem): { name: string; detail: string } {
   if (item.kind === 'card') {
     const tail = item.last4 ? `${item.brand ?? t('ajustes.tarjeta')} ···· ${item.last4}` : (item.brand ?? t('ajustes.tarjeta'))
@@ -578,7 +594,7 @@ export function vaultWords(item: VaultItem): { name: string; detail: string } {
   return { name, detail: [name === sites ? '' : sites, who].filter(Boolean).join(' · ') }
 }
 
-/** Dónde sirve: una contraseña, en sus sitios; una tarjeta, donde ella le pida pagar. */
+/** Where it is used: a password, on its sites; a card, wherever she asks Faro to pay. */
 export function whereWords(item: VaultItem): string {
   if (item.kind === 'card') return t('ajustes.sirveTarjeta')
   const sites = item.domains.map((d) => clip(d, 60)).filter(Boolean)
@@ -592,8 +608,8 @@ export function whereWords(item: VaultItem): string {
 export const outOfReach = (item: VaultItem, main: string | undefined): boolean => !!item.agents && !!main && !item.agents.includes(main)
 
 /**
- * Si se le puso una fecha de caducidad en la interfaz de antes (la nueva no las ofrece): pasada, Faro ya no la usa, y
- * hay que decirlo; por llegar, también. Sin fecha, nada.
+ * An expiry date, which only an older version could give: past it, Faro no longer uses the thing, and that has to be
+ * said; still to come, it is said too. With no date, nothing.
  */
 export function expiryNote(item: VaultItem, now = Date.now()): string {
   const at = item.expiresAt ? Date.parse(item.expiresAt) : Number.NaN
@@ -601,7 +617,7 @@ export function expiryNote(item: VaultItem, now = Date.now()): string {
   return t(at <= now ? 'ajustes.caducada' : 'ajustes.caducara', { day: dayMonth(new Date(at)) })
 }
 
-/** Una lectura del secreto, sin el secreto: para qué se aprobó, cómo acabó y cuándo. */
+/** One reading of the secret, without the secret: what it was approved for, how it ended and when. */
 export interface VaultUse {
   id: string
   reason: string | null
@@ -609,7 +625,7 @@ export interface VaultUse {
   createdAt: string
 }
 
-/** Un pago del libro: dónde, cuánto, de qué y en qué quedó. */
+/** A payment in the ledger: where, how much, for what and how it ended. */
 export interface LedgerEntry {
   id: string
   merchant: string
@@ -656,10 +672,10 @@ export function lastUseWords(item: VaultItem, uses: VaultUse[], ledger: LedgerEn
   return sorted[0] ? t('ajustes.usoFallido', { when: ago(sorted[0].createdAt) }) : t('ajustes.usoNunca')
 }
 
-// ── Sesiones abiertas: dónde tiene sesión iniciada el navegador de Faro ──
+// ── «Sesiones abiertas»: where Faro's browser is signed in ──
 
 export interface BrowserProfile {
-  /** El navegador vive en la app de la Mac: sin ella no hay nada que leer. */
+  /** The browser lives in the Mac app: without it there is nothing to read. */
   connected: boolean
   sites: { site: string; signedIn: boolean }[]
 }
@@ -671,7 +687,7 @@ export const signedInSites = (p: BrowserProfile): string[] =>
     .map((s) => s.site)
     .sort((a, b) => a.localeCompare(b))
 
-/** «08/27», «8 / 2027», «0827» → el mes y el año como los pide el servidor; null si no es una fecha de tarjeta. */
+/** «08/27», «8 / 2027», «0827» → the month and the year as the server wants them; null if it is not a card's date. */
 export function parseExpiry(text: string): { expMonth: string; expYear: string } | null {
   const m = /^\s*(\d{1,2})\s*[/\-. ]\s*(\d{2}|\d{4})\s*$/.exec(text) ?? /^\s*(\d{2})(\d{2})\s*$/.exec(text)
   if (!m) return null
@@ -680,7 +696,7 @@ export function parseExpiry(text: string): { expMonth: string; expYear: string }
   return { expMonth: String(month).padStart(2, '0'), expYear: m[2]! }
 }
 
-// ── Estado ──
+// ── «Esta Mac»: the new version of Faro ──
 
 export interface UpdateState {
   status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'verifying' | 'restarting' | 'error'
@@ -688,47 +704,55 @@ export interface UpdateState {
   available?: { version: string; build?: number; notes?: string; size?: number; publishedAt?: string }
   progress?: { received: number; total: number }
   error?: { code?: string; message: string; version?: string }
-  /** Por qué esta copia no puede instalarla sola (desktop/src/updater.ts). */
+  /** Why this copy cannot install it by itself (desktop/src/updater.ts). */
   blocked?: string
   checkedAt?: string
   updatedFrom?: string
-  /** Una versión nueva que no se quedó en esta Mac, y por qué (`rollback`: quien usa Faro volvió a la de antes). */
+  /** A new version that did not stay on this Mac, and why (`rollback`: she went back to the one before). */
   failedBefore?: { version: string; reason: string }
-  /** La versión que esta reemplazó, a la que se puede volver; `dataMoved`: ya no, porque no sabría leer los datos. */
+  /**
+   * The version this one replaced, which can be gone back to; `dataMoved`: not any more, it could not read the data.
+   */
   previous?: { version: string; build: number; until: string; dataMoved?: boolean }
 }
 
-/** La línea de «Esta Mac» en la primera hoja de Ajustes: falta acceso, la versión nueva que espera, o el resumen habitual. */
+/**
+ * The line of «Esta Mac» on the first page of Ajustes: access that is missing, a new version waiting, or the usual
+ * one.
+ */
 export function macEntryWords(macFails: boolean, update?: UpdateState | null): string {
   if (macFails) return t('ajustes.macFaltaAcceso')
   const { line, action } = updateWords(update)
-  // Una versión que se dejó a propósito no se recuerda aquí: está en su página.
+  // A version left on purpose is not brought up here: it is on its page.
   const left = update?.failedBefore?.reason === 'rollback'
   return action === 'again' || (update?.status === 'available' && !left) ? line : t('ajustes.macQue')
 }
 
-/** Lo que fue de una versión que no se quedó. `again`: probar otra vez con ella; la que se dejó a propósito se ofrece sin más. */
+/** What became of a version that did not stay. `again`: trying it once more; one left on purpose is simply offered. */
 function didNotStay({ version, reason }: NonNullable<UpdateState['failedBefore']>, here: string): { line: string; action: 'install' | 'again' } {
   if (reason === 'rollback') return { line: t('ajustes.versionDejada', { here, version }), action: 'install' }
   return { line: t(reason === 'start' || reason === 'hung' ? 'ajustes.versionNoAbrio' : 'ajustes.versionNoInstalada', { here, version }), action: 'again' }
 }
 
-/** Una copia que no puede instalar sola la versión nueva: qué hacer para tenerla. Las demás razones son de una compilada a mano. */
+/** A copy that cannot install the new version itself: how to have it. Other reasons are those of one built by hand. */
 function byHand(blocked: string): string {
   if (blocked === 'translocated') return t('ajustes.instalarDesdeAplicaciones')
   return t(blocked === 'readOnly' ? 'ajustes.instalarEnCarpetaAjena' : 'ajustes.instalarCompilando')
 }
 
-/** Ya se está poniendo la versión nueva. */
+/** The new version is already being put in place. */
 const underWay = (s: UpdateState) => s.status === 'downloading' || s.status === 'verifying' || s.status === 'restarting'
 
-/** La versión a la que se puede volver ahora: la anterior, mientras se guarda, si aún sabría leer los datos. */
+/** The version that can be gone back to now: the previous one, while it is kept, if it could still read the data. */
 export function wayBack(s: UpdateState | null | undefined): string | undefined {
   if (!s?.previous || s.previous.dataMoved || underWay(s)) return undefined
   return s.previous.version
 }
 
-/** La actualización de la Mac vista desde otro aparato: la que se puede pedir desde ahí o ya está en marcha. Lo demás se cuenta en la Mac. */
+/**
+ * The Mac's update seen from another device: one that can be asked for from there, or is already under way. The rest is
+ * told on the Mac.
+ */
 export function updateFromAfar(s: UpdateState | null | undefined): UpdateState | null {
   if (!s) return null
   const { action } = updateWords(s)
@@ -736,7 +760,7 @@ export function updateFromAfar(s: UpdateState | null | undefined): UpdateState |
   return asks || underWay(s) ? s : null
 }
 
-/** Las actualizaciones en una línea, lo que haya que saber debajo, y lo único que se puede hacer ahora (buscar, instalar o nada). */
+/** Updates in one line, what to know under it, and the only thing that can be done now (check, install or nothing). */
 export function updateWords(s: UpdateState | null | undefined): { line: string; detail?: string; action?: 'check' | 'install' | 'again' } {
   const version = s?.current?.version ?? ''
   if (!s) return { line: '' }
@@ -756,7 +780,7 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
       return { line: t('ajustes.reiniciando') }
     case 'error': {
       const line = s.error?.message || t('ajustes.noSePudo')
-      // Lo que falló fue instalar la que se ofrece: se prueba otra vez con ella, sin volver a buscarla.
+      // What failed was installing the one on offer: it is tried again with that one, without checking anew.
       if (s.available && s.error?.version && !s.blocked) return { line, action: 'again' }
       return { line, ...(s.error?.code === 'noKey' ? {} : { action: 'check' }) }
     }
@@ -765,7 +789,10 @@ export function updateWords(s: UpdateState | null | undefined): { line: string; 
   }
 }
 
-/** Lo que instalar ahora interrumpe (`goals`: a qué va cada trabajo en marcha), y que sigue solo al volver. */
+/**
+ * What installing now interrupts (`goals`: what each work under way is for), and that it goes on by itself
+ * afterwards.
+ */
 export function updateInterrupts(s: UpdateState | null | undefined, goals: string[]): string {
   if (!s) return ''
   const { action } = updateWords(s)
@@ -774,9 +801,9 @@ export function updateInterrupts(s: UpdateState | null | undefined, goals: strin
   return goal ? t('ajustes.alActualizarSigueCon', { goal }) : t('ajustes.alActualizarSigue')
 }
 
-// ── Avisos con el iPhone cerrado ──
+// ── Notices with Faro closed: Apple's key ──
 
-/** Lo que dice el servidor de la llave de avisos (GET /api/push/status › apns). */
+/** What the server says of the key for notices (GET /api/push/status › apns). */
 export interface PushKey {
   configured?: boolean
   enabled?: boolean
@@ -787,8 +814,9 @@ export interface PushKey {
 }
 
 /**
- * La llave de avisos de Apple, en una línea: sin ella el iPhone solo se entera con Faro abierto. Lo que Apple
- * respondió la última vez no se repite (es texto de fuera): se dice que la rechazó. `act`: lo que se puede hacer.
+ * Apple's key for notices, in one line: without it a closed Faro hears of things only when iOS lets it look, not as
+ * they happen. What Apple answered last is not repeated (it is text from outside): it says that Apple turned it down.
+ * `act`: what can be done.
  */
 export function pushKeyLine(key: PushKey | null | undefined): { words: string; act: 'add' | 'change'; removable: boolean } {
   if (!key?.configured) return { words: t('ajustes.pushSinLlave'), act: 'add', removable: false }
@@ -798,9 +826,9 @@ export function pushKeyLine(key: PushKey | null | undefined): { words: string; a
 }
 
 
-// ── Avisos con la app cerrada ──
+// ── Notices with Faro closed: what the iPhone says ──
 
-/** Lo que decide si un aviso llega al iPhone con Faro cerrado (lo cuenta el código nativo del iPhone). */
+/** What decides whether a notice reaches the iPhone with Faro closed (the iPhone's native code tells it). */
 export interface NoticeHealth {
   notices: 'granted' | 'denied' | 'prompt'
   backgroundRefresh: 'available' | 'denied' | 'restricted' | 'unknown'
@@ -810,7 +838,7 @@ export interface NoticeHealth {
   runs: number
 }
 
-/** Una línea en el iPhone: por qué los avisos no llegarían con Faro cerrado, o cuándo fue la última comprobación. */
+/** One line on the iPhone: why notices would not arrive with Faro closed, or when it last checked. */
 export function noticeHealthLine(h: NoticeHealth, host: 'app' | 'server' = 'app'): string {
   if (h.notices === 'denied') return t('ajustes.avisosApagadosIos')
   if (h.backgroundRefresh === 'denied' || h.backgroundRefresh === 'restricted') return t('ajustes.avisosSinSegundoPlano')
@@ -821,11 +849,11 @@ export function noticeHealthLine(h: NoticeHealth, host: 'app' | 'server' = 'app'
   return t(h.runs ? (host === 'server' ? 'ajustes.aunNoHaPodidoLlegarATuBase' : 'ajustes.avisosSinLlegar') : 'ajustes.avisosSinComprobar')
 }
 
-/** Lo que la Mac sabe de un iPhone unido, para su línea. */
+/** What the Mac knows of a paired iPhone, for its line. */
 export interface PushDevice {
   id: string
   push?: { registered?: boolean; error?: string | null }
 }
 
-/** Apple rechazó los avisos de ese aparato la última vez (lo que dijo es texto de fuera: no se repite). */
+/** Apple turned down that device's notices the last time (what it said is text from outside: it is not repeated). */
 export const deviceNoticeNote = (d: PushDevice | undefined): string | undefined => (d?.push?.error ? t('ajustes.avisosRechazadosAparato') : undefined)

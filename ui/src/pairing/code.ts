@@ -3,29 +3,30 @@ export { encodePairingCode, macPairingPayload, pairingHost, pairingMode, tailnet
 import type { Pairing } from '../api/platform.ts'
 
 /*
- * El código que une un iPhone con la Mac, sin nada que se vea: solo lo que dice y si se puede creer.
+ * The code that joins a phone to the computer Faro lives on, with nothing seen: only what it says and whether it can be
+ * believed.
  *
- * La Mac lo enseña como QR y como texto: `faro://pair?d=` + base64url(JSON). El JSON es
- *   { v: 1, m: 'tailscale', h: <nombre o IP en la red privada>, p: 80, s: <clave de un uso>, n: 'Faro' }
- * o, solo para el simulador,
- *   { v: 1, m: 'direct', u: <dirección del servidor>, s, n }.
- * No es un esquema de URL registrado: el iPhone lo lee con la cámara o lo recibe pegado.
+ * The computer shows it as a QR and as text: `faro://pair?d=` + base64url(JSON). The JSON is
+ *   { v: 1, m: 'tailscale', h: <name or IP on the private network>, p: 80, s: <single-use key>, n: 'Faro' }
+ * or, only for the simulator,
+ *   { v: 1, m: 'direct', u: <the server's address>, s, n }.
+ * It is not a registered URL scheme: the phone reads it with the camera or gets it pasted.
  *
- * Aquí se escribe (la Mac), se lee y se comprueba (el iPhone), y se arma lo que el iPhone guarda y lo que manda a
- * `POST /api/pair/complete`. Sin React, sin DOM y sin palabras: lo que falla sale como `PairingCodeError.problem`
- * y la pantalla le pone la frase. Probado en ui/test/pairing-code.test.ts.
+ * It is written in shared/pairing-code.ts. Here it is read and checked (the phone), and what the phone keeps and what
+ * it sends to `POST /api/pair/complete` are put together. No React, no DOM and no words: what fails comes out as
+ * `PairingCodeError.problem` and the screen gives it its sentence. Tested in ui/test/pairing-code.test.ts.
  */
 
-/** Un código leído y comprobado. */
+/** A code read and checked. */
 export type PairingCode = { mode: 'tailscale'; host: string; port: number; secret: string; name: string } | { mode: 'direct'; origin: string; host: string; secret: string; name: string }
 
 /**
- * Por qué un código no sirve:
- *   unreadable — no es un código de Faro;
- *   secret     — no trae la clave de un uso;
- *   host       — (red privada) no trae a qué Mac ir;
- *   address    — (directo) no trae una dirección;
- *   insecure   — (directo) la dirección no es privada ni HTTPS.
+ * Why a code is no good:
+ *   unreadable — it is not a Faro code;
+ *   secret     — it does not bring the single-use key;
+ *   host       — (private network) it does not say which computer to go to;
+ *   address    — (direct) it does not bring an address;
+ *   insecure   — (private network) the computer is not in it; (direct) the address is neither private nor HTTPS.
  */
 export type CodeProblem = 'unreadable' | 'secret' | 'host' | 'address' | 'insecure'
 
@@ -39,12 +40,12 @@ export class PairingCodeError extends Error {
 
 const fromBase64Url = (d: string) => new TextDecoder().decode(Uint8Array.from(atob(d.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))
 
-/** Lo que la cámara busca: un QR cualquiera no interrumpe la lectura. */
+/** What the camera looks for: any other QR does not interrupt the reading. */
 export const looksLikeFaroCode = (text: string) => text.trim().startsWith('faro://')
 
 /**
- * La dirección de un código directo. Manda las aprobaciones de este iPhone al servidor que nombre, así que solo vale
- * HTTPS o una dirección privada entera («10.evil.com» o «localhost.evil.com» no lo son).
+ * The address of a direct code. This phone's approvals go to whatever server it names, so only HTTPS or a whole private
+ * address will do («10.evil.com» and «localhost.evil.com» are not).
  */
 export function directUrl(raw: unknown): URL {
   let url: URL
@@ -62,9 +63,9 @@ export function directUrl(raw: unknown): URL {
   throw new PairingCodeError('insecure')
 }
 
-/** Lee un código escaneado o pegado (entero, o solo lo que va tras `d=`) y comprueba que trae lo que hace falta. */
+/** Reads a scanned or pasted code (whole, or only what follows `d=`) and checks that it brings what is needed. */
 export function decodePairingCode(raw: string): PairingCode {
-  // Pegado desde un mensaje puede venir partido en líneas: los espacios no son parte del código.
+  // Pasted from a message it may come broken in lines: the spaces are not part of the code.
   const text = raw.replace(/\s+/g, '')
   const d = text.match(/[?&]d=([^&]+)/)?.[1] ?? text
   let payload: Record<string, unknown>
@@ -90,14 +91,14 @@ export function decodePairingCode(raw: string): PairingCode {
   return { mode: 'direct', origin: url.origin, host: url.host, secret: payload.s, name }
 }
 
-/** Lo que el iPhone guarda de este enlace (sin el token, que va al llavero). */
+/** What the phone keeps of this link (without the token, which goes to the keychain). */
 export function pairingFor(code: PairingCode, extra: { publicKey?: string; calendarStoreId?: unknown } = {}): Pairing {
   const more = { ...(extra.publicKey ? { publicKey: extra.publicKey } : {}), ...(typeof extra.calendarStoreId === 'string' ? { calendarStoreId: extra.calendarStoreId } : {}) }
   if (code.mode === 'tailscale') return { mode: 'tailscale', host: code.host, port: code.port, name: code.name, ...more }
   return { mode: 'direct', host: '', port: 0, url: code.origin, name: code.name, ...more }
 }
 
-/** El cuerpo de `POST /api/pair/complete`: la clave de un uso, quién es este iPhone y su llave nueva. */
+/** The body of `POST /api/pair/complete`: the single-use key, who this phone is and its new key. */
 export function pairRequest(code: PairingCode, device: { name: string; platform?: 'ios' | 'android'; publicKey: string; secureEnclave: boolean; previousTokenHash?: string }) {
   return {
     secret: code.secret,
@@ -110,8 +111,8 @@ export function pairRequest(code: PairingCode, device: { name: string; platform?
 }
 
 /**
- * Qué contarle mientras el iPhone entra en la red privada: se está encendiendo, falta que inicie sesión (hay una
- * dirección que abrir) o falta que apruebe este aparato. El plugin del iPhone escribe sus estados en camelCase.
+ * What to tell her while the phone enters the private network: it is starting, she has to sign in (there is an address
+ * to open) or this device has to be approved. The phone's plugin writes its states in camelCase.
  */
 export type TailnetStage = 'network' | 'login' | 'approve'
 export function tailnetStage(state: string | undefined, authURL: string | undefined): TailnetStage {

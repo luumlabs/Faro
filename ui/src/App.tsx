@@ -122,7 +122,7 @@ function readMobilePlace(): Place | null {
   }
 }
 
-/** Solo al desarrollar en un navegador: a qué servidor de Faro se conecta esta pestaña. */
+/** Only while developing in a browser: which Faro server this tab connects to. */
 function DevConnect() {
   const [server, setServer] = useState(localStorage.getItem('faro.dev.server') ?? 'http://127.0.0.1:47821')
   const [token, setToken] = useState('')
@@ -233,13 +233,14 @@ export function App() {
     setSettingsJump((n) => n + 1)
     setSettings(true)
   }
-  // Lo que sube al deslizar no se cruza con las dos palabras: el velo de papel se cierra en cuanto algo pasa por debajo.
+  // What goes up as she scrolls does not run into the two words: the veil of paper closes as soon as something passes
+  // under them.
   const [scrolled, setScrolled] = useState(false)
   /**
-   * Los dos lugares se quedan montados: cambiar de uno a otro es enseñar el que ya está, con lo que ya tiene y por
-   * donde ella lo dejó, no volver a montarlo y a pedirlo todo (en el iPhone cada petición cruza la red privada, y el
-   * cambio se notaba como una carga). El primero se monta al abrir; el otro, un momento después, ya listo para
-   * cuando vaya.
+   * Both places stay mounted: going from one to the other shows the one that is already there, with what it has and
+   * where she left it, instead of mounting it and asking for everything again (on the iPhone each request crosses the
+   * private network, and the change felt like a page loading). The Bitácora is mounted from the start, and the chat
+   * with it when Faro opens there; if not, a moment later, ready for when she goes.
    */
   const [mounted, setMounted] = useState<Place[]>(['bitacora'])
   // «Reintentar» on a place that broke draws it again (ui/Safe.tsx `reset`).
@@ -248,18 +249,19 @@ export function App() {
   const [welcome, endWelcome] = useFirstTime(ready)
 
   useShell(place, setPlace, openSettingsAt)
-  // Los avisos: qué está a la vista (para no repetirlo), y lo que llega mientras no mira.
+  // The notices: what is in sight (so it is not said twice), and what arrives while she is not looking.
   useNotices(place, settings)
-  // Un aviso tocado, o una orden del menú de la Mac, lleva a uno de los dos lugares.
+  // A notice she tapped, or a line of the Bitácora that points somewhere, leads to one of the two places.
   useEffect(() => {
-    // Un aviso tocado con Ajustes abierto: la hoja se cierra, o el cambio de lugar pasaría por debajo de ella.
+    // With Ajustes open, the sheet closes first, or the change of place would happen under it.
     setOpener((p) => {
       setSettings(false)
       setPlace(p)
     })
     return () => setOpener(undefined)
   }, [])
-  // Una tarjeta de pago sin tarjeta guardada o un aviso de actualización lleva a Ajustes, esté donde esté.
+  // What leads to Ajustes from wherever she is: a payment card with no card kept, a notice, something that does not
+  // work.
   useEffect(() => {
     const open = (e: Event) => {
       const level = (e as CustomEvent<{ level?: Level }>).detail?.level

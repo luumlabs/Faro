@@ -28,31 +28,33 @@ import {
 import { Faint, Line, Remove, Switch, Word, Words } from './parts.tsx'
 
 /*
- * La Mac en «Estado»: lo que le falta a Faro para usarla, cada cosa en una línea con lo único que la arregla; el
- * interruptor de la pantalla bloqueada con lo que pasa de verdad; y si se queda despierta. Solo en la Mac:
- * en el iPhone, una línea tenue dice cómo está la Mac (`useMacAfar`).
- * Las palabras y lo que toca en cada caso se deciden en mac.ts.
+ * Ajustes › Esta Mac: what Faro lacks to use it, each thing on a line with the one thing that fixes it; the switch
+ * for the locked screen with what really happens; and how awake it is kept. Only on the Mac: on the iPhone, one faint
+ * line says how the Mac is (`useMacAfar`). The words, and what is due in each case, are decided in mac.ts.
  */
 
 /** What each way of keeping the Mac awake means for whoever has it on the table. */
 const AWAKE: Record<Awake, Key> = { working: 'concedido.trabajandoQue', always: 'concedido.siempreQue', screen: 'concedido.pantallaEncendidaQue' }
 
-/** Listas de Ajustes del Sistema que ella abrió desde aquí mientras la app está abierta (no se guarda en ningún sitio). */
+/** Lists of System Settings she opened from here while the app is open (kept nowhere). */
 const opened = new Set<Pane>()
 
 /**
- * Los dos permisos, leídos de la app de la Mac: al abrir, al volver a Faro y, recién abierta una lista, cada poco; y
- * `fix`, lo que arregla el que falta: abrir su lista o reparar la fila vieja.
+ * The two permissions, read from the Mac app: on opening, on coming back to Faro and, once a list has been opened,
+ * every so often; and `fix`, which puts right the one that is missing: it opens its list or repairs the old row.
  */
 function useAccess() {
   const bridge = window.faroDesktop
   const [access, setAccess] = useState<MacAccess | null>(null)
   const [waiting, setWaiting] = useState<Pane | null>(null)
   const [back, setBack] = useState(false)
-  /** Lo que la app dijo que hay que hacer a mano cuando no pudo reparar sola. */
+  /** What the app said has to be done by hand when it could not repair it by itself. */
   const [byHand, setByHand] = useState('')
   const alive = useRef(true)
-  /** `returned`: ella acaba de volver a Faro. Solo cuenta como «volvió y sigue faltando» con la lectura ya hecha. */
+  /**
+   * `returned`: she has just come back to Faro. It only counts as «came back and still missing» once it has been
+   * read.
+   */
   const read = (returned = false) =>
     void bridge
       ?.macAccess?.()
@@ -70,7 +72,8 @@ function useAccess() {
     }
   }, [])
   useReturn(() => read(true))
-  // Puede activar el permiso con Faro a la vista, al lado de Ajustes del Sistema: se mira cada poco, dos minutos.
+  // She may switch the permission on with Faro in sight, beside System Settings: it is looked at every so often, for
+  // two minutes.
   useEffect(() => {
     if (!waiting) return
     const started = Date.now()
@@ -93,7 +96,9 @@ function useAccess() {
   return { access, waiting, back, byHand, fix }
 }
 
-/** La protección para usar la Mac bloqueada: lo que dice la app (instalada, a medias) y lo que dice el servidor (funciona). */
+/**
+ * The protection for using the Mac while locked: what the app says (installed, half-way) and the server (it works).
+ */
 function useProtection() {
   const control = window.faroDesktop?.protectedSetup
   const [setup, setSetup] = useState<ProtectionSetup | null>(null)
@@ -128,7 +133,7 @@ function useProtection() {
     const timer = setInterval(() => void read(), 5000)
     return () => clearInterval(timer)
   }, [waiting])
-  /** Un paso: lo hace la app de la Mac (macOS pide la contraseña de administrador cuando hace falta) y se vuelve a leer. */
+  /** One step: the Mac app takes it (macOS asks for the administrator password when it must) and it is read again. */
   const perform = async (action: ProtectionAct | 'cancel' | 'remove') => {
     setExpired(false)
     // Whatever this step leaves, she ended the test herself: it did not expire.
@@ -161,9 +166,9 @@ export function useLoginItem(): { on: boolean | undefined; set: (on: boolean) =>
 }
 
 /**
- * En la Mac: lo que falta, con lo que lo arregla. Va dentro de «Estado». `children`: las demás líneas de la página
- * (abrir al encender, actualizaciones), que van antes de la línea de la protección: esa se lee de macOS y llega
- * tarde, y al aparecer entre los interruptores los movía bajo el dedo (un «Instalar» pulsado sin querer).
+ * On the Mac: what is missing, with what fixes it. `children`: the other lines of the page (opening at login,
+ * updates), which go before the protection's: that one is read from macOS and comes late, and appearing between the
+ * switches it would move them under her finger (an «Instalar» pressed by mistake).
  */
 export function MacAcceso({ children }: { children?: ReactNode }) {
   const bridge = window.faroDesktop
@@ -223,17 +228,19 @@ export function MacAcceso({ children }: { children?: ReactNode }) {
 }
 
 /**
- * En la Bitácora, donde Faro dice que le falta acceso a la Mac: no instrucciones, la mano. Un botón abre Ajustes
- * del Sistema en la lista exacta, con Faro ya puesto en ella (solo queda activarlo); aquí se ve en cuanto lo hace
- * y, si falta la otra lista, se abre sola a continuación. Lo único que Faro no puede hacer por ella es mover el
- * interruptor: eso macOS solo se lo deja a la persona.
- * `label` es el nombre de la parte tal como lo dice el servidor; `fallback`, lo que se dice donde no se puede guiar.
+ * Where Faro says it lacks access to the Mac (the Bitácora, the top of Ajustes): no instructions, a hand. One button
+ * opens System Settings at the exact list, with Faro already in it (there is only the switch to move); here it shows
+ * as soon as she does and, if the other list is missing too, that one opens by itself next. The only thing Faro
+ * cannot do for her is move the switch: macOS leaves that to the person alone. `label` is the part's name as the
+ * server says it; `fallback`, what is said where she cannot be guided.
  */
 export function MacGuide({ label, fallback, onAside, asideLabel }: { label: string; fallback: React.ReactNode; onAside?: () => void; asideLabel?: string }) {
   const bridge = window.faroDesktop
   const { access, waiting, back, byHand, fix } = useAccess()
   const { busy, failed, run } = useAct()
-  /** La lista que estaba esperando en el dibujo anterior: al concederla, se pasa a la siguiente sin que lo pida. */
+  /**
+   * The list it was waiting for in the last drawing: once granted, it goes on to the next one without being asked.
+   */
   const was = useRef<Pane | null>(null)
   const missing = access ? missingPanes(access) : []
   const next = missing[0]
@@ -270,8 +277,8 @@ export function MacGuide({ label, fallback, onAside, asideLabel }: { label: stri
 }
 
 /**
- * En el iPhone (o donde no sea la Mac): cómo está la Mac, en una línea tenue; vacía si no hay nada que decir.
- * `known`: el tablero de estado ya dijo lo del acceso. En la Mac no lee nada.
+ * On the iPhone (or wherever is not the Mac): how the Mac is, in one faint line; empty if there is nothing to say.
+ * `known`: the health board already said the part about access. On the Mac it reads nothing.
  */
 export function useMacAfar(known = false): string {
   const whileLocked = useStore((s) => (s.settings as Record<string, unknown> | undefined)?.macWhileLocked)

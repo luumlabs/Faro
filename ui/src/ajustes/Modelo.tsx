@@ -42,16 +42,16 @@ import { Icon } from '../ui/Icon.tsx'
 import { Significado } from './Significado.tsx'
 
 /*
- * Con qué pienso, un nivel más adentro. Arriba, de una vez, lo que está en uso: el modelo, dónde corre y cuánto
- * piensa. Debajo, las dos maneras de pensar, cada una con su frase: en tu Mac (los modelos que tiene encendidos, a la
- * vista y sin abrir nada) y en la nube (los servicios conectados primero; los demás, tras «Conectar otro servicio»).
- * Uno sin conectar pide su llave en un campo privado, o se entra con una cuenta en el navegador (el plan de ChatGPT,
- * OpenRouter); uno conectado enseña sus modelos, se elige con cuál piensa Faro y se puede desconectar.
- * Conectar no cambia nada por sí solo: el modelo se elige después. Luego, la búsqueda por significado en la Mac
- * (ajustes/Significado.tsx) y lo que lleva gastado este mes con su tope.
+ * What Faro thinks with, one level further in. On top, at once, what is in use: the model, where it runs and how much
+ * it thinks. Under it, the two ways to think, each with its sentence: on the Mac (the models it has switched on, in
+ * sight and with nothing to open) and in the cloud (the connected services first; the rest, behind «Conectar otro
+ * servicio»). One that is not connected asks for its key in a private field, or is signed in to with an account in
+ * the browser (the ChatGPT plan, OpenRouter); a connected one shows its models, to choose which one Faro thinks with,
+ * and can be disconnected. Connecting changes nothing by itself: the model is chosen afterwards. Then, search by
+ * meaning on the Mac (ajustes/Significado.tsx), and what was spent this month with its cap.
  */
 
-/** Entrar con una cuenta se empieza en la app de la Mac (el servidor no le da esa dirección a nadie más). */
+/** Signing in with an account begins where Faro runs (the server gives that address to nobody else). */
 const canSignIn = platform !== 'mobile'
 
 /** The key a cloud service gives, typed here and sent straight to its route. */
@@ -78,9 +78,10 @@ export function KeyForm({ provider, onDone, action = t('ajustes.conectar') }: { 
 }
 
 /**
- * Entrar con una cuenta: se abre fuera, en el navegador, y aquí se espera a que el servidor diga que ya está. La
- * página no ve nada de lo que pasa allí. «Abrir otra vez» empieza de nuevo (un intento a medias ya no sirve).
- * `onConnected` se llama aunque esta pieza ya no esté en pantalla: quien la puso sigue teniendo algo que hacer.
+ * Signing in with an account: it opens outside, in the browser, and here it waits for the server to say that it is
+ * done. The page sees nothing of what happens there. «Abrir otra vez» begins anew (an attempt left half-way is no use
+ * any more). `onConnected` is called even if this piece is no longer on screen: whoever put it there still has
+ * something to do.
  */
 export function SignIn({ provider, label, otherAccount, onConnected, onKey }: { provider: Provider; label: string; otherAccount?: boolean; onConnected?: () => unknown; onKey?: () => void }) {
   const disclosure = useId()
@@ -212,7 +213,7 @@ function GoogleSignIn({ provider, onBack }: { provider: Provider; onBack: () => 
   )
 }
 
-/** Con qué cuenta de Google piensa, cuando entró con ella en vez de con una llave. */
+/** Which Google account it thinks with, when she signed in with one instead of a key. */
 function GoogleAccount() {
   const { data } = useLoad<{ signedIn: boolean; email?: string }>('/api/providers/google/session', ['providers.updated'])
   if (!data?.signedIn) return null
@@ -234,7 +235,10 @@ function Models({ provider, label, list, current, onChoose }: {
         {shown.map((m) => (
           <button key={m.id} type="button" role="radio" aria-checked={m.id === chosen} className="aj-model" onClick={() => m.id !== chosen && void choose(m.id)}>
             <Mark mark={modelMark(provider, m.id) ?? house} className="aj-model-mark" />
-            {/* El nombre y, si es de la Mac, lo que distingue esta versión en letra pequeña. El id entero, al pasar el puntero. */}
+            {/*
+              * The name and, if it is the Mac's, what tells this version apart in small print. The whole id, under
+              * the pointer.
+              */}
             <span className="aj-model-what" title={m.label && m.label !== m.id ? m.id : undefined}>
               <span>{m.label && m.label !== m.id ? m.label : m.id}</span>
               {m.detail ? <small className="aj-model-detail">{m.detail}</small> : null}
@@ -250,7 +254,7 @@ function Models({ provider, label, list, current, onChoose }: {
   )
 }
 
-/** Lo que se sabe de los modelos de un servicio: su lista, o por qué no se pudo leer. */
+/** What is known of a service's models: their list, or why it could not be read. */
 interface ModelsOf {
   data: ModelInfo[] | undefined
   failed: string
@@ -258,8 +262,8 @@ interface ModelsOf {
 }
 
 /**
- * Los modelos del servicio en uso, leídos una vez para la tarjeta de arriba y para su lista de abajo. Va con el
- * servicio del que son: la lista del anterior nunca se enseña como la del nuevo mientras llega la suya.
+ * The models of the service in use, read once for the card on top and for its list below. They go with the service they
+ * are from: the list of the one before is never shown as the new one's while its own arrives.
  */
 function useModelsOf(id: string | undefined): ModelsOf {
   const epoch = useStore((s) => s.connectionEpoch)
@@ -281,7 +285,7 @@ function useModelsOf(id: string | undefined): ModelsOf {
   return { data: mine?.list, failed: mine?.failed ?? '', reload: useCallback(() => setTurn((n) => n + 1), []) }
 }
 
-/** `shared`: la lista que la página ya leyó (la del servicio en uso), para no pedirla dos veces. */
+/** `shared`: the list the page has already read (that of the service in use), so as not to ask for it twice. */
 function ProviderModels({ provider, current, shared }: { provider: Provider; current: string | undefined; shared?: ModelsOf }) {
   const own = useLoad<ModelInfo[]>(shared ? null : `/api/providers/${provider.id}/models`)
   const { data, failed, reload } = shared ?? own
@@ -290,8 +294,8 @@ function ProviderModels({ provider, current, shared }: { provider: Provider; cur
 }
 
 /**
- * Cuánto piensa antes de contestar, con los niveles que admite el modelo en uso (cada proveedor tiene los suyos).
- * Va en la tarjeta de lo que está en uso; si ese modelo no deja elegir, no hay nada que enseñar.
+ * How much it thinks before it answers, with the levels the model in use takes (each provider has its own). It goes in
+ * the card of what is in use; if that model leaves no choice, there is nothing to show.
  */
 function Effort({ provider, model, info }: { provider: string; model: string; info?: ModelInfo }) {
   const wanted = useStore((s) => s.agents.find((a) => a.role === 'main')?.reasoning)
@@ -305,9 +309,9 @@ function Effort({ provider, model, info }: { provider: string; model: string; in
 }
 
 /**
- * «Desconectar»: pregunta una vez y, mientras pregunta, dice qué pasa (se borra la llave o se cierra la sesión; y si
- * es con el que piensa, que Faro se queda sin modelo hasta que ella elija otro). Solo desaparece de la lista cuando el
- * servidor lo ha hecho.
+ * «Desconectar»: it asks once and, while it asks, says what happens (the key is deleted or the session closed; and, if
+ * Faro thinks with it, that it is left without a model until she chooses another). It only goes from the list once the
+ * server has done it.
  */
 function Leave({ provider, mainProvider, onGone, children }: { provider: Provider; mainProvider: string | undefined; onGone: () => void; children?: ReactNode }) {
   const providers = useStore((s) => s.providers)
@@ -327,7 +331,9 @@ function Leave({ provider, mainProvider, onGone, children }: { provider: Provide
   )
 }
 
-/** El plan de ChatGPT: se entra con su cuenta. Conectado, además de sus modelos, si las tareas programadas pueden usarlo. */
+/**
+ * The ChatGPT plan: she signs in with its account. Connected, besides its models, whether scheduled tasks may use it.
+ */
 function Chatgpt({ provider, main, shared, onGone }: { provider: Provider; main: { provider: string; model: string } | undefined; shared?: ModelsOf; onGone: () => void }) {
   const status = useLoad<ChatgptStatus>('/api/providers/chatgpt/status', ['providers.updated'])
   const host = useStore((s) => s.host)
@@ -374,9 +380,12 @@ function ClaudeSubscription() {
 }
 
 function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { provider: Provider; main: { provider: string; model: string } | undefined; shared?: ModelsOf; open: boolean; onToggle: () => void; onGone: () => void }) {
-  /** Con llave conectada: cambiarla. OpenRouter sin conectar: pegar una llave en vez de entrar con la cuenta. */
+  /**
+   * With a key connected: changing it. OpenRouter, not connected: pasting a key instead of signing in with the
+   * account.
+   */
   const [byKey, setByKey] = useState(false)
-  /** Gemini: entrar con Google en vez de pegar una llave (solo desde la Mac). */
+  /** Gemini: signing in with Google instead of pasting a key (only where Faro runs). */
   const [byGoogle, setByGoogle] = useState(false)
   useEffect(() => {
     setByKey(false)
@@ -384,7 +393,7 @@ function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { 
   }, [open])
   const state = providerState(p, main?.provider)
   const kind = signInKind(p)
-  // Sin conectar, la línea dice cómo se conecta: es lo que hay que tener a mano antes de abrirla.
+  // Not connected, the line says how it is connected: it is what has to be at hand before opening it.
   const word = state.word || t(kind === 'chatgpt' ? 'ajustes.conCuenta' : 'ajustes.conLlave')
   return (
     <div className={`aj-provider${open ? ' open' : ''}`}>
@@ -432,9 +441,9 @@ function CloudProvider({ provider: p, main, shared, open, onToggle, onGone }: { 
 }
 
 /**
- * Lo que gasto: lo que lleva este mes y el tope al mes, que se escribe en su línea (vacío: sin tope). Cuando el tope
- * se alcanza Faro deja de contestar, y este es el sitio donde se sube o se quita. Sin gráficos ni tablas de precios.
- * `own`: he thinks with a model of hers, and while nothing has been paid for there is nothing to say here.
+ * What was spent this month and the monthly cap, typed on its own line (empty: no cap). When the cap is reached Faro
+ * stops answering, and this is where it is raised or taken away. No charts and no tables of prices.
+ * `own`: it thinks with a model of hers, and while nothing has been paid for there is nothing to say here.
  */
 function Gasto({ own }: { own: boolean }) {
   const budget = useLoad<BudgetStatus>('/api/budget')
@@ -445,10 +454,10 @@ function Gasto({ own }: { own: boolean }) {
   const others = otherCaps(b)
   const save = async (typed: string) => {
     const cap = parseCap(typed)
-    // Lo que no es una cantidad no se envía: ni un NaN (que quitaría el tope) ni un número adivinado.
+    // What is not an amount is not sent: neither a NaN (which would take the cap away) nor a guessed number.
     if (!cap.ok) throw new Error(t('ajustes.topeNoValido'))
     if (cap.usd === b.monthlyUsd) return
-    // Bajarlo no pide nada; subirlo o quitarlo, desde el iPhone, Face ID.
+    // Lowering it asks for nothing; raising it or taking it away, from the iPhone, for Face ID.
     await signed('PUT', '/api/budget', { monthlyUsd: cap.usd }, capRaised(b.monthlyUsd, cap.usd)).finally(budget.reload)
   }
   return (
@@ -466,13 +475,13 @@ function Gasto({ own }: { own: boolean }) {
 }
 
 /**
- * Lo que está en uso, arriba y de una vez: el modelo, dónde corre y cuánto piensa. Con modelo, el faro de la tarjeta
- * tiene su luz; sin él se apaga, y la frase de debajo dice qué hacer.
+ * What is in use, on top and at once: the model, where it runs and how much it thinks. With a model, the card's
+ * lighthouse has its light; without one it goes out, and the sentence under it says what to do.
  */
 function Now({ main, providers, server, models, trouble }: {
   main: { provider?: string; model?: string } | undefined
   providers: Provider[]
-  /** El programa de la Mac que sirve el modelo local en uso, si se sabe cuál es. */
+  /** The program on the Mac that serves the local model in use, if it is known which. */
   server?: string
   models?: ModelInfo[]
   trouble: string
@@ -505,13 +514,16 @@ export function Modelo() {
   const providers = useStore((s) => s.providers)
   const main = useStore((s) => s.agents.find((a) => a.role === 'main'))
   const [chosenPanel, setOpen] = useState<string | null>()
-  /** «Conectar otro servicio»: abierto por ella, o solo cuando no hay con qué pensar y esa lista es la manera de empezar. */
+  /**
+   * «Conectar otro servicio»: opened by her, or by itself when there is nothing to think with and that is how to
+   * begin.
+   */
   const [more, setMore] = useState<boolean>()
   const local = useLoad<HostModelCatalog>('/api/providers/local/catalog', ['providers.updated'])
   const activeServer = main?.provider === 'local' ? local.data?.configuredServer : undefined
   const mine = providers.find((p) => p.id === main?.provider)
   const inUse = useModelsOf(mine && isOn(mine) ? mine.id : undefined)
-  // El servicio de la nube en uso se abre solo, con sus modelos a la vista. Los de la Mac ya lo están siempre.
+  // The cloud service in use opens by itself, with its models in sight. The Mac's always are.
   const open = chosenPanel === undefined ? (main?.provider === 'local' ? undefined : main?.provider) : chosenPanel
 
   const cloud = cloudProviders(providers)
@@ -523,7 +535,7 @@ export function Modelo() {
   const server = useStore((s) => s.host === 'server')
   const trouble = thinkingTrouble(main, providers)
   const showOthers = more ?? (!connected.length && !isOn(mine))
-  /** Tras desconectar con el que pensaba, el siguiente paso a la vista: se abre otro que siga conectado, para elegir modelo. */
+  /** After she disconnects the one it thought with, the next step is in sight: another still connected opens. */
   const afterLeaving = (id: string) => {
     if (main?.provider !== id) return
     const next = getState().providers.find((p) => p.id !== id && p.id !== 'local' && isOn(p))

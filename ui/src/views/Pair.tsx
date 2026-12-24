@@ -50,7 +50,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
   const attempt = useRef<AbortController | null>(null)
   const deviceName = useRef<string>(device)
 
-  // El nombre del propio aparato («iPad de Ana») es mejor que uno genérico.
+  // The device's own name («iPad de Ana») is better than a generic one.
   useEffect(() => {
     if (platform !== 'mobile') return
     void FaroSecure.deviceName()
@@ -104,7 +104,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     }
   }
 
-  /** Un código leído o pegado: si no vale, se dice por qué sin salir de donde está. */
+  /** A code read or pasted: if it is no good, it says why without leaving where she is. */
   const take = (raw: string): boolean => {
     try {
       void pair(decodePairingCode(raw))
@@ -116,7 +116,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     }
   }
 
-  // La cámara, solo mientras se escanea. El lector de QR se carga en ese momento.
+  // The camera, only while scanning. The QR reader is loaded then.
   useEffect(() => {
     if (step !== 'scan') return
     let stream: MediaStream | undefined
@@ -159,7 +159,7 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
               v.pause()
               stop()
               void haptic('success')
-              // Un QR de Faro que no vale lleva a pegarlo, con su frase.
+              // A Faro QR that is no good leads to pasting it, with its sentence.
               if (!take(found.data)) setStep('paste')
               return
             }

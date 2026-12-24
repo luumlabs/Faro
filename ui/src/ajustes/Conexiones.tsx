@@ -43,25 +43,25 @@ import { Field, PrivateForm } from './PrivateForm.tsx'
 import '../styles/conexiones.css'
 
 /*
- * Conexiones, un nivel más adentro de Ajustes: a qué está conectado Faro y qué puede usar. Cuatro grupos pequeños
- * de líneas, en este orden: las apps y servicios (lo conectado, y conectar algo más), lo que Faro instaló para sí,
- * el calendario de la Mac y lo que puede usar.
+ * The connections, one level further in from Ajustes: what Faro is connected to and what it can use. Small groups of
+ * lines, in this order: apps and services (what is connected, and connecting something more), which of them it looks at
+ * by itself, what Faro installed for itself, the Mac's calendar and what it can use.
  *
- * Tres reglas que valen para todo el archivo:
- *  · Lo que un servicio dice de sí mismo (nombre, descripción, error) es texto de fuera: pasa por `outside()` y se
- *    pinta como texto. Aquí no se enseña ninguna de sus herramientas.
- *  · Una llave se escribe en el formulario privado de Ajustes (PrivateForm.tsx). Si el servidor dice que no, se enseña
- *    una frase fija, nunca la suya, que podría repetir lo escrito.
- *  · Una línea dice lo que el servidor acaba de decir: tras cada cambio se vuelve a leer antes de soltar.
+ * Three rules hold for the whole file:
+ *  · What a service says of itself (name, description, error) is text from outside: it goes through `outside()` and is
+ *    painted as text. None of its tools is shown here.
+ *  · A key is typed in Ajustes' private form (PrivateForm.tsx). If the server says no, a fixed sentence is shown, never
+ *    the server's, which could repeat what was written.
+ *  · A line says what the server has just said: after each change it is read again before letting go.
  */
 
-/** Lo que cambia la lista de servicios: su propio aviso, y el de «hace falta que ella entre». */
+/** What changes the list of services: its own event, and the one that says she has to sign in. */
 const SERVICE_EVENTS = ['mcp.updated', 'mcp.auth']
 
-/** Conectar, entrar y quitar solo se pueden hacer en la Mac (el servidor se lo niega al iPhone). */
+/** Connecting, signing in and removing can only be done where Faro runs (the server refuses them to a phone). */
 const onMac = platform !== 'mobile'
 
-// ── 1. Apps y servicios ──
+// ── «Apps y servicios» ──
 
 const HOW_WORDS: Record<How, Key> = {
   account: 'conexiones.comoCuenta',
@@ -96,9 +96,9 @@ function howSentence(e: CatalogEntry, server: boolean): string {
 /** What the form says of itself here. */
 const CONNECTING = { action: t('conexiones.conectar'), doing: t('conexiones.conectando'), refused: t('conexiones.noSeConecto') }
 
-/** Una entrada que pide algo escrito (una llave, una carpeta, los datos de su propia app): su formulario privado. */
+/** An entry that asks for something written (a key, a folder, the details of her own app): its private form. */
 function EntrySetup({ entry, onStarted, onBack }: { entry: CatalogEntry; onStarted: (s: Service | undefined) => void; onBack: () => void }) {
-  // Dónde se consigue lo que pide: una página del catálogo, abierta fuera con la misma regla que la de entrar.
+  // Where what it asks for is found: a page of the catalog's, opened outside by the same rule as the sign-in one.
   const help = signInUrl(entry.fields.find((f) => f.helpUrl)?.helpUrl ?? entry.docs)
   const server = useStore((s) => s.host === 'server')
   return (
@@ -132,7 +132,7 @@ function EntrySetup({ entry, onStarted, onBack }: { entry: CatalogEntry; onStart
   )
 }
 
-/** Lo que el servidor ofrece conectar, una línea cada cosa. Elegir una que no pide nada escrito ya la conecta. */
+/** What the server offers to connect, a line each. Choosing one that asks for nothing written already connects it. */
 function Catalog({ onStarted, onClose }: { onStarted: (s: Service | undefined) => void; onClose: () => void }) {
   const { data, failed, reload } = useLoad<CatalogEntry[]>('/api/mcp/catalog', ['mcp.updated'])
   const [filter, setFilter] = useState('')
@@ -190,7 +190,7 @@ function Catalog({ onStarted, onClose }: { onStarted: (s: Service | undefined) =
   )
 }
 
-/** Un servicio del que ella tiene la dirección (y su llave, si la pide). */
+/** A service whose address she has (and its key, if it asks for one). */
 function ByAddress({ onStarted, onClose }: { onStarted: (s: Service | undefined) => void; onClose: () => void }) {
   return (
     <div className="cx-setup rise">
@@ -215,17 +215,19 @@ function ByAddress({ onStarted, onClose }: { onStarted: (s: Service | undefined)
 function Services() {
   const { data, failed, reload } = useLoad<Service[]>('/api/mcp', SERVICE_EVENTS)
   const [adding, setAdding] = useState<'catalog' | 'address' | null>(null)
-  /** A dónde llevaría entrar, dicho antes de abrir nada; y a dónde se le abrió el navegador, y por cuál servicio. */
+  /**
+   * Where signing in would lead, said before anything is opened; and where her browser was opened, for which service.
+   */
   const [going, setGoing] = useState<(SignIn & { id: string }) | null>(null)
   const [opened, setOpened] = useState<{ id: string; host: string } | null>(null)
   const [unsafe, setUnsafe] = useState(false)
   const server = useStore((s) => s.host === 'server')
 
   /**
-   * Lo que responde el servidor al empezar una conexión. Si hace falta que ella entre, trae la página del servicio,
-   * y esa dirección la dicta el servicio: aquí no se abre nada. La línea dice primero a qué sitio iría («Se abrirá
-   * X», y si no es el de la conexión ni el del catálogo, que no lo es) y es ella quien va, con su palabra. Solo una
-   * página cifrada. La lista se pone al día cuando el servidor avisa de que ya está conectado.
+   * What the server answers as a connection begins. If she has to sign in, it brings the service's page, and that
+   * address is dictated by the service: nothing is opened here. The line first says which site it would go to («Se
+   * abrirá X» and, if it is neither the connection's nor the catalog's, that it is not), and she goes there herself,
+   * with a tap of its own. Only an encrypted page. The list catches up when the server says it is connected.
    */
   const started = async (s: Service | undefined) => {
     setUnsafe(false)
@@ -234,7 +236,7 @@ function Services() {
     if (!s?.authUrl) return
     const known = data?.find((x) => x.id === s.id)
     const catalogId = s.catalogId ?? known?.catalogId
-    // El catálogo dice en qué sitio entra cada entrada; si no se puede leer, solo cuenta la dirección de la conexión.
+    // The catalog says at which site each entry signs in; if it cannot be read, only the connection's address counts.
     const entry = catalogId
       ? await api()
           .get<CatalogEntry[]>('/api/mcp/catalog')
@@ -261,8 +263,8 @@ function Services() {
   const does = (s: Service, action: ServiceAction) => {
     const path = `/api/mcp/${encodeURIComponent(s.id)}`
     if (action === 'pause' || action === 'resume') return api().patch(path, { enabled: action === 'resume' }).finally(reload)
-    // «Volver a entrar» y «Reintentar» son lo mismo para el servidor: conecta otra vez y, si hace falta entrar, da
-    // una página nueva (la de antes caduca).
+    // «Volver a entrar» and «Reintentar» are the same to the server: it connects again and, if signing in is needed,
+    // gives a new page (the one before expires).
     return api().post<Service>(`${path}/connect`).then(started).finally(reload)
   }
 
@@ -294,7 +296,7 @@ function Services() {
               {action || onMac ? (
                 <>
                   {toGo ? <Word onClick={go}>{t('conexiones.ir')}</Word> : action ? <Word onClick={() => does(s, action)}>{t(ACTION[action])}</Word> : null}
-                  {/* Solo deja de verse cuando el servidor lo ha quitado y la lista se ha vuelto a leer. */}
+                  {/* It only goes from sight once the server has removed it and the list has been read again. */}
                   {onMac ? <Remove onRemove={() => api().del(`/api/mcp/${encodeURIComponent(s.id)}`).finally(reload)} /> : null}
                 </>
               ) : undefined}
@@ -309,7 +311,7 @@ function Services() {
         ) : (
           <div
             className="cx-add"
-            // Esc cierra primero lo que se abrió aquí; la hoja, después.
+            // Esc first closes what was opened here; the sheet, afterwards.
             onKeyDown={(e) => {
               if (e.key !== 'Escape' || !adding) return
               e.preventDefault()
@@ -351,15 +353,15 @@ function Services() {
   )
 }
 
-// ── 2. Lo que he instalado ──
+// ── «Lo que he instalado» ──
 
 function Installed() {
   const { data, failed, reload } = useLoad<Plugin[]>('/api/plugins', ['plugins.updated'])
-  // Los que trae Faro y quitó: volver a ponerlos es de la Mac, como quitarlos.
+  // The ones Faro brings that she removed: putting them back is done where Faro runs, like removing them.
   const gone = useLoad<RecoverablePlugin[]>(RECOVERABLE_PLUGINS, ['plugins.updated'])
   const change = (work: Promise<unknown>) => work.finally(() => Promise.all([reload(), gone.reload()]))
   const back = onMac ? (gone.data ?? []) : []
-  // Sin nada instalado no hay nada que decir: el grupo aparece cuando Faro se instala algo.
+  // With nothing installed there is nothing to say: the group appears when Faro installs something.
   if (!data?.length && !back.length && !failed) return null
   return (
     <Section label={t('conexiones.instalado')}>
@@ -386,21 +388,21 @@ function Installed() {
   )
 }
 
-// ── 3. Tu calendario de la Mac ──
+// ── «Tu calendario de la Mac» ──
 
 function MacCalendar() {
   const { data, failed, reload } = useLoad<{ apple?: AppleCalendar }>(CALENDAR_STATE)
   const [asking, setAsking] = useState(false)
-  // Un servidor que no cuenta nada del calendario de la Mac es uno que no tiene ninguno que mirar.
+  // A server that says nothing of the Mac's calendar is one with none to look at.
   const apple = data ? (data.apple ?? { enabled: false, permission: 'unavailable' }) : undefined
   const words = apple ? calendarWords(apple, onMac) : undefined
   const say = asking ? t('conexiones.calEsperando') : words?.line
-  /** Encenderlo es lo que hace que macOS pregunte; la respuesta puede tardar lo que ella tarde en contestar. */
+  /** Switching it on is what makes macOS ask; the answer may take as long as she takes to give it. */
   const connect = async () => {
     setAsking(true)
     try {
       const now = await api().post<AppleCalendar>('/api/calendar/connect')
-      // Su «sí» vale también para cuando no está delante (el resumen de la mañana), una vez que macOS lo permite.
+      // Her «sí» also holds for when she is not there (the morning summary), once macOS allows it.
       if (calendarOn(now)) await api().post('/api/today/calendar')
     } finally {
       await reload()
@@ -423,7 +425,7 @@ function MacCalendar() {
   )
 }
 
-// ── 4. Qué puedo usar ──
+// ── «Qué puedo usar» ──
 
 function Capabilities() {
   const { data, failed, reload } = useLoad<Capability[]>('/api/capabilities')
@@ -435,7 +437,7 @@ function Capabilities() {
           const name = capabilityName(c, host)
           return (
             <Line key={c.group} label={name}>
-              {/* Apagar se puede desde cualquier sitio; volver a encender amplía lo que puedo hacer y el servidor solo se lo acepta a la Mac. */}
+              {/* Off, from anywhere; on again widens what Faro can do: the server takes that only where Faro runs. */}
               <Switch label={name} on={!!c.enabled} disabled={!onMac && !c.enabled} onChange={(on) => api().patch('/api/capabilities', { group: c.group, enabled: on }).finally(reload)} />
             </Line>
           )
@@ -450,7 +452,7 @@ function Capabilities() {
   )
 }
 
-// ── En Ajustes ──
+// ── In Ajustes ──
 
 /** How the connections stand, in one line, for the first page of Ajustes: «Calendario y 2 servicios». */
 export function useConexionesLine(): string {
@@ -459,7 +461,7 @@ export function useConexionesLine(): string {
   return connectionsLine(calendar.data ? calendarOn(calendar.data.apple) : undefined, services.data)
 }
 
-/** El nivel: los cuatro grupos, en su orden; una base Faro Server no tiene Mac, ni calendario de la Mac que mirar. */
+/** The level: the groups, in their order; a Faro Server base has no Mac, nor a Mac's calendar to look at. */
 export function Conexiones() {
   const server = useStore((s) => s.host === 'server')
   return (

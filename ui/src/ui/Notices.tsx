@@ -11,14 +11,15 @@ import { t } from '../i18n/index.ts'
 import { Learned } from './Learned.tsx'
 
 /*
- * Lo que Faro dice cuando ella no lo está mirando, dentro de la ventana:
- *   - arriba, una frase que se va sola: un aviso que llega mientras está en Faro (tocarla lleva a lo que señala), y
- *     lo que hay que decir y no tiene dónde (un error cuando su tarjeta ya se fue, algo que no se pudo guardar).
- *     «Aprendí algo de ti» se puede mirar: tocarla (o dejar el cursor en ella) abre lo que aprendió, y mientras está
- *     abierto ninguna frase se va;
- *   - en la Bitácora, en líneas: lo que le dije y no ha visto, si quiere que la avise, y que estoy en pausa.
- * Nunca un cuadro que haya que cerrar. El texto de un aviso viene de fuera: llega aquí ya plano y recortado
- * (api/notices/rules.ts) y se pinta como texto.
+ * What Faro says inside the window when she is not looking at what it is about:
+ *   - at the top, a sentence that goes by itself: a notice that arrives while she is in Faro (touching it leads to what
+ *     it points at), and what has to be said and has nowhere to be (an error when its card is already gone, something
+ *     that could not be saved). «Aprendí algo de ti» can be looked at: touching it (or resting the pointer on it) opens
+ *     what was learned, and while that is open no sentence goes;
+ *   - on the Bitácora, in lines: what Faro told her and she has not seen, whether she wants to be notified, and that
+ *     Faro is paused.
+ * Never a box that has to be closed. A notice's text comes from outside: it arrives here already plain and cut short
+ * (api/notices/rules.ts) and is painted as text.
  */
 type ShownNoticeLine = NonNullable<ReturnType<typeof useNoticeLine>>
 
@@ -156,9 +157,9 @@ export function Told({ lines, all, onAll }: { lines: (ToldLine & { id: string; a
 }
 
 /**
- * Lo que no depende de lo que haya hoy: que estoy en pausa (y cómo reanudarme) y si quiere que la avise. `part`: la
- * pausa va arriba (explica por qué nada se mueve); el ofrecimiento, al pie de la hoja, nunca encima de lo que
- * espera su respuesta.
+ * What does not depend on what there is today: that Faro is paused (and how to wake it) and whether she wants to be
+ * notified. `part`: the pause goes over what Faro has in hand (it explains why nothing moves); the offer, after the
+ * rest, never above what waits for her answer.
  */
 export function Standing({ part }: { part: 'pause' | 'offer' }) {
   const paused = useStore((s) => !!s.settings?.paused) && part === 'pause'

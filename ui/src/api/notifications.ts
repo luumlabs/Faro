@@ -461,8 +461,8 @@ function onAskUpdated(raw: unknown) {
   void phone.askLeft(a.id, a.status !== 'open')
 }
 
-/** El panel de ⌥Espacio oye los mismos eventos que la ventana: solo la ventana avisa (si no, un aviso llegado con el
- * panel delante se marcaría como visto sin que nadie lo dibujara). */
+/** The ⌥Space panel and the companion hear the same events as the window: only the window gives notices (or one that
+ * arrived with the panel in front would be marked as seen with nobody having drawn it). */
 const isPanel = typeof location !== 'undefined' && (location.hash === '#quick' || location.hash === '#companion')
 
 // Bind after the modules are initialized. Mobile can start through asks.ts, which itself imports the store.

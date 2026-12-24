@@ -58,7 +58,7 @@ export function Entry({ art, title, state, current, onClick }: { art: ReactNode;
   )
 }
 
-/** Una línea: lo que es, a la izquierda; lo que se puede hacer con ello, a la derecha. */
+/** A line: what it is, at the left; what can be done with it, at the right. */
 export function Line({ label, detail, children }: { label: ReactNode; detail?: ReactNode; children?: ReactNode }) {
   return (
     <Says>
@@ -73,7 +73,7 @@ export function Line({ label, detail, children }: { label: ReactNode; detail?: R
   )
 }
 
-/** Una línea que lleva más adentro, dentro de la misma hoja. */
+/** A line that leads further in, within the same sheet. */
 export function Go({ label, detail, onClick }: { label: ReactNode; detail?: string; onClick: () => void }) {
   return (
     <button type="button" className="aj-line aj-go" onClick={onClick}>
@@ -122,7 +122,7 @@ function WordButton({ children, onClick, warn, busy }: { children: ReactNode; on
   )
 }
 
-/** Un botón de palabra: «Quitar», «Dar acceso», «Copiar». */
+/** A button that is a word: «Quitar», «Dar acceso», «Copiar». */
 export function Word({ children, onClick }: { children: ReactNode; onClick: () => unknown }) {
   const { busy, run } = useAct(useContext(Reason))
   return (
@@ -183,7 +183,7 @@ export function Remove({ onRemove, label = t('ajustes.quitar'), yes = t('ajustes
   return <SureWords sure={useSure()} label={label} yes={yes} onYes={onRemove} />
 }
 
-/** Un fallo: la frase del servidor, donde ocurrió. */
+/** A failure: the server's sentence, where it happened. */
 export function Fail({ children }: { children?: string }) {
   return children ? (
     <p className="aj-fail" role="alert">
@@ -192,12 +192,12 @@ export function Fail({ children }: { children?: string }) {
   ) : null
 }
 
-/** Una frase tenue: lo que no hay, o lo que está bien. */
+/** A faint sentence: what there is none of, or what is fine. */
 export function Faint({ children }: { children: ReactNode }) {
   return <p className="aj-faint">{children}</p>
 }
 
-/** Algo que no se pudo leer: se dice sin alarma y se ofrece volver a intentarlo. */
+/** Something that could not be read: said without alarm, with the offer to try again. */
 export function Retry({ children, onRetry }: { children: ReactNode; onRetry: () => unknown }) {
   return (
     <Line
@@ -261,7 +261,7 @@ export function TextLine({ label, value, placeholder, maxLength, onSave }: { lab
             onChange={(e) => write(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
-              // Esc deja el texto como estaba, sin cerrar la hoja.
+              // Esc leaves the text as it was, without closing the sheet.
               if (e.key === 'Escape' && editing.current) {
                 e.preventDefault()
                 e.stopPropagation()

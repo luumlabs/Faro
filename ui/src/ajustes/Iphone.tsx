@@ -14,12 +14,15 @@ import { Fail, Faint, Go, Line, Remove, Retry, SureWords, useSure, Word } from '
 import { Field, PrivateForm, UNKEPT } from './PrivateForm.tsx'
 
 /*
- * Tu iPhone o iPad, desde la Mac: qué aparatos están unidos, cómo está la red privada por la que llegan (y cómo
- * cerrar su sesión en esta Mac) y el código para unir otro. Y, desde el aparato, lo contrario: con qué Mac está
- * unido y cómo dejar de estarlo.
+ * «Dispositivos móviles», where Faro runs: which devices are paired, how the private network they come by is (and how
+ * to close its session on this computer), and the code to pair another. And, on the device, the other way round:
+ * which Mac it is paired with, and how to stop being so.
  */
 
-/** El escritorio sigue la red de su base. Una pestaña de desarrollo usa la última instantánea. */
+/**
+ * How the private network is: on the Mac its app says it, live; on Linux, the server. A development tab has the last
+ * the server sent.
+ */
 export function useTailnet(): Tailnet | null {
   const fromServer = useStore((s) => s.network as Tailnet | null)
   const linux = useLoad<Tailnet | null>(platform === 'linux' ? '/api/system/network' : null, ['network.updated'])
@@ -54,7 +57,7 @@ export function Devices({ onPair }: { onPair: () => void }) {
   const host = useStore((s) => s.host)
   const words = tailnetWords(net, host)
   const signIn = networkLogin(net)
-  /** Cerrar la sesión de la red privada deja al iPhone sin camino hasta la Mac: se pregunta, diciéndolo. */
+  /** Closing the private network's session leaves the iPhone with no way to the Mac: it asks first, and says so. */
   const closing = useSure()
   const bridge = window.faroDesktop
   const devices = (data ?? []).filter((d) => !d.revoked)
@@ -82,9 +85,9 @@ export function Devices({ onPair }: { onPair: () => void }) {
 }
 
 /**
- * Avisos con el iPhone cerrado: la llave de avisos de su cuenta de desarrollador de Apple (un archivo .p8, con su
- * Team ID y su Key ID). Solo en la Mac, y solo cuando ya hay un iPhone unido. La llave es un secreto: va en el
- * formulario privado (PrivateForm.tsx).
+ * Notices with the iPhone closed: the key for notices of her Apple developer account (a .p8 file, with its Team ID and
+ * its Key ID). Offered where Faro runs, with an iPhone or iPad paired (or a key already kept). The key is a secret: it
+ * goes in the private form (PrivateForm.tsx).
  */
 function PushKeyLine({ apns, reload }: { apns?: PushKey; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
@@ -125,7 +128,10 @@ interface Code {
   expiresAt: number
 }
 
-/** El código para unir un iPhone: el QR, el mismo código como texto para copiar, y cuánto le queda. */
+/**
+ * The code to pair a phone: the QR, the same code as text to copy, and how long it has left; or, without the private
+ * network, what is missing for it.
+ */
 export function PairCode({ onPaired }: { onPaired: () => void }) {
   const net = useTailnet()
   // Read at the base itself: on a Faro Server base, Base Faro, where the node is this computer.
@@ -172,7 +178,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
       const payload = macPairingPayload(net, api().conn.baseUrl, r.secret)
       if (!payload) throw new Error(t(server ? 'ajustes.noSeLaDireccionDeEsteEquipo' : 'ajustes.sinDireccion'))
       const text = encodePairingCode(payload)
-      // El dibujante de QR solo se carga cuando hace falta un código.
+      // The QR drawer is only loaded when a code is needed.
       const mod = await import('qrcode')
       const create = mod.create ?? (mod as unknown as { default: typeof mod }).default.create
       const qr = create(text, { errorCorrectionLevel: 'M' })
@@ -181,7 +187,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
       setCode({ text, receipt: r.receipt, path: qrPath(qr.modules.size, qr.modules.data), size: qr.modules.size, expiresAt })
     })
 
-  // Al cambiar el destino se monta otra pantalla y se descarta el código que aún se esté generando.
+  // When the target changes another screen is mounted, and a code still being made is dropped.
   useEffect(() => {
     void make()
   }, [])
@@ -262,7 +268,7 @@ function ReadyPairCode({ net, onPaired }: { net: Tailnet | null; onPaired: () =>
 /** How long «Desconectar» waits for the Mac to forget this device before it is forgotten here all the same. */
 const FORGET_MS = 5000
 
-/** En el iPhone: con qué Mac está unido, y cómo dejar de estarlo. */
+/** On the iPhone: which Mac it is paired with, and how to stop being so. */
 export function ThisConnection() {
   const pairing = savedPairing()
   // The Mac did not hear it: this device is unpaired here anyway, and she reads once that the Mac still lists it.
@@ -300,7 +306,7 @@ export function ThisConnection() {
   )
 }
 
-/** En el iPhone: si los avisos pueden llegar con Faro cerrado, y probarlo sin esperar a iOS. */
+/** On the iPhone: whether notices can arrive with Faro closed, and a try without waiting for iOS. */
 function ClosedAppLine() {
   const [health, setHealth] = useState<NoticeHealth | null>(null)
   const look = () => lockScreenHealth().then(setHealth, () => undefined)

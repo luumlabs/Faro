@@ -6,12 +6,12 @@ import '../styles/marks.css'
 import './ink.css'
 
 /*
- * Un dibujo pequeño al lado de un nombre: el servicio de una conexión o de un modelo, o el sello de lo que no tiene
- * dibujo propio. De la misma mano que el faro —tinta con pulso sobre una aguada— y callado en reposo. Las palabras de
- * al lado dicen qué es. El dibujo acompaña la acción sobre su control.
+ * A small drawing beside a name: the service of a connection or of a model, or the seal of what has no drawing of its
+ * own. In the lighthouse's own hand (ink with a pulse), and quiet at rest: the words beside it say what it is. It
+ * answers only when its control is touched (ink.css).
  *
- * El trazo ya contiene el pulso de la mano. Las formas usan distintas cargas de tinta, papel calado y algo de
- * pigmento para conservar sus contrastes también de noche.
+ * The stroke already carries the pulse of the hand. The shapes use different loads of ink, paper left bare and a
+ * little pigment, so that their contrasts hold at night too.
  */
 const IMPRESSION: Record<Tone, string> = {
   ink: 'var(--mark-ink)', paper: 'var(--mark-paper)', white: 'var(--mark-paper)', dark: 'var(--mark-paper)',
@@ -39,8 +39,8 @@ export function Mark({ mark, className }: { mark: MarkRef; className?: string })
 }
 
 /**
- * Un nombre con su dibujo colgado a la izquierda, para una línea de Ajustes (el nombre arriba, su detalle debajo):
- * el dibujo queda a la altura del nombre y los dos renglones empiezan en el mismo sitio (styles/marks.css).
+ * A name with its drawing hung at its left, for a line of Ajustes (the name above, its detail under it): the drawing
+ * stays level with the name, and both lines begin at the same place (styles/marks.css).
  */
 export function Named({ mark, children }: { mark: MarkRef; children: ReactNode }) {
   return (

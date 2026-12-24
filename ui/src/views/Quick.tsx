@@ -28,36 +28,37 @@ import { Safe } from '../ui/Safe.tsx'
 import '../styles/quick.css'
 
 /*
- * El panel de ⌥Espacio (desktop/src/main.ts lo abre con `#quick`, en su propia ventana sin marco): el faro, una
- * línea para preguntarle desde cualquier parte de la Mac y, debajo, lo que responde. Nada más.
+ * The ⌥Space panel (desktop/src/main.ts opens it with `#quick`, in a frameless window of its own): the lighthouse, a
+ * line to ask Faro from anywhere on the Mac and, under it, what it answers. Nothing more.
  *
- *  - La pregunta va a «Faro», su conversación de siempre (la que da `/current`), nunca a la que otra pantalla dejó
- *    abierta; la respuesta se lee con las reglas del chat (components/quick.ts → chat/thread.ts, turn.ts, work.ts) y se
- *    escribe con su misma letra (chat/Prose.tsx). «Abrir en Faro» (o ⌘↩) la sigue en la ventana.
- *  - Aquí no hay tarjetas. Si Faro necesita su permiso, una respuesta con botones o le ha dejado el control, lo
- *    dice en una frase junto a «Abrir en Faro»: las tarjetas viven en la app. Por eso lo que escribe sale con
- *    `cards: false`: un «sí» de aquí son sus palabras, nunca la respuesta a una tarjeta que no ve.
- *  - Una contraseña, una clave, una tarjeta o un código de un solo uso no salen de aquí ni se guardan (guardOf).
- *  - Lo que escribe no se guarda en ninguna parte: el campo no pasa por el estado de React, y se vacía al enviar,
- *    al esconderse el panel y al perder el foco. No hay borradores. Si no llegó a salir, vuelve a la línea solo
- *    mientras ella sigue aquí; si ya se fue, al volver una frase dice que no se envió.
- *  - Esc lo esconde. Al perder el foco solo queda visible si trabaja en esta consulta. El micrófono
- *    (mantener pulsado, o tocar y volver a tocar)
- *    deja lo dictado en la línea: ↩ lo envía.
- *  - La ventana crece con la respuesta, hasta el máximo de la app (`quickResize`); una respuesta terminada hace
- *    más de cinco minutos se retira al volver a abrir.
+ *  - The question goes to «Faro», the conversation of always (the one `/current` gives), never to the one another
+ *    screen left open; the answer is read with the chat's rules (components/quick.ts → chat/thread.ts, turn.ts,
+ *    work.ts) and drawn by the chat's own piece (chat/Prose.tsx). «Abrir en Faro» (or ⌘↩) goes on with it in the
+ *    window.
+ *  - There are no cards here. If Faro needs her permission or an answer with buttons, or has handed her the control, it
+ *    says so in a sentence beside «Abrir en Faro»: the cards live in the app. That is why what she writes goes with
+ *    `cards: false`: a «sí» from here is her words, never the answer to a card she does not see.
+ *  - A password, a key, a card or a one-time code neither leave from here nor are kept (guardOf).
+ *  - What she writes is kept nowhere: the field does not go through React's state, and it is emptied on sending, when
+ *    the panel hides and when it loses the focus. There are no drafts. If it did not get out, it comes back to the
+ *    line only while she is still here; if she has gone, a sentence tells her, when she is back, that it was not
+ *    sent.
+ *  - Esc hides it. Without the focus it only stays in sight while it works on this question. The microphone (held down,
+ *    or a tap and another) leaves what was dictated in the line: ↩ sends it.
+ *  - The window grows with the answer, up to the app's limit (`quickResize`); an answer that ended more than five
+ *    minutes ago is put away when the panel opens again.
  *
- * Esta página es otra ventana sobre el mismo servidor: se conecta sola, como api/boot.ts, y no arranca el armazón
- * (ni su presencia, ni sus avisos, ni el menú de la Mac son de este panel).
+ * This page is another window on the same server: it connects by itself, like api/boot.ts, and does not start the shell
+ * (neither its presence, nor its notices, nor the Mac's menu belong to this panel).
  */
 
 interface Turn {
   requestId: string
   agentId: string
   conversationId: string
-  /** El último mensaje antes de su pregunta: la respuesta es lo que viene después. */
+  /** The last message before her question: the answer is what comes after. */
   after: number
-  /** Cuándo la envió (ms): lo que Faro le pregunte desde entonces es de este turno. */
+  /** When she sent it (ms): what Faro asks her from then on belongs to this turn. */
   at: number
 }
 
@@ -79,11 +80,11 @@ const SAYS: Record<Exclude<Say, 'voiceFailed'> | 'paused', Key> = {
   noWords: 'chat.noTeEntendi',
   paused: 'quick.enPausa',
 }
-/** Por qué no salió algo suyo: una frase fija por lo que el servidor respondió, nunca su texto. */
+/** Why something of hers did not go: a fixed sentence for what the server answered, never its text. */
 const WHY: Record<Why, Key> = { denied: 'quick.porPermiso', changed: 'quick.porCambio', tooMuch: 'quick.porDemasiado', inside: 'quick.porFallo' }
 const NEEDS: Record<NonNullable<QuickTurn['needs']>, Key> = { permission: 'quick.necesitoPermiso', question: 'quick.necesitoRespuesta', handoff: 'quick.teToca' }
 
-/** Lo que mide un elemento en pantalla (px), mientras está; `on` cambia cuando el elemento puede ser otro. */
+/** What an element measures on screen (px), while it is there; `on` changes when the element may be another. */
 function useHeightOf(ref: RefObject<HTMLElement | null>, on: unknown): number {
   const [height, setHeight] = useState(0)
   useLayoutEffect(() => {
@@ -98,7 +99,7 @@ function useHeightOf(ref: RefObject<HTMLElement | null>, on: unknown): number {
   return height
 }
 
-/** «Abrir en Faro»: una palabra. Con la luz del faro cuando es lo único que falta (Faro la necesita allí). */
+/** «Abrir en Faro»: a word. With the lighthouse's light when it is the one thing missing (Faro needs her there). */
 function OpenWord({ lamp = false, onOpen }: { lamp?: boolean; onOpen: () => void }) {
   return (
     <button type="button" className="quick-word" data-lamp={lamp ? '' : undefined} title={t('quick.abrirEnFaroComo')} aria-keyshortcuts="Meta+Enter" onClick={onOpen}>
@@ -117,10 +118,12 @@ export function Quick() {
   const locale = useStore((s) => s.settings?.locale)
 
   const [turn, setTurn] = useState<Turn | null>(null)
-  // De lo que escribe solo se sabe si hay algo y si es de lo que no sale de aquí: las palabras viven en el campo.
+  // Of what she writes it is only known whether there is anything, and whether it is of what does not leave from
+  // here: the words live in the field.
   const [filled, setFilled] = useState(false)
   const [guard, setGuard] = useState<Guard | null>(null)
-  // Lo que el panel tiene que decirle. `unseen`: pasó con el panel ya escondido, y espera a que vuelva a abrirlo.
+  // What the panel has to tell her. `unseen`: it happened with the panel already hidden, and waits for her to open it
+  // again.
   const [said, setSaid] = useState<{ say: Say; why?: Why; unseen?: boolean } | null>(null)
   const [voice, setVoice] = useState<VoicePhase>('idle')
 
@@ -132,17 +135,20 @@ export function Quick() {
   const recorder = useRef<Recorder | null>(null)
   /** The take that is ending: its last samples are waited for (finishVoice). */
   const ending = useRef<Recorder | null>(null)
-  /** El audio de un dictado que no se pudo escribir, solo en memoria, mientras la línea que ofrece reintentarlo siga ahí. */
+  /**
+   * The audio of a dictation that could not be written down, only in memory, while the line that offers another try
+   * is there.
+   */
   const kept = useRef(new KeptTake())
-  /** Cada dictado tiene su número: lo que llega de uno que ya se dejó no toca la línea. */
+  /** Each dictation has its number: what arrives from one already left does not touch the line. */
   const take = useRef(0)
   const [sending, setSending] = useState(false)
-  /** Cuándo dejó Faro de trabajar en lo que hay en pantalla. */
+  /** When Faro stopped working on what is on screen. */
   const quiet = useRef(Date.now())
-  /** Lo más alta que ha estado la ventana con esta respuesta. */
+  /** The tallest the window has been with this answer. */
   const grown = useRef({ key: '', height: 0 })
 
-  // ── Lo que responde (lo dibuja <Answer>; aquí solo lo que el faro y la ventana necesitan saber) ──
+  // ── What it answers (<Answer> draws it; here, only what the lighthouse and the window need to know) ──
 
   const cid = turn?.conversationId
   const sentAt = turn?.at ?? 0
@@ -169,14 +175,14 @@ export function Quick() {
   const key = turn ? `${turn.conversationId}:${turn.after}` : ''
   const note = quickNote({ guard, said: said?.say ?? null, paused })
 
-  /** Lo que acaba de pasar, en la línea de debajo; si ella ya no está, espera a que vuelva. */
+  /** What has just happened, in the line under the bar; if she is gone, it waits for her to come back. */
   const tell = (say: Say, why?: Why) => setSaid({ say, why, unseen: !document.hasFocus() })
 
-  // ── La ventana ──
+  // ── The window ──
 
   /**
-   * Su propia conexión: esta página es una segunda ventana sobre el mismo servidor. Si vuelve de haberse parado, trae
-   * otras claves y rechaza las de antes (`refused`): se piden las nuevas.
+   * Its own connection: this page is a second window on the same server. A server that comes back after stopping brings
+   * other keys and refuses the ones from before (`refused`): the new ones are asked for.
    */
   const connect = (refused?: string) => {
     setOffline(false)
@@ -186,13 +192,13 @@ export function Quick() {
   }
 
   useLayoutEffect(() => {
-    // El grano del papel va por encima de la hoja del panel (styles/quick.css).
+    // The paper's grain goes over the panel's sheet (styles/quick.css).
     document.documentElement.dataset.quick = ''
     document.title = t('quick.titulo')
   }, [])
   useEffect(() => {
     connect()
-    // Un archivo soltado aquí no sustituye al panel por ese archivo.
+    // A file dropped here does not take the panel's place.
     const stay = (e: Event) => e.preventDefault()
     window.addEventListener('dragover', stay)
     window.addEventListener('drop', stay)
@@ -218,7 +224,7 @@ export function Quick() {
     bridge()?.quickResize?.(height)
   }, [height, key])
 
-  /** El campo vacío, y nada de lo que tenía en ninguna otra parte. */
+  /** The field empty, and nothing it held anywhere else. */
   const wipe = () => {
     if (field.current) field.current.value = ''
     setFilled(false)
@@ -255,7 +261,7 @@ export function Quick() {
     bridge()?.openMain?.({ agentId: turn?.agentId ?? main?.id, conversationId: turn?.conversationId })
   }
 
-  // Lo último de cada cosa, para lo que escucha desde fuera del dibujo (la app, el teclado, el foco).
+  // The latest of each thing, for what listens from outside the drawing (the app, the keyboard, the focus).
   const latest = useRef({ turn, running, waitsOnHer, offline, hide, voice, cancelVoice, cancelFromControl, wipe, openInFaro, connect })
   latest.current = { turn, running, waitsOnHer, offline, hide, voice, cancelVoice, cancelFromControl, wipe, openInFaro, connect }
   const onOpen = useCallback(() => latest.current.openInFaro(), [])
@@ -264,11 +270,12 @@ export function Quick() {
     () =>
       bridge()?.onQuickShown?.(() => {
         const now = latest.current
-        // Una respuesta terminada hace rato se retira; nunca una en la que Faro trabaja o la espera a ella.
+        // An answer that ended a while ago is put away; never one Faro is working on, or that waits on her.
         if (now.turn && quickStale(quiet.current, now.running || now.waitsOnHer, Date.now())) setTurn(null)
-        // Lo que pasó mientras no miraba (algo suyo que no llegó a salir) se dice ahora; lo demás ya lo vio.
+        // What happened while she was not looking (something of hers that did not get out) is said now; the rest she
+        // has seen.
         setSaid((s) => (s?.unseen ? { ...s, unseen: false } : null))
-        // Si al arrancar no encontró a Faro, lo busca otra vez cada vez que ella abre el panel.
+        // If it did not find Faro when it started, it looks for it again each time she opens the panel.
         if (now.offline && !hasClient()) now.connect()
         field.current?.focus()
       }),
@@ -278,17 +285,17 @@ export function Quick() {
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing) return
-      // Lo que se teclea va siempre a la línea, aunque el foco esté en la respuesta (⌘C sigue copiando de ella).
-      // Sobre una palabra o el micrófono, el espacio es suyo: los pulsa.
+      // What is typed always goes to the line, even with the focus on the answer (⌘C still copies from it).
+      // On a word or on the microphone, the space bar is theirs: it presses them.
       const on = document.activeElement
       if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !recorder.current && on !== field.current && !(on instanceof HTMLButtonElement)) field.current?.focus()
       if (e.key !== 'Escape') return
-      // Esc esconde el panel desde cualquier parte de él; mientras dicta, solo deja de escuchar.
+      // Esc hides the panel from anywhere in it; while she dictates, it only stops listening.
       e.preventDefault()
       if (latest.current.voice !== 'idle') latest.current.cancelFromControl()
       else latest.current.hide()
     }
-    // Aunque siga mostrando la respuesta, perder el foco apaga el micrófono y borra el borrador.
+    // Even if it still shows the answer, losing the focus turns the microphone off and clears the draft.
     const clearPanel = () => {
       latest.current.cancelVoice()
       latest.current.wipe()
@@ -314,9 +321,9 @@ export function Quick() {
     }
   }, [])
 
-  // ── Lo que sale ──
+  // ── What goes out ──
 
-  /** Reanuda a Faro por la app (su menú y su bandeja lo saben al momento) o, sin ella, por el servidor. */
+  /** Wakes Faro through the app (its menu and its tray know at once) or, without it, through the server. */
   const resume = async () => {
     const app = bridge()
     if (app?.setPaused) {
@@ -336,21 +343,22 @@ export function Quick() {
     if (!el || sending || voice !== 'idle') return
     const words = el.value.trim()
     if (!words) return
-    // Lo que parece un secreto no se envía ni se queda: el campo se vacía y una frase dice dónde va.
+    // What looks like a secret is neither sent nor left there: the field is emptied and a sentence says where it goes.
     const secret = guardOf(words)
     if (secret) {
       wipe()
       return tell(secret)
     }
     if (!ready || !main) return tell(offline || conn === 'offline' ? 'offline' : 'waking')
-    // Desde ↩ sus palabras ya no están en el campo: van de camino, y solo vuelven a él si no llegan a salir.
+    // From ↩ on her words are no longer in the field: they are on their way, and only come back if they do not get out.
     setSending(true)
     wipe()
     setSaid(null)
     const before = turn
     const back = (say: 'unsent' | 'noResume' | 'locked', why?: Why) => {
       setTurn(before)
-      // Vuelven a la línea solo si ella sigue aquí y no ha empezado a escribir otra cosa; si no, no se guardan.
+      // They come back to the line only if she is still here and has not begun to write something else; if not, they
+      // are not kept.
       const here = document.hasFocus() && !el.value
       if (here) {
         el.value = words
@@ -359,7 +367,7 @@ export function Quick() {
       tell(here ? say : 'lost', why)
     }
     try {
-      // En pausa, ↩ es «Reanudar y enviar» (lo dice la línea de debajo): ella lo pidió.
+      // Paused, ↩ is «Reanudar y enviar» (the line under the bar says so): she asked for it.
       if (paused) {
         try {
           await resume()
@@ -368,9 +376,9 @@ export function Quick() {
         }
       }
       const c = await api().get<{ id: string }>(`/api/agents/${main.id}/current`)
-      // Cargada antes de enviar: lo que responda cae en el almacén según llega.
+      // Loaded before sending: what Faro answers falls into the store as it arrives.
       if (needsLoad(c.id)) await loadMessages(c.id)
-      // Una pregunta de Faro que solo admite sus botones está abierta ahí: nada escrito entra hasta responderla.
+      // A question of Faro's that only takes its buttons is open there: nothing written goes in until it is answered.
       if (getState().asks.some((a) => protectsConversation(a, c.id))) return back('locked')
       const list = getState().messages[c.id] ?? []
       quiet.current = Date.now()
@@ -379,15 +387,16 @@ export function Quick() {
       setTurn({ requestId, agentId: main.id, conversationId: c.id, after, at: Date.now() })
       // To «Faro», and from a screen that draws no cards: a short «sí» here is her words, never a card's answer.
       if (await sendMessage(c.id, { text: words, images: [], requestId, cards: false })) return
-      // No llegó. Aquí no hay burbuja con «Reintentar»: la suya se retira del almacén de esta ventana.
+      // It did not get there. Here there is no bubble with «Reintentar»: hers is taken out of this window's store.
       const failed = getState().messages[c.id]?.findLast((m) => m.failed && m.id.startsWith('local:') && m.content === words)
       if (failed) dropLocal(c.id, failed.id)
       if (!failed?.refused) return back('unsent')
-      // La Mac rechazó estas palabras: hay una pregunta que solo admite sus botones, y este panel aún no lo sabía.
+      // The server refused these words: there is a question that only takes its buttons, and this panel did not know
+      // it yet.
       back('locked')
       void loadAsks()
     } catch (e) {
-      // El porqué sale del código del servidor, nunca de su texto (puede repetir lo que ella escribió).
+      // The why comes from the server's code, never from its text (which can repeat what she wrote).
       back('unsent', whyOf(e))
     } finally {
       setSending(false)
@@ -409,7 +418,7 @@ export function Quick() {
     else void send()
   }
 
-  // ── La voz ──
+  // ── The voice ──
 
   const startVoice = async () => {
     if (recorder.current || voiceUpload.current) return
@@ -438,7 +447,7 @@ export function Quick() {
       )
     } catch (e) {
       r.cancel()
-      // Si ya lo había dejado (Esc, el panel escondido), no hay nada que decir.
+      // If she had already left it (Esc, the panel hidden), there is nothing to say.
       if (recorder.current !== r) return
       recorder.current = null
       setVoice('idle')
@@ -465,7 +474,10 @@ export function Quick() {
     await writeDown(heard, mine)
   }
 
-  /** Escribe un dictado: la primera vez o tras un fallo (lo que no se pudo escribir guarda su audio para reintentarlo). */
+  /**
+   * Writes a dictation down: the first time or after a failure (what could not be written keeps its audio, to try
+   * again).
+   */
   const writeDown = async (heard: Take, mine: number) => {
     const upload = new AbortController()
     voiceUpload.current = upload
@@ -473,16 +485,16 @@ export function Quick() {
     try {
       const write = (audio: string) => quickTranscribe(audio, cid, main?.id, (id) => api().get<{ id: string }>(`/api/agents/${id}/current`), (data, id) => transcribe(data, id, upload.signal), () => mine === take.current)
       const done = await dictate(kept.current, heard, cid, write, () => mine === take.current)
-      // Se fue mientras se escribía (Esc, el panel escondido): lo dictado no espera en ninguna parte.
+      // She left while it was being written down (Esc, the panel hidden): what was dictated waits nowhere.
       if ('gone' in done) return
       if ('failed' in done) return tell('voiceFailed', whyOf(done.failed))
       const el = field.current
-      // Lo dictado espera en la línea, detrás de lo que ya había: ↩ lo envía, nunca la voz por sí sola.
+      // What was dictated waits in the line, after what was already there: ↩ sends it, never the voice by itself.
       const next = withDictation(el?.value ?? '', done.said)
       const secret = next === null ? null : guardOf(done.said) || guardOf(next)
       if (next === null) tell('noWords')
       else if (secret && (privateDictation(done.said) || privateDictation(next))) {
-        // No introducir lo dictado ni borrar el borrador previo que se pueda conservar.
+        // What was dictated does not go in, and the draft from before stays if it is one that can be kept.
         if (guardOf(el?.value ?? '')) wipe()
         tell(secret)
       } else if (el) {
@@ -510,19 +522,19 @@ export function Quick() {
     setSaid(null)
   }
 
-  // El audio espera solo mientras la línea que ofrece reintentarlo siga a la vista: otra frase, esconder el panel o
-  // abrir en Faro lo sueltan.
+  // The audio only waits while the line that offers another try is in sight: another sentence, hiding the panel or
+  // opening Faro let it go.
   useEffect(() => {
     if (said?.say !== 'voiceFailed' && said?.say !== 'micInterrupted') kept.current.drop()
   }, [said])
-  // Y tampoco sobrevive a otra conversación (una respuesta vieja que se retira, otra pregunta): el reintento solo
-  // devuelve el audio desde donde se dijo, así que no se ofrece desde otra parte.
+  // Nor does it outlive a change of conversation (an old answer put away, another question): a second try only gives
+  // the audio back where it was said, so it is not offered from anywhere else.
   useLayoutEffect(() => {
     if (!kept.current.heldIn(cid)) kept.current.drop()
     return cancelVoice
   }, [cid])
 
-  // Al volver de la voz, el cursor está otra vez en la línea, al final de lo que hay.
+  // Back from the voice, the caret is in the line again, at the end of what is there.
   useEffect(() => {
     const el = field.current
     if (voice !== 'idle' || !el || !document.hasFocus()) return
@@ -537,10 +549,10 @@ export function Quick() {
     wake: () => recorder.current?.resume(),
   }, cid)
 
-  // ── Lo que se ve ──
+  // ── What is seen ──
 
-  // La luz dice la verdad: encendida si Faro está despierto y al alcance; gira más viva mientras responde, no
-  // mientras la espera a ella.
+  // The light tells the truth: on if Faro is awake and within reach; it turns livelier while Faro answers, not while
+  // it waits on her.
   const lit = ready && !paused && !offline && conn !== 'offline'
   const atWork = lit && ((running && !waitsOnHer) || voice === 'transcribing')
 
@@ -551,7 +563,10 @@ export function Quick() {
       <div className="quick-bar" {...mic.region}>
         <Lighthouse size={44} lit={lit} working={atWork} />
         <div className="quick-ask">
-          {/* Sin `value`: lo que escribe no pasa por el estado. Sigue montado mientras dicta, para no perderlo. */}
+          {/*
+            * No `value`: what she writes does not go through the state. It stays mounted while she dictates, so as
+            * not to lose it.
+            */}
           <input
             ref={field}
             className="quick-field"
@@ -602,7 +617,7 @@ export function Quick() {
                 {filled ? t('quick.reanudarYEnviar') : t('quick.reanudar')}
               </button>
             )}
-            {/* Con una respuesta en pantalla, «Abrir en Faro» ya está al pie. */}
+            {/* With an answer on screen, «Abrir en Faro» is already at its foot. */}
             {note.open && !turn && <OpenWord onOpen={onOpen} />}
           </p>
         )}
@@ -619,9 +634,9 @@ export function Quick() {
 }
 
 /**
- * Lo que responde a una pregunta: lo que ella preguntó, la línea de lo que Faro hace o hizo, su respuesta y, al
- * pie, «Abrir en Faro» (con la frase de que la necesita allí, si es el caso). Solo este trozo se vuelve a dibujar
- * mientras Faro escribe.
+ * What it answers to a question: what she asked, the line of what Faro does or did, its answer and, at the foot,
+ * «Abrir en Faro» (with the sentence that it needs her there, if that is so). Only this piece is drawn again while
+ * Faro writes.
  */
 const Answer = memo(function Answer({
   turn,
@@ -634,12 +649,12 @@ const Answer = memo(function Answer({
 }: {
   turn: Turn
   running: boolean
-  /** Las herramientas de los permisos que esperan en esta conversación. */
+  /** The tools of this turn's permissions that wait. */
   approvals: string[]
-  /** Cuántas preguntas con botones de este turno esperan. */
+  /** How many of this turn's questions with buttons wait. */
   asks: number
   handoff: boolean
-  /** Lo que mide la respuesta lo lee el panel, para pedir el alto de la ventana. */
+  /** What the answer measures is read by the panel, to ask for the window's height. */
   content: RefObject<HTMLDivElement | null>
   onOpen: () => void
 }) {

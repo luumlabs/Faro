@@ -30,7 +30,7 @@ import '../styles/welcome.css'
 
 type Step = 'hola' | 'nombre' | 'piensa' | 'calendario' | 'despierta' | 'final'
 
-/** Cada paso trae agua nueva: la aguada de antes se va despacio mientras llega la suya. */
+/** Each step brings its own water: the wash before it leaves slowly while the new one arrives. */
 const WATER: Record<Step, { scene: 'still' | 'tide' | 'dawn'; seed: number }> = {
   hola: { scene: 'still', seed: 7 },
   nombre: { scene: 'still', seed: 12 },
@@ -72,7 +72,7 @@ function Nombre({ onNext }: { onNext: () => void }) {
     if (!name.trim()) return
     const kept = await run(async () => {
       const person = await api().post<{ name: string; city: string }>('/api/onboarding/person', { name: name.trim(), city: city.trim() })
-      // Lo que guardó el servidor es lo que la app sabe desde ahora (el saludo de la Bitácora lo lleva).
+      // What the server kept is what the app knows from now on (the chat's greeting carries her name).
       setState((s) => ({ settings: { ...s.settings, userName: person.name, userCity: person.city } }))
     })
     if (kept) onNext()
@@ -239,7 +239,7 @@ function Piensa({ onReady, onLater }: { onReady: () => void; onLater: () => void
   )
 }
 
-/** Una pregunta y dos palabras. Con el «sí», el primer vistazo mira su día: es entonces cuando macOS le pide permiso. */
+/** One question, two words. With the «sí» the first look goes over her day: that is when macOS asks for permission. */
 function Calendario({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
   return (
     <>
@@ -258,9 +258,9 @@ function Calendario({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
 }
 
 /**
- * Otra pregunta y dos palabras: Faro hace sus encargos cuando ella no está, y una Mac dormida o bloqueada no puede.
- * Con el «sí» la Mac se queda despierta y con la pantalla encendida (una pantalla que no se apaga no se bloquea
- * sola); con el «no», solo mientras Faro trabaja. Se cambia después hablando con Faro o en Ajustes › Esta Mac.
+ * Another question and two words: Faro does what she asked of it while she is away, and a Mac that sleeps cannot. With
+ * the «sí» the Mac stays awake with its screen on (a screen that never goes off does not lock by itself); with the
+ * «no», only while Faro works. It is changed later by telling Faro or in Ajustes › Esta Mac.
  */
 function Despierta({ onAnswer }: { onAnswer: () => void }) {
   const { busy, failed, run } = useAct()
@@ -354,13 +354,13 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const [calendar, setCalendar] = useState(false)
   // Read from the first step, so that the last one opens whole.
   const login = useLoginItem()
-  /** El paso del que viene: su aguada sigue en pantalla, yéndose, mientras llega la nueva. */
+  /** The step she comes from: its wash is still on screen, leaving, while the new one arrives. */
   const [before, setBefore] = useState<Step | null>(null)
   const setStep = (next: Step) => {
     setBefore(step)
     setStepOnly(next)
   }
-  // Desde el primer paso la bienvenida se queda en pantalla hasta que termina, aunque ya haya un modelo conectado.
+  // From its first step the welcome stays on screen until it ends, even with a model already connected.
   useEffect(() => {
     if (getState().settings?.onboarding !== 'started') void saveSetting({ onboarding: 'started' }).catch(() => undefined)
   }, [])

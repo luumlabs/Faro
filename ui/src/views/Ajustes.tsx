@@ -68,7 +68,7 @@ function useWide(): boolean {
   return wide
 }
 
-// ── 1. Tú ──
+// ── «Tú» ──
 
 function Tu() {
   const settings = useStore((s) => s.settings ?? {})
@@ -87,7 +87,7 @@ function Tu() {
             { value: 'es', label: LANG_NAME.es },
             { value: 'en', label: LANG_NAME.en },
           ]}
-          // Si el idioma que resulta no es el de la pantalla, la página se recarga en él (i18n/index.ts).
+          // If the language this comes to is not the one on screen, the page loads again in it (i18n/index.ts).
           onChange={async (v) => followServerLanguage(await saveSetting({ language: v }))}
         />
       </Line>
@@ -98,7 +98,7 @@ function Tu() {
   )
 }
 
-// ── 2. Cómo trabaja Faro ──
+// ── «Cómo trabajo» ──
 
 function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
@@ -170,12 +170,12 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
   )
 }
 
-// ── 3. Reglas y rutinas ──
+// ── «Reglas y rutinas» ──
 
 interface Preference {
   id: string
   text: string
-  /** `show_first` (enseñárselo antes), `no_ask` (sin preguntarle) o una nota de cómo lo quiere. */
+  /** `show_first` (shown to her first), `no_ask` (without asking her) or a note of how she wants it. */
   kind?: string
 }
 
@@ -186,7 +186,8 @@ function useWishes() {
   const asked = askedRows(settings, providers)
   const prefs = useLoad<Preference[]>('/api/preferences')
   const rules = useLoad<Rule[]>('/api/rules', ['rule.updated'])
-  // Lo demás que concedió y puede quitar: lo que hago con horario y lo que tengo apuntado para volver a mirar.
+  // The rest of what she granted and can take back: what Faro does on a schedule and what it has noted to look at
+  // again.
   const granted = useGranted()
   const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
   // A rule kept for an agent that is no longer there reaches nobody: it is not something Faro may do.
@@ -229,7 +230,7 @@ function ComoLoQuieres({ wishes }: { wishes: Wishes }) {
   )
 }
 
-// ── 6. Contraseñas y tarjetas (la línea de fuera) ──
+// ── «Contraseñas y tarjetas»: its line on the first page ──
 
 function cofreLine(items: VaultItem[] | undefined): string {
   if (!items) return t('ajustes.cofreVer')
@@ -239,9 +240,9 @@ function cofreLine(items: VaultItem[] | undefined): string {
   return parts.length ? list(parts) : t('ajustes.cofreNada')
 }
 
-// ── 7. Esta Mac ──
+// ── «Esta Mac» ──
 
-/** Cómo va la versión nueva de Faro en la Mac y lo único que se puede hacer ahora con ella. */
+/** How the new version of Faro stands on the Mac, and the only thing that can be done with it now. */
 function UpdateLine({ update, install, check }: { update: UpdateState; install: () => Promise<unknown>; check?: () => Promise<unknown> }) {
   const goals = useStore((s) => JSON.stringify(Object.keys(s.running).map((c) => s.taskProgress[c]?.goal ?? '')))
   const u = updateWords(update)
@@ -299,7 +300,7 @@ function EstaMac({ afar, update }: { afar: string; update: UpdateState | null })
   )
 }
 
-// ── 8. Tus datos ──
+// ── «Tus datos» ──
 
 function Datos() {
   const [erasing, setErasing] = useState(false)
@@ -324,7 +325,7 @@ function Datos() {
           onSubmit={(e) => {
             e.preventDefault()
             if (!erasePhraseTyped(typed)) return
-            // Tras borrar no queda nada de lo que hay en pantalla: se empieza de nuevo.
+            // Once erased, nothing of what is on screen is left: it starts again.
             void erase.run(() => eraseEverything(typed.trim())).then((ok) => ok && location.reload())
           }}
         >
@@ -360,14 +361,14 @@ function Datos() {
   )
 }
 
-// ── La hoja ──
+// ── The sheet ──
 
 /** What is announced when something is put right from Faro itself: a key, a connection, the private network, a setting. */
 const MENDS = ['providers.updated', 'mcp.updated', 'network.updated', 'settings.updated']
 
 /**
- * Lo que pone o quita filas en la lista de la hoja (lo que no va, arriba; «Tu Mac», fuera de la Mac), leído cuando
- * llega su archivo (App.tsx): también la primera vez sale entera, sin una fila que llegue tarde y mueva las de debajo.
+ * What adds or takes away rows in the sheet's list (what is not working, on top; «Tu Mac», away from the Mac), read
+ * when its file arrives (App.tsx): the first time too it comes out whole, with no late row to move the ones under it.
  */
 export function readAjustesAhead() {
   readAhead('/api/health/parts')
@@ -433,7 +434,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   }
   const putAside = (id: string) => void setAside(id, true)
   const restoreAside = (id: string) => void setAside(id, false)
-  // Fuera de la Mac: cómo está la Mac, en una línea (lo que el tablero de estado ya dice del acceso no se repite).
+  // Away from the Mac: how the Mac is, in one line (what the health board already says of the access is not repeated).
   const afar = useMacAfar(failing.some((p) => p.id === 'mac'))
   const macUpdate = useMacUpdate()
   const afarUpdate = updateFromAfar(useLoad<UpdateState | null>(platform === 'desktop' ? null : '/api/mac/update', ['mac.update']).data)
@@ -444,7 +445,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   const connections = useConexionesLine()
   const phones = (devices.data ?? []).filter((d) => !d.revoked)
 
-  // Captura el disparador antes de que el primer nivel enfoque la hoja. La hoja es el único lugar activo mientras está abierta.
+  // It keeps what opened it before the first level puts the focus on the sheet, the only thing alive while it is open.
   useLayoutEffect(() => {
     const currentLayer = layer.current
     if (!currentLayer) return
@@ -479,7 +480,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     if (level === 'root') rootScroll.current = scroller.current?.scrollTop ?? 0
     setLevel(next)
   }
-  // Al volver al primer nivel, la hoja queda donde ella la dejó; al entrar a otro, arriba.
+  // Back on the first level, the sheet is where she left it; going into another one, at its top.
   const opened = useRef(false)
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = page === 'root' ? rootScroll.current : 0
@@ -488,7 +489,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     opened.current = true
   }, [page, wide])
 
-  // Esc: de un segundo nivel se vuelve; del primero (o con la lista a la vista), se cierra.
+  // Esc goes back from a second level; from the first (or with the list in view) it closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return

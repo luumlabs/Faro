@@ -7,19 +7,20 @@ import { Faint, Line, Remove, Retry, Says, Section, SureWords, Switch, useSure, 
 import { Field, PrivateForm } from './PrivateForm.tsx'
 
 /*
- * Contraseñas y tarjetas: lo que hay guardado (su nombre, dónde sirve, los cuatro últimos números; nunca el secreto),
- * con un toque más adentro para cada cosa (dónde sirve, cuándo la usé por última vez y para qué, y quitarla); dos
- * formularios privados para añadir; y los sitios donde mi navegador tiene la sesión iniciada, para cerrarla.
+ * Passwords and cards: what is kept (its name, where it is used, the last four digits; never the secret), with one tap
+ * further in for each thing (where it is used, when Faro last used it and for what, changing it and removing it); two
+ * private forms to add more; and the sites where Faro's browser is signed in, to sign it out.
  *
- * Lo que se escribe no pasa por el estado de React y sale de la página con la petición (PrivateForm.tsx). Nada se repite
- * en pantalla, ni en un aviso, ni en un registro.
+ * What is typed does not go through React's state and leaves the page with the request (PrivateForm.tsx). Nothing is
+ * repeated on the screen, in a notice or in a log.
  *
- * Guardar algo que Faro podrá usar es darle más mano: desde el iPhone lo firma ella con Face ID (acts.ts `signed`).
- * La firma cubre una huella del cuerpo, no el secreto, que sigue yendo una sola vez y derecho a su ruta.
+ * Keeping something Faro will be able to use gives it a freer hand: from the iPhone she signs it with Face ID (acts.ts
+ * `signed`). The signature covers a digest of the body, not the secret, which still goes only once, straight to its
+ * route.
  *
- * Y los códigos de verificación que le llegan: si Faro puede buscarlos en sus Mensajes y su correo de la Mac y ponerlos
- * donde se piden (apagado mientras no diga lo contrario; se enciende aquí, en la Mac o en el iPhone, o diciéndoselo
- * en un chat). Ninguno se guarda.
+ * And the verification codes she receives: whether Faro may look for them in the Messages and the mail of her Mac and
+ * put them where they are asked for. Off until she switches it on, here or by telling it in a chat; in the automatic
+ * mode Faro already uses them. None is kept.
  */
 
 type Adding = 'card' | 'login' | null
@@ -138,8 +139,8 @@ function EditLoginForm({ item, onSaved, onCancel }: { item: VaultItem; onSaved: 
 }
 
 /**
- * Una cosa guardada, un toque más adentro: dónde sirve, cuándo la usé por última vez y para qué, «Editar» (en
- * cuentas) y «Quitar». Solo nombres, sitios y el rastro de usos: el secreto no se pide nunca para enseñarlo.
+ * One kept thing, a tap further in: where it is used, when Faro last used it and for what, «Editar» (for accounts) and
+ * «Quitar». Only names, sites and the trail of uses: the secret is never asked for to show it.
  */
 function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem; ledger: LedgerEntry[] | undefined; ledgerFailed: boolean; onChanged: () => Promise<void> }) {
   const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
@@ -147,7 +148,8 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
   const [editing, setEditing] = useState(false)
   // What the screen must not keep to itself: that Faro cannot use it, or that its day has passed.
   const notes = [outOfReach(item, main) ? t('ajustes.nadieLaUsa') : '', expiryNote(item)].filter(Boolean)
-  // De una tarjeta habla el libro de pagos; si no se pudo leer, queda su rastro de usos (cuándo, sin el importe).
+  // Of a card the ledger of payments speaks; if it could not be read, its trail of uses is left (when, without the
+  // amount).
   const waiting = !uses.data || (item.kind === 'card' && !ledger && !ledgerFailed)
   if (editing && item.kind === 'login') {
     return (
@@ -173,7 +175,7 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
       <Says>
         <div className="aj-acts">
           {item.kind === 'login' ? <Word onClick={() => setEditing(true)}>{t('ajustes.editarCuenta')}</Word> : <span />}
-          {/* Solo deja de verse cuando el servidor la ha quitado. */}
+          {/* It only goes from sight once the server has removed it. */}
           <Remove onRemove={() => signed('DELETE', `/api/vault/${encodeURIComponent(item.id)}`, undefined).finally(onChanged)} />
         </div>
       </Says>
@@ -182,8 +184,8 @@ function ItemDetail({ item, ledger, ledgerFailed, onChanged }: { item: VaultItem
 }
 
 /**
- * Sesiones abiertas: los sitios donde mi navegador (el de la app de la Mac) tiene la sesión iniciada. Cada una se
- * puede cerrar, y todas de una vez (eso vacía el navegador entero: se dice al preguntar).
+ * «Sesiones abiertas»: the sites where Faro's browser (the Mac app's) is signed in. Each can be closed, and all at once
+ * (which empties the whole browser: it is said when it asks).
  */
 function Sessions() {
   const main = useStore((s) => s.agents.find((a) => a.role === 'main')?.id)
@@ -223,7 +225,7 @@ function Sessions() {
   )
 }
 
-/** ¿Puede Faro usar los códigos de verificación que le lleguen? Su interruptor (services/codes.ts del servidor). */
+/** Whether Faro may use the verification codes she receives: its switch (services/codes.ts on the server). */
 function Codigos() {
   const settings = useStore((s) => s.settings ?? {})
   if (settings.macAppSandbox) return null
@@ -239,7 +241,7 @@ function Codigos() {
 
 export function Cofre() {
   const { data, failed, reload } = useLoad<VaultItem[]>('/api/vault', ['vault.updated'])
-  // Una base Faro Server no tiene navegador ni Mac: ni sesiones abiertas ni dónde poner un código.
+  // A Faro Server base has no browser and no Mac: no open sessions, and nowhere to put a code.
   const server = useStore((s) => s.host === 'server')
   const hasCard = !!data?.some((i) => i.kind === 'card')
   const ledger = useLoad<LedgerEntry[]>(hasCard ? '/api/ledger' : null, ['ledger.updated'])

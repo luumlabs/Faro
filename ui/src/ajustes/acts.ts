@@ -8,11 +8,10 @@ import { lang, t } from '../i18n/index.ts'
 import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type ModelInfo, type Rule } from './logic.ts'
 
 /*
- * Lo que Ajustes y la bienvenida le piden al servidor. Las tres cosas que dan más mano a Faro (el modo automático,
- * quitar un «pregúntame» o un «nunca», borrarlo todo) llevan la prueba fuerte de cada aparato: en la Mac las hace el
- * proceso principal de la app tras Touch ID (la ventana nunca tiene ese token); en el iPhone, una firma de Face ID
- * sobre un número de un solo uso. En una pestaña de desarrollo no hay ninguna de las dos: el servidor dice que no,
- * con su frase.
+ * What Ajustes and the welcome ask of the server. The three things that give Faro a freer hand (the automatic mode,
+ * taking back an «ask me» or a «never», erasing everything) carry each device's strong proof: on the Mac the app's main
+ * process does them after Touch ID (the window never has that token); on the iPhone, a Face ID signature over a number
+ * used once. A development tab has neither: the server says no, in its own sentence.
  */
 
 const freshNonce = async () => String((await api().post<{ nonce: string }>('/api/rules/nonce')).nonce)
@@ -26,12 +25,12 @@ async function faceId(message: string): Promise<string> {
 }
 
 /**
- * Su regla: Face ID es para el dinero y para el Cofre, no para trabajar con Faro. Lo que toca dinero o secretos (un
- * tope más alto, una tarjeta, una contraseña, la llave de un modelo) y exportarlo todo: en la Mac es una petición
- * corriente; en el iPhone lo firma ella con Face ID. La firma ata un número de un solo uso de la Mac a esa petición
- * exacta (su ruta y su cuerpo: shared/proof.ts), así que no sirve para otra cosa ni otra vez. `widens`: si el cambio
- * da más mano (shared/widening.ts); lo que la quita nunca pide nada. El cuerpo va derecho a la petición: aquí no se
- * guarda ni se repite.
+ * Her rule: Face ID is for money and for the Cofre, not for working with Faro. What touches money or secrets (a
+ * higher cap, a card, a password, a model's key), and exporting everything: on the Mac it is an ordinary request; on
+ * the iPhone she signs it with Face ID. The signature ties a number of the Mac's, used once, to that exact request
+ * (its path and its body: shared/proof.ts), so it is no good for anything else, nor twice. `widens`: whether the
+ * change gives a freer hand (shared/widening.ts); what takes it away never asks for anything. The body goes straight
+ * to the request: it is neither kept nor repeated here.
  */
 export function signed<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown, widens = true): Promise<T> {
   return api().signed<T>(method, path, body, widens)
@@ -42,12 +41,12 @@ export function signedBlob(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', 
   return api().signedBlob(method, path, body, widens)
 }
 
-/** Ponerlo en pausa y reanudarlo, desde cualquier parte. */
+/** Pausing it and waking it again, from anywhere. */
 export async function setPaused(paused: boolean) {
   const { clientEpoch } = getState()
   const r = await api().post<{ paused: boolean }>('/api/pause', { paused })
   if (getState().clientEpoch !== clientEpoch) return
-  // La pausa no llega con `settings.updated`: se anota aquí con lo que respondió el servidor.
+  // The pause does not come with `settings.updated`: it is written here with what the server answered.
   setState((s) => ({ settings: { ...s.settings, paused: !!r.paused } }))
 }
 
@@ -103,7 +102,7 @@ export async function removeRule(rule: Rule) {
   return api().del(`/api/rules/${rule.id}`)
 }
 
-/** Borrarlo todo: la frase escrita y la prueba fuerte. */
+/** Erasing everything: the sentence she writes and the strong proof. */
 export async function eraseEverything(confirm: string) {
   const done = await (async () => {
     if (platform === 'desktop' && window.faroDesktop) return window.faroDesktop.decideStrong('', 'erase', { confirm })
@@ -120,7 +119,7 @@ export async function eraseEverything(confirm: string) {
   return done
 }
 
-/** Una copia lista para salir: en el iPhone espera a un segundo toque, que es el que abre la hoja de compartir. */
+/** A copy ready to go out: on the iPhone it waits for a second tap, which is the one that opens the share sheet. */
 export interface ExportFile {
   file: File
 }
@@ -142,9 +141,9 @@ function keptCopyError(e: unknown): unknown {
 }
 
 /**
- * Lo que Faro guarda de ella, a un archivo: en la Mac como descarga. En el iPhone, la hoja de compartir solo se abre
- * dentro de los ~5 s siguientes a un toque, y entre Face ID y la descarga pasa más: aquí se prepara el archivo y se
- * devuelve; `shareExport`, en un toque suyo, lo comparte.
+ * What Faro keeps of her, to a file: on the Mac, as a download. On the iPhone the share sheet only opens within some
+ * 5 s of a tap, and Face ID and the download take longer: the file is got ready here and handed back, and
+ * `shareExport`, on a tap of hers, shares it.
  */
 export async function exportEverything(): Promise<ExportFile | undefined> {
   const name = `faro-${new Date().toISOString().slice(0, 10)}.json`
@@ -175,9 +174,9 @@ export async function exportEverything(): Promise<ExportFile | undefined> {
   return undefined
 }
 
-/** Abre la hoja de compartir con la copia: se llama de inmediato en el toque (sin esperar nada antes). */
+/** Opens the share sheet with the copy: called right in the tap, with nothing waited for before it. */
 export function shareExport(copy: ExportFile): Promise<void> {
-  // Cerrar la hoja sin elegir nada no es un fallo.
+  // Closing the sheet without choosing anything is not a failure.
   return navigator.share({ files: [copy.file] }).catch((e: unknown) => {
     const name = (e as { name?: string })?.name
     if (name === 'AbortError') return
@@ -185,13 +184,13 @@ export function shareExport(copy: ExportFile): Promise<void> {
   })
 }
 
-// ── Con qué piensa ──
+// ── What it thinks with ──
 
 const putProvider = (status: Provider) => setState((s) => ({ providers: s.providers.map((p) => (p.id === status.id ? status : p)) }))
 
 /**
- * Prueba la llave y, si sirve, la guarda. No cambia con qué piensa nadie: eso es `thinkWith`. Desde el iPhone lo
- * firma ella: con otra llave, lo que Faro piense iría a la cuenta de quien la puso.
+ * Tries the key and, if it works, keeps it. It does not change what Faro thinks with: that is `thinkWith`. From the
+ * iPhone she signs it: with somebody else's key, what Faro thinks would go to the account of whoever put it there.
  */
 export async function connectKey(id: string, apiKey: string) {
   putProvider(await signed<Provider>('POST', `/api/providers/${id}/connect`, { apiKey }))
@@ -210,7 +209,7 @@ export async function thinkWith(provider: string, model: string) {
   setState((s) => ({ agents: s.agents.map((a) => (a.id === agent.id ? agent : a)) }))
 }
 
-/** Cuánto piensa Faro antes de contestar: «auto» o uno de los niveles de su modelo. */
+/** How much Faro thinks before it answers: «auto» or one of its model's levels. */
 export async function setEffort(level: string) {
   const main = getState().agents.find((a) => a.role === 'main')
   if (!main) throw new Error(t('ajustes.sinAgente'))
@@ -218,7 +217,7 @@ export async function setEffort(level: string) {
   setState((s) => ({ agents: s.agents.map((a) => (a.id === agent.id ? agent : a)) }))
 }
 
-/** Estrenar un proveedor recién conectado con su modelo de siempre (o el primero que sirva de su lista). */
+/** A provider just connected, first used with its usual model (or the first of its list that will do). */
 export async function thinkWithFirst(provider: string) {
   const models = provider === 'openrouter' ? [] : await api()
     .get<ModelInfo[]>(`/api/providers/${provider}/models`)
@@ -234,8 +233,8 @@ export async function disconnectProvider(id: string) {
 }
 
 /**
- * Entrar con una cuenta en vez de pegar una llave: el servidor da la dirección (solo a la app de la Mac) y se abre
- * fuera, en el navegador. Lo que vuelve de allí lo recibe el servidor, nunca esta página.
+ * Signing in with an account instead of pasting a key: the server gives the address (never to a phone) and it opens
+ * outside, in the browser. What comes back from there is received by the server, never by this page.
  */
 export async function startSignIn(kind: 'chatgpt' | 'openrouter', fresh = false): Promise<string> {
   const r = kind === 'chatgpt' ? await api().post<{ url?: string }>('/api/providers/chatgpt/connect', { fresh }) : await api().post<{ url?: string }>('/api/providers/openrouter/connect')
@@ -246,8 +245,8 @@ export async function startSignIn(kind: 'chatgpt' | 'openrouter', fresh = false)
 }
 
 /**
- * Espera a que el servidor diga que ese proveedor ya está conectado: lo avisa con `providers.updated` y, por si el
- * aviso se pierde, se le pregunta cada pocos segundos. `false` si se deja de esperar antes (ella canceló o cerró).
+ * Waits until the server says that provider is connected: it tells with `providers.updated` and, in case that is lost,
+ * it is asked every few seconds. `false` if the wait ends before (she cancelled or closed).
  */
 export function untilConnected(id: string, signal: AbortSignal): Promise<boolean> {
   const { clientEpoch, providers } = getState()
@@ -268,7 +267,7 @@ export function untilConnected(id: string, signal: AbortSignal): Promise<boolean
       signal.removeEventListener('abort', stop)
       resolve(ok)
     }
-    // Si se deja de esperar justo cuando acaba de conectarse (la pantalla cambia en ese instante), cuenta como conectado.
+    // If the wait ends just as it gets connected (the screen changes at that moment), it counts as connected.
     const stop = () => finish(connected())
     const off = onStateChange(() => {
       if (getState().clientEpoch !== clientEpoch) finish(false)
@@ -280,7 +279,7 @@ export function untilConnected(id: string, signal: AbortSignal): Promise<boolean
   })
 }
 
-// ── Leer y hacer, para las pantallas ──
+// ── Reading and doing, for the screens ──
 
 /**
  * What each list said last, per server: a screen opened again comes out whole with it, and the read on opening only
@@ -302,7 +301,7 @@ function readLast<T>(path: string | null): T | undefined {
     return undefined
   }
 }
-/** Una lista leída antes de que se abra su pantalla, para que también la primera vez salga entera (views/Ajustes.tsx). */
+/** A list read before its screen opens, so that the first time too it comes out whole (views/Ajustes.tsx). */
 export function readAhead(path: string) {
   if (!keepsLast(path)) return
   try {
@@ -316,9 +315,9 @@ export function readAhead(path: string) {
 }
 
 /**
- * Una lista del servidor que se mantiene al día: se lee al abrir, al volver la conexión y cuando llega uno de los
- * avisos que la cambian (la mayoría no trae datos: significa «vuelve a leer»). Abierta otra vez, empieza por lo que
- * leyó la última vez (`keepsLast`). `reload` ends when it has been read again: whoever changed the list waits for it.
+ * A list of the server's that is kept up to date: read on opening, when the connection comes back and when one of the
+ * events that change it arrives (most carry no data: they mean «read again»). Opened again, it begins with what it read
+ * last time (`keepsLast`). `reload` ends when it has been read again: whoever changed the list waits for it.
  */
 export function useLoad<T>(path: string | null, events: string[] = []): { data: T | undefined; failed: string; reload: () => Promise<void> } {
   const epoch = useStore((s) => s.connectionEpoch)
@@ -354,9 +353,9 @@ export function useLoad<T>(path: string | null, events: string[] = []): { data: 
 }
 
 /**
- * «Entrar con Google» para Gemini: el ID y el secreto del cliente que ella creó en su proyecto de Google Cloud van
- * derechos al servidor (solo desde la app de la Mac) y este devuelve la dirección de Google, que se abre fuera. El
- * secreto no se guarda en la página ni se repite; lo que vuelve de Google lo recibe el servidor.
+ * «Entrar con Google» for Gemini: the ID and the secret of the client she made in her Google Cloud project go straight
+ * to the server (never from a phone), which gives back Google's address, opened outside. The secret is neither kept in
+ * the page nor repeated; what comes back from Google is received by the server.
  */
 export async function startGoogleSignIn(clientId: string, clientSecret: string): Promise<void> {
   const r = await api().post<{ url?: string }>('/api/providers/google/signin', { clientId, clientSecret })

@@ -26,7 +26,7 @@ export type PairFailure = 'cancelled' | 'timeout' | 'network' | 'simulator' | 'k
 
 export class PairError extends Error {
   kind: PairFailure
-  /** La frase del servidor, cuando la dio. */
+  /** The server's sentence, when it gave one. */
   said?: string
   constructor(kind: PairFailure, said?: string) {
     super(said ?? `pairing: ${kind}`)
@@ -36,12 +36,12 @@ export class PairError extends Error {
 }
 
 export interface PairHooks {
-  /** El nombre de este iPhone, como lo verá en la Mac. */
+  /** This phone's name, as she will see it on the Mac. */
   deviceName: string
   stage(stage: Stage, info?: { authURL?: string }): void
   /** Aborted when somebody leaves: what is under way stops there. */
   signal: AbortSignal
-  /** Un código directo nombra un servidor: ella confirma cuál antes de mandarle nada. */
+  /** A direct code names a server: she confirms which before anything is sent to it. */
   confirmDirect(host: string): Promise<boolean>
 }
 
@@ -90,8 +90,8 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
     }
     endpoint = () => tailnetEndpoint(code.host, code.port)
   } else {
-    // Un código directo es el del simulador: apunta al 127.0.0.1 de la Mac, que en un iPhone de verdad es el propio
-    // teléfono (cualquier app podría contestar ahí).
+    // A direct code is the simulator's: it points to the Mac's 127.0.0.1, which on a real phone is the phone itself
+    // (any app could answer there).
     const { simulator } = await FaroSecure.deviceName().catch(() => ({ simulator: false }))
     if (!simulator) throw new PairError('simulator')
     if (!(await here(hooks.confirmDirect(code.host)))) throw new PairError('cancelled')
@@ -107,7 +107,7 @@ export async function pairWithMac(code: PairingCode, hooks: PairHooks): Promise<
 
 /** Steps 2 to 4, with the new key on hold until its token is kept. */
 async function redeem(code: PairingCode, { signal, stage, deviceName }: PairHooks, endpoint: () => Promise<Endpoint>): Promise<void> {
-  // El token que este iPhone tenía (un enlace que se reemplaza): la Mac lo retira cuando el nuevo ya está en uso.
+  // The token this phone had (a link being replaced): the Mac withdraws it once the new one is in use.
   const previous = await storedDeviceToken()
   const previousTokenHash = previous ? await tokenHash(previous) : undefined
   let key: { publicKey: string; secureEnclave: boolean }
@@ -150,6 +150,6 @@ async function redeem(code: PairingCode, { signal, stage, deviceName }: PairHook
     await FaroSecure.discardKey().catch(() => undefined)
     throw e
   }
-  // Si esto falla, el siguiente arranque lo termina (resolveConnection: el enlace nombra su llave).
+  // If this fails, the next start finishes it (resolveConnection: the link names its key).
   await FaroSecure.commitKey({ publicKey: key.publicKey }).catch(() => undefined)
 }

@@ -5,13 +5,13 @@ import { t } from '../i18n/index.ts'
 
 interface Wait {
   line: string
-  /** La base ha contestado: la linterna se enciende. */
+  /** The base has answered: the lantern lights up. */
   lit?: boolean
   onRetry?: () => void
   children?: ReactNode
 }
 
-/** Mientras llega al servidor, o cuando no llega: el faro, una frase y, si hace falta, cómo seguir. `leaving`: se va. */
+/** While the server is not reached yet, or cannot be: the lighthouse, a sentence and a way on. `leaving`: it goes. */
 export function Waiting({ line, lit = false, leaving = false, onRetry, children }: Wait & { leaving?: boolean }) {
   return (
     <div className="waiting" data-leaving={leaving || undefined} inert={leaving}>

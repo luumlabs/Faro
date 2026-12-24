@@ -6,21 +6,21 @@ import { grantedRows, removal, type Check, type Routine, type Row } from './conc
 import { Line, Remove, Retry } from './parts.tsx'
 
 /*
- * Lo que ella concedió y sigue en pie, como líneas de «Reglas y rutinas»: lo que Faro hace con horario y lo que se
- * apuntó para volver a mirar. Cada línea es una frase con su «Quitar»; se va de la lista cuando el servidor dice que ya
- * no está. Qué se enseña y con qué palabras se decide en concedido.ts.
+ * What she granted and still stands, as lines of «Reglas y rutinas»: what Faro does on a schedule and what it noted to
+ * look at again. Each line is a sentence with its «Quitar»; it goes from the list once the server says it is no longer
+ * there. What is shown, and in which words, is decided in concedido.ts.
  */
 
 export interface Granted {
   rows: Row[]
-  /** Alguna lista no se pudo leer. */
+  /** Some list could not be read. */
   failed: boolean
-  /** Nada que enseñar (ni un fallo que decir): con el resto de la sección vacío, la sección no aparece. */
+  /** Nothing to show (nor a failure to tell): with the rest of the section empty, the section does not appear. */
   empty: boolean
   reload: () => Promise<unknown>
 }
 
-/** Lee lo concedido. Se llama desde la sección, que necesita saber si hay algo antes de dibujarse. */
+/** Reads what was granted. The section calls it, because it must know whether there is anything before it is drawn. */
 export function useGranted(): Granted {
   const routines = useLoad<Routine[]>('/api/tasks', ['task.updated'])
   const checks = useLoad<Check[]>('/api/checks', ['check.updated'])
@@ -32,7 +32,7 @@ export function useGranted(): Granted {
 
 export function Concedido({ granted }: { granted: Granted }) {
   const watches = granted.rows.filter((row) => row.watch)
-  // Se relee después: la línea se va cuando el servidor ya no la devuelve.
+  // Read again afterwards: the line goes once the server no longer returns it.
   const remove = (row: Row) => api().del(removal(row)).finally(granted.reload)
   const line = (row: Row, label?: string) => (
     <Line key={`${row.kind}:${row.id}`} label={<span className="selectable">{row.line}</span>} detail={row.detail}>

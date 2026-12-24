@@ -5,25 +5,24 @@ import { PaintedCache, paintQueue } from './wash-cache.ts'
 import { BITE, BOX, CARD_SCALE, LARGE_GRAIN, LARGE_SCALE, SCALE, SPILL, TONES, layerSvg, type Blot, type WashTone } from './wash-paint.ts'
 
 /*
- * Una aguada: manchas de color con borde de agua y grano de pigmento, pintadas por el navegador.
+ * A wash: stains of colour with a water edge and the grain of pigment, painted by the browser.
  *
- * No es una imagen de archivo: son formas simples pasadas por un filtro (ruido que deforma el contorno, un
- * desenfoque corto y el grano del papel que se come parte del pigmento).
+ * It is no image file: simple shapes go through a filter (noise that bends the outline, a short blur, and the paper's
+ * grain, which eats part of the pigment).
  *
- * Ese filtro es caro, y el navegador lo volvía a calcular cada vez que la aguada aparecía (en el iPhone, cada vez
- * que se cambiaba a la Bitácora: se notaba como una carga). Así que cada capa se pinta UNA vez a una imagen en
- * memoria (`paint`) y lo que se enseña y se mueve es esa imagen, que no cuesta nada. Si pintarla falla, queda el
- * dibujo con su filtro, como antes.
+ * That filter is costly, and the browser would work it out again every time the wash came into view (on an iPhone it
+ * felt like a page loading). So each layer is painted ONCE to an image in memory (`paint`), and what is shown and moved
+ * is that image, which costs nothing. If painting it fails, the drawing with its filter stands in.
  *
- * Cada imagen es grande (hasta 1750 × 650 px) y las tarjetas de artículos pueden pedir muchas: se guardan como mucho
- * 24 que no estén en pantalla (las que se ven nunca se sueltan) y la que lleva más tiempo sin verse se suelta y se
- * libera. Se pintan de una en una, cuando la página tiene un momento libre: la primera visita a una página llena de
- * aguadas no pinta ocho a la vez. `size="card"` pinta a media escala y con la semilla en 12 cuadros por escena: la
- * misma semilla da siempre la misma acuarela.
+ * Each image is large (1750 × 650 px; 2800 × 1040 for one seen across the window), and every card without a picture has
+ * its own: at most 24 that are not on screen are kept (those in view are never let go), and the one unseen for longest
+ * is let go and freed. They are painted one at a time, when the page has a free moment, so a page with several does not
+ * paint them all at once. `size="card"` paints at half the scale, with its seed brought down to 12 pictures a scene:
+ * the same seed always gives the same watercolour.
  */
 
 const SCENES: Record<string, Blot[][]> = {
-  /** El amanecer sobre el agua: dos estratos separados sin solapar en el centro. */
+  /** Dawn over the water: two layers apart, which do not overlap in the middle. */
   dawn: [
     [
       { cx: 210, cy: 112, rx: 270, ry: 72, tone: 'sea', strength: 0.44, rotate: -3 },
@@ -34,7 +33,7 @@ const SCENES: Record<string, Blot[][]> = {
       { cx: 140, cy: 62, rx: 145, ry: 42, tone: 'rose', strength: 0.24, rotate: 4 },
     ],
   ],
-  /** Pleno día: cielo abierto y nubes altas muy ligeras. */
+  /** Full day: an open sky and high, very light clouds. */
   noon: [
     [
       { cx: 250, cy: 120, rx: 280, ry: 66, tone: 'sea', strength: 0.36, rotate: -2 },
@@ -45,7 +44,7 @@ const SCENES: Record<string, Blot[][]> = {
       { cx: 220, cy: 64, rx: 125, ry: 34, tone: 'light', strength: 0.18, rotate: 4 },
     ],
   ],
-  /** El atardecer: nubes largas y limpias en dos alturas. */
+  /** Sunset: long, clean clouds at two heights. */
   dusk: [
     [
       { cx: 220, cy: 136, rx: 280, ry: 66, tone: 'sea', strength: 0.44, rotate: -3 },
@@ -56,7 +55,7 @@ const SCENES: Record<string, Blot[][]> = {
       { cx: 170, cy: 68, rx: 150, ry: 38, tone: 'sea', strength: 0.24, rotate: 4 },
     ],
   ],
-  /** La noche: nubes oscuras costeras separadas y una bruma cálida hacia el faro. */
+  /** Night: dark clouds over the coast, apart, and a warm haze toward the lighthouse. */
   night: [
     [
       { cx: 230, cy: 124, rx: 295, ry: 74, tone: 'sea', strength: 0.5, rotate: -3 },
@@ -67,12 +66,12 @@ const SCENES: Record<string, Blot[][]> = {
       { cx: 675, cy: 76, rx: 105, ry: 34, tone: 'light', strength: 0.36, rotate: -6 },
     ],
   ],
-  /** Una sola bruma tranquila detrás de un saludo o tarjeta. */
+  /** One quiet haze, behind a greeting or a card. */
   still: [
     [{ cx: 330, cy: 112, rx: 245, ry: 68, tone: 'sea', strength: 0.4, rotate: -3 }],
     [{ cx: 560, cy: 84, rx: 165, ry: 48, tone: 'light', strength: 0.3, rotate: 5 }],
   ],
-  /** Nubes costeras serenas (el cielo del chat y la espera): dos bandas vivas y equilibradas, sin apelotonarse. */
+  /** Calm clouds over the coast (two steps of the welcome): two balanced bands that do not crowd together. */
   tide: [
     [
       { cx: 235, cy: 110, rx: 290, ry: 64, tone: 'sea', strength: 0.44, rotate: -2 },

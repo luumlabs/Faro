@@ -5,15 +5,15 @@ import { t } from '../i18n/index.ts'
 import { modelLine, type ProviderLike } from './logic.ts'
 
 /*
- * Lo que ella concedió y sigue en pie, cada cosa como una frase de Faro con su «Quitar»: lo que Faro hace con horario y
- * lo que se apuntó para volver a mirar. Aquí se decide qué se enseña, con qué palabras y a qué ruta va cada «Quitar»;
- * sin React y sin DOM (ui/test/concedido.test.ts).
+ * What she granted and still stands, each thing as a sentence of Faro's with its «Quitar»: what Faro does on a schedule
+ * and what it noted to look at again. What is shown, in which words and which route each «Quitar» goes to are decided
+ * here; no React and no DOM (ui/test/concedido.test.ts).
  *
- * Los títulos y los motivos los escribió Faro (o vienen de fuera): son texto, recortado y con las marcas invisibles a
- * la vista.
+ * The titles and the reasons were written by Faro (or come from outside): they are text, cut short, with the invisible
+ * marks made visible.
  */
 
-/** Texto de fuera en una línea: sin saltos, con lo invisible a la vista y recortado. */
+/** Text from outside on one line: no line breaks, the invisible made visible, and cut short. */
 export function brief(text: unknown, max = 120): string {
   const s = visible(typeof text === 'string' ? text : '')
     .replace(/\s+/g, ' ')
@@ -21,22 +21,22 @@ export function brief(text: unknown, max = 120): string {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
 }
 
-// ── Las filas ──
+// ── The rows ──
 
 export interface Row {
   watch?: boolean
   kind: 'routine' | 'check'
   id: string
-  /** La frase. */
+  /** The sentence. */
   line: string
-  /** Una línea más, tenue: cuándo toca. */
+  /** One more line, faint: when it is due. */
   detail: string
 }
 
-/** A qué ruta va el «Quitar» de una fila. */
+/** Which route a row's «Quitar» goes to. */
 export const removal = (row: Pick<Row, 'kind' | 'id'>): string => `/api/${row.kind === 'routine' ? 'tasks' : 'checks'}/${encodeURIComponent(row.id)}`
 
-// ── Lo que hace con horario ──
+// ── What it does on a schedule ──
 
 export type Schedule = { type: 'once'; at: string } | { type: 'interval'; minutes: number } | { type: 'daily'; time: string; days?: number[] } | { type: 'watch'; command: string; minutes: number; once?: boolean }
 
@@ -57,7 +57,7 @@ function atHour(at: Date): string {
   return t('concedido.aLas', { n: H24 ? at.getHours() : at.getHours() % 12 || 12, hora: clock(at) })
 }
 
-/** Un momento, en palabras: «hoy a las 21:00» · «mañana a las 9:00» · «el lunes a las 9:00» · «el 2 de diciembre a las 9:00». */
+/** A moment in words: «hoy a las 21:00», «mañana a las 9:00», «el lunes a las 9:00», «el 2 de diciembre a las 9:00». */
 export function whenWords(at: Date | string, now = new Date()): string {
   const d = new Date(at)
   if (!Number.isFinite(d.getTime())) return ''
@@ -68,13 +68,13 @@ export function whenWords(at: Date | string, now = new Date()): string {
   return t('concedido.elDia', { dia: days > 1 && days < 7 ? weekday(d) : dayMonth(d), hora })
 }
 
-/** El día de la semana por su número (1 = lunes … 7 = domingo). */
+/** The day of the week by its number (1 = Monday … 7 = Sunday). */
 const dayName = (iso: number) => weekday(new Date(2024, 0, iso))
 
-/** Cada cuánto, en palabras: «Cada día» · «Cada 2 horas» · «Cada 45 minutos». */
+/** How often, in words: «Cada día» · «Cada 2 horas» · «Cada 45 minutos». */
 const everyWords = (m: number) => (m % 1440 === 0 ? t('concedido.cadaNDias', { n: m / 1440 }) : m % 60 === 0 ? t('concedido.cadaHoras', { n: m / 60 }) : t('concedido.cadaMinutos', { n: m }))
 
-/** Un horario, en palabras: «Cada lunes a las 9:00» · «De lunes a viernes a las 8:30» · «Cada 2 horas» · «Una vez, mañana a las 9:00». */
+/** A schedule, in words: «Cada lunes a las 9:00» · «De lunes a viernes a las 8:30» · «Una vez, mañana a las 9:00». */
 export function scheduleWords(s: Schedule | null | undefined, now = new Date()): string {
   if (s?.type === 'once') {
     const cuando = whenWords(s.at, now)
@@ -84,7 +84,7 @@ export function scheduleWords(s: Schedule | null | undefined, now = new Date()):
     const m = Math.round(Number(s.minutes))
     if (!Number.isFinite(m) || m < 1) return ''
     const cada = everyWords(m)
-    // Una vigilancia no corre por el reloj: mira cada tanto y solo despierta a Faro cuando sale algo nuevo.
+    // A watch does not go by the clock: it looks every so often, and only wakes Faro when something new comes up.
     if (s.type === 'interval') return cada
     const cadence = { cada: lower(cada) }
     return s.once ? t('concedido.hastaPrimerAviso', cadence) : t('concedido.cuandoCambie', cadence)
@@ -104,7 +104,7 @@ export function scheduleWords(s: Schedule | null | undefined, now = new Date()):
 function routineRow(r: Routine, now: Date): Row {
   const cuando = scheduleWords(r.schedule, now)
   const que = brief(r.title, 100)
-  // Una vigilancia no tiene «próxima»: su siguiente mirada no es una ejecución. Lo que sí se le enseña es qué mira.
+  // A watch has no «próxima»: its next look is not a run. What is shown of it is what it looks at.
   const watch = r.schedule?.type === 'watch' ? r.schedule : undefined
   if (watch) return {
     kind: 'routine', watch: true, id: r.id, line: que,
@@ -119,13 +119,13 @@ function routineRow(r: Routine, now: Date): Row {
   }
 }
 
-/** Algo que Faro se apuntó para volver a mirar (GET /api/checks: las que siguen pendientes). */
+/** Something Faro noted to look at again (GET /api/checks: the ones still pending). */
 export interface Check {
   id: string
   dueAt: string
   what: string
   source?: { kind: string; changesOnly?: boolean; condition?: 'time' | 'location' | 'cancellation' } | null
-  /** Vuelve sola cada tantos minutos, hasta que Faro o ella la quiten. */
+  /** It comes back by itself every so many minutes, until Faro or she takes it away. */
   repeat?: { everyMinutes: number } | null
 }
 
@@ -151,7 +151,7 @@ function checkRow(c: Check, now: Date): Row {
   const due = new Date(c.dueAt)
   const cuando = (due.getTime() > now.getTime() && whenWords(due, now)) || t('concedido.enCuantoPueda')
   const que = brief(c.what, 140)
-  // Una que se repite lo dice: quitarla aquí es quitarlas todas.
+  // One that repeats says so: removing it here removes them all.
   const m = Math.round(Number(c.repeat?.everyMinutes))
   const cada = Number.isFinite(m) && m >= 1 ? everyWords(m) : ''
   return {
@@ -214,9 +214,9 @@ export function askedRows(settings: Record<string, any> | undefined, providers: 
     })
 }
 
-// ── De qué clase es una preferencia ──
+// ── Which kind a preference is ──
 
-/** Lo que cambia según su clase: enseñárselo antes o no preguntarle. Una nota de cómo lo quiere no dice nada más. */
+/** What changes with its kind: showing it to her first, or not asking her. A note of how she wants it says no more. */
 export function preferenceKind(p: { kind?: string }): string {
   return p.kind === 'show_first' ? t('concedido.prefEnsenar') : p.kind === 'no_ask' ? t('concedido.prefSinPreguntar') : ''
 }

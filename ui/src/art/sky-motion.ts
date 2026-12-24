@@ -1,15 +1,15 @@
 import { createContext } from 'react'
 
 /**
- * Impulso de cielo al cambiar entre los dos lugares de Faro (`bitacora` ↔ `faro`):
- * las nubes y las palomas sienten una ráfaga rápida en la dirección del viaje y desaceleran
- * suavemente en doble paralaje hasta acoplarse en el nuevo apartado.
+ * The push the sky gets when she goes from one of Faro's two places to the other (`bitacora` ↔ `faro`): the washes and
+ * the birds of the place she goes to come in with a quick gust, in the direction she moves, and slow down until they
+ * settle.
  */
 export interface SkyTravel {
   seq: number
-  /** `1` al viajar hacia la derecha (Bitácora → Faro); `-1` hacia la izquierda. */
+  /** `1` going right (Bitácora → Faro); `-1` going left. */
   dir: -1 | 1
-  /** Lugar destino cuya aguada entra con el impulso. */
+  /** The place she goes to, whose sky comes in with the push. */
   target: string
 }
 
