@@ -73,7 +73,7 @@ To check the extracted package, run `python3 server/scripts/test-macos-server.py
 
 ## Install Faro Server on Debian
 
-Run `dpkg --print-architecture` on the server to see whether it is `amd64` or `arm64`. [Build the packages from source](#build-the-packages-from-source) for that architecture. Open a terminal in a folder that holds only packages of one version. Run these commands as the user who will own the base. Node and the private tunnel are included.
+Run `dpkg --print-architecture` on the server to see whether it is `amd64` or `arm64`. Download `faro-server` for that architecture from the [latest release](https://github.com/luumlabs/Faro/releases/latest), with `faro-base-desktop` if the PC has a desktop, and [check the files](security-model.md#verify-a-faro-download). You can also [build the packages from source](#build-the-packages-from-source). Open a terminal in a folder that holds only packages of one version. Run these commands as the user who will own the base. Node and the private tunnel are included.
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -135,7 +135,7 @@ for arch in amd64 arm64; do
     sha256sum -c SHA256SUMS || exit 1
     for file in ./*.deb; do
       gh attestation verify "$file" --repo luumlabs/faro --source-digest "$sha" \
-        --signer-workflow luumlabs/faro/.github/workflows/ci.yml || exit 1
+        --signer-workflow luumlabs/Faro/.github/workflows/ci.yml || exit 1
     done
   ) || exit 1
 done

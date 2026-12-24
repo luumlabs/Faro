@@ -177,7 +177,7 @@ From the download folder, run the command for your system. Replace the example f
 | System | Example |
 | --- | --- |
 | macOS | `shasum -a 256 Faro-0.4.0-mac.zip` |
-| Linux | `sha256sum Faro-Server-Linux-amd64.tar.gz` |
+| Linux | `sha256sum faro-server_0.4.0-1_amd64.deb` |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
 
 Compare all 64 hexadecimal characters with the line for that exact filename in `SHA256SUMS`. Letter case does not matter. If they differ, stop and download both files again. A matching checksum confirms that the file matches the published list. A signature also lets you check who signed it.

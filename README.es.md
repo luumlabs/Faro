@@ -65,8 +65,8 @@ Mantén activa tu **base** en Mac o Linux. Elige un modelo y [empareja el móvil
 | Dispositivo | Descarga |
 | --- | --- |
 | Mac · Apple silicon, macOS 14+ | [Faro 0.4.0 · app firmada y notarizada](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip) |
-| Linux · servidor | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-amd64.tar.gz) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-arm64.tar.gz) · [Docker](docs/plataformas.es.md#iniciar-la-base-con-docker-compose) |
-| iPhone y iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Mobile-GitHub.ipa) · [Firma con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) · Sin avisos push |
+| Linux · Debian 12+, Ubuntu 24.04+ | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.4.0/faro-server_0.4.0-1_amd64.deb) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.4.0/faro-server_0.4.0-1_arm64.deb) · [Cómo instalarlo](docs/plataformas.es.md#instalar-faro-server-en-debian) · [Docker](docs/plataformas.es.md#iniciar-la-base-con-docker-compose) |
+| iPhone y iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-Mobile-GitHub.ipa) · [Firma con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) · Sin avisos push |
 | Android 7+ | [APK firmado](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
 
 [Última versión](https://github.com/luumlabs/Faro/releases/latest) · [Verificar descargas](docs/security-model.es.md#verifica-una-descarga-de-faro) · [Código para móviles](docs/mobile-source.es.md) · [Ayuda](https://luumlabs.github.io/Faro/index.html) · [Política de privacidad](https://luumlabs.github.io/Faro/privacidad.html)

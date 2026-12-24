@@ -75,7 +75,7 @@ Para comprobar el paquete, ejecuta `python3 server/scripts/test-macos-server.py 
 
 ## Instalar Faro Server en Debian
 
-Ejecuta `dpkg --print-architecture` en el servidor para saber si es `amd64` o `arm64`. [Compila los paquetes desde el código fuente](#compilar-los-paquetes-desde-el-código-fuente) para esa arquitectura. Abre una terminal en una carpeta que contenga solo paquetes de una misma versión. Ejecuta estos comandos desde la cuenta que será dueña de la base. El paquete incluye Node y el túnel privado.
+Ejecuta `dpkg --print-architecture` en el servidor para saber si es `amd64` o `arm64`. Descarga `faro-server` para esa arquitectura de la [última versión](https://github.com/luumlabs/Faro/releases/latest), con `faro-base-desktop` si el equipo tiene escritorio, y [comprueba los archivos](security-model.es.md#verifica-una-descarga-de-faro). También puedes [compilar los paquetes desde el código fuente](#compilar-los-paquetes-desde-el-código-fuente). Abre una terminal en una carpeta que contenga solo paquetes de una misma versión. Ejecuta estos comandos desde la cuenta que será dueña de la base. El paquete incluye Node y el túnel privado.
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -137,7 +137,7 @@ for arch in amd64 arm64; do
     sha256sum -c SHA256SUMS || exit 1
     for file in ./*.deb; do
       gh attestation verify "$file" --repo luumlabs/faro --source-digest "$sha" \
-        --signer-workflow luumlabs/faro/.github/workflows/ci.yml || exit 1
+        --signer-workflow luumlabs/Faro/.github/workflows/ci.yml || exit 1
     done
   ) || exit 1
 done

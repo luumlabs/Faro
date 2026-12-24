@@ -185,7 +185,7 @@ Desde la carpeta de descargas, ejecuta el comando de tu sistema. Sustituye el no
 | Sistema | Ejemplo |
 | --- | --- |
 | macOS | `shasum -a 256 Faro-0.4.0-mac.zip` |
-| Linux | `sha256sum Faro-Server-Linux-amd64.tar.gz` |
+| Linux | `sha256sum faro-server_0.4.0-1_amd64.deb` |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
 
 Compara los 64 caracteres hexadecimales con la línea de `SHA256SUMS` que lleva ese mismo nombre. Las mayúsculas y minúsculas son equivalentes. Si los valores difieren, detente y vuelve a descargar ambos archivos. La suma permite comprobar si el archivo coincide con la lista publicada. La firma permite verificar también quién lo firmó.
