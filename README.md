@@ -7,7 +7,7 @@
 
 <p align="center"><strong>A personal assistant that stays awake on your own computer.</strong><br>Free and open source. Made first for models that run at home.</p>
 
-<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.1/Faro-0.4.1-mac.zip"><strong>Download for Mac</strong></a> · <a href="#get-started">Linux, iPhone, iPad and Android</a> · <a href="#look-around-first">Look around first</a> · <a href="README.es.md" lang="es">Español</a></p>
+<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.2/Faro-0.4.2-mac.zip"><strong>Download for Mac</strong></a> · <a href="#get-started">Linux, iPhone, iPad and Android</a> · <a href="#look-around-first">Look around first</a> · <a href="README.es.md" lang="es">Español</a></p>
 
 ## It works while you don’t
 
@@ -95,9 +95,9 @@ Faro asks the web in several ways at once and opens the pages instead of trustin
 
 | Device | Download |
 | --- | --- |
-| Mac · Apple silicon, macOS 14+ | [Faro 0.4.1 · signed and notarized](https://github.com/luumlabs/faro/releases/download/v0.4.1/Faro-0.4.1-mac.zip) |
+| Mac · Apple silicon, macOS 14+ | [Faro 0.4.2 · signed and notarized](https://github.com/luumlabs/faro/releases/download/v0.4.2/Faro-0.4.2-mac.zip) |
 | Linux · Debian 12+, Ubuntu 24.04+ | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.4.0/faro-server_0.4.0-1_amd64.deb) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.4.0/faro-server_0.4.0-1_arm64.deb) · [Install it](docs/plataformas.md#install-faro-server-on-debian) · [Docker](docs/plataformas.md#start-the-base-with-docker-compose) |
-| iPhone & iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.1/Faro-Mobile-GitHub.ipa) · [Sign it yourself](docs/building.md#install-the-github-ipa) · No push notifications |
+| iPhone & iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.2/Faro-Mobile-GitHub.ipa) · [Sign it yourself](docs/building.md#install-the-github-ipa) · No push notifications |
 | Android 7+ | [Signed APK](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
 
 [Latest release](https://github.com/luumlabs/Faro/releases/latest) · [Verify downloads](docs/security-model.md#verify-a-faro-download) · [Mobile source](docs/mobile-source.md) · [Help](https://luumlabs.github.io/Faro/support.html) · [Privacy policy](https://luumlabs.github.io/Faro/privacy.html)

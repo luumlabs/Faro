@@ -3,6 +3,61 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.2] - 2026-12-24 · Mac early access
+
+Faro keeps an eye on your things at night too, goes by your hour when you travel, and has room to learn again. Your data keeps
+the format of 0.4.0.
+
+- **At night too.** While you slept, Faro went on with what you had in hand, but nobody looked at what came in. Now it checks
+  your mail and your calendar all night. Only what can’t wait for you to get up gets a proper look right away, and the rest is
+  in your morning. What may wake you has not changed: a password that somebody changed, or money that left without you.
+- **On your hour when you travel.** If your Mac stays at home, Faro goes by the hour of your phone. Your quiet hours, the
+  morning summary, what comes back each day and the reminders it adds to your Mac all follow it, and nothing is skipped or done
+  twice on the day of the trip. It needs the new phone app, which tells your base its time zone and never where you are.
+  [Privacy](docs/privacy.md)
+- **Room to learn.** With its fifty skills taken, Faro could go weeks without learning a new one. Now a new one takes the place
+  of what nobody has used in two weeks, or in a month and a half if it was used more than once. What you taught it and what a
+  routine uses stay, and everything can be brought back.
+- **A yes counts only for what you answer.** If Faro had asked about a setting and you wrote “yes, send it” about something
+  else, that yes could change the setting. Now it has to be an answer to that question.
+- **Slides with room.** On the Mac and on a wide iPad, a full month, a long agenda or a chart with many bars could be drawn over
+  the title of its slide. Now the slide grows to fit it.
+- **Charts, one by one.** We looked at every kind on a phone, by day and by night. Today’s number can be read at night in a
+  calendar, and a percentage is no longer said twice.
+- **Nothing left to check by mistake.** When Faro handed you its browser and you did not get to it, that step stayed in the list
+  as something to check, though Faro had done nothing there.
+
+Early access: the hour of your phone has been tried with simulated trips, not on a real one.
+[Tell us what fails](https://github.com/luumlabs/Faro/issues/new).
+
+### En español · 0.4.2 · 2026-12-24
+
+Faro cuida de tus cosas también de noche, sigue tu hora cuando viajas y vuelve a tener sitio para aprender. Tus datos siguen en
+el formato de la 0.4.0.
+
+- **También de noche.** Mientras dormías, Faro seguía con lo que teníais entre manos, pero nadie miraba lo que entraba. Ahora
+  comprueba tu correo y tu calendario toda la noche. Solo lo que no puede esperar a que te levantes se mira a fondo en el
+  momento, y lo demás está en tu mañana. Lo que puede despertarte no cambia: una contraseña que alguien cambió o dinero que
+  salió sin ti.
+- **A tu hora cuando viajas.** Si tu Mac se queda en casa, Faro sigue la hora de tu móvil. Con ella van tus horas de silencio,
+  el resumen de la mañana, lo que vuelve cada día y los recordatorios que añade a tu Mac, y el día del viaje no se salta ni se
+  repite nada. Necesita la app nueva del móvil, que le dice a tu base su zona horaria y nunca dónde estás.
+  [Privacidad](docs/privacy.es.md)
+- **Sitio para aprender.** Con sus cincuenta habilidades ocupadas, Faro podía pasar semanas sin aprender una nueva. Ahora una
+  nueva ocupa el sitio de lo que nadie usó en dos semanas, o en mes y medio si se usó más de una vez. Lo que tú le enseñaste y
+  lo que usa una rutina se queda, y todo se puede recuperar.
+- **Un sí cuenta solo para lo que contestas.** Si Faro te había preguntado por un ajuste y escribías «sí, mándalo» sobre otra
+  cosa, ese sí podía cambiar el ajuste. Ahora tiene que ser la respuesta a esa pregunta.
+- **Láminas con sitio.** En la Mac y en un iPad ancho, un mes lleno, una agenda larga o una gráfica con muchas barras podía
+  dibujarse encima del título de su lámina. Ahora la lámina crece hasta que cabe.
+- **Las gráficas, una a una.** Las miramos todas en un móvil, de día y de noche. El número de hoy se lee de noche en un
+  calendario, y un porcentaje ya no se dice dos veces.
+- **Nada pendiente de comprobar por error.** Cuando Faro te pasaba su navegador y no llegabas a tomarlo, ese paso se quedaba en
+  la lista como algo por comprobar, aunque Faro no había hecho nada ahí.
+
+Acceso anticipado: la hora de tu móvil se ha probado con viajes simulados, no en uno de verdad.
+[Cuéntanos qué falla](https://github.com/luumlabs/Faro/issues/new).
+
 ## [0.4.1] - 2026-12-24 · Mac early access
 
 A darker night, a quicker chat with a model on your own computer, and Faro in one language from end to end. Your data keeps

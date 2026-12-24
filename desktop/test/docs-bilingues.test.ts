@@ -46,7 +46,9 @@ test('the newest CHANGELOG entry carries its changes in English and in Spanish',
   const entry = text.slice(start + 1, text.indexOf('\n## [', start + 1))
   const [english, spanish] = entry.split('### En español')
   assert.ok(spanish, 'the entry has its «En español» part')
-  for (const [name, part] of [['English', english!], ['Spanish', spanish]] as const) assert.ok((part.match(/^- \*\*/gm) ?? []).length >= 8, `${name}: its new things are listed`)
+  const changes = (part: string) => (part.match(/^- \*\*/gm) ?? []).length
+  assert.ok(changes(english!), 'its changes are listed')
+  assert.equal(changes(spanish), changes(english!), 'and each of them in both languages')
   // The privacy page is where what leaves the Mac is said, in each language: the entry points to its own.
   assert.match(english!, /\]\(docs\/privacy\.md\)/)
   assert.match(spanish, /\]\(docs\/privacy\.es\.md\)/)

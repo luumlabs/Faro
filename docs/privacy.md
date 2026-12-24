@@ -17,7 +17,8 @@ computer, and who receives it.
 
 - **Your phone or tablet** reaches the base through your private network. It can keep up to 50 unfinished messages, for up to
   30 days. iPhone and iPad protect pairing credentials in the Keychain. Android encrypts the pairing record with a key held by
-  Android Keystore.
+  Android Keystore. Its app tells the base which time zone its clock is in, so that Faro follows your day when you travel. It
+  does not say where you are.
 - **Ephemeral chats** are erased when you start another chat, when Faro restarts or after 12 hours without use. Their unfinished
   messages are not kept. If you use a model in the cloud, its service does receive them.
 - **Copies.** Faro keeps a few recent copies of its data on the base. Time Machine and other backup programs keep their own, and
