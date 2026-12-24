@@ -471,10 +471,10 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   const level = requested === 'mac' && settings.macAppSandbox ? 'root' : requested
   const page: Page | 'root' = wide ? (level === 'root' ? (needsAttention ? 'salud' : 'tu') : level) : level === 'salud' ? 'root' : level
   // What opened by itself beside the list stays until something else is chosen: a trouble that comes or goes later does
-  // not change the page somebody is on.
+  // not change the page somebody is on. This runs a moment after the answer is drawn: what was chosen in that moment wins.
   useEffect(() => {
-    if (wide && level === 'root' && (health.data || health.failed)) setLevel(page)
-  }, [wide, level, page, health.data, health.failed])
+    if (wide && level === 'root' && (health.data || health.failed)) setLevel((now) => (now === requested ? page : now))
+  }, [wide, level, requested, page, health.data, health.failed])
 
   const go = (next: Level | 'salud') => {
     if (level === 'root') rootScroll.current = scroller.current?.scrollTop ?? 0

@@ -18,6 +18,10 @@ const PUSH = { id: 'push', label: 'Avisos del iPhone', state: 'degraded', detail
 const base = {
   failing: [] as (typeof PUSH)[],
   read: 0,
+  /** What it says of its troubles, when a test wants to be the one who answers. */
+  health: undefined as Promise<{ failing: unknown[] }> | undefined,
+  /** Each sheet a test opens has its own: a client keeps the last answer there was, and the next sheet begins with it. */
+  client: undefined as unknown,
   aside: (_: { id: string; aside?: boolean }): { ok: boolean } => ({ ok: true }),
   /** How the app on the Mac says its own update stands, and how many times it was asked for. */
   update: null as unknown,
@@ -45,12 +49,12 @@ const stands = {
     const state = { clientEpoch: 1, connectionEpoch: 1, host: 'app', agents: [], providers: [], versions: {}, running: {}, taskProgress: {}, settings: { language: 'es', userName: 'Vera' } }
     export const getState = () => state, setState = () => {}, onStateChange = () => () => {}, refreshProviders = async () => {}, bump = () => {}
     export const useStore = (pick) => pick(state)
-    const client = {
-      get: async (path) => (path === '/api/health/parts' ? (B.read++, { failing: B.failing }) : path === '/api/mac/update' ? B.update : []),
+    const client = () => ({
+      get: async (path) => (path === '/api/health/parts' ? (B.read++, B.health ?? { failing: B.failing }) : path === '/api/mac/update' ? B.update : []),
       on: (l) => (B.listeners.add(l), () => B.listeners.delete(l)),
       post: async (path, body) => (path === '/api/health/aside' ? B.aside(body) : path === '/api/mac/update' ? void B.asked++ : {}),
-    }
-    export const api = () => client
+    })
+    export const api = () => (B.client ??= client())
   `,
   'api/link.ts': `export const useLink = () => 'live', useLinkWays = () => undefined`,
   'api/notices/iphone.ts': `export const checkLockScreenNow = async () => true, lockScreenHealth = async () => null`,
@@ -73,7 +77,7 @@ const { Ajustes } = await load<{ Ajustes: ElementType }>('src/views/Ajustes.tsx'
 const words = (el: FakeElement | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 async function open(t: TestContext, failing: (typeof PUSH)[]) {
-  Object.assign(base, { failing, read: 0, aside: () => ({ ok: true }) })
+  Object.assign(base, { failing, read: 0, client: undefined, aside: () => ({ ok: true }) })
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
   const root = createRoot(host as unknown as Element)
   flushSync(() => root.render(createElement(Ajustes, { onClose() {} })))
@@ -132,6 +136,28 @@ test('a trouble that arrives later does not take somebody away from the page the
   await page.back()
   assert.equal(page.title(), text('ajustes.tu'))
   assert.match(words(page.entry(STATE)!), new RegExp(text('ui.algoNoFunciona')), 'it is said in the list')
+})
+
+test('the page somebody chooses while the first answer is being drawn is the one that stays', async (t) => {
+  let answer!: (health: { failing: unknown[] }) => void
+  base.health = new Promise((resolve) => (answer = resolve))
+  t.after(() => (base.health = undefined))
+  const page = await open(t, [])
+  assert.equal(page.title(), text('ajustes.tu'))
+  // On a slow computer, drawing the answer takes React longer than one of its turns: what it had left for after the
+  // drawing waits for the next one, and the tap comes in between.
+  let drawn = false
+  answer({
+    get failing() {
+      drawn = true
+      for (const until = performance.now() + 12; performance.now() < until; );
+      return []
+    },
+  })
+  while (!drawn) await new Promise((resolve) => setImmediate(resolve))
+  page.entry(text('ajustes.tuIphone'))!.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true }))
+  await settle(60)
+  assert.equal(page.title(), text('ajustes.tuIphone'))
 })
 
 test('a trouble that could not be put aside comes back and says why', async (t) => {
