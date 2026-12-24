@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { KEY_SENTENCE, keyComplete, keyFailure, keyFields, keyOutcome, keyPending, mergeKeyRequest } from '../src/components/chat/proton-key.ts'
+import { formOutcome } from '../src/components/chat/private-form.ts'
+import { KEY_SENTENCE, keyComplete, keyFields } from '../src/components/chat/proton-key.ts'
 import { describeStep, type Step } from '../src/components/chat/steps.ts'
 import type { Message } from '../src/api/store.ts'
 import { readProtonKeyAnswer, readProtonKeyRequest, type ProtonKeyRequest } from '../../shared/proton-key.ts'
@@ -18,7 +19,6 @@ import en from '../src/i18n/en/chat.ts'
 const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const at = (ms: number) => new Date(Date.UTC(2026, 10, 11) + ms).toISOString()
 const request = (patch: Partial<ProtonKeyRequest> = {}): ProtonKeyRequest => ({ id: 'pkr_1', conversationId: 'cnv_1', status: 'pending', token: '0f8fad5b-d9cb-469f-a165-70867728950e', createdAt: at(0), updatedAt: at(0), expiresAt: at(3600_000), ...patch })
-const NOW = Date.parse(at(1000))
 
 test('the form sends her address and Bridge’s password, and nothing else it was given', () => {
   assert.deepEqual(keyFields({ email: ' ana@proton.me ', password: ' abcd-efgh-ijkl ', token: 'x', domain: 'proton.me' }), { email: 'ana@proton.me', password: 'abcd-efgh-ijkl' })
@@ -28,42 +28,17 @@ test('the form sends her address and Bridge’s password, and nothing else it wa
   assert.equal(keyComplete({ email: 'ana@proton.me' }), false)
 })
 
-test('the request it shows is the server’s, of this conversation, and one that closed does not open again', () => {
-  assert.equal(readProtonKeyRequest({ ...request(), password: 'no' })?.id, 'pkr_1')
-  assert.equal('password' in readProtonKeyRequest({ ...request(), password: 'no' })!, false, 'whatever else an answer carried is not kept')
+test('the request is the server’s, read field by field', () => {
+  assert.deepEqual(readProtonKeyRequest({ ...request({ email: 'ana@proton.me' }), password: 'no' }), request({ email: 'ana@proton.me' }), 'whatever else an answer carried is not kept')
   for (const bad of [null, {}, request({ token: 'corto' }), request({ status: 'abierta' as any }), request({ expiresAt: 'mañana' }), { ...request(), email: 7 }]) assert.equal(readProtonKeyRequest(bad), undefined)
-  assert.equal(mergeKeyRequest(undefined, request(), 'cnv_1')?.id, 'pkr_1')
-  assert.equal(mergeKeyRequest(undefined, request(), 'cnv_2'), undefined, 'another conversation’s form is not shown here')
-  assert.equal(mergeKeyRequest(undefined, null, 'cnv_1'), undefined)
-  const saved = request({ status: 'saved', updatedAt: at(5000) })
-  assert.equal(mergeKeyRequest(saved, request({ updatedAt: at(9000) }), 'cnv_1'), saved, 'a late «pending» does not reopen it')
-  assert.equal(mergeKeyRequest(request({ updatedAt: at(9000) }), request({ status: 'cancelled', updatedAt: at(2000) }), 'cnv_1')?.status, 'pending', 'an older word about it is not news')
-  assert.equal(mergeKeyRequest(saved, request({ id: 'pkr_2', updatedAt: at(100) }), 'cnv_1')?.id, 'pkr_2', 'a new form Faro opened takes its place')
-  assert.equal(mergeKeyRequest(request({ id: 'pkr_2', createdAt: at(100) }), request(), 'cnv_1')?.id, 'pkr_2', 'and an answer that still speaks of the one before does not bring it back')
-  assert.equal(keyPending(request(), 'cnv_1', NOW), true)
-  assert.equal(keyPending(request(), 'cnv_2', NOW), false)
-  assert.equal(keyPending(request({ status: 'cancelled' }), 'cnv_1', NOW), false)
-  assert.equal(keyPending(request(), 'cnv_1', Date.parse(at(3600_001))), false, 'past its time on this clock')
-  assert.equal(keyPending(undefined, 'cnv_1', NOW), false)
 })
 
 test('how a save ended is one fixed word, read strictly from the answer or its status', () => {
   const r = request()
-  assert.equal(keyOutcome({ saved: true, request: { ...r, status: 'saved' } }, r), 'saved')
-  for (const problem of ['closed', 'wrong', 'certificate', 'failed'] as const) assert.equal(keyOutcome({ saved: false, problem }, r), problem)
-  // «Saved» only for the very form she filled in; anything else the server said is «no pude».
-  assert.equal(keyOutcome({ saved: true, request: { ...r, status: 'pending' } }, r), 'failed')
-  assert.equal(keyOutcome({ saved: true, request: { ...r, id: 'pkr_otro', status: 'saved' } }, r), 'failed')
-  assert.equal(keyOutcome({ saved: true }, r), 'failed')
-  assert.equal(keyOutcome({ saved: false, problem: 'tu contraseña abcd-efgh no vale' }, r), 'failed', 'a problem outside the vocabulary is never shown')
-  assert.equal(keyOutcome(null, r), 'failed')
-  assert.equal(readProtonKeyAnswer({ saved: false, problem: 'wrong', detail: 'abcd-efgh' }, r)?.saved, false)
-  assert.equal(keyFailure(422), 'missing')
-  assert.equal(keyFailure(409), 'gone')
-  assert.equal(keyFailure(404), 'gone')
-  assert.equal(keyFailure(500), 'failed')
-  assert.equal(keyFailure(undefined), 'failed')
-  assert.equal(keyFailure(403, 'FaceIdError'), 'unproven', 'Face ID cancelled: nothing was sent')
+  const ended = (answer: unknown) => formOutcome(readProtonKeyAnswer(answer, r))
+  assert.equal(ended({ saved: true, request: { ...r, status: 'saved' } }), 'saved')
+  for (const problem of ['closed', 'wrong', 'certificate', 'failed'] as const) assert.equal(ended({ saved: false, problem }), problem)
+  assert.equal(ended({ saved: false, problem: 'tu contraseña abcd-efgh no vale' }), 'failed', 'a problem outside the vocabulary is never shown')
   // Every outcome but «saved» has its sentence, in both languages.
   for (const key of Object.values(KEY_SENTENCE)) {
     const name = key.replace('chat.', '') as keyof typeof es

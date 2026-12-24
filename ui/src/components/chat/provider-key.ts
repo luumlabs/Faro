@@ -1,12 +1,12 @@
-import { readProviderKeyAnswer, readProviderKeyRequest, type ProviderKeyProblem, type ProviderKeyRequest } from '../../../../shared/provider-key.ts'
+import type { ProviderKeyProblem, ProviderKeyRequest } from '../../../../shared/provider-key.ts'
+import type { FormFailure } from './private-form.ts'
 
 /*
- * The private form for a model provider's key, without its screen (ui/test/provider-key.test.ts): what the form may
- * send, which request of the server's it shows, and the sentence for how a save ended. And the card of a key Faro
- * fetched itself (`request.offer`): no field, only her button, which sends the request's token and nothing else.
+ * The form for a model provider's key, without its screen (ui/test/provider-key.test.ts): what it may send, and the
+ * sentence for each way a save can go wrong. And the card of a key Faro fetched itself (`request.offer`): no field,
+ * only her button, which sends the request's token and nothing else.
  *
- * The key passes through here only inside `providerKeyField`, on its way from the form's own field to the request
- * body; nothing in this file keeps one, and no sentence is ever built from what the server or the provider answered.
+ * The key passes through here only inside `providerKeyField`, on its way from the form's own field to the request body.
  */
 
 /** Only this goes to the private route. */
@@ -19,36 +19,7 @@ export function providerKeyComplete(values: Record<string, string | undefined>):
   return /^[\x21-\x7e]{20,400}$/.test(providerKeyField(values).apiKey)
 }
 
-/** Still hers to fill in: this conversation's, pending on the server and not past its time on this clock. */
-export function providerKeyPending(request: ProviderKeyRequest | undefined, conversationId: string, now = Date.now()): boolean {
-  return !!request && request.conversationId === conversationId && request.status === 'pending' && Date.parse(request.expiresAt) > now
-}
-
-/**
- * The request the conversation shows after an answer or an event: another conversation's is not this one's, an older
- * word about the same form never undoes a newer one, one that closed does not open again, and neither does the one
- * before it (an answer read just before the next was asked for).
- */
-export function mergeProviderKeyRequest(current: ProviderKeyRequest | undefined, incoming: unknown, conversationId: string): ProviderKeyRequest | undefined {
-  const next = readProviderKeyRequest(incoming)
-  if (!next || next.conversationId !== conversationId) return current
-  if (current && (current.id === next.id ? Date.parse(current.updatedAt) > Date.parse(next.updatedAt) || (current.status !== 'pending' && next.status === 'pending') : Date.parse(current.createdAt) > Date.parse(next.createdAt))) return current
-  return next
-}
-
-export type ProviderKeyOutcome = 'saved' | ProviderKeyProblem | 'missing' | 'gone' | 'unproven'
-
-/** How a save ended, as one fixed word: from the answer's own vocabulary, never from its text. */
-export function providerKeyOutcome(answer: unknown, expected: ProviderKeyRequest): ProviderKeyOutcome {
-  const read = readProviderKeyAnswer(answer, expected)
-  return !read ? 'failed' : read.saved ? 'saved' : read.problem
-}
-
-/** The same, for a request that failed. From the iPhone or the iPad a save carries her Face ID: cancelled, nothing was sent. */
-export function providerKeyFailure(status: number | undefined, errorName?: string): Exclude<ProviderKeyOutcome, 'saved'> {
-  if (errorName === 'FaceIdError') return 'unproven'
-  return status === 422 || status === 400 ? 'missing' : status === 409 || status === 404 || status === 403 ? 'gone' : 'failed'
-}
+type Problem = ProviderKeyProblem | FormFailure
 
 export const PROVIDER_KEY_SENTENCE = {
   rejected: 'chat.llaveNoVale',
@@ -56,7 +27,7 @@ export const PROVIDER_KEY_SENTENCE = {
   missing: 'chat.llaveFalta',
   gone: 'chat.protonClaveYaNo',
   unproven: 'chat.llaveSinFaceId',
-} as const satisfies Record<Exclude<ProviderKeyOutcome, 'saved'>, string>
+} as const satisfies Record<Problem, string>
 
 /** The same for her button on a key Faro fetched: there is nothing for her to paste again. */
 export const PROVIDER_OFFER_SENTENCE = {
@@ -64,7 +35,7 @@ export const PROVIDER_OFFER_SENTENCE = {
   rejected: 'chat.llaveOfertaNoVale',
   missing: 'chat.protonClaveYaNo',
   unproven: 'chat.llaveOfertaSinFaceId',
-} as const satisfies Record<Exclude<ProviderKeyOutcome, 'saved'>, string>
+} as const satisfies Record<Problem, string>
 
 /**
  * What the card of a key Faro fetched says under its question, as sentences of fixed words: where Faro's browser read

@@ -8,12 +8,14 @@ import { haptic } from '../api/platform.ts'
 import { again, api, loadMessages, useStore } from '../api/store.ts'
 import { visible } from '../components/approval-words.ts'
 import { accountComplete, accountFields, accountHeading, accountSites, cancelledVaultReceipt, mergeVaultRequests, requestPending, savedChatLogin, savedVaultReceipt, saveProblem, type LoginPrefill } from '../components/chat/vault-create.ts'
-import { KEY_SENTENCE, keyComplete, keyFailure, keyFields, keyOutcome, keyPending, mergeKeyRequest } from '../components/chat/proton-key.ts'
-import { PROVIDER_KEY_SENTENCE, PROVIDER_OFFER_SENTENCE, mergeProviderKeyRequest, providerKeyComplete, providerKeyFailure, providerKeyField, providerKeyOutcome, providerKeyPending, providerOfferLines } from '../components/chat/provider-key.ts'
+import { formFailure, formOutcome, formPending, newerForm } from '../components/chat/private-form.ts'
+import { KEY_SENTENCE, keyComplete, keyFields } from '../components/chat/proton-key.ts'
+import { PROVIDER_KEY_SENTENCE, PROVIDER_OFFER_SENTENCE, providerKeyComplete, providerKeyField, providerOfferLines } from '../components/chat/provider-key.ts'
 import { t } from '../i18n/index.ts'
 import { CredentialMethod } from '../ui/CredentialMethod.tsx'
-import type { ProtonKeyRequest } from '../../../shared/proton-key.ts'
-import type { ProviderKeyRequest } from '../../../shared/provider-key.ts'
+import type { PrivateForm } from '../../../shared/private-form.ts'
+import { readProtonKeyAnswer, readProtonKeyRequest, type ProtonKeyRequest } from '../../../shared/proton-key.ts'
+import { readProviderKeyAnswer, readProviderKeyRequest, type ProviderKeyRequest } from '../../../shared/provider-key.ts'
 import type { VaultCreateRequest, VaultSiteNotes } from '../../../shared/vault-create.ts'
 
 /*
@@ -453,8 +455,8 @@ function useRequests<R extends { expiresAt: string }>(conversationId: string, { 
 }
 
 /** `merge` for a kind that has one at a time: the next takes the place of the one before. */
-const one = <R,>(merge: (held: R | undefined, incoming: unknown, conversationId: string) => R | undefined, conversationId: string) => (held: R[], incoming: unknown[]) =>
-  incoming.reduce<R[]>(([now], next) => [merge(now, next, conversationId)].filter((r) => r !== undefined), held)
+const one = <R extends PrivateForm>(read: (value: unknown) => R | undefined, conversationId: string) => (held: R[], incoming: unknown[]) =>
+  incoming.reduce<R[]>(([now], next) => [newerForm(now, read(next), conversationId)].filter((r) => r !== undefined), held)
 
 /** The accounts Faro prepared in this conversation and still waits for her to review. */
 export function AccountRequests({ conversationId, agentId }: { conversationId: string; agentId: string }) {
@@ -524,8 +526,8 @@ export function ProviderKey({ conversationId }: { conversationId: string }) {
   const { waiting, close } = useRequests<ProviderKeyRequest>(conversationId, {
     path: '/api/provider-key',
     event: 'provider.key.updated',
-    merge: one(mergeProviderKeyRequest, conversationId),
-    waits: (r) => providerKeyPending(r, conversationId),
+    merge: one(readProviderKeyRequest, conversationId),
+    waits: (r) => formPending(r, conversationId),
   })
   const { lines, say } = useSaid(conversationId)
   return (
@@ -544,12 +546,12 @@ export function ProviderKey({ conversationId }: { conversationId: string }) {
  * request's token alone; nothing she writes in the chat, and nothing the agent says, presses it.
  */
 function ProviderKeyForm({ request, close, say }: KeyFormProps<ProviderKeyRequest>) {
-  const { busy, problem, setProblem, run } = useSending(providerKeyFailure)
+  const { busy, problem, setProblem, run } = useSending<keyof typeof PROVIDER_KEY_SENTENCE>(formFailure)
   const { link, linked, cut } = useReach()
   // A Faro Server base keeps the key in a file of its own (server/src/secrets.ts), not in a Mac's keychain.
   const server = useStore((s) => s.host === 'server')
   const end = (answer: any) => {
-    const ended = providerKeyOutcome(answer, request)
+    const ended = formOutcome(readProviderKeyAnswer(answer, request))
     if (ended !== 'saved') return ended
     close(answer.request)
     say(t('chat.llaveGuardada', { name: request.label }))
@@ -628,8 +630,8 @@ export function ProtonKey({ conversationId }: { conversationId: string }) {
   const { waiting, close } = useRequests<ProtonKeyRequest>(conversationId, {
     path: '/api/connectors/proton/key-request',
     event: 'proton.key.updated',
-    merge: one(mergeKeyRequest, conversationId),
-    waits: (r) => keyPending(r, conversationId),
+    merge: one(readProtonKeyRequest, conversationId),
+    waits: (r) => formPending(r, conversationId),
   })
   const { lines, say } = useSaid(conversationId)
   return (
@@ -643,7 +645,7 @@ export function ProtonKey({ conversationId }: { conversationId: string }) {
 }
 
 function ProtonKeyForm({ request, close, say }: KeyFormProps<ProtonKeyRequest>) {
-  const { busy, problem, setProblem, run } = useSending(keyFailure)
+  const { busy, problem, setProblem, run } = useSending<keyof typeof KEY_SENTENCE>(formFailure)
   const { link, linked, cut } = useReach()
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -653,7 +655,7 @@ function ProtonKeyForm({ request, close, say }: KeyFormProps<ProtonKeyRequest>) 
     if (!keyComplete(values)) return setProblem('missing')
     void run(async () => {
       const answer = await api().signed('POST', `/api/connectors/proton/key-request/${encodeURIComponent(request.id)}/save`, { token: request.token, ...keyFields(values) })
-      const ended = keyOutcome(answer, request)
+      const ended = formOutcome(readProtonKeyAnswer(answer, request))
       if (ended !== 'saved') return ended
       close(answer.request)
       say(t('chat.protonClaveGuardada'))

@@ -1,16 +1,15 @@
+import { readFormAnswer, readPrivateForm, type PrivateForm } from './private-form.ts'
+
 /*
  * The private form of a conversation where she pastes a model provider's key (server/src/services/provider-key.ts
  * opens it for `provider_connect`; ui/src/chat/Private.tsx draws it), and the card with which she takes or leaves a
  * key Faro fetched itself (`offer`): no field there, only her button.
  *
- * The request itself is no secret: which conversation asked, which provider, and a token that ties her answer to
- * this very form. The key travels once, from the form's own field to its route, and is never part of a request, an
- * event or an answer; a key Faro fetched never leaves the server at all.
+ * The key travels once, from the form's own field to its route, and is never part of a request, an event or an answer
+ * (shared/private-form.ts); a key Faro fetched never leaves the server at all.
  *
  * And what a provider's key looks like, so that one she writes in the chat itself is told before it becomes a message
  * (providerKeyIn).
- *
- * Shared by the server and the apps so the two cannot drift. No imports: it runs the same in Node and in the phone.
  */
 
 /** What each provider's keys look like, where that is known for sure: what they start with, and what follows. */
@@ -87,17 +86,10 @@ export function providerKeyIn(text: string, shapes: Record<string, RegExp> = PAS
   return undefined
 }
 
-export interface ProviderKeyRequest {
-  id: string
-  conversationId: string
-  status: 'pending' | 'saved' | 'cancelled' | 'expired'
+export interface ProviderKeyRequest extends PrivateForm {
   /** The provider's id in Faro's catalog, and its name as she reads it. */
   provider: string
   label: string
-  token: string
-  createdAt: string
-  updatedAt: string
-  expiresAt: string
   /**
    * A key Faro fetched itself and holds, in memory, for her button: its last four characters, the site of the page
    * Faro read it on as its browser says it (absent when that could not be told), and whether a key of that provider
@@ -123,35 +115,17 @@ export const PROVIDER_KEY_PROBLEMS = ['rejected', 'failed'] as const
 export type ProviderKeyProblem = (typeof PROVIDER_KEY_PROBLEMS)[number]
 
 export function readProviderKeyRequest(value: unknown): ProviderKeyRequest | undefined {
-  if (!value || typeof value !== 'object') return
-  const r = value as ProviderKeyRequest
-  if (
-    typeof r.id !== 'string' ||
-    typeof r.conversationId !== 'string' ||
-    !['pending', 'saved', 'cancelled', 'expired'].includes(r.status) ||
-    typeof r.provider !== 'string' ||
-    typeof r.label !== 'string' ||
-    typeof r.token !== 'string' ||
-    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.token) ||
-    ![r.createdAt, r.updatedAt, r.expiresAt].every((v) => typeof v === 'string' && Number.isFinite(Date.parse(v)))
-  )
-    return
+  const form = readPrivateForm(value)
+  if (!form) return
+  const { provider, label, offer: offered } = value as ProviderKeyRequest
+  if (typeof provider !== 'string' || typeof label !== 'string') return
   // An offer that does not read as one is not shown as a form to paste into: it is no request at all.
-  const offer = readOffer(r.offer)
-  if (r.offer !== undefined && !offer) return
-  // Field by field: whatever else an answer carried is not kept.
-  return { id: r.id, conversationId: r.conversationId, status: r.status, provider: r.provider, label: r.label, token: r.token, createdAt: r.createdAt, updatedAt: r.updatedAt, expiresAt: r.expiresAt, ...(offer ? { offer } : {}) }
+  const offer = readOffer(offered)
+  if (offered !== undefined && !offer) return
+  return { ...form, provider, label, ...(offer ? { offer } : {}) }
 }
 
-/** The answer of the form's route, read strictly: saved (with the request it closed) or one fixed problem. */
-export function readProviderKeyAnswer(value: unknown, expected: ProviderKeyRequest): { saved: true; request: ProviderKeyRequest } | { saved: false; problem: ProviderKeyProblem } | undefined {
-  if (!value || typeof value !== 'object') return
-  const a = value as { saved?: unknown; problem?: unknown; request?: unknown }
-  if (a.saved === false) return (PROVIDER_KEY_PROBLEMS as readonly unknown[]).includes(a.problem) ? { saved: false, problem: a.problem as ProviderKeyProblem } : undefined
-  const request = readProviderKeyRequest(a.request)
-  if (a.saved !== true || !request || request.status !== 'saved' || request.id !== expected.id || request.token !== expected.token || request.conversationId !== expected.conversationId) return
-  return { saved: true, request }
-}
+export const readProviderKeyAnswer = (value: unknown, expected: ProviderKeyRequest) => readFormAnswer(value, expected, readProviderKeyRequest, PROVIDER_KEY_PROBLEMS)
 
 /**
  * What is left of her words with the provider's key, and the words that name it («mi api key de groq es», «token:»),

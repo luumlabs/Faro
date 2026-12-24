@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFormAnswer, readPrivateForm, type PrivateForm } from '../../shared/private-form.ts'
+import { formFailure, formOutcome, formPending, newerForm } from '../src/components/chat/private-form.ts'
 import { t as text } from '../src/i18n/index.ts'
 import { AGENT, exchange, openChat, RELOAD_WAITS, type Talk } from './support/chat-page.ts'
 import { typeInto, valueOf } from './support/fields.ts'
@@ -107,3 +109,31 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.equal(!!form(c), false)
   })
 }
+
+test('the form for a key: the server’s request, of this conversation, and one that closed does not open again', () => {
+  const on = (ms: number) => new Date(Date.UTC(2026, 10, 11) + ms).toISOString()
+  const now = Date.parse(on(1000))
+  const request = (patch: Partial<PrivateForm> = {}): PrivateForm => ({ id: 'req_1', conversationId: FARO, status: 'pending', token: '0f8fad5b-d9cb-469f-a165-70867728950e', createdAt: on(0), updatedAt: on(0), expiresAt: on(3_600_000), ...patch })
+  const shown = (current: PrivateForm | undefined, next: PrivateForm | undefined) => newerForm(current, next, FARO)
+  assert.equal(shown(undefined, request())?.id, 'req_1')
+  assert.equal(shown(undefined, request({ conversationId: 'cnv_2' })), undefined, 'another conversation’s form is not shown here')
+  assert.equal(shown(undefined, undefined), undefined)
+  const saved = request({ status: 'saved', updatedAt: on(5000) })
+  assert.equal(shown(saved, request({ updatedAt: on(9000) })), saved, 'a late «pending» does not reopen it')
+  assert.equal(shown(request({ updatedAt: on(9000) }), request({ status: 'cancelled', updatedAt: on(2000) }))?.status, 'pending', 'an older word about it is not news')
+  assert.equal(shown(saved, request({ id: 'req_2', updatedAt: on(100) }))?.id, 'req_2', 'a new form Faro opened takes its place')
+  assert.equal(shown(request({ id: 'req_2', createdAt: on(100) }), request())?.id, 'req_2', 'and an answer that still speaks of the one before does not bring it back')
+  assert.equal(formPending(request(), FARO, now), true)
+  assert.equal(formPending(request(), 'cnv_2', now), false)
+  for (const status of ['saved', 'cancelled', 'expired'] as const) assert.equal(formPending(request({ status }), FARO, now), false)
+  assert.equal(formPending(request(), FARO, Date.parse(on(3_600_001))), false, 'past its time on this clock')
+  assert.equal(formPending(undefined, FARO, now), false)
+  // How a save ended: «saved» only for the very form she filled in; anything else the server said is «no pude».
+  const ended = (answer: unknown) => formOutcome(readFormAnswer(answer, request(), readPrivateForm, ['wrong']))
+  assert.equal(ended({ saved: true, request: request({ status: 'saved' }) }), 'saved')
+  assert.equal(ended({ saved: false, problem: 'wrong', detail: 'abcd-efgh' }), 'wrong')
+  const another = '1f8fad5b-d9cb-469f-a165-70867728950e'
+  for (const answer of [null, { saved: true }, { saved: false, problem: 'otra' }, ...[{}, { status: 'saved', id: 'req_2' }, { status: 'saved', token: another }, { status: 'saved', conversationId: 'cnv_2' }].map((x) => ({ saved: true, request: request(x as Partial<PrivateForm>) }))]) assert.equal(ended(answer), 'failed', JSON.stringify(answer))
+  assert.deepEqual([422, 400, 409, 404, 403, 502, undefined].map((status) => formFailure(status)), ['missing', 'missing', 'gone', 'gone', 'gone', 'failed', 'failed'])
+  assert.equal(formFailure(403, 'FaceIdError'), 'unproven', 'Face ID cancelled: nothing was sent')
+})

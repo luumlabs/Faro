@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PROVIDER_KEY_SENTENCE, mergeProviderKeyRequest, providerKeyComplete, providerKeyFailure, providerKeyField, providerKeyOutcome, providerKeyPending } from '../src/components/chat/provider-key.ts'
+import { formOutcome } from '../src/components/chat/private-form.ts'
+import { PROVIDER_KEY_SENTENCE, providerKeyComplete, providerKeyField } from '../src/components/chat/provider-key.ts'
 import * as providerKey from '../src/components/chat/provider-key.ts'
 import * as sharedKey from '../../shared/provider-key.ts'
 import { isVaultSecretText } from '../../shared/vault-chat.ts'
@@ -21,7 +22,6 @@ import en from '../src/i18n/en/chat.ts'
 const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const at = (ms: number) => new Date(Date.UTC(2026, 10, 11) + ms).toISOString()
 const request = (patch: Partial<ProviderKeyRequest> = {}): ProviderKeyRequest => ({ id: 'kyr_1', conversationId: 'cnv_1', status: 'pending', provider: 'groq', label: 'Groq', token: '0f8fad5b-d9cb-469f-a165-70867728950e', createdAt: at(0), updatedAt: at(0), expiresAt: at(3600_000), ...patch })
-const NOW = Date.parse(at(1000))
 const KEY = 'gsk_FAKEfakeFAKEfake0123456789abcdefABCDEFz37Q'
 
 test('the form sends the key, and nothing else it was given', () => {
@@ -32,40 +32,17 @@ test('the form sends the key, and nothing else it was given', () => {
   assert.equal(providerKeyComplete({}), false)
 })
 
-test('the request it shows is the server’s, of this conversation, and one that closed does not open again', () => {
-  assert.equal(readProviderKeyRequest({ ...request(), apiKey: KEY })?.id, 'kyr_1')
-  assert.equal('apiKey' in readProviderKeyRequest({ ...request(), apiKey: KEY })!, false, 'whatever else an answer carried is not kept')
+test('the request is the server’s, read field by field', () => {
+  assert.deepEqual(readProviderKeyRequest({ ...request(), apiKey: KEY }), request(), 'whatever else an answer carried is not kept')
   for (const bad of [null, {}, request({ token: 'corto' }), request({ status: 'abierta' as any }), request({ expiresAt: 'mañana' }), { ...request(), label: 7 }, { ...request(), provider: undefined }]) assert.equal(readProviderKeyRequest(bad), undefined)
-  assert.equal(mergeProviderKeyRequest(undefined, request(), 'cnv_1')?.id, 'kyr_1')
-  assert.equal(mergeProviderKeyRequest(undefined, request(), 'cnv_2'), undefined, 'another conversation’s form is not shown here')
-  const saved = request({ status: 'saved', updatedAt: at(5000) })
-  assert.equal(mergeProviderKeyRequest(saved, request({ updatedAt: at(9000) }), 'cnv_1'), saved, 'a late «pending» does not reopen it')
-  assert.equal(mergeProviderKeyRequest(request({ updatedAt: at(9000) }), request({ status: 'cancelled', updatedAt: at(2000) }), 'cnv_1')?.status, 'pending', 'an older word about it is not news')
-  assert.equal(mergeProviderKeyRequest(saved, request({ id: 'kyr_2', provider: 'openai', label: 'OpenAI', updatedAt: at(100) }), 'cnv_1')?.label, 'OpenAI', 'a new form Faro opened takes its place')
-  assert.equal(mergeProviderKeyRequest(request({ id: 'kyr_2', createdAt: at(100) }), request(), 'cnv_1')?.id, 'kyr_2', 'and an answer that still speaks of the one before does not bring it back')
-  assert.equal(providerKeyPending(request(), 'cnv_1', NOW), true)
-  assert.equal(providerKeyPending(request(), 'cnv_2', NOW), false)
-  assert.equal(providerKeyPending(request({ status: 'saved' }), 'cnv_1', NOW), false)
-  assert.equal(providerKeyPending(request(), 'cnv_1', Date.parse(at(3600_001))), false, 'past its time on this clock')
-  assert.equal(providerKeyPending(undefined, 'cnv_1', NOW), false)
 })
 
 test('how a save ended is one fixed word, read strictly from the answer or its status', () => {
   const r = request()
-  assert.equal(providerKeyOutcome({ saved: true, request: { ...r, status: 'saved' } }, r), 'saved')
-  for (const problem of ['rejected', 'failed'] as const) assert.equal(providerKeyOutcome({ saved: false, problem }, r), problem)
-  // «Saved» only for the very form she filled in; anything else the server said is «no pude».
-  assert.equal(providerKeyOutcome({ saved: true, request: { ...r, status: 'pending' } }, r), 'failed')
-  assert.equal(providerKeyOutcome({ saved: true, request: { ...r, id: 'kyr_otro', status: 'saved' } }, r), 'failed')
-  assert.equal(providerKeyOutcome({ saved: false, problem: `Invalid API Key ${KEY}` }, r), 'failed', 'a problem outside the vocabulary is never shown')
-  assert.equal(providerKeyOutcome(null, r), 'failed')
-  assert.equal(readProviderKeyAnswer({ saved: false, problem: 'rejected', detail: KEY }, r)?.saved, false)
-  assert.equal(providerKeyFailure(422), 'missing')
-  assert.equal(providerKeyFailure(409), 'gone')
-  assert.equal(providerKeyFailure(404), 'gone')
-  assert.equal(providerKeyFailure(502), 'failed')
-  assert.equal(providerKeyFailure(undefined), 'failed')
-  assert.equal(providerKeyFailure(403, 'FaceIdError'), 'unproven', 'Face ID cancelled: nothing was sent')
+  const ended = (answer: unknown) => formOutcome(readProviderKeyAnswer(answer, r))
+  assert.equal(ended({ saved: true, request: { ...r, status: 'saved' } }), 'saved')
+  for (const problem of ['rejected', 'failed'] as const) assert.equal(ended({ saved: false, problem }), problem)
+  assert.equal(ended({ saved: false, problem: `Invalid API Key ${KEY}` }), 'failed', 'a problem outside the vocabulary is never shown')
   // Every outcome but «saved» has its sentence, in both languages.
   for (const key of Object.values(PROVIDER_KEY_SENTENCE)) {
     const name = key.replace('chat.', '') as keyof typeof es
@@ -111,7 +88,6 @@ test('the card of a key Faro fetched is the server’s, read strictly: four char
   assert.deepEqual(readProviderKeyRequest({ ...request(), offer: { fin: 'z37Q', replaces: true, key: KEY } })?.offer, { fin: 'z37Q', replaces: true }, 'whatever else it carried is not kept')
   // One that does not read as an offer is no request at all: never a form to paste into by mistake, never a key on screen.
   for (const bad of [{ fin: KEY, replaces: false }, { fin: 'z37Q' }, { fin: 'z37Q', replaces: 'sí' }, { fin: 'z37Q', replaces: false, from: 'console.groq.com/keys?x=<b>' }, { fin: 'z3 Q', replaces: false }, 'sí']) assert.equal(readProviderKeyRequest({ ...request(), offer: bad }), undefined, JSON.stringify(bad))
-  assert.equal(mergeProviderKeyRequest(undefined, { ...request(), offer }, 'cnv_1')?.offer?.from, 'console.groq.com')
   // What it says under its question: where it was read (or that Faro could not tell), and what her yes changes.
   assert.deepEqual(providerKey.providerOfferLines(offer), [{ key: 'chat.llaveOfertaDe', site: 'console.groq.com' }, { key: 'chat.llaveOfertaNueva' }])
   assert.deepEqual(providerKey.providerOfferLines({ fin: 'z37Q', replaces: true }), [{ key: 'chat.llaveOfertaSinOrigen' }, { key: 'chat.llaveOfertaSustituye' }])
