@@ -1,4 +1,3 @@
-import { isQwen4 } from '../../../shared/model-policy.ts'
 import type { HelperPhase, HelperView } from '../../../shared/helpers.ts'
 import { activeHelper, helperChannels, helperViews, HELPER_CAPACITY, HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT } from '../../../shared/helpers.ts'
 import type { ResearchSource } from '../../../shared/articles.ts'
@@ -140,15 +139,11 @@ export class TurnHelpers {
   }
 
   workingStatus(): string {
-    return this.conversationStatus() + ' El encargo sigue en curso y lo entregaré por separado.'
-  }
-
-  conversationStatus(): string {
     const states = this.views()
     const pending = states.filter(view => activeHelper(view.phase)).length
     const pages = new Set([...this.jobs.values()].flatMap(job => job.pages.map(page => page.url))).size
     const count = (phase: HelperPhase) => states.filter(view => view.phase === phase).length
-    return `Sigues en el mismo chat. Equipo de trabajo (${states.length}). En curso, ${pending}. Completados, ${count('done')}. Parciales, ${count('partial')}. Detenidos, ${count('stopped')}. Fallidos, ${count('failed')}. Páginas distintas leídas por el equipo, ${pages}.`
+    return `Sigues en el mismo chat. Equipo de trabajo (${states.length}). En curso, ${pending}. Completados, ${count('done')}. Parciales, ${count('partial')}. Detenidos, ${count('stopped')}. Fallidos, ${count('failed')}. Páginas distintas leídas por el equipo, ${pages}. El encargo sigue en curso y lo entregaré por separado.`
   }
 
   /** Snapshot before the model request. A result arriving during generation must still be reviewed. */
@@ -517,7 +512,7 @@ export class TurnHelpers {
       ' Write continuous prose. In Spanish use “principal” for importance. Avoid credential labels such as “clave” even as adjectives.' : system
     // Auto may save GPU time on a plan without evidence. An explicit level applies to every helper call.
     const planning = (source || urls) && !job.pages.length && !job.links.length
-    const effort = planning && agent.reasoning === 'auto' && agent.provider === 'local' && isQwen4(agent.model) && reasoning !== 'off' ? 'low' : reasoning
+    const effort = planning && agent.reasoning === 'auto' && agent.provider === 'local' && reasoning !== 'off' ? 'low' : reasoning
     const content = JSON.stringify({ request: this.options.briefOnly ? undefined : request, assignment: brief, material, output })
     const ready = () => { signal.throwIfAborted(); if (!this.valid()) throw Error('scope ended') }
     ready()

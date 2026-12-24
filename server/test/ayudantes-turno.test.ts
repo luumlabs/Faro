@@ -337,9 +337,13 @@ for (const group of [true, false]) {
     let main = 0
     let replies = 0
     const resumedWithHelpers: boolean[] = []
+    const asides: ChatRequest[] = []
     const { app, chat } = await scenario(t, async function* (req) {
       if (req.auxiliaryRead) yield done('Resultado comprobado.')
-      else if (req.interlude) yield done(++replies === 1 ? 'Son 373.' : 'Ceiba.')
+      else if (req.interlude) {
+        asides.push(req)
+        yield done(++replies === 1 ? 'Son 373.' : 'Ceiba.')
+      }
       else if (!req.tools.length) yield done('')
       else if (++main === 1) {
         opening.resolve()
@@ -371,6 +375,11 @@ for (const group of [true, false]) {
       assert(!app.runtime.isRunning(chat.id))
       const messages = app.conversations.messages(chat.id)
       assert.deepEqual(messages.filter(m => m.source === 'during-work').map(m => m.content), ['Son 373.', 'Ceiba.'])
+      // The second begins as the first did, up to where the work was told: a model of hers goes on reading from there.
+      const [first, second] = asides
+      assert.equal(second!.system, first!.system)
+      assert.deepEqual(second!.messages.slice(0, first!.messages.length - 2), first!.messages.slice(0, -2))
+      assert(first!.messages.length > 2)
       assert.equal(messages.filter(m => m.meta?.steering === 'incorporated' && m.meta.instructionRevoked).length, 2)
       assert.equal(messages.at(-1)?.content, 'Informe Ceiba.')
       // The correction can start its own read-only team, or review the existing one.
@@ -500,8 +509,11 @@ test('mixed browser and terminal work takes a correction before the next write, 
     if (req.interlude) {
       interludes++
       assert.equal(req.tools.length, 0)
-      assert.match(req.system, /Ya recibí el resultado de una lectura de página/)
-      assert.doesNotMatch(req.system, /browser_open|browser_click|ask_person|payment_authorize/)
+      // How the work stands is said right before what she asks, and her words stay last.
+      assert.deepEqual(req.messages.slice(-2).map(m => m.role), ['assistant', 'user'])
+      assert.match(req.messages.at(-2)!.content, /Ya recibí el resultado de una lectura de página/)
+      assert.match(req.messages.at(-1)!.content, /^Solo la primera página\. Deja la terminal\./)
+      assert.doesNotMatch(req.system, /Ya recibí|browser_open|browser_click|ask_person|payment_authorize/)
       yield done('<tool_call>\n<function=browser_open>\n<parameter=url>\nhttps://example.org/aside\n</parameter>\n</function>\n</tool_call>')
     } else if (!req.tools.length) yield done('')
     else if (++main === 1) {
@@ -562,6 +574,12 @@ test('a follow-up sees the conversation while the supervising model keeps its pr
   assert(work.some(m => m.content === 'termina el encargo'))
   assert(work.some(m => m.reasoning === 'borrador'))
   assert.equal(reads.mock.callCount(), 1)
+  // Of a long chat it has the summary, without the skills and words kept in view for the work.
+  const folded = { ...chat, summary: 'Hablamos del proyecto Olivo.', summaryUntil: service.messages(chat.id).at(-1)!.seq }
+  const [before, , ...rest] = await service.providerHistory(folded, false, Infinity, undefined, 'interlude')
+  assert.match(before!.content, /Hablamos del proyecto Olivo\.\n<\/resumen_de_la_conversación_anterior>$/)
+  assert.deepEqual(rest, [])
+  assert.match((await service.providerHistory(folded, false))[0]!.content, /anterior>\n\n[\s\S]*¿Cómo se llama\? Omite la ruta Sur\./)
 })
 
 test('one multi-page fetch admits a follow-up after the first batch and reports actual page reads', { timeout: 8000 }, async t => {
@@ -588,7 +606,7 @@ test('one multi-page fetch admits a follow-up after the first batch and reports 
     for (let i = 0; i < 400 && app.runtime.isRunning(chat.id); i++) await delay(10)
     const messages = app.conversations.messages(chat.id)
     assert.equal(questions.length, 1)
-    assert.match(questions[0]!.system, /2 lecturas/)
+    assert.match(questions[0]!.messages.at(-2)!.content, /2 lecturas/)
     assert.deepEqual(messages.filter(m => m.source === 'during-work').map(m => m.content), ['Niebla'])
     assert.equal(messages.at(-1)?.content, 'Informe para 28.')
     assert(!messages.some(m => m.content === 'Informe obsoleto.'))

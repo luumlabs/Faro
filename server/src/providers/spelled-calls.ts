@@ -429,11 +429,13 @@ export async function* readingSpelledCalls(events: AsyncIterable<StreamEvent>, r
     }
     const content = joined(s.parts)
     const toolCalls = [...(ev.message.toolCalls ?? []), ...read]
+    // Asked to close with its tools in sight, any it wrote is one it had no business making.
+    const unread = calling ? s.unread : req.tools?.length ? s.blocks : 0
     yield {
       ...ev,
       finishReason: read.length && ev.finishReason === 'stop' ? 'tool_calls' : ev.finishReason,
       message: { ...ev.message, content, toolCalls: toolCalls.length ? toolCalls : undefined, meta: replayable(ev.message.meta, content, read) },
-      ...(calling && s.unread ? { unread: s.unread } : {}),
+      ...(unread ? { unread } : {}),
     }
   }
 }

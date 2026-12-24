@@ -168,7 +168,7 @@ test('explicit effort reaches local chat requests through aliases and catalog ca
   const bodies = s.asked.map(b => JSON.parse(b))
   assert.deepEqual(bodies.map(b => b.reasoning_effort), ['xhigh', 'xhigh', 'xhigh', 'off', undefined, undefined])
   assert.deepEqual(bodies.map(b => b.priority), ['foreground', 'normal', 'normal', 'normal', undefined, undefined])
-  assert.equal(bodies[2].max_tokens, undefined)
+  assert.deepEqual(bodies.map(b => b.max_tokens), [32_768, 32_768, 32_768, 32_768, 16_384, undefined])
   assert.ok(bodies.every(b => !('localReasoning' in b)))
 })
 

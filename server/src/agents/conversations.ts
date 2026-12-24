@@ -1323,7 +1323,8 @@ export class ConversationService {
     const safeSummary = withoutAuthenticationAnswers(conversation.summary)
     if (!safeSummary.trim()) return kept
     // After the summary, what is not left to it: her words, a routine's order and the loaded skills, as they were (in-view.ts).
-    const inView = stillInView(this.db, conversation, inViewRoom(budget))
+    // An aside has no tools to use them with, and somebody waits while they are read.
+    const inView = interlude ? '' : stillInView(this.db, conversation, inViewRoom(budget))
     const summary: ChatMessage[] = [{ role: 'user', content: `<resumen_de_la_conversación_anterior>\n${safeSummary}\n</resumen_de_la_conversación_anterior>${inView ? `\n\n${inView}` : ''}` }]
     // Roles must alternate: the acknowledgement is only needed when the window opens with a person's message.
     if (kept[0]?.role !== 'assistant') summary.push({ role: 'assistant', content: 'Entendido, tengo presente lo anterior.', reasoning: '' })

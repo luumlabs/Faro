@@ -14,8 +14,10 @@ or llama.cpp is running on the computer where Faro lives, Faro finds it by itsel
 - **It reads while you write.** What the engine has to read before it can answer you, it reads when you open the chat or
   begin to write, not once you have sent the message.
 - **It does not read twice.** Every so often Faro lightens a long conversation in one go, and sums up its older part while
-  the engine still has it in mind. With Splash and llama.cpp, when there is a lot to read, the words “Reading the
-  conversation” fill with ink as it goes.
+  the engine still has it in mind. With Splash and llama.cpp it does not start over at midnight either, nor for the last
+  sentence of a task, and when there is a lot to read, the words “Reading the conversation” fill with ink as it goes.
+- **Each model by its name.** If your engine puts a new model under the name of the one you had, Faro shows the name, the
+  drawing and the levels of the one that answers you.
 - **If its program is closed**, on a Mac Faro opens Ollama or LM Studio and keeps your message until it answers.
 - **If it slows down.** When it reads much slower than in the days before, Faro says so in your Logbook and in Settings.
   Something else may be using that computer, or its program may need to be opened again.
@@ -29,7 +31,8 @@ or llama.cpp is running on the computer where Faro lives, Faro finds it by itsel
 | [Splash](https://github.com/incoai/splash) | Finds it on port 8000 too. It answers several requests at once, with your chat first. Use 1.7.5 or newer: older ones can leave the last in line waiting for a long time. |
 
 Faro knows Qwen4-35B-A3B by name. If the engine does not say otherwise, it counts on 200K of context, images, tools and
-the model’s four thinking levels. Its thinking and its answer share 16K of output.
+the model’s four thinking levels. Its thinking and its answer share 16K of output. With Splash and llama.cpp it is 32K,
+whatever the model.
 
 ## A model in the cloud
 
@@ -47,8 +50,9 @@ you in one line, and tries yours again an hour later. An ephemeral chat never ch
 ## How much it thinks
 
 If the model lets you choose, the model button also says how much it thinks. A level you pick holds everywhere: in chats,
-in scheduled work and in helpers. With *Auto* Faro uses the model’s usual level. It asks for less in Faro on Screen, to
-answer you quickly, and when it works without you with a model in the cloud, to spend less.
+in scheduled work and in helpers. With *Auto* Faro uses the model’s usual level. It asks for less in Faro on Screen and,
+with a model on your computer, in what it answers you while it goes on with a task, so that you do not wait. Also when it
+works without you with a model in the cloud, to spend less.
 
 ## OpenRouter
 

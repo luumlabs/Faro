@@ -18,6 +18,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { bus } = await import('../src/bus.ts')
 const { PROVIDERS, providerById } = await import('../src/providers/catalog.ts')
 const { usageFrom } = await import('../src/providers/openai-compat.ts')
 const { buildBody } = await import('../src/providers/chatgpt.ts')
@@ -34,6 +35,10 @@ type Seen = { path: string; headers: Record<string, any>; body: any }
 const seen: Seen[] = []
 /** What the stand-in reports as usage, by the first segment of the path (the provider id). */
 const reports: Record<string, any> = {}
+/** What it answers next, by provider id, one at a time: the frames of a Chat Completions stream, or an error's status. */
+const replies: Record<string, unknown[]> = {}
+/** The line that asks a model of hers to close with its tools in sight (providers/catalog.ts). */
+const CLOSE = /^\(Cierra aquí el turno/
 /** What it lists as models, by provider id. */
 const lists: Record<string, any> = {
   venice: { data: [{ id: 'claude-opus-4-5', model_spec: { name: 'Claude', capabilities: { supportsFunctionCalling: true }, pricing: { input: { usd: 6 }, output: { usd: 30 }, cache_input: { usd: 0.6 }, cache_write: { usd: 7.5 } } } }] },
@@ -55,7 +60,10 @@ const server = createServer((req, res) => {
     }
     seen.push({ path, headers: req.headers as Record<string, any>, body: JSON.parse(raw) })
     const report = reports[who]
+    const next = replies[who]?.shift()
+    if (typeof next === 'number') return void res.writeHead(next, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'Conversation roles must alternate' } }))
     res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (Array.isArray(next)) return void res.end(sse([...next, { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1 } }, '[DONE]']))
     if (path.endsWith('/v1/messages')) {
       res.end(sse(Array.isArray(report) ? report : [
         { type: 'message_start', message: { usage: report ?? { input_tokens: 5 } } },
@@ -226,7 +234,8 @@ test('one conversation: every request is the one before it plus what happened si
     for (const w of WIRES) {
       const sent = []
       for (const r of requests) sent.push(await wire(w.provider, w.model, r))
-      const bodies = sent.map((s) => parts(w.shape, s.body))
+      // What asks a model of hers to close is said to it once, after all the rest: the next request goes on from before it.
+      const bodies = sent.map((s) => parts(w.shape, s.body)).map((p) => ({ ...p, items: p.items.filter((item) => !CLOSE.test(JSON.parse(item.slice(item.indexOf('{'))).content)) }))
       for (let i = 1; i < bodies.length; i++) {
         const [a, b] = [bodies[i - 1]!, bodies[i]!]
         assert.equal(b.head, a.head, `${w.name}, request ${i + 1}: tools, system prompt and settings are byte-identical`)
@@ -238,7 +247,7 @@ test('one conversation: every request is the one before it plus what happened si
       if (w.shape === 'chat') {
         assert.equal(JSON.stringify(closing!.body.tools), JSON.stringify(step!.body.tools), `${w.name}: the closing reply keeps its tools`)
         assert.equal(step!.body.tool_choice, 'auto')
-        assert.equal(closing!.body.tool_choice, 'none')
+        assert.equal(closing!.body.tool_choice, w.provider === 'local' ? 'auto' : 'none')
         assert.ok(closing!.body.messages.some((m: any) => m.role === 'tool'), `${w.name}: past calls stay calls, not prose`)
       } else if (w.shape === 'gemini') {
         assert.equal(step!.body.toolConfig, undefined)
@@ -357,20 +366,73 @@ test('each provider gets the cache parameter it documents, and none it does not'
   }
 })
 
-test('a local server closes a turn without the tool list: it may not know tool_choice', async () => {
-  const { app, agent } = setup()
-  try {
-    await app.providers.configure('local', { baseUrl: `${origin}/local`, enabled: true })
-    app.agents.update(agent.id, { provider: 'local', model: 'llama', reasoning: 'off' } as any)
-    const c = app.conversations.create(agent.id)
-    await app.runtime.turn(c.id, { text: 'Cierra aquí', source: 'mac' }, { depth: 0, endTurn: true })
-    const sent = seen.at(-1)!
-    assert.equal(sent.path, '/local/chat/completions')
-    assert.equal(sent.body.tools, undefined)
-    assert.equal(sent.body.tool_choice, undefined)
-    assert.equal(app.conversations.messages(c.id).at(-1)!.content, 'ok')
-  } finally {
-    app.db.close()
+test('a local server closes a turn without the tool list, as it may not know tool_choice; Splash and llama.cpp keep it, and what they had read', async () => {
+  for (const owned_by of [undefined, 'splash', 'llamacpp']) {
+    const { app, agent } = setup()
+    try {
+      lists.local = { data: [{ id: 'llama', owned_by }] }
+      await app.providers.configure('local', { baseUrl: `${origin}/local`, enabled: true })
+      app.agents.update(agent.id, { provider: 'local', model: 'llama', reasoning: 'off' } as any)
+      const c = app.conversations.create(agent.id)
+      await app.runtime.turn(c.id, { text: 'Hola', source: 'mac' }, { depth: 0 })
+      const before = seen.at(-1)!.body
+      await app.runtime.turn(c.id, { text: 'Cierra aquí', source: 'mac' }, { depth: 0, endTurn: true })
+      const sent = seen.at(-1)!
+      assert.equal(sent.path, '/local/chat/completions')
+      assert.deepEqual(sent.body.tools, owned_by ? before.tools : undefined)
+      // Asked to close, never forbidden to call: a model that wants a tool and cannot write the call goes round and round.
+      assert.equal(sent.body.tool_choice, owned_by ? 'auto' : undefined)
+      assert.equal(sent.body.messages.filter((m: any) => CLOSE.test(m.content)).length, owned_by ? 1 : 0)
+      assert.equal(CLOSE.test(sent.body.messages.at(-1).content), !!owned_by, 'after all that it had read')
+      assert.deepEqual(sent.body.messages.slice(0, before.messages.length - 1), before.messages.slice(0, -1))
+      const stored = app.conversations.messages(c.id)
+      assert.equal(stored.at(-1)!.content, 'ok')
+      assert.equal(stored.some((m) => CLOSE.test(m.content)), false, 'said to the model alone')
+    } finally {
+      delete lists.local
+      app.db.close()
+    }
+  }
+})
+
+test('a model of hers that goes for a tool instead of closing, says nothing or takes no such request is asked once more, without its tools', async () => {
+  const call = { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'task_list', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }
+  const say = (content: string) => ({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
+  const cases: [string, unknown[]][] = [
+    ['calls', [[say('Miro antes una cosa.'), call], [say('Te toca a ti.')]]],
+    ['calls written as words', [[say('<tool_call>\n{"name": "task_list", "arguments": {}}\n</tool_call>')], [say('Te toca a ti.')]]],
+    ['nothing', [[say('')], [say('Te toca a ti.')]]],
+    ['refused', [400, [say('Te toca a ti.')]]],
+    ['nothing twice', [[say('')], [say('')]]],
+  ]
+  for (const [what, answers] of cases) {
+    const { app, agent } = setup()
+    const drafts: any[] = []
+    const off = bus.subscribe((e: any) => void (e.type === 'message.delta' && drafts.push(e)))
+    try {
+      lists.local = { data: [{ id: 'ejemplo', owned_by: 'splash' }] }
+      await app.providers.configure('local', { baseUrl: `${origin}/local`, enabled: true })
+      app.agents.update(agent.id, { provider: 'local', model: 'ejemplo', reasoning: 'off' } as any)
+      const c = app.conversations.create(agent.id)
+      const from = seen.length
+      replies.local = [...answers]
+      await app.runtime.turn(c.id, { text: 'Cierra aquí', source: 'mac' }, { depth: 0, endTurn: true })
+      const sent = seen.slice(from).map((s) => s.body)
+      assert.deepEqual(sent.map((b) => [!!b.tools, CLOSE.test(b.messages.at(-1).content)]), [[true, true], [false, false]], what)
+      const stored = app.conversations.messages(c.id).filter((m) => m.role !== 'user')
+      assert.deepEqual(stored.map((m) => [m.role, m.content, m.toolCalls]), [['assistant', what === 'nothing twice' ? '' : 'Te toca a ti.', undefined]], `${what}: nothing ran, and only what closes stays`)
+      if (what === 'calls') {
+        // What it had begun to say leaves the screen before the conversation is read again.
+        const first = drafts.findIndex((d) => d.delta === 'Miro antes una cosa.')
+        const cleared = drafts.findIndex((d) => d.kind === 'text' && d.delta === '' && d.messageId !== drafts[first].messageId)
+        assert.ok(first >= 0 && cleared > first && cleared < drafts.findIndex((d) => d.delta === 'Te toca a ti.'), 'its draft goes')
+      }
+    } finally {
+      off()
+      delete replies.local
+      delete lists.local
+      app.db.close()
+    }
   }
 })
 

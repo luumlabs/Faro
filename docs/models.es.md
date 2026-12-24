@@ -14,8 +14,11 @@ LM Studio, oMLX, Splash o llama.cpp está en marcha en el ordenador donde vive F
 - **Lee mientras escribes.** Lo que el motor tiene que leer antes de contestarte lo lee cuando abres el chat o empiezas a
   escribir, no cuando ya has enviado el mensaje.
 - **No lee dos veces.** Cada cierto tiempo, Faro aligera de una vez una conversación larga y resume su parte antigua
-  mientras el motor todavía la tiene presente. Con Splash y llama.cpp, cuando hay mucho que leer, las palabras «Leyendo la
-  conversación» se van entintando según avanza.
+  mientras el motor todavía la tiene presente. Con Splash y llama.cpp tampoco vuelve a empezar a medianoche ni para la
+  última frase de un encargo, y cuando hay mucho que leer, las palabras «Leyendo la conversación» se van entintando según
+  avanza.
+- **Cada modelo, por su nombre.** Si tu motor pone un modelo nuevo bajo el nombre del que tenías, Faro enseña el nombre,
+  el dibujo y los niveles del que te contesta.
 - **Si su programa está cerrado**, en una Mac Faro abre Ollama o LM Studio y guarda tu mensaje hasta que conteste.
 - **Si va más lento.** Cuando lee mucho más despacio que en los días anteriores, Faro te lo dice en la Bitácora y en Ajustes.
   Puede que otra cosa esté usando ese ordenador, o que haya que cerrar y volver a abrir su programa.
@@ -30,6 +33,7 @@ LM Studio, oMLX, Splash o llama.cpp está en marcha en el ordenador donde vive F
 
 Faro conoce Qwen4-35B-A3B por su nombre. Si el motor no dice otra cosa, cuenta con 200K de contexto, imágenes,
 herramientas y los cuatro niveles de razonamiento del modelo. Lo que piensa y lo que contesta comparten 16K de salida.
+Con Splash y llama.cpp son 32K, sea cual sea el modelo.
 
 ## Un modelo en la nube
 
@@ -49,7 +53,8 @@ una línea y vuelve a probar el tuyo al cabo de una hora. Un chat efímero nunca
 
 Si el modelo permite elegirlo, el botón del modelo también dice cuánto piensa. El nivel que elijas vale en todas partes:
 en los chats, en las tareas programadas y en los ayudantes. Con *Auto*, Faro usa el nivel habitual del modelo. Le pide
-menos en Faro en pantalla, para contestarte rápido, y cuando trabaja sin ti con un modelo en la nube, para gastar menos.
+menos en Faro en pantalla y, con un modelo en tu ordenador, en lo que te contesta mientras sigue con un encargo, para que
+no esperes. También cuando trabaja sin ti con un modelo en la nube, para gastar menos.
 
 ## OpenRouter
 

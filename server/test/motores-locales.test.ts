@@ -286,7 +286,16 @@ test('llama.cpp: how much it reads is what it was started with, and its template
   await f.chat({ model: 'casa.gguf', reasoning: 'off' })
   await f.chat({ model: 'casa.gguf', reasoning: 'high' })
   assert.equal((await f.app.providers.modelInfo('local', '../modelos/casa.gguf'))?.id, 'casa.gguf', 'chosen by its whole path, it is the same one')
-  assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ enable_thinking: false }, undefined], [{ enable_thinking: true }, undefined]])
+  assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ current_date: '', enable_thinking: false }, undefined], [{ current_date: '', enable_thinking: true }, undefined]])
+})
+
+test('no day is written before the conversation, or each midnight all of it would be read again; and an answer has an end', async (t) => {
+  for (const [owned_by, template, most] of [['splash', { current_date: '' }, 32_768], ['llamacpp', { current_date: '' }, 32_768], ['otro', undefined, undefined]] as const) {
+    const f = await engine(t, { ...common, 'GET /v1/models': () => ({ json: { data: [{ id: 'casa', owned_by }] } }) })
+    await f.chat({ model: 'casa' })
+    await f.chat({ model: 'casa', maxTokens: 9000 })
+    assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.max_tokens]), [[template, most], [template, 9000]], owned_by)
+  }
 })
 
 test('a short order leaves room to think to a model that nobody can tell not to, and only to that one', async (t) => {

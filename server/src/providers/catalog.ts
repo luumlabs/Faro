@@ -354,11 +354,52 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
 const LOCAL_STARTS_MS = 10 * 60_000
 
 /** How a local model is told how much to think, by the word its engine has for it. */
-function localThinking(req: ChatRequest): Record<string, unknown> {
+function localThinking(req: ChatRequest): { reasoning_effort?: string; enable_thinking?: boolean } {
   // The service has the live catalog. Direct calls fall back to the known name.
   if (!(req.localReasoning ?? isQwen4(req.model))) return {}
   const word = req.engine?.thinks?.[req.reasoning] ?? req.reasoning
-  return typeof word === 'boolean' ? { chat_template_kwargs: { enable_thinking: word } } : { reasoning_effort: word }
+  return typeof word === 'boolean' ? { enable_thinking: word } : { reasoning_effort: word }
+}
+
+/**
+ * As much as a model of hers writes in one go, its thinking included: one that begins to repeat itself does not go on
+ * for ever, and an answer that is cut here goes on in the next reply (agents/runtime.ts). Only for the engines that take
+ * a limit over what they have left as what they have left.
+ */
+const MOST_WRITTEN = 32_768
+
+/** What is said to an engine of hers over what everybody is told. */
+function localBody(req: ChatRequest): Record<string, unknown> {
+  const { enable_thinking, ...effort } = localThinking(req)
+  const engine = req.engine?.localEngine
+  const mine = engine === 'splash' || engine === 'llamacpp'
+  // Some models' templates (Muse Glimmer's) write the day in their first lines: each midnight they would read every
+  // conversation again from its first word. Faro tells the hour with each message (agents/prompt.ts), so there it goes empty.
+  const template = { ...(mine ? { current_date: '' } : {}), ...(enable_thinking === undefined ? {} : { enable_thinking }) }
+  return {
+    ...(req.splashPriority ? { priority: req.splashPriority } : {}),
+    ...(mine ? { return_progress: true } : {}),
+    ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
+    ...effort,
+    ...(Object.keys(template).length ? { chat_template_kwargs: template } : {}),
+    ...(req.maxTokens ? {} : mine ? { max_tokens: MOST_WRITTEN } : isQwen4(req.model) ? { max_tokens: 16_384 } : {}),
+  }
+}
+
+/**
+ * A closing reply of an engine of hers that gets its tools (agents/runtime.ts `closesWithTools`). They stay where they
+ * were, or all of the conversation would be read again, and it is asked to leave them, not forbidden: a model that wants
+ * one and cannot write the call goes round and round until its limit without a word (Muse Glimmer on Splash). One that it
+ * calls anyway does not run.
+ */
+function closeInWords(payload: Record<string, any>, req: ChatRequest) {
+  if (req.toolChoice !== 'none' || !payload.tools) return
+  payload.tool_choice = 'auto'
+  const words = '(Cierra aquí el turno: contesta a tu persona con palabras, sin usar más herramientas.)'
+  const last = payload.messages.at(-1)
+  // What a user line already asks for (to go on where a reply was cut) stays the last thing it reads.
+  if (last?.role === 'user' && typeof last.content === 'string') last.content = `${words}\n\n${last.content}`
+  else payload.messages.push({ role: 'user', content: words })
 }
 
 const local = defineOpenAICompat(
@@ -370,14 +411,8 @@ const local = defineOpenAICompat(
     defaultBaseUrl: `http://${localModelHost()}:11434/v1`,
   },
   {
-    body: (req) => ({
-      ...(req.splashPriority ? { priority: req.splashPriority } : {}),
-      ...(req.engine?.localEngine === 'splash' || req.engine?.localEngine === 'llamacpp' ? { return_progress: true } : {}),
-      ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
-      ...localThinking(req),
-      // The output cap is specific to Qwen4. Other runners keep their own budgets.
-      ...(isQwen4(req.model) && !req.maxTokens ? { max_tokens: 16_384 } : {}),
-    }),
+    body: localBody,
+    transform: closeInWords,
     startMs: LOCAL_STARTS_MS,
     atHome: true,
   },

@@ -248,11 +248,13 @@ export async function readTextBounded(res: Response, maxBytes: number, signal?: 
  * POST with retries on transient failures. Retries happen only before any response body is consumed, so a
  * stream is never duplicated. `onRetry` lets callers surface the wait in the UI. `startMs`: how long is waited for the
  * headers, in all, where they take longer than usual. `tellsSoon`: somebody waits who can do something about an address
- * where nobody answers, so that is tried once more and no longer.
+ * where nobody answers, so that is tried once more and no longer. `asksOtherwise`: whoever asks has another way to ask
+ * for the same, and a 500 may be about how it was asked (llama.cpp's, for a conversation the model's template does not
+ * take), so it is not asked again as it was.
  */
 export async function postWithRetry(
   url: string,
-  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; tellsSoon?: boolean; beforeSend?: () => void },
+  init: { headers: Record<string, string>; body: string; signal?: AbortSignal; startMs?: number; tellsSoon?: boolean; asksOtherwise?: boolean; beforeSend?: () => void },
   onRetry?: (e: Extract<StreamEvent, { type: 'retry' }>) => void,
   attempts = 4,
 ): Promise<Response> {
@@ -283,7 +285,7 @@ export async function postWithRetry(
       const refused = new ProviderError(errorMessage(body, `HTTP ${res.status}`), res.status, RETRYABLE.has(res.status), errorCode(body))
       if (runsOut(refused) === 'out') Object.assign(refused, { retryable: false, back: Date.now() + askedWait(res, body) })
       lastError = refused
-      if (!refused.retryable) break
+      if (!refused.retryable || (init.asksOtherwise && res.status === 500)) break
     }
     const over = attempt === attempts - 1 || Date.now() - began >= (init.startMs ?? Infinity) || (!!init.tellsSoon && attempt > 0 && !reached && !res)
     const waitMs = over ? undefined : retryWait(attempt, res, body)

@@ -160,6 +160,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
       signal: req.signal,
       startMs: quirks.startMs,
       tellsSoon: quirks.atHome && req.interactive,
+      asksOtherwise: quirks.atHome && toolsOn && req.toolChoice === 'none',
       beforeSend: req.beforeSend,
     },
     req.onRetry,
