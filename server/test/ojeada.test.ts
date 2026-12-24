@@ -165,6 +165,8 @@ function longLooks(app: InstanceType<typeof App>, agent: { id: string }, reviewI
     for (const until = Date.now() + 3 * MINUTE; Date.now() < until;) await new Promise((r) => setImmediate(r))
     return { calls: [{ name: 'memory_search', args: { query: `baño ${++look.steps}` } }] }
   }
+  // She was up before eight, and that review was with her about.
+  markWoke(app.db, new Date(Date.now() - HOUR))
   app.db.setSetting('vigia.lastRunAt', new Date(Date.now() - HOUR + reviewIn).toISOString())
   app.db.setSetting('round.horizonAt', new Date().toISOString())
   return { look, note: () => app.folders.notes(app.folders.all(agent.id, 'matter')[0]!.id).at(-1)?.text ?? '' }
@@ -245,6 +247,27 @@ test('while she sleeps what comes in is judged too: what cannot wait is looked a
   t.mock.timers.setTime(morning.getTime())
   await notePresence(app, { device: 'mac' }, morning).delivery
   assert.deepEqual([since()[0], handed()], [2, ['«Se ha cambiado tu contraseña»', '«Boletín del jueves»', '«Aquí tienes el presupuesto»']], 'the morning has the whole night in front')
+})
+
+test('with no morning summary, what a pass of the night left for later is looked at as she gets up, not so many hours after that pass', async (t) => {
+  const { app, go, mail, handed } = await setup(t)
+  const at = (hour: number, minute = 0) => new Date(2027, 1, 11, hour, minute)
+  model.glance = (said) => ({ ahora: pick(said, /contraseña/), luego: pick(said, /presupuesto/) })
+  t.mock.timers.setTime(at(7).getTime())
+  mail('Se ha cambiado tu contraseña', 'Banco Sur <avisos@bancosur.example>')
+  await go(10 * MINUTE)
+  mail('Aquí tienes el presupuesto')
+  await go(10 * MINUTE)
+  assert.equal(model.passes.length, 1)
+  t.mock.timers.setTime(at(8, 5).getTime())
+  await notePresence(app, { device: 'mac' }, at(8, 5)).delivery
+  await go(5 * MINUTE)
+  assert.equal(model.passes.length, 2)
+  assert.deepEqual(handed(), ['«Aquí tienes el presupuesto»'])
+  // Up before her quiet hours end, her day has begun: what Faro did with her then is the day's.
+  markWoke(app.db, at(7, 10))
+  app.db.setSetting('vigia.lastRunAt', at(7, 10).toISOString())
+  assert.equal(reviewSchedule(app.db, at(8, 15)).due, at(10, 10).getTime())
 })
 
 test('Mail closed for a while does not have the same mail judged again', async (t) => {

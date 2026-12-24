@@ -293,8 +293,9 @@ export function restsUntil(db: Db, at: Date): number {
 /**
  * When the vigía reviews again: so many hours after it last did, whether that took a full pass (or the brief:
  * `vigia.lastRunAt`) or less (`vigia.lastAttemptAt`: a glance was enough, or its pass was cut short), once it has
- * rested; not before `vigia.retryAt` when its model failed. A date written while the clock was ahead counts for
- * nothing: the reviews would wait for that day to come.
+ * rested; not before `vigia.retryAt` when its model failed. After a pass while she slept, for what could not wait, the
+ * next is as that night ends: what it left for the morning does not wait out those hours. A date written while the
+ * clock was ahead counts for nothing: the reviews would wait for that day to come.
  */
 export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
   const every = cfg.everyHours * 3_600_000
@@ -305,7 +306,12 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
   const lastPass = stored('vigia.lastRunAt')
   const last = Math.max(lastPass, stored('vigia.lastAttemptAt'))
   const retryAt = stored('vigia.retryAt', every)
-  return { due: last ? Math.max(last + every, restsUntil(db, at)) : stored('vigia.firstDueAt', every) || null, retryAt: retryAt > last ? retryAt : 0, last, lastPass }
+  const { quiet } = rhythm(db, at)
+  const [then, woke] = [new Date(last), new Date(db.setting<string>('rhythm.lastWakeAt', ''))]
+  // An early riser is up before her quiet hours end: that day has begun.
+  const asleep = isQuiet(quiet, then) && !(woke <= then && wakeDay(quiet, woke) === wakeDay(quiet, then))
+  const next = asleep ? Math.min(last + every, nextAt(quiet.end, then).getTime()) : last + every
+  return { due: last ? Math.max(next, restsUntil(db, at)) : stored('vigia.firstDueAt', every) || null, retryAt: retryAt > last ? retryAt : 0, last, lastPass }
 }
 
 // ── API: GET /api/rhythm ─────────────────────────────────────────────────────────────────────────────────
