@@ -105,6 +105,27 @@ test('what a wide sheet holds is written as large as fits in it, within what its
   assert.ok(FITS.every((f, i) => !i || f < FITS[i - 1]!), 'from the largest down')
 })
 
+test('for what a drawing asks, the sheet grows: the letter is the one its words need, and the two do not go on changing each other', async (t) => {
+  const host = await mount(t, createElement(SlideBlock as never, { slide: { layout: 'chart', title: 'Reservas', chart: CHARTS[1] }, locale: 'es', piece: () => createElement('i') }))
+  const slide = host.querySelector('.slide')!
+  const rest = host.querySelector('.slide-rest')!
+  const fit = () => Number(slide.style.getPropertyValue('--fit'))
+  const needs = () => parseFloat(rest.style.getPropertyValue('--needs')) || 0
+  let words = 118
+  Object.defineProperty(host.querySelector('.slide-body')!, 'offsetHeight', { get: () => Math.round(words * fit() + Math.max(12 * 16 * fit(), needs())) })
+  /** The sheet is measured again, and the drawing asks again (Chart.tsx): its own title and caption are in the sheet's letter. */
+  const round = () => {
+    for (const on of [...watching]) flushSync(on)
+    const kept = needs()
+    rest.style.setProperty('--needs', `${200 + 40 * fit()}px`)
+    return [fit(), kept, needs()]
+  }
+  assert.deepEqual([round(), round(), round()], [[1, 0, 240], [1, 240, 240], [1, 240, 240]])
+  // Words that do not fit with the least of a drawing are still written smaller, and stay so.
+  words = 180
+  assert.deepEqual([round(), round(), round()], [[0.94, 240, 237.6], [0.94, 237.6, 237.6], [0.94, 237.6, 237.6]])
+})
+
 const DAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 const CHARTS: Chart[] = [
   { type: 'bar', labels: ['Mayo', 'Junio', 'Julio', 'Agosto'], series: [{ name: 'Noches', values: [820, 1240, 1610, 1720] }, { name: 'Meta', values: [900, 1200, 1500, 1800] }] },

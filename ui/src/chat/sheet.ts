@@ -40,11 +40,16 @@ export function useSheet(): [RefObject<HTMLElement | null>, PlotEnv] {
       el.style.setProperty('--zoom', wide ? (letter / page).toFixed(3) : '1')
       const room = parseFloat(style.minHeight) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) + 1
       const [ceil, floor] = [number(style, '--ceil'), number(style, '--floor')]
+      // The letter is the one its words need, the drawing at its least: what a drawing asks for (Chart.tsx `--needs`)
+      // counts its own title, written in that letter, and one would go on changing the other. For it, the sheet grows.
+      const needs = rest?.style.getPropertyValue('--needs')
+      if (needs) rest!.style.removeProperty('--needs')
       for (const fit of FITS) {
         if (fit > ceil || fit < floor) continue
         el.style.setProperty('--fit', String(fit))
         if (!wide || body.offsetHeight <= room) break
       }
+      if (needs) rest!.style.setProperty('--needs', needs)
       left = sizes()
     }
     measure()
