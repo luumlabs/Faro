@@ -1,6 +1,7 @@
 {
   "name": "Husos horarios",
   "description": "Convierte un instante entre ciudades con los cambios de día y de horario de verano.",
+  "en": { "name": "Time zones", "description": "Converts a moment between cities, with its changes of day and daylight saving time." },
   "glyph": "clock",
   "createdBy": "faro",
   "tools": [{

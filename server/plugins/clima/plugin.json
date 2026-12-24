@@ -1,6 +1,7 @@
 {
   "name": "Clima",
   "description": "Pronóstico del tiempo para cualquier ciudad (Open-Meteo, gratis y sin llave).",
+  "en": { "name": "Weather", "description": "Forecast for any city (Open-Meteo, free, no key needed)." },
   "glyph": "cloud",
   "instructions": "",
   "createdBy": "faro",

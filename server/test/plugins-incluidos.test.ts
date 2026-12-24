@@ -11,6 +11,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { Db } = await import('../src/db.ts')
 const { Plugins } = await import('../src/services/plugins.ts')
+const { setLanguage } = await import('../src/i18n/index.ts')
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-plug-'))
@@ -94,4 +95,25 @@ test('plugin_list reports active and inactive plugins without changing whether t
   plugins.setEnabled('clima', false)
   assert.match((await tool.run({}, context(plugins))).content, /○ Clima \(clima\)/)
   assert.equal(plugins.list()[0]!.enabled, false)
+})
+
+test('the ones Faro ships say what they are in her language', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'faro-plug-'))
+  const plugins = new Plugins(new Db(dir), dir, join(import.meta.dirname, '../plugins'))
+  const words = () => plugins.list().map((p) => `${p.slug}: ${p.name} · ${p.description}`)
+  try {
+    const spanish = words()
+    assert.ok(spanish.length >= 6)
+    assert.ok(spanish.some((one) => one.startsWith('clima: Clima · Pronóstico')))
+    setLanguage('en')
+    const english = words()
+    assert.ok(english.some((one) => one.startsWith('clima: Weather · Forecast')))
+    // «Plan B» is called the same; what it does is not.
+    assert.deepEqual(english.filter((one) => spanish.includes(one)), [])
+    plugins.remove('clima')
+    assert.match(plugins.recoverable(true)[0]!.name, /^Weather$/)
+  } finally {
+    setLanguage('es')
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

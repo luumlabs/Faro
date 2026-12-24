@@ -17,7 +17,7 @@ const MAX_OUTPUT = 2_000_000
  * read and write only its plugin folder, cannot start other programs, and gets its arguments as JSON on
  * stdin. Agents can write new plugins with plugin_create; a person approves the code before it is installed.
  *
- *   plugins/<slug>/plugin.json   { name, description, glyph, instructions, tools: [{ name, description, parameters, risk, file }] }
+ *   plugins/<slug>/plugin.json   { name, description, en?: { name, description }, glyph, instructions, tools: [{ name, description, parameters, risk, file }] }
  *   plugins/<slug>/<tool>.mjs    export default async function (args) { return 'texto' | { text, data } }
  */
 
@@ -103,6 +103,10 @@ function putBack(work: string, installed: string) {
   if (realFolder(old) && !there(join(old, 'data')) && there(data)) renameSync(data, join(old, 'data'))
   renameSync(old, installed)
 }
+
+/** What a plugin is called and what it does, in her language when it says so in it (the ones Faro ships do). */
+const wordsOf = (slug: string, manifest: any): { name: string; description: string } => ({ name: slug, description: '', ...pick(manifest), ...pick(manifest[language().lang]) })
+const pick = (from: any) => ({ ...(from?.name && { name: from.name }), ...(from?.description && { description: from.description }) })
 
 export function slugify(name: string) {
   return name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'plugin'
@@ -245,7 +249,7 @@ export class Plugins {
       try {
         const p = JSON.parse(readFileSync(join(bundled, slug, 'plugin.json'), 'utf8'))
         if (!includeUnavailable && p.tools?.length && !localSandboxAvailable()) continue
-        out.push({ slug, name: p.name ?? slug, description: p.description ?? '' })
+        out.push({ slug, ...wordsOf(slug, p) })
       } catch {}
     }
     return out
@@ -279,8 +283,7 @@ export class Plugins {
         const p = JSON.parse(readFileSync(file, 'utf8'))
         out.push({
           slug,
-          name: p.name ?? slug,
-          description: p.description ?? '',
+          ...wordsOf(slug, p),
           glyph: p.glyph ?? 'spark',
           instructions: p.instructions ?? '',
           network: !!p.network,

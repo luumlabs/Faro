@@ -1,6 +1,7 @@
 {
   "name": "Precio por unidad",
   "description": "Compara envases, paquetes y tamaños en una misma moneda según el precio por litro, kilo o unidad.",
+  "en": { "name": "Unit price", "description": "Compares packs and sizes in one currency by their price per liter, kilo or item." },
   "glyph": "spark",
   "createdBy": "faro",
   "tools": [{
