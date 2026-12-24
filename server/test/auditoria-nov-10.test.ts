@@ -589,25 +589,6 @@ test('bajos: a routine that reaches the step ceiling is recorded when it really 
   e.app.db.close()
 })
 
-test('bajos: task_cancel only cancels the agent\'s own tasks, or any through the main agent', async () => {
-  const e = setup()
-  const other = e.app.agents.create({ template: 'research', name: 'Compras', role: 'specialist', provider: 'fake-auditoria', model: 'm', tools: ['tasks'] } as any)
-  const brief = e.app.tasks.create({ agentId: e.agent.id, title: 'Resumen de la mañana', instructions: 'x', schedule: { type: 'daily', time: '08:00' }, createdBy: 'user' })
-  const theirs = e.app.tasks.create({ agentId: other.id, title: 'Vigilar un precio', instructions: 'x', schedule: { type: 'daily', time: '09:00' }, createdBy: 'agent' })
-  const mine = e.app.tasks.create({ agentId: other.id, title: 'Otro seguimiento', instructions: 'x', schedule: { type: 'daily', time: '10:00' }, createdBy: 'agent' })
-  const as = (agent: any) => e.ctx({ agent })
-  const tools = toolsFor(e.app, e.app.agents.get(other.id))
-  const cancel = (id: string, agent: any) => (e.app.runtime as any).execute({ id: `x${id}`, name: 'task_cancel', arguments: JSON.stringify({ id }) }, agent.id === other.id ? tools : toolsFor(e.app, e.app.agents.get(e.agent.id)), as(agent)) as Promise<{ content: string }>
-  // A specialist cannot delete the main agent's brief…
-  assert.match((await cancel(brief.id, e.app.agents.get(other.id))).content, /es una tarea de .*no tuya: no la cancelé/)
-  assert.ok(e.app.tasks.list().some((x) => x.id === brief.id))
-  // …it cancels its own, and the main agent may cancel a specialist's (she asks Faro to).
-  assert.match((await cancel(mine.id, e.app.agents.get(other.id))).content, /^Cancelada/)
-  assert.match((await cancel(theirs.id, e.agent)).content, /^Cancelada/)
-  assert.deepEqual(e.app.tasks.list().map((x) => x.id), [brief.id])
-  e.app.db.close()
-})
-
 test('bajos: two background passes queued together each count only what their own turn did', async () => {
   const e = setup()
   // The first tells her something; the second finds nothing.

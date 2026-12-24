@@ -6,7 +6,7 @@ import type { Hand } from '../tools/at-hand.ts'
 import type { Tool } from '../tools/types.ts'
 import { originLabel, type Memory } from '../memory/memory.ts'
 import { memorySection, skillsSection } from '../memory/snapshot.ts'
-import { BANK_NOT_HERE, BANK_NOT_YOURS, bankLevel, mayReceiveBank } from '../services/bank-context.ts'
+import { BANK_NOT_HERE, bankLevel } from '../services/bank-context.ts'
 import { localNow } from '../util.ts'
 import { language, languageSection } from '../i18n/index.ts'
 import { EFFECT_GUIDE } from '../tools/effects.ts'
@@ -198,12 +198,10 @@ export function systemPrompt(app: App, agent: Agent, tools: Tool[], memory: stri
   const permissions = tools.length ? app.policy.forAgent(agent.id, (id) => app.agents.list().find((a) => a.id === id)?.name, opts.conversationId, look) : ''
   if (permissions) parts.push(permissions)
   // Her standing instructions, next to her rules: they change rarely, and break the cache once when they do. One said
-  // where her bank data was read reaches only a chat that carries as much, of the main agent (the only one that may
-  // receive it); elsewhere it is named, not told (services/bank-context.ts).
+  // where her bank data was read reaches only a chat that carries as much; elsewhere it is named, not told
+  // (services/bank-context.ts).
   const chatBank = bankLevel(opts.bank)
-  const standing = tools.length
-    ? app.preferences?.forAgent((p) => (!mayReceiveBank(app, agent.id, p.bank) ? BANK_NOT_YOURS : p.bank > chatBank ? BANK_NOT_HERE : undefined))
-    : ''
+  const standing = tools.length ? app.preferences?.forAgent((p) => (p.bank > chatBank ? BANK_NOT_HERE : undefined)) : ''
   if (standing) parts.push(standing)
   // Her language (Ajustes › Tú › Idioma), next to what «only changes in Ajustes»: the cache breaks once when it changes.
   parts.push(languageSection())

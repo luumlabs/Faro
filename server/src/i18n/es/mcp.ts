@@ -17,7 +17,6 @@ export default {
   aliasDenied: 'Dos acciones pueden compartir el nombre de una regla «Nunca». Revisa esa regla antes de reconectar.',
   toolUnavailable: 'La herramienta {name} ya no está conectada.',
   toolPermissionChanged: 'Ya no tienes permiso para usar esta acción del conector.',
-  soloElAgentePrincipal: 'Este conector lleva las cuentas y los movimientos de tu persona: solo su agente principal puede usarlo.',
   invalidArguments: 'Los argumentos no coinciden con lo que acepta esta acción del conector.',
   turnedAway: 'El conector no aceptó la llamada, ni siquiera al renovar su conexión. La acción no se ejecutó.',
   callUnverified: 'El conector no confirmó el resultado. Comprueba cómo quedó en el servicio antes de repetir la acción.',

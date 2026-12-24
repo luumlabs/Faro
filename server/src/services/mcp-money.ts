@@ -53,7 +53,7 @@ const BANK_ENV =
  * command, not from the catalog) when its address is on the site of a catalog personal-finance connector, it names a
  * personal-finance service, or the names of the variables it is started with are a personal-finance service's. `bank`:
  * what the hub worked out when it had the whole command line (services/mcp.ts keeps the arguments out of sight). Its
- * answers then mark the conversation that reads them (services/bank-context.ts): they reach only her main agent.
+ * answers then mark the conversation that reads them (services/bank-context.ts).
  */
 export function bankConnector(server: { bank?: boolean; catalogId?: string | null; url?: string | null; name?: string; command?: string | null; args?: string[] | null; envKeys?: string[] | null } | undefined): boolean {
   if (!server) return false

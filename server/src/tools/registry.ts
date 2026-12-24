@@ -33,7 +33,6 @@ import { noteHerCodes } from './her-codes.ts'
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { say } from '../i18n/index.ts'
-import { mayReceiveBank } from '../services/bank-context.ts'
 import { mayLook } from '../services/connector-looks.ts'
 import { outboundLeak } from '../gate/privacy.ts'
 import { sha256, stableJson } from '../util.ts'
@@ -177,19 +176,15 @@ export function mailsIn(answer: string): { from: string | undefined; text: strin
 const wordsSent = (v: unknown): string[] =>
   typeof v === 'string' ? (/^\d+$/.test(v) ? [] : [v]) : v && typeof v === 'object' ? Object.values(v).flatMap(wordsSent) : []
 
-function mcpTools(app: App, agent: Agent): Tool[] {
+function mcpTools(app: App): Tool[] {
   const servers = new Map((app.mcp.servers?.() ?? []).map((s) => [s.id, s]))
-  // Her personal-finance connectors (YNAB, PocketSmith…) answer with her accounts and movements, which only her main
-  // agent may receive (services/bank-context.ts): another agent is not offered their tools at all.
-  let mainAgent: boolean | undefined
-  const receivesBank = () => (mainAgent ??= mayReceiveBank(app, agent.id, 2))
   return app.mcp.tools().flatMap((t) => {
     const finance = bankConnector(servers.get(t.serverId))
-    if (finance && !receivesBank()) return []
     const money = moneyConnector(servers.get(t.serverId))
     const mail = readsHerMail(t, servers.get(t.serverId))
-    // What such a connector says marks the conversation that reads it, so it goes on reaching only her main agent.
-    // Faro's own words (a call refused before it went) carry nothing of hers.
+    // Her personal-finance connectors (YNAB, PocketSmith…) answer with her accounts and movements: what they say marks
+    // the conversation that reads it (services/bank-context.ts). Faro's own words (a call refused before it went) carry
+    // nothing of hers.
     const bank = finance ? { bank: 2 } : {}
     const replay = (args: Record<string, unknown>) => sha256(stableJson([t.serverId, t.name, args]))
     const binding = (key: string) => sha256(JSON.stringify([t.binding, key]))
@@ -224,9 +219,6 @@ function mcpTools(app: App, agent: Agent): Tool[] {
         }
       },
       async run(args, ctx) {
-        // Whatever list a turn started with (an agent archived, or no longer the main one since): her finance
-        // connectors run only for her main agent, and nothing goes out otherwise.
-        if (finance && !mayReceiveBank(app, ctx.agent.id, 2)) return { content: say('mcp.soloElAgentePrincipal'), outcome: 'blocked', effect: 'none' }
         // With her yes nobody reads what it looks for there: it never carries a secret.
         const leak = !t.verified && looks() ? outboundLeak(app, ctx.conversationId, wordsSent(args)) : undefined
         if (leak) return { content: `No miré en ${t.server}: lo que buscabas ${leak}. Búscalo sin eso.`, outcome: 'blocked', effect: 'none' }
@@ -322,7 +314,7 @@ export function baseGroups(app: Pick<App, 'host' | 'realHome'>): Set<string> {
 export function toolsFor(app: App, agent: Agent): Tool[] {
   const disabled = new Set(app.db.setting<string[]>('capabilities.disabled', []))
   const groups = new Set(agent.tools.filter((g) => !disabled.has(g)))
-  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app, agent)].filter((t) => groups.has(t.group) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t))
+  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app)].filter((t) => groups.has(t.group) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t))
     // Setting Proton up (installing on her Mac, her mailbox's password) is the main agent's;
     // and so is connecting a model provider.
     && !((t.name === 'proton_connect' || t.name === 'provider_connect') && agent.role !== 'main'))

@@ -21,7 +21,7 @@ import { localHour, oneLine, sleep, spanWords } from '../util.ts'
 import { EVERY_MINUTES, MAX_PAUSES, readRhythm, REST_MINUTES, rhythmFacts, rhythmFrom, setRhythm, writeRhythm, type WorkRhythm } from '../agents/work-rhythm.ts'
 import { fromIncognito } from './incognito.ts'
 import { clipTitle, memoryTools } from './memory.ts'
-import { BANK_NOT_YOURS, bankCarried, mayReceiveBank } from '../services/bank-context.ts'
+import { bankCarried } from '../services/bank-context.ts'
 
 // ── Tasks and proactivity ─────────────────────────────────────────────────────────────────────────────────
 
@@ -249,23 +249,20 @@ const taskList = defineTool<{ id?: string; hechas?: boolean }>({
     const tasks = candidates.filter(t => !t.incognito || t.conversationId === ctx.conversationId || t.originConversationId === ctx.conversationId)
     if (requested && !tasks.length) return { content: 'No hay una tarea disponible con ese id.' }
     if (!tasks.length) return { content: 'No hay tareas programadas.' }
-    const agents = new Map(ctx.app.agents.list().map((x) => [x.id, x.name]))
-    // One that carries her bank data is told only to an agent with that access, and the run that reads it carries it.
+    // What one carries of her bank data, the run that reads it carries. One whose own chat is incognito is told only there.
     const told = new Map<string, number>()
     let tainted = false
     for (const t of tasks) {
       const room = t.conversationId ? ctx.app.db.get('SELECT bank, tainted, incognito FROM conversations WHERE id = ?', t.conversationId) : undefined
-      const bank = Math.max(t.bank, Number(room?.bank ?? 0))
       if (room?.incognito && t.conversationId !== ctx.conversationId && t.originConversationId !== ctx.conversationId) continue
-      if (!mayReceiveBank(ctx.app, ctx.agent.id, bank)) continue
-      told.set(t.id, bank)
+      told.set(t.id, Math.max(t.bank, Number(room?.bank ?? 0)))
       tainted ||= t.tainted || !!room?.tainted
     }
     return {
       content: tasks
         .map((t) => {
           const open = told.has(t.id)
-          return `[${t.id}] ${t.enabled ? '●' : '○'} ${open ? t.title : `(${BANK_NOT_YOURS})`} — ${describeSchedule(t.schedule)} — ${agents.get(t.agentId) ?? '?'} — ${taskState(ctx.app, t, open)}`
+          return `[${t.id}] ${t.enabled ? '●' : '○'} ${open ? t.title : '(de un chat de incógnito)'} — ${describeSchedule(t.schedule)} — ${taskState(ctx.app, t, open)}`
         })
         .join('\n'),
       bank: Math.max(0, ...told.values()),
@@ -296,8 +293,8 @@ const moment = (iso: string | number) => new Date(iso).toLocaleString(language()
 const routineBank = (app: ToolContext['app'], t: Task) => Math.max(t.bank, bankCarried(app.db, t.conversationId))
 
 /**
- * Where a task stands, for the agent that lists it: under way now, done (with what it answered), or when it is next.
- * `open`: whether that agent may read what it says (its result and what it looks with), or only when it ran.
+ * Where a task stands: under way now, done (with what it answered), or when it is next. `open`: whether what it says
+ * (its result and what it looks with) may be told here, or only when it ran.
  */
 function taskState(app: ToolContext['app'], t: Task, open = true): string {
   const began = app.runningSince?.(t.id)
@@ -322,12 +319,6 @@ const taskCancel = defineTool<{ id: string; detener?: boolean }>({
   describe: (a, ctx) => ({ tool: 'task_cancel', category: 'tasks', tier: ctx.tainted ? 2 : 1, title: say('core.cancelarTasktitle', { taskTitle: taskTitle(ctx, a.id) }), details: {} }),
   async run(a, ctx) {
     const t = ctx.app.tasks.get(a.id)
-    // An agent cancels its own tasks; another agent's only through the main one (the person asks Faro to), so a
-    // specialist cannot delete the morning brief or a colleague's routine.
-    if (t.agentId !== ctx.agent.id && ctx.agent.role !== 'main') {
-      const owner = ctx.app.agents.list().find((x) => x.id === t.agentId)?.name ?? 'otro agente'
-      throw new ToolError(`«${t.title}» es una tarea de ${owner}, no tuya: no la cancelé. Si tu persona quiere quitarla, que se lo pida a ${owner} o al agente principal.`)
-    }
     // Under way in another conversation right now: dropping it would cut it half-way, and whoever cancels it to do it
     // «bien» does it twice (a reported case). It ends by itself; stopping it is said in so many words.
     const began = ctx.app.runningSince?.(a.id)
@@ -342,11 +333,8 @@ const taskCancel = defineTool<{ id: string; detener?: boolean }>({
     if (stopped) return { content: `Parada a medias: ${t.title}. Estaba en marcha: comprueba qué llegó a hacer antes de repetir nada.` }
     // A one-off that already ran: nothing was cancelled, and what it did stays done.
     if (t.schedule.type === 'once' && t.lastRunAt) {
-      // What it answered carries what its run read of her bank data: told only to an agent with that access.
-      const bank = routineBank(ctx.app, t)
       if (t.lastOutcome && t.lastOutcome !== 'completed') return { content: `Tarea retirada. Último estado: ${outcomeWords[t.lastOutcome]}. No volví a ejecutarla.` }
-      if (!mayReceiveBank(ctx.app, ctx.agent.id, bank)) return { content: `${a.id} ya se había hecho el ${moment(t.lastRunAt)} (${BANK_NOT_YOURS}). La quité de la lista; no hay nada que repetir.` }
-      return { content: `«${t.title}» ya se había hecho el ${moment(t.lastRunAt)}: ${oneLine(t.lastResult, 300) || 'sin resultado'}. La quité de la lista; no hay nada que repetir.`, bank }
+      return { content: `«${t.title}» ya se había hecho el ${moment(t.lastRunAt)}: ${oneLine(t.lastResult, 300) || 'sin resultado'}. La quité de la lista; no hay nada que repetir.`, bank: routineBank(ctx.app, t) }
     }
     return { content: `Cancelada: ${t.title}` }
   },
@@ -476,7 +464,7 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
     const weight = a.por_que_ahora === 'seguridad' || a.por_que_ahora === 'dinero' ? a.por_que_ahora : weightOf(a.asunto, a.title, a.body)
     // A sign-in or a charge may have been Faro itself: what its own records say it did on those sites, beside the notice.
     const told = (content: string) => {
-      const mine = weight ? ownActivity(ctx.app.db, `${a.title}\n${a.body}`, { agentId: ctx.agent.id }).line : ''
+      const mine = weight ? ownActivity(ctx.app.db, `${a.title}\n${a.body}`).line : ''
       return { content: mine ? `${content} ${mine}` : content }
     }
     if (r.mergedInto) {

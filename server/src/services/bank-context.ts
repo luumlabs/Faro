@@ -3,21 +3,20 @@ import type { Db } from '../db.ts'
 import { parseJson, sha256 } from '../util.ts'
 
 /*
- * Her bank data follows what read it, not the agent that once did. A conversation that took in her balances (1) or
- * her movements (2) — from one of her personal-finance connectors (tools/registry.ts mcpTools, services/mcp-money.ts
- * bankConnector) or a memory that carried them — keeps that mark for good (what it read stays in its model's context),
- * and so does everything written from it: a memory, a standing instruction, a line of an agent's notebook, a skill, a
- * routine, a check. What carries the mark reaches only the main agent (mayReceiveBank).
+ * Her bank data follows what read it. A conversation that took in her balances (1) or her movements (2) — from one of
+ * her personal-finance connectors (tools/registry.ts mcpTools, services/mcp-money.ts bankConnector) or a memory that
+ * carried them — keeps that mark for good (what it read stays in its model's context), and so does everything written
+ * from it: a memory, a standing instruction, a line of the notebook, a skill, a routine, a check.
  *
  * Whether something carries it is decided by where it was written, never by its words. A list of words read most of
- * her figures as clean («Le entran 1.850 cada día 1», «No toques los 4.300 del viaje»), and those went to agents
- * without access, to the profile every agent reads and to the remote embedder.
+ * her figures as clean («Le entran 1.850 cada día 1», «No toques los 4.300 del viaje»), and those went to the profile
+ * and to the remote embedder.
  *
  * What enters a conversation on its own (recall, another chat it goes on with, her decisions, the rules, the notebook
  * and the skills in the prompt) enters only when it carries no more than that conversation already does; the rest is
  * named, not told (heldBackLine). Read on purpose (memory_search, memory_open, skill_view), it marks the conversation
  * that reads it. So a new chat of Faro stays clean whatever its long chat read; a chat whose work needs her money
- * reads it, and from then on keeps it from whoever may not see it.
+ * reads it, and carries it from then on.
  */
 
 /** 0 nothing, 1 balances, 2 movements. */
@@ -45,30 +44,7 @@ export function carryBank(db: Pick<Db, 'run'>, conversationId: string | null | u
   if (conversationId && n) db.run('UPDATE conversations SET bank = ? WHERE id = ? AND bank < ?', n, conversationId, n)
 }
 
-/**
- * How much of her bank data an agent may receive: all of it for her main agent (the one she talks to, which reads her
- * finance connectors), nothing for any other. A fixed rule since Finanzas left Faro (1 Dec 2026): there is no setting
- * to give another agent access. An agent that is not there (archived, or an id nobody has) receives nothing.
- */
-export function bankAccess(db: Pick<Db, 'get'>, agentId: string): BankLevel {
-  try {
-    return db.get<{ role: string }>('SELECT role FROM agents WHERE id = ? AND archived = 0', agentId)?.role === 'main' ? 2 : 0
-  } catch {
-    return 0
-  }
-}
-
-/** Whether an agent may receive what carries `level` of her bank data: anything without it; with it, only the main agent. */
-export function mayReceiveBank(app: Pick<App, 'db'>, agentId: string, level: unknown): boolean {
-  const n = bankLevel(level)
-  return !n || bankAccess(app.db, agentId) >= n
-}
-
-/**
- * What stands in for words that carry her bank data where they may not go: for an agent without that access, or in a
- * conversation that has none of it and did not ask for them (what enters on its own).
- */
-export const BANK_NOT_YOURS = 'lleva datos del banco y no tienes acceso a ellos'
+/** What stands in for words that carry her bank data in a conversation that has none of it and did not ask for them. */
 export const BANK_NOT_HERE = 'lleva datos del banco, que este chat no tiene'
 
 // ── What stays out of a turn ──
@@ -150,17 +126,11 @@ export function saveNotebook(app: Pick<App, 'db' | 'agents'>, agentId: string, l
   app.db.run('UPDATE agents SET notes_bank = ? WHERE id = ?', JSON.stringify(marks), agentId)
 }
 
-/**
- * The notebook as an agent reads it in a conversation that carries `bank`: a line that carries more stays out, and so
- * does one it may not receive (it is no longer the main agent).
- */
+/** The notebook as it is read in a conversation that carries `bank`: a line that carries more stays out. */
 export function notebookFor(app: Pick<App, 'db'>, agentId: string, notes: string, bank: number): string {
   const marks = notebookMarks(app.db, agentId)
   return notes
     .split('\n')
-    .filter((line) => {
-      const n = marks.get(line.trim()) ?? 0
-      return n <= bank && mayReceiveBank(app, agentId, n)
-    })
+    .filter((line) => (marks.get(line.trim()) ?? 0) <= bank)
     .join('\n')
 }

@@ -1,7 +1,6 @@
 import type { Db } from '../db.ts'
 import { amountsOn } from '../gate/payment-total.ts'
 import { language } from '../i18n/index.ts'
-import { bankAccess } from './bank-context.ts'
 
 /*
  * What Faro itself did on the sites an alert names, from its own records: where its browser was (the site the browser
@@ -10,9 +9,7 @@ import { bankAccess } from './bank-context.ts'
  * gets these facts beside the alert and judges. The alert only says which sites, amounts and times to look up; it never
  * adds to what is found. When it says when (a time, a day), only what Faro did then is told. An incognito chat leaves
  * no trace here, nor a routine scheduled from one: a payment made there says so on its row (ledger.incognito), since
- * the chat itself is gone when it ends. What another agent paid is a movement of hers: only the main agent may receive
- * her movements, so any other is told only that it paid there, not how much, and never finds it by the amount
- * (services/bank-context.ts).
+ * the chat itself is gone when it ends.
  */
 
 const MINUTE_MS = 60_000
@@ -134,27 +131,25 @@ function moneyOn(text: string): { cents: Set<number>; currency: string }[] {
 /** «$» and «pesos» are any dollar or peso; a written currency is that one. */
 const sameCurrency = (said: string, paid: string) => (said === '$' ? !['EUR', 'GBP'].includes(paid.toUpperCase()) : said === paid.toUpperCase())
 
-type Where = { agent: string; title: string; kind: string; incognito?: number }
-/** Whose and which work it was: this agent's errand by its name, another agent's by that agent's name only. */
-function whereOf(db: Db, w: Where, agentId: string): { who: string | null; what: string } {
-  if (w.agent !== agentId) return { who: db.get<{ name: string }>('SELECT name FROM agents WHERE id = ?', w.agent)?.name ?? 'otro agente de Faro', what: '' }
-  if (w.incognito) return { who: null, what: '' }
-  return { who: null, what: w.kind === 'chat' ? (w.title ? ` (chat «${w.title}»)` : ' (su chat)') : ` (encargo «${w.title || 'sin título'}»)` }
+type Where = { title: string; kind: string; incognito?: number }
+/** Which work it was: the errand or the chat, by its name. */
+function workOf(w: Where): string {
+  if (w.incognito) return ''
+  return w.kind === 'chat' ? (w.title ? ` (chat «${w.title}»)` : ' (su chat)') : ` (encargo «${w.title || 'sin título'}»)`
 }
 
 /**
  * Faro's own doing on the sites (and amounts) `text` names, in one line for the agent, or '' when its records hold
  * nothing there then: its browser on them, and its payments. `dated`: the text said when, and this is from then.
  */
-export function ownActivity(db: Db, text: string, opts: { agentId: string; at?: Date }): { line: string; dated: boolean } {
-  const at = opts.at ?? new Date()
+export function ownActivity(db: Db, text: string, at = new Date()): { line: string; dated: boolean } {
   const said = plain(text)
   const when = whenSaid(text, at)
   const facts: { at: number; line: string }[] = []
 
   const stays: { from: Date; to: Date; where: Where; domain: string; conv: string }[] = []
-  const rows = db.all<{ created_at: string; origin: unknown; conv: string; title: string; kind: string; agent: string }>(
-    `SELECT m.created_at, CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.page') END AS origin, c.id AS conv, c.title, c.kind, c.agent_id AS agent
+  const rows = db.all<{ created_at: string; origin: unknown; conv: string; title: string; kind: string }>(
+    `SELECT m.created_at, CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.page') END AS origin, c.id AS conv, c.title, c.kind
      FROM messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE m.created_at >= ? AND m.created_at <= ? AND m.role = 'tool' AND m.tool_name LIKE 'browser\\_%' ESCAPE '\\' AND c.incognito = 0
        AND instr(m.meta, '"page"') > 0
@@ -169,21 +164,18 @@ export function ownActivity(db: Db, text: string, opts: { agentId: string; at?: 
     // One stay: the same work on the same site, its steps close together. Hours apart are two.
     const stay = stays.findLast((s) => s.conv === r.conv && s.domain === site.domain)
     if (stay && time.getTime() - stay.to.getTime() <= STAY_GAP_MS && dayKey(time) === dayKey(stay.to)) stay.to = time
-    else stays.push({ from: time, to: time, domain: site.domain, conv: r.conv, where: { agent: r.agent, title: r.title, kind: r.kind } })
+    else stays.push({ from: time, to: time, domain: site.domain, conv: r.conv, where: { title: r.title, kind: r.kind } })
   }
   for (const v of stays) {
     if (!then(when, v.from, v.to)) continue
-    const { who, what } = whereOf(db, v.where, opts.agentId)
-    facts.push({ at: v.to.getTime(), line: `${who ? `el navegador de «${who}»` : 'tu navegador'} estuvo en ${v.domain} ${span(v.from, v.to, at)}${what}` })
+    facts.push({ at: v.to.getTime(), line: `tu navegador estuvo en ${v.domain} ${span(v.from, v.to, at)}${workOf(v.where)}` })
   }
 
   const money = moneyOn(text)
-  // Her movements reach only the main agent (services/bank-context.ts).
-  const movements = bankAccess(db, opts.agentId) >= 2
   // A routine scheduled from an incognito chat runs in a conversation of its own that is not: what it paid is as private
   // as the chat it was born in (services/vault.ts marks it so; one paid before that was kept, by its routine).
-  const paid = db.all<{ merchant: string; domain: string | null; amount_cents: number; currency: string; status: string; order_number: string | null; created_at: string; agent_id: string; title: string | null; kind: string | null; incognito: number | null }>(
-    `SELECT l.merchant, l.domain, l.amount_cents, l.currency, l.status, l.order_number, l.created_at, l.agent_id, c.title, c.kind, c.incognito
+  const paid = db.all<{ merchant: string; domain: string | null; amount_cents: number; currency: string; status: string; order_number: string | null; created_at: string; title: string | null; kind: string | null; incognito: number | null }>(
+    `SELECT l.merchant, l.domain, l.amount_cents, l.currency, l.status, l.order_number, l.created_at, c.title, c.kind, c.incognito
      FROM ledger l LEFT JOIN conversations c ON c.id = l.conversation_id
      WHERE l.created_at >= ? AND l.created_at <= ? AND l.status IN ('filled', 'submitted', 'confirmed', 'declined') AND l.incognito = 0 AND COALESCE(c.incognito, 0) = 0
        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.incognito = 1 AND t.conversation_id = l.conversation_id)
@@ -195,19 +187,16 @@ export function ownActivity(db: Db, text: string, opts: { agentId: string; at?: 
     const time = new Date(p.created_at)
     const site = p.domain ? siteOf(`https://${p.domain}`) : null
     const byName = named(said, plain(p.merchant.trim())) || !!(site && (named(said, site.name) || named(said, site.domain)))
-    // What it may not be told, it never finds by: another agent's payment, for one without access to her movements.
-    const told = p.agent_id === opts.agentId || movements
     // By its amount alone, in the currency the alert writes, and lately: a charge for the same sum elsewhere is not it.
-    const byAmount = told && at.getTime() - time.getTime() <= AMOUNT_DAYS * DAY_MS && money.some((m) => m.cents.has(p.amount_cents) && sameCurrency(m.currency, p.currency))
+    const byAmount = at.getTime() - time.getTime() <= AMOUNT_DAYS * DAY_MS && money.some((m) => m.cents.has(p.amount_cents) && sameCurrency(m.currency, p.currency))
     if (!(byName || byAmount) || !then(when, time, time)) continue
-    const { who, what } = whereOf(db, { agent: p.agent_id, title: p.title ?? '', kind: p.kind ?? 'task', incognito: p.incognito ?? 0 }, opts.agentId)
-    const amount = told ? ` ${(p.amount_cents / 100).toFixed(2)} ${p.currency}` : ''
+    const amount = `${(p.amount_cents / 100).toFixed(2)} ${p.currency}`
     const where = `${p.domain ?? p.merchant} ${day(time, at)} a las ${clock(time)}`
     // A card filled in and not sent: Faro never pressed pay (vault.ts and gate/policy.ts mark it sent when it does).
-    const did = p.status === 'filled' ? `${who ? `«${who}» rellenó` : 'rellenaste'} la tarjeta${amount ? ` para${amount}` : ''} en ${where}, sin pulsar pagar`
-      : p.status === 'declined' ? `${who ? `«${who}» intentó pagar` : 'intentaste pagar'}${amount} en ${where}, y la tienda no lo aceptó`
-      : `${who ? `«${who}» pagó` : 'pagaste'}${amount} en ${where}${p.status === 'submitted' ? ', sin confirmar' : told && p.order_number ? `, pedido ${p.order_number}` : ''}`
-    facts.push({ at: time.getTime(), line: `${did}${what}` })
+    const did = p.status === 'filled' ? `rellenaste la tarjeta para ${amount} en ${where}, sin pulsar pagar`
+      : p.status === 'declined' ? `intentaste pagar ${amount} en ${where}, y la tienda no lo aceptó`
+      : `pagaste ${amount} en ${where}${p.status === 'submitted' ? ', sin confirmar' : p.order_number ? `, pedido ${p.order_number}` : ''}`
+    facts.push({ at: time.getTime(), line: `${did}${workOf({ title: p.title ?? '', kind: p.kind ?? 'task', incognito: p.incognito ?? 0 })}` })
   }
 
   if (!facts.length) return { line: '', dated: false }

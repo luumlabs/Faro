@@ -99,7 +99,7 @@ const preferenceSave = defineTool<{ kind: PreferenceKind; text: string; quote: s
       if (!silence || kind !== 'note' || bank) throw new ToolError('Para silenciar un tema usa una nota sin datos bancarios, un tema concreto y dos horas distintas en formato HH:MM.')
     }
     const saved = ctx.app.preferences.add(incognito ? { kind, text, silence, quote: '', bank } : { kind, text, silence, quote, messageId: m.id, conversationId: ctx.conversationId, bank })
-    const where = bank ? 'vale en los chats que también llevan datos del banco, solo para su agente principal' : 'vale desde ahora para todos sus agentes'
+    const where = bank ? 'vale en los chats que también llevan datos del banco' : 'vale desde ahora'
     return { content: `Guardado (${saved.id}): ${saved.text}. ${where[0]!.toUpperCase()}${where.slice(1)}; puede verla y quitarla en Ajustes o pidiéndotelo.` }
   },
 })

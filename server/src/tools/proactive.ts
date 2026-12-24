@@ -175,7 +175,7 @@ export const askPerson = defineTool<AskArgs>({
     // (and, when it is from the time the question says, that it can withdraw it).
     // What the question says as it was kept (clipped), not what the model sent.
     const weighty = a.por_que_ahora === 'seguridad' || a.por_que_ahora === 'dinero' || !!weightOf(made.ask.question, made.ask.why, ...made.ask.options.map((o) => o.label))
-    const mine = weighty && !routine ? ownActivity(app.db, `${made.ask.question}\n${made.ask.why}`, { agentId: ctx.agent.id }) : { line: '', dated: false }
+    const mine = weighty && !routine ? ownActivity(app.db, `${made.ask.question}\n${made.ask.why}`) : { line: '', dated: false }
     const hour = routine ? ` Si la acepta, Faro la programa a las ${routine.time}.` : ''
     const told = (content: string) => ({ content: `${content}${hour}${mine.line ? ` ${mine.line}${mine.dated ? ' Si fuiste tú, ask_resolve la retira.' : ''}` : ''}${manyAsked(app, ctx.agent.id)}` })
     const labels = made.ask.options.map((o) => `«${o.label}»`).join(', ')
