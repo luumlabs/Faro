@@ -217,6 +217,10 @@ test('done for you in her language: a row says what was done in the language she
 test('working line: a short topic from what the person asked, whole words, no ellipsis', () => {
   assert.equal(shortTopic('¿Cuál es el precio de la onza de oro hoy?'), 'Precio de la onza de oro')
   assert.equal(shortTopic('busca el precio del oro'), 'Precio del oro')
+  assert.equal(shortTopic('¿Qué tengo mañana?'), 'Mañana')
+  assert.equal(shortTopic('¿Cuánta luz he gastado este año?'), 'Cuánta luz he gastado este año')
+  assert.equal(shortTopic('¿Cómo va la reforma del baño?'), 'Cómo va la reforma del baño')
+  assert.equal(shortTopic('Oye, ¿qué me falta para el viaje?'), 'Qué me falta para el viaje')
   assert.equal(shortTopic('Oye, ¿me puedes buscar vuelos baratos a Lima para diciembre?'), 'Vuelos baratos a Lima')
   assert.equal(shortTopic('Recuérdame mañana a las 9 llamar al dentista'), 'Recuérdame mañana a las 9 llamar')
   // A bracket the name opened keeps its closing one; a stray one goes, and a name cut inside a bracket ends before it.

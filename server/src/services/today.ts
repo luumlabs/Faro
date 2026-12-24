@@ -608,7 +608,8 @@ export function learnedIn(app: App, activityIds: string[]): { items: { id: strin
 const LEAD = /^(oye|hola|buenas|por favor|porfa|faro)\b[,:]?\s*/i
 const ASK = /^(me\s+)?(puedes|podrías|podrias|quiero que|necesito que|quisiera|ayúdame a|ayudame a|me ayudas a)\s+/i
 const VERB = /^(busca|buscar|búscame|buscame|dime|decirme|dame|darme|averigua|averiguar|mira|mírame|mirame|revisa|revisar|investiga|investigar|encuentra|encontrar|consulta|consultar|explícame|explicame|explica|cuéntame|cuentame|hazme|haz|prepara|preparar|prepárame|escribe|escribir|resume|resumir|resúmeme|compara|comparar|lee|leer|calcula|calcular|traduce|traducir)(me|nos)?\s+/i
-const WH = /^(cuál|cual|qué|que|cuánto|cuanto|cuánta|cuanta|cuántos|cuantos|cuántas|cuantas|cómo|como|dónde|donde|cuándo|cuando|quién|quien)\s+(es|son|está|esta|están|estan|hay|cuesta|cuestan|vale|valen|era|eran|fue|será|sera|tengo|tiene)?\s*/i
+// Only with its verb: without it the question keeps its own words («Cuánta luz he gastado», never «Luz he gastado»).
+const WH = /^(cuál|cual|qué|que|cuánto|cuanto|cuánta|cuanta|cuántos|cuantos|cuántas|cuantas|cómo|como|dónde|donde|cuándo|cuando|quién|quien)\s+(es|son|está|esta|están|estan|hay|cuesta|cuestan|vale|valen|era|eran|fue|será|sera|tengo|tiene)\s+/i
 const LEADING = /^(el|la|los|las|un|una|unos|unas|lo|sobre|acerca de|de|del|me|mi|mis)\s+/i
 const TRAILING = /\s+(de|del|la|el|los|las|lo|y|o|en|a|al|con|para|por|un|una|que|sobre|mi|mis|tu|tus|su|sus)$/i
 
