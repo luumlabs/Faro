@@ -17,6 +17,8 @@ LM Studio, oMLX, Splash o llama.cpp está en marcha en el ordenador donde vive F
   mientras el motor todavía la tiene presente. Con Splash y llama.cpp, cuando hay mucho que leer, las palabras «Leyendo la
   conversación» se van entintando según avanza.
 - **Si su programa está cerrado**, en una Mac Faro abre Ollama o LM Studio y guarda tu mensaje hasta que conteste.
+- **Si va más lento.** Cuando lee mucho más despacio que en los días anteriores, Faro te lo dice en la Bitácora y en Ajustes.
+  Puede que otra cosa esté usando ese ordenador, o que haya que cerrar y volver a abrir su programa.
 
 | Motor | Qué hace Faro con él |
 | --- | --- |

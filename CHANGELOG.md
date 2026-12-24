@@ -18,6 +18,8 @@ the format of 0.4.0.
 - **Room to learn.** With its fifty skills taken, Faro could go weeks without learning a new one. Now a new one takes the place
   of what nobody has used in two weeks, or in a month and a half if it was used more than once. What you taught it and what a
   routine uses stay, and everything can be brought back.
+- **It says when your model slows down.** Nothing told you why a model on your own computer had begun to answer late. Now, if
+  it reads three times slower than in the days before, Faro says so in your Logbook and in Settings, with what to look at.
 - **A yes counts only for what you answer.** If Faro had asked about a setting and you wrote “yes, send it” about something
   else, that yes could change the setting. Now it has to be an answer to that question.
 - **Slides with room.** On the Mac and on a wide iPad, a full month, a long agenda or a chart with many bars could be drawn over
@@ -46,6 +48,9 @@ el formato de la 0.4.0.
 - **Sitio para aprender.** Con sus cincuenta habilidades ocupadas, Faro podía pasar semanas sin aprender una nueva. Ahora una
   nueva ocupa el sitio de lo que nadie usó en dos semanas, o en mes y medio si se usó más de una vez. Lo que tú le enseñaste y
   lo que usa una rutina se queda, y todo se puede recuperar.
+- **Te dice si tu modelo va lento.** Nada te explicaba por qué un modelo en tu propio ordenador empezaba a contestar tarde.
+  Ahora, si lee tres veces más despacio que en los días anteriores, Faro te lo dice en la Bitácora y en Ajustes, con lo que
+  conviene mirar.
 - **Un sí cuenta solo para lo que contestas.** Si Faro te había preguntado por un ajuste y escribías «sí, mándalo» sobre otra
   cosa, ese sí podía cambiar el ajuste. Ahora tiene que ser la respuesta a esa pregunta.
 - **Láminas con sitio.** En la Mac y en un iPad ancho, un mes lleno, una agenda larga o una gráfica con muchas barras podía

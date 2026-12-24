@@ -17,6 +17,8 @@ or llama.cpp is running on the computer where Faro lives, Faro finds it by itsel
   the engine still has it in mind. With Splash and llama.cpp, when there is a lot to read, the words “Reading the
   conversation” fill with ink as it goes.
 - **If its program is closed**, on a Mac Faro opens Ollama or LM Studio and keeps your message until it answers.
+- **If it slows down.** When it reads much slower than in the days before, Faro says so in your Logbook and in Settings.
+  Something else may be using that computer, or its program may need to be opened again.
 
 | Engine | What Faro does with it |
 | --- | --- |

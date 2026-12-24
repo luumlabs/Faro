@@ -7,6 +7,8 @@ import type { Db } from '../db.ts'
 import { CONTAINER_HOST, inMacAppSandbox } from '../host-paths.ts'
 import { language, sayIn, type Key, type Lang, type Params } from '../i18n/index.ts'
 import { noRoomFor, outOfQuota } from '../providers/types.ts'
+import { ownModel } from './means.ts'
+import { timesSlower } from './model-pace.ts'
 import { isOnThisComputer } from './side-providers.ts'
 import { log, now, oneEach } from '../util.ts'
 
@@ -29,6 +31,7 @@ import { log, now, oneEach } from '../util.ts'
  *       provider:<id>        every model call                      providers/service.ts (metered)
  *       provider-setup:<id>  an agent's provider is connected      refreshHealth, here
  *       model-tools          her model uses no tools               refreshHealth, here
+ *       model-pace           a model of hers reads much slower     refreshHealth, here
  *       connector:<id>       each MCP connector                    services/mcp.ts
  *       mac                  Accessibility and Screen Recording    refreshHealth, here
  *       mac-protection       the protection for the locked screen  services/protected-access.ts (each step it is asked)
@@ -518,6 +521,15 @@ async function probeModel(app: App, board: HealthBoard) {
   board.degraded('model-tools', { label: { key: 'health.partModelTools' }, detail: { key: 'health.modelNoTools', params }, fix: { key: 'health.modelNoToolsFix' } })
 }
 
+/** A model of hers that has been reading much slower than in the days before (model-pace.ts). */
+function probePace(app: App, board: HealthBoard) {
+  const main = app.agents.main()
+  const times = main && ownModel(main) && timesSlower(app.db, main, board.state('model-pace') === 'degraded')
+  if (!times) return board.forget('model-pace')
+  // How much is said beside what to do: it changes by the hour, and the trouble she put aside is still that one.
+  board.degraded('model-pace', { label: { key: 'health.partModelPace' }, detail: { key: 'health.modelSlow', params: { model: app.providers.nameOf(main) } }, fix: { key: 'health.modelSlowFix', params: { times } } })
+}
+
 function probeConnectors(app: App, board: HealthBoard) {
   // The hub writes each connector's state; here only what no longer exists (or she switched off) leaves the board.
   const live = new Set(app.mcp.servers().filter((s) => s.enabled && (s.transport !== 'stdio' || localSandboxAvailable())).map((s) => `connector:${s.id}`))
@@ -587,7 +599,7 @@ async function probeMac(app: App, board: HealthBoard) {
 export async function refreshHealth(app: App): Promise<HealthBoard> {
   const board = health(app.db)
   await checkLocalSandbox()
-  for (const probe of [probeProviders, probeConnectors, probeSandbox, probePush]) quietly(() => probe(app, board))
+  for (const probe of [probeProviders, probePace, probeConnectors, probeSandbox, probePush]) quietly(() => probe(app, board))
   for (const probe of [probeModel, probeMac]) await probe(app, board).catch((e) => log.warn('health board:', e?.message ?? e))
   // Search by meaning as it stands now (the embedder the app keeps, chosen again when what it depends on changed): what
   // resolveEmbedder says of it is written as it chooses.
