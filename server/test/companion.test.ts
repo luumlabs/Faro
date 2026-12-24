@@ -358,6 +358,24 @@ test('a mark that cannot be put there is said, and its guide does not wait', asy
   assert.equal(f.mac.calls.findLast((c) => c.cmd === 'companion')!.args.op, 'clear')
 })
 
+test('an app Faro opened is put away when it ends, unless it has shown her something there', async (t) => {
+  const notes: Window = { id: 11, title: 'Notas', app: Object.assign({ pid: 40, name: 'Notes', bundleId: 'com.apple.Notes' }, { launched: true }), controls: [{ id: 50, role: 'Button', title: 'Compartir' }] }
+  const f = await panelFixture(t, { windows: [textEdit(), notes] })
+  Object.defineProperty(f.mac, 'running', { value: true })
+  await f.panel.open()
+  const opened = reply(call('mac_open_app', { app: 'Notes' }))
+  f.script.push(opened, reply('Ya la he mirado.'))
+  await f.panel.say('Mira mis notas')
+  await f.panel.done()
+  await until(() => f.mac.did('quit').length === 1)
+  f.script.push(opened, reply(call('mac_ui', { app: 'Notes' })), reply(call('mac_point', { element: 50 })), reply('Ahí se comparte.'))
+  await f.panel.say('¿Y cómo comparto una?')
+  await f.panel.done()
+  await settle(200)
+  assert.equal(f.mac.did('companion', 'mark').length, 1)
+  assert.equal(f.mac.did('quit').length, 1)
+})
+
 test('«para» stops without a model, an «ajá» while it works changes nothing', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()
