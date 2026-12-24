@@ -1,6 +1,5 @@
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
-import { normalize } from '../memory/roots.ts'
 import { jaccard, log } from '../util.ts'
 import { SKILL_SOFT_CAP, byteSize, compactSkillContent, duplicateRules, parseSkill, signatureTerms } from './format.ts'
 import { herLines } from './manage.ts'
@@ -107,24 +106,10 @@ export function compactAgentSkills(app: App, agent: Agent): CompactionSummary {
   return out
 }
 
-/**
- * Whether she still talks of a procedure by its name («ordenar muestras volcánicas»), though nobody loaded it: in two
- * conversations, or in one on different days. A pause in one afternoon's job is not coming back to it.
- */
-function talkedAbout(app: App, s: Skill, since: Date): boolean {
-  const names = [...new Set([s.title, s.name].map(normalize))].filter((n) => n.includes(' '))
-  if (!names.length) return false
-  const said = app.db.all<{ chat: string; at: string }>(
-    `SELECT m.conversation_id AS chat, m.created_at AS at FROM said_fts f JOIN messages m ON m.seq = f.rowid JOIN conversations c ON c.id = m.conversation_id
-     WHERE said_fts MATCH ? AND m.role = 'user' AND m.created_at >= ? AND c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 ORDER BY m.seq`,
-    names.map((n) => `"${n}"`).join(' OR '), since.toISOString(), s.agentId)
-  return said.some((x) => x.chat !== said[0]!.chat || Date.parse(x.at) - Date.parse(said[0]!.at) >= DAY / 2)
-}
-
 /** Phase 1 (apply_automatic_transitions, agent/curator.py L209-263), for one agent at `now`. */
 export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const store = app.skills.store
-  const routines = store.routines()
+  const held = store.held()
   const live = store.list(agent.id).filter(its)
   const out: PhaseOne = { stale: 0, archived: 0, reactivated: 0 }
   const due: Skill[] = []
@@ -132,10 +117,10 @@ export function phaseOne(app: App, agent: Agent, now: Date): PhaseOne {
   const passAt = now.toISOString()
   for (const s of live) {
     // A routine uses it, enabled or paused (Hermes: a cron job names it, even paused).
-    if (s.routines.some((r) => routines.has(r))) continue
+    if (held(s)) continue
     const anchor = Date.parse(unusedSince(s))
     const fresh = anchor > t - STALE_AFTER
-    if ((s.useCount === 0 && fresh) || (!fresh && talkedAbout(app, s, new Date(t - STALE_AFTER)))) {
+    if ((s.useCount === 0 && fresh) || (!fresh && store.talkedOf(s, new Date(t - STALE_AFTER)))) {
       // Never used and young, or still talked about: left alone.
       if (s.state === 'stale') reactivate(app, s, out)
       continue
@@ -227,7 +212,7 @@ export function needsConsolidation(app: App, agent: Agent, since: string | undef
 const ORIGIN_WORDS: Record<string, string> = { review: 'revisión', curator: 'conservador', turn: 'conversación' }
 
 /** One line per skill, like _render_candidate_list (agent/curator.py L834-863), with its size and growth. */
-function line(app: App, s: Skill, routines: Set<string>): string {
+function line(app: App, s: Skill, held: boolean): string {
   const size = sizeOf(app, s)
   const bytes = byteSizeOf(app, s)
   const grown = s.baseSize > 0 && size > s.baseSize ? ` (+${Math.round(((size - s.baseSize) / s.baseSize) * 100)} % desde la última reorganización)` : ''
@@ -237,7 +222,7 @@ function line(app: App, s: Skill, routines: Set<string>): string {
   } catch {}
   const dups = duplicateRules(body).length
   const dupTag = dups > 0 ? ` · duplicadas=${dups}` : ''
-  return `- ${s.name} · origen=${s.taught ? 'enseñada por ella' : (ORIGIN_WORDS[s.origin] ?? s.origin)} · estado=${s.state === 'stale' ? 'en desuso' : 'activa'} · rutina=${s.routines.some((r) => routines.has(r)) ? 'sí' : 'no'} · usos=${s.useCount} · parches=${s.patchCount} · tamaño=${size} (${bytes} B)${grown}${dupTag} · larga=${overgrown(app, s) ? 'sí' : 'no'} · última actividad=${activityOf(s).slice(0, 10)}`
+  return `- ${s.name} · origen=${s.taught ? 'enseñada por ella' : (ORIGIN_WORDS[s.origin] ?? s.origin)} · estado=${s.state === 'stale' ? 'en desuso' : 'activa'} · rutina=${held ? 'sí' : 'no'} · usos=${s.useCount} · parches=${s.patchCount} · tamaño=${size} (${bytes} B)${grown}${dupTag} · larga=${overgrown(app, s) ? 'sí' : 'no'} · última actividad=${activityOf(s).slice(0, 10)}`
 }
 
 /**
@@ -246,7 +231,7 @@ function line(app: App, s: Skill, routines: Set<string>): string {
  * PR #75292). Pinned skills are in no list.
  */
 export async function curatorLists(app: App, agent: Agent): Promise<{ candidates: string[]; hers: string[]; pairs: string[] }> {
-  const routines = app.skills.store.routines()
+  const held = app.skills.store.held()
   const live = app.skills.store.list(agent.id).filter((s) => !s.pinned)
   const sigs = new Map(live.map((s) => [s.name, signatureTerms(s)]))
   const scores = new Map<string, [string, string, number]>()
@@ -264,8 +249,8 @@ export async function curatorLists(app: App, agent: Agent): Promise<{ candidates
   }
   const pairs = [...scores.values()].sort((a, b) => b[2] - a[2])
   return {
-    candidates: live.filter(its).map((s) => line(app, s, routines)),
-    hers: live.filter((s) => !its(s)).map((s) => line(app, s, routines)),
+    candidates: live.filter(its).map((s) => line(app, s, held(s))),
+    hers: live.filter((s) => !its(s)).map((s) => line(app, s, held(s))),
     pairs: pairs.slice(0, 10).map(([a, b, n]) => `- ${a} ↔ ${b} (${n.toFixed(2).replace('.', ',')})`),
   }
 }

@@ -1,6 +1,7 @@
 import { withoutAuthenticationAnswers } from '../memory/authentication.ts'
 import type { Db } from '../db.ts'
 import { containedIn, hashedWords, terms } from '../memory/memory.ts'
+import { normalize } from '../memory/roots.ts'
 import { id, now, parseJson, sha256 } from '../util.ts'
 import { COMPACTIONS_KEPT, hashedSignature, LEDGER_MAX, renderIndex, type IndexEntry } from './format.ts'
 import { echoesSensitive, topicOf } from './guard.ts'
@@ -198,9 +199,27 @@ export class SkillStore {
     return Number(this.db.get("SELECT COUNT(*) AS n FROM skills WHERE agent_id = ? AND state != 'archived'", agentId)?.n ?? 0)
   }
 
-  /** The routines there are, paused ones too. One that was deleted, or was for once and is done, holds on to no skill. */
-  routines(): Set<string> {
-    return new Set(this.db.all<{ id: string }>(`SELECT id FROM tasks WHERE NOT ${ENDED_ONCE}`).map((r) => r.id))
+  /**
+   * Which skills a routine or a task to come holds on to, paused ones too: it has loaded it, or its instructions name
+   * it. One that was deleted, or was for once and is done, holds on to none.
+   */
+  held(): (s: Pick<Skill, 'name' | 'routines'>) => boolean {
+    const tasks = this.db.all<{ id: string; instructions: string }>(`SELECT id, instructions FROM tasks WHERE NOT ${ENDED_ONCE}`)
+    return (s) => tasks.some((t) => s.routines.includes(t.id) || t.instructions.includes(s.name.includes('-') ? s.name : `«${s.name}»`))
+  }
+
+  /**
+   * Whether she still talks of a procedure by its name («ordenar muestras volcánicas»), though nobody loaded it: in two
+   * conversations, or in one on different days. A pause in one afternoon's job is not coming back to it.
+   */
+  talkedOf(s: Pick<Skill, 'agentId' | 'title' | 'name'>, since: Date): boolean {
+    const names = [...new Set([s.title, s.name].map(normalize))].filter((n) => n.includes(' '))
+    if (!names.length) return false
+    const said = this.db.all<{ chat: string; at: string }>(
+      `SELECT m.conversation_id AS chat, m.created_at AS at FROM said_fts f JOIN messages m ON m.seq = f.rowid JOIN conversations c ON c.id = m.conversation_id
+       WHERE said_fts MATCH ? AND m.role = 'user' AND m.created_at >= ? AND c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 ORDER BY m.seq`,
+      names.map((n) => `"${n}"`).join(' OR '), since.toISOString(), s.agentId)
+    return said.some((x) => x.chat !== said[0]!.chat || Date.parse(x.at) - Date.parse(said[0]!.at) >= 43_200_000)
   }
 
   files(skillId: string): { path: string; content: string }[] {
@@ -341,6 +360,11 @@ export class SkillStore {
   /** A pass of Faro's loaded it. That is not her using it, but one that is needed every day is not idle. */
   needed(skillId: string) {
     this.db.run('UPDATE skills SET last_used_at = ? WHERE id = ?', now(), skillId)
+  }
+
+  /** An umbrella has been used as much as the most used of what it took in. */
+  carryUse(skillId: string, from: Pick<Skill, 'useCount' | 'lastUsedAt'>) {
+    this.db.run("UPDATE skills SET use_count = MAX(use_count, ?), last_used_at = NULLIF(MAX(COALESCE(last_used_at, ''), ?), '') WHERE id = ?", from.useCount, from.lastUsedAt ?? '', skillId)
   }
 
   finishRun(runId: string) { this.uses.delete(runId) }

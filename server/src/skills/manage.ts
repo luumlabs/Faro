@@ -378,12 +378,16 @@ class Batch {
     this.lines.push(`Creada «${name}».`)
   }
 
-  /** What the agent learned by itself and nobody holds on to: first what was used once at most, the longest unused first. */
+  /**
+   * What the agent learned by itself and nobody holds on to: first what was used once at most, the longest unused first.
+   * Not what this run has read or written: it is in its hands.
+   */
   private idlest(): Skill[] {
-    const routines = this.store.routines()
+    const held = this.store.held()
+    const inHand = new Set([...(this.ctx.readMarks?.keys() ?? []), ...this.marks.keys()].map((k) => k.split('|')[0]))
     return this.store
       .list(this.ctx.agent.id)
-      .filter((s) => learnedAlone(s) && !s.pinned && !s.routines.some((r) => routines.has(r)))
+      .filter((s) => learnedAlone(s) && !s.pinned && !held(s) && !inHand.has(s.id))
       .sort((a, b) => Number(isChore(a)) - Number(isChore(b)) || unusedSince(a).localeCompare(unusedSince(b)))
   }
 
@@ -393,19 +397,25 @@ class Batch {
   }
 
   /**
-   * Whether there is place for one more. With the library full, the skill that has gone unused the longest gives its own:
-   * archived with its files, never deleted (skill_manage restore, or the new task itself, brings it back). An umbrella
-   * of the curator's takes the place of those it joins.
+   * Whether there is place for one more. With the library full, the skills that have gone unused the longest give their
+   * own: archived with their files, never deleted (skill_manage restore, or the new task itself, brings one back). One
+   * is enough, unless she asked some back over the limit. An umbrella of the curator's takes the place of those it joins.
    */
   private room(): boolean {
-    if (this.ctx.actor === 'curator' || this.store.countLive(this.ctx.agent.id) < LIVE_MAX) return true
-    const skill = this.idlest().find((s) => Date.now() - Date.parse(unusedSince(s)) >= (isChore(s) ? CHORE_IDLE_MS : IDLE_MS))
-    if (!skill) return false
-    const before = this.store.version(skill.id)
-    this.store.archive(skill.id, 'curator')
-    this.store.event({ skill, actor: this.ctx.actor, action: 'archive', runId: this.ctx.runId, conversationId: this.ctx.conversationId, before, after: this.store.version(skill.id), note: 'deja sitio a una nueva' })
-    this.lines.push(`Archivada «${skill.name}», la que más tiempo llevaba sin usarse, para hacer sitio.`)
-    return true
+    const full = () => this.store.countLive(this.ctx.agent.id) >= LIVE_MAX
+    if (this.ctx.actor === 'curator' || !full()) return true
+    let made = false
+    for (const skill of this.idlest()) {
+      if (!full()) break
+      const since = Date.now() - (isChore(skill) ? CHORE_IDLE_MS : IDLE_MS)
+      if (Date.parse(unusedSince(skill)) > since || this.store.talkedOf(skill, new Date(Date.now() - IDLE_MS))) continue
+      const before = this.store.version(skill.id)
+      this.store.archive(skill.id, 'curator')
+      this.store.event({ skill, actor: this.ctx.actor, action: 'archive', runId: this.ctx.runId, conversationId: this.ctx.conversationId, before, after: this.store.version(skill.id), note: 'deja sitio a una nueva' })
+      this.lines.push(`Archivada «${skill.name}», que llevaba mucho sin usarse, para hacer sitio.`)
+      made = true
+    }
+    return made
   }
 
   /** What the curator archived comes back (or is already inside an umbrella). */
@@ -623,8 +633,10 @@ class Batch {
   private changed(skill: Skill, action: string, before: SkillVersion, target?: string, text?: string, cited: string[] = []) {
     const fresh = this.createdIds.has(skill.id)
     if (!fresh) this.store.patched(skill.id)
-    if (this.ctx.taught) this.store.markTaught(skill.id)
     const after = this.store.version(skill.id)
+    // What she asked for in this chat, written into it, makes it hers too.
+    const corrected = this.ctx.actor === 'turn' && herLines(after.content).some((l) => !herLines(before.content).includes(l))
+    if (this.ctx.taught || corrected) this.store.markTaught(skill.id)
     let body = after.content
     try {
       body = parseSkill(after.content).body
@@ -691,6 +703,7 @@ class Batch {
     const destinationEventId = this.store.event({ skill: umbrella, actor, action: 'merge_content', runId: this.ctx.runId, before: targetBefore, after: this.store.version(umbrella.id), note: `materiales de ${skill.name}` })
     this.store.archive(skill.id, 'curator', into)
     this.store.addRoutines(umbrella.id, skill.routines)
+    this.store.carryUse(umbrella.id, skill)
     this.store.event({ skill, actor, action: 'merge', runId: this.ctx.runId, before, after: this.store.version(skill.id), note: mergeNote(into, merged.paths, destinationEventId) })
     this.archived.push(skill.name)
     this.lines.push(`Archivada «${skill.name}» dentro de «${into}», conservando su paquete original y trasladando sus materiales.${Object.keys(merged.paths).length ? ` Archivos: ${Object.entries(merged.paths).map(([from, to]) => `${from} → ${to}`).join('; ')}.` : ''} Lee la paraguas para destilar cualquier procedimiento conservado y ajustar sus enlaces si hace falta.`)

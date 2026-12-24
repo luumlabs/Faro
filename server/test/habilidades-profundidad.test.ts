@@ -349,6 +349,23 @@ test('a tool that only failed proves nothing, nor does what the agent wrote itse
   await cleanup()
 })
 
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+/** What Faro learned by itself, as old and as used as each test says, and a review that learns one thing more. */
+function library(app: AppT, faro: Agent) {
+  const store = app.skills.store
+  const learn = (name: string, more: { title?: string; body?: string; born?: string; uses?: number; used?: string; patched?: string; routines?: string[] } = {}) => {
+    const s = store.insert({ agentId: faro.id, name, category: null, title: more.title ?? 'x', description: `${name}.`, content: md(name, `${name}.`, more.body), origin: 'review', sensitiveCategory: null })
+    app.db.run('UPDATE skills SET created_at = ?, use_count = ?, last_used_at = ?, last_patched_at = ?, routines = ? WHERE id = ?', more.born ?? ago(13), more.uses ?? 0, more.used ?? null, more.patched ?? null, JSON.stringify(more.routines ?? []), s.id)
+    return s
+  }
+  const fill = () => {
+    for (let i = store.countLive(faro.id); i < 50; i++) learn(`reciente-${i}`)
+  }
+  const review = (name: string, before: unknown[] = [], readMarks = new Map<string, string>()) =>
+    applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: `run_${name}`, clean: false, readMarks } as any, [...before, { action: 'create', name, content: md(name, `Cuando toque ${name}.`) }])
+  return { store, learn, fill, review }
+}
+
 test('with the library full, what Faro learned and has gone unused the longest gives its place, never what she taught', async () => {
   const { app, faro, cleanup } = setup()
   const store = app.skills.store
@@ -375,12 +392,7 @@ test('with the library full, what Faro learned and has gone unused the longest g
 
 test('with the library full, two weeks unused are enough, longer for a chore; what a review retouched is no use, nor what a routine held that is gone or done; what a pass loads is', async () => {
   const { app, faro, cleanup } = setup()
-  const store = app.skills.store
-  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
-  const learn = (name: string, more: { born?: string; uses?: number; used?: string; patched?: string; routines?: string[] } = {}) => {
-    const s = store.insert({ agentId: faro.id, name, category: null, title: 'x', description: `${name}.`, content: md(name, `${name}.`), origin: 'review', sensitiveCategory: null })
-    app.db.run('UPDATE skills SET created_at = ?, use_count = ?, last_used_at = ?, last_patched_at = ?, routines = ? WHERE id = ?', more.born ?? ago(13), more.uses ?? 0, more.used ?? null, more.patched ?? null, JSON.stringify(more.routines ?? []), s.id)
-  }
+  const { store, learn, fill, review } = library(app, faro)
   const task = app.tasks.create({ agentId: faro.id, title: 'Riego', instructions: 'Riega.', schedule: { type: 'daily', time: '08:00' } } as any)
   learn('mensual', { born: ago(60), uses: 2, used: ago(30) })
   learn('en-rutina', { born: ago(60), routines: [task.id] })
@@ -396,8 +408,7 @@ test('with the library full, two weeks unused are enough, longer for a chore; wh
   const view = skillTools.find((t) => t.name === 'skill_view')!
   await view.run({ name: 'de-cada-pasada' }, { app, agent: faro, conversationId: backgroundConversation(app, faro.id), runId: 'run_pass', signal: new AbortController().signal, depth: 0, tainted: false } as any)
   assert.equal(store.live(faro.id, 'de-cada-pasada')!.useCount, 0)
-  for (let i = store.countLive(faro.id); i < 50; i++) learn(`reciente-${i}`)
-  const review = (name: string) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: `run_${name}`, clean: false, readMarks: new Map() } as any, [{ action: 'create', name, content: md(name, `Cuando toque ${name}.`) }])
+  fill()
   assert.match(review('podar-rosal').text, /Archivada «retocada»/, 'nobody ever used it, whatever the reviews did to it')
   assert.match(review('afinar-piano').text, /Archivada «de-rutina-borrada»/)
   assert.match(review('tejer-bufanda').text, /Archivada «de-una-hecha»/)
@@ -405,6 +416,62 @@ test('with the library full, two weeks unused are enough, longer for a chore; wh
   assert.ok(['mensual', 'en-rutina', 'de-una-por-hacer', 'de-cada-pasada'].every((name) => store.live(faro.id, name)))
   app.db.run("UPDATE skills SET last_used_at = ? WHERE name = 'mensual'", ago(46))
   assert.match(review('coser-toldo').text, /Archivada «mensual»/)
+  await cleanup()
+})
+
+test('what she still talks of keeps its place, and so do what a task to come names, what she corrected in a chat and what this very review has just improved', async () => {
+  const { app, faro, cleanup } = setup()
+  const { store, learn, fill, review } = library(app, faro)
+  learn('ordenar-muestras', { title: 'Ordenar muestras volcánicas', born: ago(40) })
+  for (const text of ['Mañana toca ordenar muestras volcánicas con Leo', 'Recuérdame lo de ordenar muestras volcánicas el viernes']) {
+    app.conversations.add(app.conversations.create(faro.id).id, { role: 'user', source: 'mac', content: text })
+  }
+  learn('cierre-gastos', { born: ago(40) })
+  app.tasks.create({ agentId: faro.id, title: 'Gastos', instructions: 'Haz el cierre con la habilidad «cierre-gastos» y déjalo en la carpeta.', schedule: { type: 'once', at: new Date(Date.now() + 12 * 86_400_000).toISOString() } } as any)
+  // She said in a chat how she wants it, and Faro wrote it down there and then.
+  learn('resumen-correo', { born: ago(40) })
+  const said = (rule: string) => [{ action: 'patch', name: 'resumen-correo', old_string: '1. Hazlo con cuidado.', new_string: `1. Hazlo con cuidado.\n${rule}` }]
+  assert.equal(asTurn(app, faro, said('2. Resume.'), { readMarks: marksFor(app, faro, ['resumen-correo']) }).ok, true)
+  assert.equal(store.live(faro.id, 'resumen-correo')!.taught, false, 'a step of its own is not her word')
+  assert.equal(asTurn(app, faro, said('## Lo que pidió ella\n- Siempre en una tabla.'), { readMarks: marksFor(app, faro, ['resumen-correo']) }).ok, true)
+  assert.equal(store.live(faro.id, 'resumen-correo')!.taught, true)
+  learn('regar-huerto', { born: ago(40) })
+  app.db.run("UPDATE skills SET last_patched_at = NULL WHERE name = 'resumen-correo'")
+  fill()
+  const better = { action: 'patch', name: 'regar-huerto', old_string: '1. Hazlo con cuidado.', new_string: '1. Riega al anochecer.' }
+  for (const [before, name] of [[[better], 'podar-rosal'], [[], 'afinar-piano']] as const) {
+    assert.match(review(name, [...before], marksFor(app, faro, ['regar-huerto'])).text, /Ya tienes 50 habilidades/)
+  }
+  assert.match(review('afinar-piano').text, /Archivada «regar-huerto»/, 'in nobody’s hands, it gives its place')
+  assert.match(review('tejer-bufanda').text, /Ya tienes 50 habilidades/)
+  assert.ok(['ordenar-muestras', 'cierre-gastos', 'resumen-correo'].every((name) => store.live(faro.id, name)))
+  await cleanup()
+})
+
+test('an umbrella has been used as much as what it took in, and what she asks back over the limit is made room for at once', async () => {
+  const { app, faro, cleanup } = setup()
+  const { store, learn, fill, review } = library(app, faro)
+  const steps = (what: string) => `## Pasos\n1. Abre la carpeta de ${what} del mes y suma los recibos.\n2. Escribe el total de ${what} en la hoja y avisa.`
+  learn('informe-luz', { born: ago(200), uses: 7, used: ago(3), body: steps('luz') })
+  learn('informe-agua', { born: ago(200), uses: 6, used: ago(2), body: steps('agua') })
+  const readMarks = new Map<string, string>()
+  const curator = (ops: unknown[]) => applyOperations({ app, actor: 'curator', agent: faro, conversationId: null, runId: 'run_cur', clean: false, readMarks } as any, ops)
+  assert.equal(curator([{ action: 'create', name: 'informes-del-mes', content: md('informes-del-mes', 'Cuando pida un informe mensual.', `${steps('luz')}\n${steps('agua')}`) }]).ok, true)
+  for (const name of ['informe-luz', 'informe-agua']) assert.equal(curator([{ action: 'delete', name, absorbed_into: 'informes-del-mes' }]).ok, true)
+  const umbrella = store.live(faro.id, 'informes-del-mes')!
+  assert.equal(umbrella.useCount, 7)
+  assert.equal(umbrella.lastUsedAt!.slice(0, 10), ago(2).slice(0, 10))
+  // Half a month later, before the next report.
+  app.db.run('UPDATE skills SET created_at = ?, last_used_at = ?, last_patched_at = ? WHERE id = ?', ago(17), ago(17), ago(15), umbrella.id)
+  for (const name of ['vieja-a', 'vieja-b', 'vieja-c']) store.archive(learn(name, { born: ago(90) }).id, 'curator')
+  fill()
+  for (const name of ['vieja-a', 'vieja-b', 'vieja-c']) assert.equal(asTurn(app, faro, [{ action: 'restore', name }]).ok, true)
+  assert.equal(store.countLive(faro.id), 53)
+  assert.match(review('podar-rosal').text, /Ya tienes 50 habilidades/)
+  app.db.run("UPDATE skills SET created_at = ? WHERE name LIKE 'reciente-%'", ago(20))
+  assert.equal(review('podar-rosal').ok, true)
+  assert.equal(store.countLive(faro.id), 50)
+  assert.ok(store.live(faro.id, 'informes-del-mes'), 'a chore of every month')
   await cleanup()
 })
 
