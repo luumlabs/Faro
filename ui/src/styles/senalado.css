@@ -1,10 +1,10 @@
 /*
- * Lo señalado (chat/Tray.tsx, chat/RefChips.tsx): la bandeja (`tr-`), una tira de papel levantada justo encima del
- * campo, y las pastillas (`rf-`) en el campo y en su burbuja. Los dibujos son de la mano de Faro; la única luz es la
- * que hay detrás de la acción principal, la que pide su mano.
+ * What she points to (chat/Tray.tsx, chat/RefChips.tsx): the tray (`tr-`), a strip of raised paper just over the
+ * field, and the chips (`rf-`), in the field and in her bubble. Only the main action has a ground behind it: it is
+ * the one that asks for her hand. At the end, the sources of an answer (`source-`, chat/Sources.tsx).
  */
 
-/* ── La bandeja ───────────────────────────────────────────────────────────────────────────────────────────── */
+/* ── The tray ─────────────────────────────────────────────────────────────────────────────────────────────── */
 
 .tr {
   display: flex;
@@ -20,7 +20,7 @@
     0 18px 44px -24px rgb(var(--shade) / 0.5);
   animation: rise var(--calm) var(--ease-out) both;
 }
-/* Al pie de la hoja del lector (el campo queda detrás): la misma tira, pegada abajo. */
+/* At the foot of the reader's sheet (the field is left behind it): the same strip, stuck at the bottom. */
 .rd-foot {
   flex: none;
   padding: 8px 12px calc(8px + var(--safe-bottom));
@@ -34,7 +34,7 @@
   margin: 0;
   box-shadow: 0 0 0 1px var(--line);
 }
-/* Las miniaturas, como hojas en la mano: montadas con 2 px de papel, un poco giradas, unas sobre otras. */
+/* The thumbnails, like sheets held in the hand: mounted with 2 px of paper, a little turned, one over another. */
 .tr-hand {
   display: flex;
   flex: none;
@@ -119,7 +119,7 @@
     height: 44px;
   }
 }
-/* En un teléfono estrecho, las miniaturas se guardan: la cuenta y las acciones caben enteras. */
+/* On a narrow phone the thumbnails are put away: the count and the actions fit whole. */
 @media (max-width: 400px) {
   .tr-hand {
     display: none;
@@ -132,7 +132,7 @@
   background: var(--paper-sunk);
 }
 
-/* ── Las pastillas ────────────────────────────────────────────────────────────────────────────────────────── */
+/* ── The chips ────────────────────────────────────────────────────────────────────────────────────────────── */
 
 .rf {
   display: inline-flex;
@@ -163,7 +163,7 @@
 .rf .rf-faro {
   flex: none;
 }
-/* En el campo: entre las miniaturas, con su cruz dibujada. */
+/* In the field: among the thumbnails, with its drawn cross. */
 .attached li.rf {
   align-self: center;
   width: auto;
@@ -195,7 +195,7 @@
     max-width: min(22ch, 100%);
   }
 }
-/* En su burbuja: las mismas, sin cruz; un toque abre lo que señalan. */
+/* In her bubble: the same ones, with no cross; a touch opens what they point to. */
 .rf-list {
   display: flex;
   flex-wrap: wrap;
@@ -223,7 +223,7 @@
 .rf-list .rf:hover {
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-/* Las palabras de Faro que ella señaló: la luz pasa una vez por encima, donde están. */
+/* Faro's words that she pointed to: the light passes over them once, where they are. */
 .prose[data-pointed] {
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--mark-wash-light) 45%, transparent) 30%, color-mix(in srgb, var(--mark-wash-light) 45%, transparent) 70%, transparent) no-repeat;
   background-size: 45% 100%;

@@ -1,12 +1,13 @@
 /*
- * Faro: una conversación. Lo que dice ella va a la derecha, en papel hundido; lo que dice Faro es texto sobre el
- * papel, sin burbuja. Lo que Faro hace mientras tanto es una sola línea tranquila que se puede abrir.
+ * Faro: a conversation. What she says goes to the right, on sunk paper; what Faro says is text on the paper, with no
+ * bubble. What Faro does meanwhile is a single quiet line that can be opened.
  *
- * Nada de aquí mueve lo que ya está escrito: lo nuevo aparece (sube unos píxeles y entra), las cajas de las
- * imágenes tienen su alto desde el principio y, mientras Faro escribe, la página solo crece por abajo.
+ * Nothing here moves what is already written: what is new appears (it rises a few pixels and is there), the boxes of
+ * the pictures have their height from the start and, while Faro writes, the page only grows downwards.
  */
-/* Una sola columna, del ancho de la ventana: una línea que no cabe (la cita de la bandeja, chat/Tray.tsx) se corta en
-   «…» y no ensancha el chat. Sin ella, al seleccionar unas líneas de Faro el hilo y el campo se iban a la derecha. */
+/* One column, as wide as the window: a line that does not fit (the tray's quote, chat/Tray.tsx) is cut with «…»
+   and does not widen the chat. Without it, picking a few of Faro's lines pushed the thread and the field to the
+   right. */
 .chat {
   position: absolute;
   inset: 0;
@@ -17,14 +18,15 @@
   overflow: clip;
 }
 
-/* Bajo la franja de arriba, solo cuando ella retiene un control: una franja discreta (chat/Handoff.tsx). */
+/* Under the top bar, each only when there is something to say: the way back, what else is at work (chat/Elsewhere.tsx)
+   and what she holds (chat/Handoff.tsx). */
 .chat-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
-/* La vuelta a donde estaba, cuando algo la trajo aquí: a la izquierda, adónde; a la derecha, qué está viendo ahora
-   (cuándo se dijo, o que es una tarea). */
+/* The way back to where she was, when something brought her here: at the left, where to; at the right, that this is a
+   task, and how it stands. */
 .way {
   display: flex;
   justify-content: space-between;
@@ -62,8 +64,8 @@
   white-space: nowrap;
 }
 /*
- * De qué conversación se trata: en la franja de arriba, a la izquierda (ui/TopSlots.tsx). Un título que se pulsa:
- * detrás están sus conversaciones, «Faro» la primera.
+ * Which conversation this is: in the top bar, at the left (ui/TopSlots.tsx). A title she presses: behind it are her
+ * conversations, «Faro» the first.
  */
 .who {
   display: inline-flex;
@@ -112,7 +114,7 @@
   .who-brand .place-art { width: 24px; height: 24px; opacity: 1; }
 }
 
-/* El hilo. */
+/* The thread. */
 .thread-wrap {
   position: relative;
   min-width: 0;
@@ -125,7 +127,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Lo que está leyendo lo sostiene chat/follow.ts, no el navegador: los dos a la vez lo moverían dos veces. */
+  /* What she is reading is held in place by chat/follow.ts, not by the browser: both at once would move it twice. */
   overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -148,8 +150,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
-/* Lo que se pliega mientras Faro trabaja no acorta la página bajo sus ojos: esta cola guarda el sitio y, cuando
-   termina, se cierra despacio (chat/follow.ts). */
+/* What folds while Faro works does not shorten the page under her eyes: this tail keeps the place and, when it is over,
+   closes slowly (chat/follow.ts). */
 .thread-tail {
   transition: height var(--calm) var(--ease);
 }
@@ -157,12 +159,12 @@
   min-width: 0;
   animation: rise var(--calm) var(--ease-out) both;
 }
-/* Lo que ya estaba dicho está, sin más: solo sube lo que llega mientras mira (Thread.tsx). */
+/* What had been said is simply there: only what arrives while she looks rises (Thread.tsx). */
 .row[data-there] {
   animation: none;
 }
 
-/* Lo suyo. */
+/* Hers. */
 .row.hers {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -184,12 +186,13 @@
   display: block;
   margin-top: 8px;
 }
-/* No se envió: lo suyo, apagado. */
+/* It was not sent: hers, dimmed. */
 .row.hers.failed .said {
   opacity: 0.65;
 }
-/* En espera (Faro está con otra cosa): la burbuja queda en línea, sin relleno, con su letra entera: se lee bien y se
-   ve que aún no ha llegado. «En espera» se dice una vez, sobre la primera; cada una lleva su «Quitar». */
+/* Waiting (Faro is at something else, or the link is not back): the bubble is an outline with no fill, and its
+   words are not faded: it reads well, and it shows that it has not arrived yet. «En espera» is said once, over the
+   first; each has its «Quitar». */
 .row.hers.held .said {
   background: none;
   box-shadow: inset 0 0 0 1px var(--line-strong);
@@ -249,7 +252,7 @@
   }
 }
 
-/* Lo de Faro: texto sobre el papel. */
+/* Faro's: text on the paper. */
 .row.his {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -259,7 +262,7 @@
 .row.his:empty {
   display: none;
 }
-/* Faro habla en la sans que se lee sola (Inter, como ChatGPT); lo de ella, en la misma. */
+/* Faro speaks in the sans that reads by itself (Inter); her words, in the same one. */
 .prose {
   min-width: 0;
   max-width: 100%;
@@ -546,7 +549,7 @@
   }
 }
 
-/* Donde un turno siguió después de una decisión suya, o una línea que no es de nadie: una nota tenue y un hilo. */
+/* Where a turn went on after a decision of hers, or a line that is nobody's: a faint note and a hairline. */
 .mark {
   display: flex;
   align-items: center;
@@ -561,7 +564,7 @@
   background: var(--line);
 }
 
-/* Algo salió mal: una frase, sin alarma, y cómo seguir. */
+/* Something went wrong: a sentence, with no alarm, and how to go on. */
 .oops {
   display: flex;
   flex-wrap: wrap;
@@ -574,10 +577,10 @@
   overflow-wrap: anywhere;
 }
 
-/* Actividad del turno. Una sola frase dice lo que Faro hace: su dibujo pequeño lleva el gesto, las palabras llevan
-   la información y, mientras trabaja, una ola de luz las recorre letra a letra (solo tinta: de suave a plena). */
+/* What the turn is doing. A single sentence says what Faro does: its small drawing carries the gesture, the words carry
+   the news and, while it works, a wave of light runs through them letter by letter (ink only: from soft to full). */
 .work-comment {
-  /* Una frase más corta que la anterior se queda junto a la línea: el sitio que sobra va por encima. */
+  /* A sentence shorter than the one before stays by the line: the room left over goes above it. */
   display: grid;
   align-content: end;
   margin: 4px 0 0;
@@ -587,8 +590,8 @@
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-/* Lo que Faro va diciendo de camino, encima de la línea: su sitio se abre y se recoge, no aparece de golpe empujando
-   lo de abajo (el margen es el hueco de `.work`, que llega y se va con ella). */
+/* What Faro says on the way, over the line: its place opens and folds, it does not appear at once pushing what is
+   under it (the margin is the gap of `.work`, which comes and goes with it). */
 .work-said {
   display: grid;
   grid-template-rows: 1fr;
@@ -619,7 +622,7 @@
 }
 
 .work {
-  /* El alto del primer renglón de la frase: el dibujo y la flecha se centran en él, no en el bloque entero. */
+  /* As tall as the sentence's first row: the drawing and the arrow are centred on it, not on the whole block. */
   --work-row: calc(1.0625rem * 1.3);
   /* A column, not a grid: what folds in it takes its gap away with it (a margin of -4px), and a grid would keep it. */
   display: flex;
@@ -643,7 +646,7 @@
   width: fit-content;
   max-width: 100%;
   min-height: 44px;
-  /* Un renglón solo queda centrado en sus 44 px de alto; con más renglones, el dibujo sigue junto al primero. */
+  /* A single row stands centred in its 44 px; with more rows, the drawing stays beside the first. */
   padding-block: max(4px, calc((44px - var(--work-row)) / 2));
   padding-inline: 0 10px;
   border-radius: 12px;
@@ -668,7 +671,7 @@
   }
 }
 
-/* Lo único que hizo fue enseñar algo, y ya está a la vista: la frase se recoge, y con ella su hueco en el turno. */
+/* All it did was show something, and that is already in sight: the sentence folds, and its gap in the turn with it. */
 .work[data-over] {
   animation: work-over var(--calm) var(--ease) both;
 }
@@ -717,8 +720,8 @@ button.work-line:focus-visible,
   place-items: center;
 }
 
-/* El dibujo va suelto junto a la frase, sin baldosa ni papel debajo: ocupa el alto de su primer renglón y, más
-   alto que él, sobresale por igual arriba y abajo. */
+/* The drawing stands loose beside the sentence, with no tile or paper under it: it takes the height of its first
+   row and, taller than it, sticks out as much above as below. */
 .work-mark {
   flex: none;
   width: 30px;
@@ -729,7 +732,7 @@ button.work-line:focus-visible,
   grid-area: 1 / 1;
 }
 
-/* El motivo que está actuando es una película (art/action-film.ts): la mueve el reloj único, no esta hoja. */
+/* The motif at work is a film (art/action-film.ts): the one clock moves it, not this sheet. */
 .work-mark .action-art {
   width: 30px;
   height: 22.5px;
@@ -771,11 +774,12 @@ button.work-line:focus-visible,
   flex: none;
 }
 
-/* Mientras trabaja, la frase sola. Detrás y más callado, solo lo que es noticia: que espera su sí y, al acabar, cuántos
-   pasos y el estado si hay que decirlo. Cada cosa que sigue a la frase trae delante un hueco con un punto dibujado. El
-   hueco de lo que empieza un renglón cae fuera del borde izquierdo y se recorta, así ningún renglón empieza con un punto
-   (Faro se escribe de izquierda a derecha en sus dos idiomas). El recorte deja sitio arriba y abajo a las palabras que
-   suben al cambiar, y todo el que haga falta a la derecha: las que se van pueden ser más largas que las que llegan. */
+/* While it works, the sentence alone. Behind it and quieter, only what is news: that it waits for her yes and,
+   when it ends, how many steps and the state, if it has to be said. Each thing that follows the sentence brings
+   before it a gap with a drawn dot. The gap of what begins a row falls outside the left edge and is clipped, so no
+   row begins with a dot (Faro is written from left to right in both its languages). The clip leaves room above and
+   below for the words that rise when they change, and all that is needed at the right: those that leave may be
+   longer than those that come. */
 .work-text {
   --work-gap: 17px;
   display: flex;
@@ -806,7 +810,7 @@ button.work-line:focus-visible,
   letter-spacing: -0.003em;
 }
 
-/* Lo que ya pasó se dice más bajo: la respuesta es lo que se lee. */
+/* What is past is said more softly: the answer is what is read. */
 .work[data-activity-state='done'] .work-title,
 .work[data-activity-state='stopped'] .work-title,
 .work[data-activity-state='paused'] .work-title,
@@ -821,7 +825,7 @@ button.work-line:focus-visible,
   }
 }
 
-/* Dos renglones como mucho: lo demás está al abrirla. Lo que espera su sí se lee entero. */
+/* Two rows at most: the rest is there when she opens it. What waits for her yes is read whole. */
 .work:not([data-activity-state='held']) .work-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -829,8 +833,8 @@ button.work-line:focus-visible,
   overflow: hidden;
 }
 
-/* Las palabras que se van no ocupan sitio (lo que sigue a la frase no salta mientras cambian) y conservan el ancho
-   que tenían (WorkLine.tsx se lo da): salen con sus mismos renglones. */
+/* The words that leave take no room (what follows the sentence does not jump while they change) and keep the width they
+   had (WorkPhrase.tsx gives it to them): they go out on the same rows. */
 .work-title.out {
   position: absolute;
   inset-block-start: 0;
@@ -859,8 +863,8 @@ button.work-line:focus-visible,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* La ola: cada letra sube de suave a plena y vuelve, una tras otra. Empieza ya en marcha (retraso negativo), así
-     la frase nueva no aparece entera y luego se apaga. */
+  /* The wave: each letter goes from soft to full and back, one after the next. It starts already under way (a negative
+     delay), so that a new sentence does not appear whole and then go out. */
   :root:not([data-still]) .work-wave .work-word > span {
     animation: work-wave 2.6s ease-in-out infinite;
     animation-delay: calc(var(--i) * 46ms - 2.6s);
@@ -868,13 +872,13 @@ button.work-line:focus-visible,
   :root[data-away] .work-wave .work-word > span {
     animation-play-state: paused;
   }
-  /* Detenido: la frase deja de moverse en cuanto lo pide, sin esperar a que la Mac conteste. */
+  /* Stopped: the sentence stops moving as soon as she asks, without waiting for the server's answer. */
   .chat[data-stopping] .work-wave .work-word > span {
     animation: none;
   }
 
-  /* Las palabras cambian subiendo: las de antes salen por arriba y, cuando casi se han ido, las nuevas llegan desde
-     abajo (no se leen dos frases a la vez, una sobre otra). */
+  /* The words change by rising: the old ones go out at the top and, when they are nearly gone, the new ones come
+     from below (two sentences are never read at once, one over the other). */
   :root:not([data-still]) .work-title.in {
     animation: work-say-in 280ms cubic-bezier(.2, .8, .2, 1) 110ms both;
   }
@@ -923,7 +927,7 @@ button.work-line:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* El punto es un dibujo, no un carácter: un lector de pantalla no lo lee. */
+/* The dot is a drawing, not a character: a screen reader does not read it. */
 .work-meta > span:not(.sr)::before {
   content: '';
   position: absolute;
@@ -1191,9 +1195,9 @@ button.work-line:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* Las imágenes, en pictures.css; en grande, en viewer.css. */
+/* The pictures, in pictures.css; seen large, in viewer.css. */
 
-/* Lo que te muestra: gráficas y tablas (chat/Visual.tsx). Los archivos que Faro pasa, en visual.css. */
+/* What it shows her: charts and tables (chat/Visual.tsx). The files Faro hands over, in visual.css. */
 .vis {
   display: grid;
   gap: 14px;
@@ -1214,7 +1218,7 @@ button.work-line:focus-visible,
   gap: 6px;
   min-width: 0;
 }
-/* Su título y su subtítulo: el pie de una foto o de un video que lleva dentro es suyo. */
+/* Its title and its subtitle: the caption of a photo or a video inside it is theirs. */
 .vis-chart > figcaption {
   display: grid;
   gap: 1px;
@@ -1379,21 +1383,22 @@ button.work-line:focus-visible,
   color: var(--ink-soft);
 }
 
-/* Una tarjeta dentro de la conversación (un permiso, una pregunta, «te toca»). */
+/* A card in the conversation (a permission, a question, «te toca»). */
 .thread-in > .ask {
   animation: rise var(--slow) var(--ease-out) both;
 }
 .thread-in > .ask + .ask {
   margin-top: 0;
 }
-/* El día en que se dijo lo que sigue. */
+/* The day what follows was said. */
 .thread-day {
   margin: 6px 0 -6px;
   font: var(--t-small);
   color: var(--ink-faint);
   text-align: center;
 }
-/* Lo que hay antes (o después) se lee solo al acercarse (chat/Edge.tsx): un punto de luz, si llega antes que ello. */
+/* What came before (or after) is read by itself as she comes near (chat/Edge.tsx): a point of light, if she gets
+   there first. */
 .thread-edge {
   display: grid;
   place-items: center;
@@ -1410,8 +1415,8 @@ button.work-line:focus-visible,
 :root[data-away] .thread-edge::after { animation-play-state: paused; }
 
 /*
- * El momento al que la llevó una búsqueda, un enlace de Faro o algo que tiene entre manos (chat/place.ts): el haz pasa
- * una vez por ahí y se va, y sus palabras quedan subrayadas en su luz.
+ * The moment a search, a link of Faro's or something in hand took her to (chat/place.ts): the beam passes over it
+ * once and is gone, and her words stay marked in its light.
  */
 .row[data-moment='found'] {
   position: relative;
@@ -1438,7 +1443,7 @@ button.work-line:focus-visible,
   color: var(--ink);
 }
 
-/* Volver al final. */
+/* Back to the end. */
 .to-end {
   position: absolute;
   left: 50%;
@@ -1453,7 +1458,7 @@ button.work-line:focus-visible,
   background: var(--paper-raised);
 }
 
-/* Escribirle: un campo que flota sobre el papel. */
+/* Writing to it: a field that floats on the paper. */
 .composer-wrap {
   min-width: 0;
   max-width: 100%;
@@ -1473,8 +1478,8 @@ button.work-line:focus-visible,
   animation: appear var(--calm) var(--ease) both;
 }
 /*
- * «Te toca» (chat/Needs.tsx): lo que espera su mano, dicho sobre el campo cuando su tarjeta no está a la vista. En el
- * oro de la lámpara, como todo lo que es suyo decidir; una sola línea, y un toque lleva a la tarjeta.
+ * «Te toca» (chat/Needs.tsx): what waits for her hand, said over the field when its card is not in sight. In the lamp's
+ * gold, like everything that is hers to decide; a single line, and a touch takes her to the card.
  */
 .needs {
   display: flex;
@@ -1497,7 +1502,8 @@ button.work-line:focus-visible,
 .needs:active {
   transform: scale(0.98);
 }
-/* La tarjeta a la que lleva «Te toca» recibe el foco ella misma: con el teclado se ve su borde de lámpara; con el dedo, nada. */
+/* The card «Te toca» takes her to gets the focus itself: with the keyboard its lamp edge shows; with the finger,
+   nothing. */
 .needs-card:focus,
 .slide-choice:focus {
   outline: none;
@@ -1551,7 +1557,7 @@ button.work-line:focus-visible,
     min-height: 44px;
   }
 }
-/* Ráfaga en cola mientras Faro trabaja: una línea cálida y quieta justo encima de la pluma. */
+/* Messages waiting while Faro works: a warm, quiet line right above the field. */
 .composer-queue {
   display: inline-flex;
   align-items: center;
@@ -1572,7 +1578,8 @@ button.work-line:focus-visible,
 :root[data-away] .composer-queue-dot {
   animation-play-state: paused;
 }
-/* Tras «no pude escribir lo que dijiste»: volver a intentarlo con lo grabado, o dejarlo. */
+/* The ways out, beside a line over the field. After «no pude escribir lo que dijiste»: try again with what was
+   recorded, or let it go; with Faro out of reach, those of ui/Away.tsx. */
 .composer-retry {
   display: inline-flex;
   align-items: center;
@@ -1618,7 +1625,8 @@ button.work-line:focus-visible,
 .composer:focus-within {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 27%, transparent), 0 3px 10px rgb(var(--shade) / .07);
 }
-/* Al enviar, el filo se enciende un momento con la luz del faro (el único color de la hoja) y vuelve. */
+/* On sending, the edge lights up for a moment with the lighthouse's light (the only colour on the sheet) and comes
+   back. */
 .composer.sent {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--mark-beam) 72%, transparent),
@@ -1775,8 +1783,8 @@ button.work-line:focus-visible,
   color: var(--ink-faint);
   background: var(--paper-sunk);
 }
-/* Pulsado mientras una foto aún se aligera: se queda hundido hasta que sale (chat/Composer.tsx sendsWhenRead). Y
-   «Detener», hasta que ese turno acaba. */
+/* Pressed while a photo is still being made lighter: it stays down until the message goes (chat/Composer.tsx
+   sendsWhenRead). And «Detener», until that turn is over. */
 .round:is(.send, .halt)[aria-busy='true'] {
   opacity: 0.55;
   transform: scale(0.94);
@@ -1790,7 +1798,7 @@ button.work-line:focus-visible,
 .round-gap {
   width: 38px;
 }
-/* Las imágenes que van a salir con el mensaje. */
+/* What goes out with the message: pictures, documents and what she pointed to. */
 .attached {
   grid-column: 1 / -1;
   display: flex;
@@ -1817,8 +1825,9 @@ button.work-line:focus-visible,
   background: var(--paper-sunk);
   border-radius: 12px;
 }
-/* Una foto recién elegida: en tinta mientras se aligera y cruza hacia la Mac, con la luz dando la vuelta a su borde;
-   cuando la Mac la tiene toma sus colores y su borde se enciende una vez. La que irá dentro del mensaje se ve tal cual. */
+/* A photo just picked: in ink while it is made lighter and crosses to Faro's computer, with the light going round
+   its edge; once it is there it takes its colours and its edge lights up once. One that will go inside the message
+   is seen as it is. */
 .attached-pic img {
   transition:
     filter calc(var(--calm) * 1.3) var(--ease),
@@ -1828,7 +1837,8 @@ button.work-line:focus-visible,
   filter: grayscale(1) contrast(0.9);
   opacity: 0.72;
 }
-/* La luz pasa por delante del botón de quitar: nunca se esconde tras él, y no estorba al dedo. */
+/* The light goes in front of the button that takes it out: it never hides behind it, and it is not in the finger's
+   way. */
 .attached-pic .pic-way {
   --way: 3.6;
   z-index: 1;
@@ -1869,7 +1879,7 @@ button.work-line:focus-visible,
   background: var(--ink);
   border-radius: 50%;
 }
-/* Un documento adjunto: una etiqueta tranquila, no un archivo que abrir. Más baja que una miniatura, a su altura. */
+/* An attached document: a quiet label, not a file to open. Lower than a thumbnail, centred beside it. */
 .attached li.attached-doc {
   align-self: center;
   width: auto;
@@ -1882,7 +1892,7 @@ button.work-line:focus-visible,
   background: var(--paper-sunk);
   border-radius: 11px;
 }
-/* Mientras se lee, su nombre espera en tinta tenue y la hoja tiene la luz encendida. */
+/* While it is read, its name waits in faint ink and the sheet has its light on. */
 .attached-doc .doc :is(svg, .doc-name) {
   transition: color var(--calm) var(--ease);
 }
@@ -1938,7 +1948,7 @@ button.work-line:focus-visible,
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
 }
-/* En su burbuja: uno por línea, sobre el papel de la burbuja. */
+/* In her bubble: one a line, on the bubble's paper. */
 .docs {
   display: grid;
   gap: 6px;
@@ -1952,7 +1962,7 @@ button.work-line:focus-visible,
 .pics + .docs {
   margin-top: 8px;
 }
-/* Mientras habla: el campo es la voz. */
+/* While she speaks: the field is the voice. */
 .voice {
   display: flex;
   align-items: center;
@@ -2132,7 +2142,7 @@ button.work-line:focus-visible,
   }
 }
 @media (max-width: 720px) {
-  /* La cápsula de los dos lugares vive abajo (54 de alto, a 14 del borde): el campo queda 20 por encima. */
+  /* The capsule of the two places lives at the bottom (52 tall, 12 from the edge): the field stands 16 above it. */
   .composer-wrap {
     padding-bottom: calc(80px + var(--safe-bottom));
   }
@@ -2143,10 +2153,10 @@ button.work-line:focus-visible,
     max-width: 88%;
   }
 }
-/* El iPhone: la vista no se encoge con el teclado (api/keyboard.ts dice cuánto tapa). Mientras el teclado se mueve,
-   lo que hay en el hilo y el campo se deslizan con él (`translate`: no se recoloca nada, va fluido); cuando ha
-   llegado, el sitio se le da de una vez (`--kb-pad`, `kb-landed`) y el deslizamiento vuelve a cero en el mismo
-   cuadro. La cápsula de lugares queda detrás del teclado. */
+/* The iPhone: the view does not shrink with the keyboard (api/keyboard.ts says how much it covers). While the
+   keyboard moves, what is in the thread and the field slide with it (`translate`: nothing is laid out again, so it
+   runs smoothly); once it has landed, the room is given to it at once (`--kb-pad`, `kb-landed`) and the slide goes
+   back to zero in the same frame. The capsule of places stays behind the keyboard. */
 :root[data-phone] .chat {
   padding-bottom: var(--kb-pad, 0px);
 }
@@ -2160,7 +2170,7 @@ html.kb-landed .composer-wrap {
   padding-bottom: 8px;
 }
 
-/* Antes de la primera palabra. */
+/* Before the first word. */
 .chat-empty {
   position: relative;
   display: grid;
@@ -2229,7 +2239,7 @@ html.kb-landed .composer-wrap {
 .idea:active {
   transform: scale(0.985);
 }
-/* Lo que tiene entre manos con Faro, en la hoja en blanco: qué es y en qué quedó. */
+/* What she has in hand with Faro, on the blank page: what it is and how it stands. */
 .chat-hands {
   width: min(100%, 26rem);
   margin: 14px 0 0;
@@ -2441,8 +2451,9 @@ html.kb-landed .composer-wrap {
   outline-offset: -2px;
 }
 /*
- * Delante del nombre, su señal, en la misma columna para todas: el faro en «Faro», la luz de lo que trabaja, el aro de
- * lo que la espera, el reloj de lo programado; lo demás, nada (y su nombre en la misma línea que los otros).
+ * Before the name, its sign, in the same column for all: the lighthouse for «Faro», the light of what is at work, the
+ * ring of what waits for her, the clock of what is scheduled; for the rest, nothing (and its name in line with the
+ * others).
  */
 .sheet-mark {
   grid-row: span 2;
@@ -2489,7 +2500,7 @@ html.kb-landed .composer-wrap {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* De cuándo es, a la derecha de su nombre; debajo, en qué quedó (o lo que encontró la búsqueda), a todo lo ancho. */
+/* When it is from, at the right of its name; under it, how it stands (or what the search found), the whole width. */
 .sheet-when {
   font: var(--t-small);
   color: var(--ink-faint);
@@ -2503,7 +2514,7 @@ html.kb-landed .composer-wrap {
   font: var(--t-small);
   color: var(--instrument-secondary-ink);
 }
-/* Sesiones activas o esperando turno: un punto de luz sutil, sin cajas ni insignias duras. */
+/* A conversation at work or waiting for her: a faint point of light, with no boxes or hard badges. */
 .sheet-state {
   display: inline-flex;
   align-items: center;
@@ -2562,7 +2573,7 @@ html.kb-landed .composer-wrap {
 }
 .sheet-more:hover, .sheet-del:hover, .sheet-ren:hover { color: var(--ink); background: var(--line); }
 .sheet-row mark { background: var(--mark-wash-light); color: var(--ink); border-radius: 3px; }
-/* Las que hablaron de lo mismo sin decirlo con sus palabras, debajo de las que sí. */
+/* Those that spoke of the same without saying it in her words, under those that did. */
 .sheet-group {
   padding: 10px 8px 4px;
   font: var(--t-small);
@@ -2575,7 +2586,7 @@ html.kb-landed .composer-wrap {
 .sheet-row[data-edit] .sheet-del { right: 44px; color: var(--ink); }
 .sheet-row[data-edit] .sheet-ren { right: 88px; color: var(--ink); }
 .sheet-row[data-edit] .sheet-more { background: var(--line); }
-/* Su nombre, escrito en la misma línea: la caja de buscar, y las dos palabras de borrar. */
+/* Its name, written in its own row: a box like the search's and two words, as when it is deleted. */
 .sheet-rename form {
   display: flex;
   align-items: center;
@@ -2597,7 +2608,7 @@ html.kb-landed .composer-wrap {
   outline: none;
   border-color: var(--line-strong);
 }
-/* En el iPhone el nombre tiene la línea entera, y sus dos palabras van debajo, a la derecha. */
+/* On a phone the name has the whole row, and its two words go under it, at the right. */
 @media (max-width: 720px) {
   .sheet-rename form {
     flex-wrap: wrap;
@@ -2619,7 +2630,7 @@ html.kb-landed .composer-wrap {
   flex: 1;
   min-width: 0;
 }
-/* Buscar en sus conversaciones: una línea, solo cuando hay bastantes para buscar. Lo viejo se encuentra aquí. */
+/* Searching her conversations: one line, as soon as there is one to find. The old ones are found here. */
 .sheet-search {
   display: block;
   width: calc(100% - 24px);
@@ -2666,8 +2677,9 @@ html.kb-landed .composer-wrap {
 }
 
 /*
- * Lo otro que trabaja, en una sola línea bajo la franja de arriba (chat/Elsewhere.tsx): su luz, su nombre, si está en
- * marcha o le toca a ella, y «Ir ›». Se toca y se pasa a esa conversación; la de aquí sigue siendo la única en vivo.
+ * What else is at work, in a single line under the top bar (chat/Elsewhere.tsx): its light, its name, whether it is
+ * under way or waits for her, and «Ir ›». One tap and she is in that conversation; this one is still the only one
+ * live.
  */
 .elsewhere {
   display: flex;

@@ -1,6 +1,7 @@
 /*
- * Ajustes: una hoja de papel sobre la página. En la Mac, una columna centrada con la página apenas velada detrás;
- * en el iPhone sube desde abajo y ocupa toda la pantalla. Los títulos y el espacio entre grupos separan las decisiones.
+ * Ajustes: a sheet of paper over the page. With room it stands centred, the page barely veiled behind it, in two
+ * columns where they fit (`.wide`); on a phone it rises and takes the whole screen. The titles and the space between
+ * groups set the decisions apart.
  */
 .aj-layer {
   position: fixed;
@@ -10,7 +11,7 @@
   place-items: center;
   padding: 56px var(--gutter) 36px;
   background: var(--veil);
-  /* La hoja tapa la franja por la que se arrastra la ventana: aquí los clics son clics. */
+  /* The sheet covers the strip the window is dragged by: here a click is a click. */
   -webkit-app-region: no-drag;
   animation: aj-veil var(--quick) var(--ease) both;
 }
@@ -348,7 +349,7 @@ button.aj-line:active {
   transform: translateX(13px);
 }
 
-/* Un botón de palabra. */
+/* A button that is a word. */
 .aj-do {
   font: var(--t-small);
   color: var(--ink-soft);
@@ -407,7 +408,7 @@ button.aj-line:active {
   margin-top: 10px;
 }
 
-/* Un texto que se edita donde está. */
+/* A text edited where it stands. */
 .aj-text {
   align-items: baseline;
   cursor: text;
@@ -591,7 +592,7 @@ button.aj-line:active {
   margin-top: 10px;
 }
 
-/* Con qué piensa. */
+/* What it thinks with. */
 .aj-inside {
   padding: 0 0 16px;
 }
@@ -612,7 +613,7 @@ button.aj-line:active {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  /* Sin barra, como el resto: que la lista sigue lo dice el último renglón, que se desvanece. */
+  /* No scrollbar, like the rest: that the list goes on is told by its last row, which fades. */
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
   padding-bottom: 22px;
@@ -624,7 +625,7 @@ button.aj-line:active {
   font: var(--t-small);
   color: var(--ink-faint);
 }
-/* Un modelo de la Mac: su nombre y, debajo, lo que distingue esta versión de otra. */
+/* A local model: its name and, under it, what tells this version from another. */
 .aj-model-what {
   display: grid;
   min-width: 0;
@@ -634,8 +635,8 @@ button.aj-line:active {
 }
 
 /*
- * Con qué pienso ahora: una tarjeta de cristal arriba de la página, con el faro en su esquina. La luz de su linterna
- * es el único color de la hoja: tiñe el cristal mientras hay modelo y se apaga con él.
+ * What it thinks with now: a card at the top of the page, with the lighthouse in its corner. Its lantern's light tints
+ * the card while there is a model, and goes out with it.
  */
 .aj-now {
   --now-light: 15%;
@@ -718,14 +719,14 @@ button.aj-line:active {
   color: var(--ink);
   text-wrap: pretty;
 }
-/* La frase que explica una sección, bajo su nombre. */
+/* The sentence that explains a section, under its name. */
 .aj-note {
   margin: -1px 0 8px;
   font: var(--t-small);
   color: var(--instrument-secondary-ink);
   text-wrap: pretty;
 }
-/* Lo que está en uso lleva la luz del faro: un punto encendido junto a su palabra y en su modelo. */
+/* What is in use has the lighthouse's light: a lit point beside its word and on its model. */
 .aj-state.lit {
   color: var(--ink);
   white-space: nowrap;
@@ -747,7 +748,7 @@ button.aj-line:active {
     0 0 0 3px color-mix(in srgb, var(--mark-beam) 20%, transparent),
     0 0 12px color-mix(in srgb, var(--mark-beam) 55%, transparent);
 }
-/* Los modelos de la Mac, siempre a la vista bajo el programa que los sirve. */
+/* The local models, always in sight under the program that serves them. */
 .aj-local-head {
   padding-bottom: 6px;
 }
@@ -759,7 +760,7 @@ button.aj-line:active {
     padding-bottom: 0;
   }
 }
-/* Pocos modelos caben enteros: sin tope de alto ni renglón que se desvanece. */
+/* A few models fit whole: no limit to their height and no row that fades. */
 .aj-local .aj-model-list:not(:has(> :nth-child(9))) {
   max-height: none;
   margin-bottom: 0;
@@ -767,13 +768,13 @@ button.aj-line:active {
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* «Conectar otro servicio»: los que faltan por conectar, tras una línea que los abre. */
+/* «Conectar otro servicio»: those not connected yet, behind a line that opens them. */
 .aj-more.open > .aj-go .aj-chevron,
 .aj-more.open > .aj-go:hover .aj-chevron {
   transform: rotate(90deg);
 }
 
-/* El código para unir un iPhone: siempre oscuro sobre claro, que es como lo lee una cámara. */
+/* The code that pairs a phone: always dark on light, which is how a camera reads it. */
 .aj-qr-wrap {
   display: grid;
   place-items: center;
@@ -802,7 +803,7 @@ button.aj-line:active {
   background: var(--ink);
 }
 
-/* Borrarlo todo pide escribir la frase. */
+/* Erasing everything asks for its phrase to be typed. */
 .aj-erase {
   display: grid;
   gap: 12px;
@@ -826,7 +827,7 @@ button.aj-line:active {
   box-shadow: inset 0 0 0 1px var(--warn);
 }
 
-/* El iPhone: la hoja sube desde abajo y ocupa toda la pantalla. */
+/* A phone: the sheet rises and takes the whole screen. */
 @media (max-width: 720px) {
   .aj-layer {
     padding: 0;
@@ -846,7 +847,8 @@ button.aj-line:active {
     animation: rise var(--quick) var(--ease-out) both;
   }
   .aj-scroll {
-    /* El teclado no encoge la página: lo que tapa se deja como hueco al final, para poder subir el campo. */
+    /* The keyboard does not shrink the page: what it covers is left as room at the end, so that the field can come
+       up. */
     padding: 14px var(--gutter) calc(48px + var(--safe-bottom) + var(--kb, 0px));
   }
   .aj-text-field {
@@ -870,11 +872,11 @@ button.aj-line:active {
 }
 
 /*
- * ── Desconectar, entrar con una cuenta, lo que gasto, cada cosa del Cofre por dentro y las sesiones abiertas ──
- * (ajustes/Modelo.tsx, Cofre.tsx, Iphone.tsx). Solo frases y filas de palabras: ninguna caja nueva.
- * Los botones son los de siempre (.aj-do, .link, .btn), con su zona de toque de base.css.
+ * ── Disconnecting, signing in with an account, each thing of the Cofre inside and the open sessions ──
+ * (ajustes/Modelo.tsx, Cofre.tsx). Only sentences and rows of words: no new box.
+ * The buttons are the usual ones (.aj-do, .link, .btn), with their touch area from base.css.
  */
-/* Una frase dentro de un nivel: dónde sirve, cuándo se usó, qué falta. */
+/* A sentence inside a level: where it works, when it was used, what is missing. */
 .aj-say {
   padding: 3px 0;
   font: var(--t-body);
@@ -885,7 +887,8 @@ button.aj-line:active {
 .aj-inside > .aj-say:first-child {
   padding-top: 0;
 }
-/* Lo que se puede hacer con algo, en una fila: a la izquierda lo menor (o la frase de lo que va a pasar), a la derecha lo que pregunta. */
+/* What can be done with something, in a row: at the left the lesser thing (or the sentence of what is going to
+   happen), at the right what asks. */
 .aj-acts {
   display: flex;
   align-items: baseline;
@@ -919,18 +922,18 @@ button.aj-line:active {
 .aj-say + .aj-line {
   margin-top: 8px;
 }
-/* La misma pieza en la bienvenida, centrada como todo allí. */
+/* The same piece in the welcome, centred like everything there. */
 .wl-key .aj-signin {
   justify-items: center;
   text-align: center;
 }
-/* Arriba de «Con qué pienso», cuando no hay con qué pensar. */
+/* A failure right under a page's opening sentence. */
 .aj-lead + .aj-fail {
   padding: 10px 0 0;
   font: var(--t-body);
 }
 @media (max-width: 720px) {
-  /* En el teléfono la frase de lo que va a pasar no cabe al lado de la pregunta: va encima. */
+  /* On a phone the sentence of what is going to happen does not fit beside the question: it goes above. */
   .aj-acts {
     flex-wrap: wrap;
   }
@@ -1061,7 +1064,7 @@ button.aj-line:active {
 }
 .aj-section .health-acts { margin-bottom: 0; }
 .aj-section .health-aside:only-child { min-height: 0; }
-/* Avisos descartados en Ajustes: una línea mínima y discreta que se abre solo si se quiere volver a verlos. */
+/* What she has put aside in Ajustes: one faint line, opened only if she wants to see it again. */
 .aj-hidden-wrap {
   margin-top: 10px;
 }
@@ -1098,7 +1101,7 @@ button.aj-line:active {
   animation: rise var(--calm) var(--ease-out) both;
 }
 
-/* Cofre: buscador rápido, etiquetas editoriales discretas (contraste WCAG AA >= 4.5:1) y permisos por agente. */
+/* The Cofre: its search, its filter by kind and the quiet tags of each entry (WCAG AA contrast, ≥ 4.5:1). */
 .aj-cofre-tools {
   display: grid;
   gap: 12px;

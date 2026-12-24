@@ -1,6 +1,6 @@
 /*
- * Conexiones: lo poco que no traen las piezas de Ajustes. La lista del catálogo (larga: se recorre dentro de su
- * hueco y se desvanece al final, como la de modelos), el hueco de «conectar algo» y una dirección para copiar.
+ * Connections: the little that the pieces of Ajustes do not bring. The list of the catalog (long: it slides inside
+ * its own room and fades at the end, like that of the models), the room for «Conectar algo» and an address to copy.
  */
 .cx-add {
   padding-top: 14px;
@@ -27,7 +27,7 @@
   opacity: 0.55;
   transition: opacity var(--quick) var(--ease) 300ms;
 }
-/* Cómo se conecta cada una: dos palabras tenues a la derecha, que no se parten. */
+/* How each one connects: two faint words at the right, which do not break. */
 .cx-catalog .aj-state {
   flex: none;
   white-space: nowrap;

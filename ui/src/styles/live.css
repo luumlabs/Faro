@@ -1,5 +1,5 @@
 /*
- * En vivo: lo que Faro hace en su navegador o en la Mac, visto desde la conversación (chat/Live.tsx, chat/Handoff.tsx).
+ * Live: what Faro does in its browser or on the Mac, seen from the conversation (chat/Live.tsx, chat/Handoff.tsx).
  */
 
 /*
@@ -16,9 +16,9 @@
   margin: 8px 0;
   transition: margin var(--calm) var(--ease);
 }
-/* La otra superficie, lista y fuera de la vista en la misma caja: Faro acaba de pasar a ella y su primera imagen viene
-   de camino, o acaba de dejarla y puede volver enseguida (chat/Live.tsx LiveView). No ocupa sitio, no se ve, no se
-   toca. */
+/* The other surface, ready and out of sight in the same box: Faro has just gone to it and its first picture is on
+   its way, or has just left it and may be back at once (chat/Live.tsx LiveView). It takes no room, is not seen and
+   is not touched. */
 .live-turn > .live.rest {
   position: absolute;
   inset: 0 0 auto;
@@ -61,7 +61,7 @@
   min-height: 0;
   overflow: hidden;
 }
-/* Dentro del turno la imagen ya está: al tomar el control no vuelve a aparecer, se queda. */
+/* In the turn the picture is there already: on taking control it does not come in again, it stays. */
 .live-turn .live {
   margin-top: 0;
   animation: none;
@@ -101,9 +101,9 @@
 .live-turn .ask-error {
   margin-top: 0;
 }
-/* De quién es la página: una línea de Faro en el borde de arriba, fuera de la imagen (la página no puede pintar
-   encima ni imitarla). El dominio propio va en tinta fuerte y nunca se corta por la derecha: lo largo se recorta por
-   la izquierda (components/site.ts) y, si aun así no cabe, parte la línea en vez de esconderse. */
+/* Whose page it is: a line of Faro's on the top edge, outside the picture (the page can neither paint over it nor
+   imitate it). Its own domain goes in strong ink and is never cut at the right: what is long is cut at the left
+   (components/site.ts) and, if it still does not fit, it breaks the line instead of hiding. */
 .live-site {
   min-width: 0;
   font: var(--t-small);
@@ -116,16 +116,16 @@
   font-weight: 600;
   color: var(--ink);
 }
-/* «Ventana emergente de …», tras el sitio de la propia ventana: en la cabecera, donde nunca tapa la página. */
+/* «Ventana emergente de …», after the window's own site: in the head, where it never covers the page. */
 .live-popup {
   color: var(--ink-soft);
 }
 .live-popup::before {
   content: ' · ';
 }
-/* La cabecera de la página: de quién es y, mientras ella la maneja, lo poco que puede hacerle (como la barra de un
-   navegador, encima). Entonces se queda a la vista mientras el hilo se mueve (el teclado del teléfono sube el punto
-   que tocó): pegada bajo el desvanecido de arriba del hilo, sobre el papel de la tarjeta. */
+/* The page's head: whose it is and, while she drives it, the few things she can do to it (like a browser's bar,
+   above it). Then it stays in sight while the thread moves (the phone's keyboard brings up the spot she tapped):
+   stuck under the fade at the top of the thread, on the card's paper. */
 .live-head {
   display: grid;
   gap: 4px;
@@ -195,7 +195,7 @@
   }
 }
 
-/* ── El escenario: la página (o la ventana de la Mac), vista mientras Faro trabaja y en sus manos cuando la toma ── */
+/* ── The stage: the page (or the Mac's window), seen while Faro works and in her hands when she takes it ── */
 .live {
   display: grid;
   gap: 8px;
@@ -218,8 +218,8 @@
   -webkit-touch-callout: none;
   transition: box-shadow var(--quick) var(--ease);
 }
-/* La imagen con su propia forma: tan ancha como la columna, nunca más alta que la pantalla, y sin estirarse más
-   allá de su tamaño. La caja que la envuelve se ciñe a ella, así la mano de Faro cae donde está en la página. */
+/* The picture with its own shape: as wide as the column, never taller than the screen, and not stretched beyond
+   its size. The box round it fits it closely, so that Faro's hand falls where it is on the page. */
 .live-pic {
   position: relative;
   display: block;
@@ -238,7 +238,7 @@
   -webkit-user-drag: none;
   pointer-events: none;
 }
-/* En el teléfono, cuando ella la maneja, la página se dibuja al tamaño de esta caja (se lo dice al navegador). */
+/* On the phone, when she drives it, the page is laid out at the size of this box (the browser is told). */
 .live-stage.phone {
   height: clamp(320px, 45svh, 480px);
 }
@@ -249,11 +249,11 @@
   width: 100%;
   height: 100%;
 }
-/* …y la caja toma el sitio que el hilo tiene de verdad: lo que la envuelve (el turno en marcha, o la tarjeta de
-   «Te toca») mide lo que el hilo deja ver con el teclado abajo (--live-room, que mide chat/Live.tsx) menos su
-   desvanecido de arriba, donde se pega la cabecera de la página, y su margen de abajo, sobre la pluma; la página se
-   queda con todo lo que no ocupan sus palabras y «Devolver el control». Con el teclado arriba la página no cambia
-   de tamaño: el hilo sube el punto que tocó al sitio que queda encima del teclado (api/keyboard.ts). */
+/* …and the box takes the room the thread really has: what is round it (the turn at work, or the «Te toca» card)
+   measures what the thread shows with the keyboard down (--live-room, measured by chat/Live.tsx) less its fade at
+   the top, where the page's head is stuck, and its margin at the bottom, above the field; the page keeps all that
+   its words and «Devolver el control» do not take. With the keyboard up the page does not change size: the thread
+   brings the spot she tapped up to the room left above the keyboard (api/keyboard.ts). */
 .live-turn.fill,
 .ask.handoff.fill {
   display: flex;
@@ -273,22 +273,22 @@
 .live.fill > * {
   flex: none;
 }
-/* Nunca más baja que antes de llenar el sitio: en un teléfono pequeño el hilo se desplaza un poco, como siempre. */
+/* Never lower than before it filled the room (320 px, above): on a small phone the thread scrolls a little, as ever. */
 .live.fill > .live-stage.phone {
   flex: 1 0 20rem;
   height: auto;
 }
-/* La imagen llena la caja, sea cual sea el alto que le haya tocado. */
+/* The picture fills the box, whatever height it got. */
 .live.fill > .live-stage.phone .live-pic {
   position: absolute;
   inset: 0;
 }
-/* Lo que haya que decirle mientras la maneja va sobre el pie de la página, no debajo: una línea que aparece y se va
-   no le quita alto a la página (cada alto nuevo es otro tamaño que decirle al navegador). */
+/* What has to be said to her while she drives it goes over the foot of the page, not under it: a line that comes
+   and goes takes no height from the page (each new height is another size to tell the browser). */
 .live.fill {
   position: relative;
 }
-/* (La superficie que descansa ya es absoluta: con su línea encima no vuelve a ocupar sitio en la caja.) */
+/* (The surface at rest is absolute already: with its line over it, it does not take room in the box again.) */
 .live:not(.rest):has(> .live-note.over) {
   position: relative;
 }
@@ -316,24 +316,25 @@
   cursor: default;
   touch-action: none;
 }
-/* Mientras ella la tiene, el dedo se queda en la página o la ventana aunque su imagen se esté ajustando: el hilo no se
-   mueve debajo y el toque no se pierde (chat/Live.tsx no manda nada hasta que esté lista). */
+/* While she has it, the finger stays on the page or the window even while its picture is settling: the thread does
+   not move under it (chat/Live.tsx sends nothing of that touch until it is ready). */
 .live-stage.phone,
 .live-stage.mac.held {
   touch-action: none;
 }
-/* La última imagen de la ventana, mientras la siguiente no se pudo hacer: se queda, más tenue, hasta que llegue. */
+/* The window's last picture, while the next could not be made: it stays, fainter, until it comes. */
 .live-stage[data-stale] .live-pic img {
   opacity: 0.55;
   transition: opacity var(--quick) var(--ease);
 }
-/* Mientras escribe en la página: el borde toma la luz del faro (lo que teclea va allí, no a la conversación). */
+/* While she types on the page: the edge takes the lighthouse's light (what she types goes there, not to the
+   conversation). */
 .live-stage.typing {
   box-shadow: 0 0 0 1.5px var(--lamp);
 }
-/* La ventana del Mac en su caja, que guarda el alto de la más alta que ha enseñado (chat/Live.tsx), y bajo el turno
-   la página o la ventana en la suya, que guarda el de la imagen más alta del turno: una más baja va en medio, ceñida a
-   su imagen, para que la mano de Faro caiga donde está. */
+/* The Mac's window in its box, which keeps the height of the tallest it has shown (chat/Live.tsx), and under the
+   turn the page or the window in its own, which keeps that of the turn's tallest picture: a lower one goes in the
+   middle, fitted to its image, so that Faro's hand falls where it is. */
 .live-stage:not(.phone) .live-pic {
   align-self: center;
 }
@@ -346,7 +347,8 @@
   text-align: center;
   text-wrap: balance;
 }
-/* El campo que recibe el teclado: está, pero no se ve; se coloca donde ella tocó. 16 px: iOS no amplía la página. */
+/* The field that takes the keyboard: it is there but not seen, and it is put where she tapped. 16 px: iOS does not
+   zoom the page. */
 .live-keys {
   position: absolute;
   left: 50%;
@@ -579,7 +581,7 @@
   animation: none;
 }
 
-/* ── Franja discreta de control retenido (navegador o Mac en sus manos) ── */
+/* ── The discreet strip of a control she still has (the browser or the Mac in her hands) ── */
 .handoff-bar {
   position: relative;
   width: min(100%, var(--measure));

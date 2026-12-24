@@ -1,11 +1,11 @@
 /*
- * Con qué piensa y cuánto, desde el campo donde se escribe (chat/ThinkWith.tsx). Un botón pequeño junto al
- * micrófono: el dibujo del modelo, su nombre donde cabe y tres barritas de cuánto piensa. Y la hoja que abre: los
- * modelos que se pueden elegir ahora y la escala de esfuerzo. Todo en tinta; la única luz es el punto del modelo en
- * uso, la linterna del faro.
+ * What it thinks with and how much, from the field she writes in (chat/ThinkWith.tsx). A small button beside the
+ * microphone: the model's drawing, its name where it fits and three small bars for how much it thinks. And the sheet
+ * it opens: the models she can choose now and the scale of effort. All in ink; the only light is the dot of the model
+ * in use, the lighthouse's lantern.
  */
 
-/* ── El botón ── */
+/* ── The button ── */
 .think-chip {
   flex: none;
   display: inline-flex;
@@ -42,7 +42,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Sin modelo con el que pensar: más apagado, y la hoja dice por qué. */
+/* With no model to think with: fainter, and the sheet says why. */
 .think-chip.off {
   color: var(--ink-faint);
 }
@@ -57,11 +57,11 @@
 .think-bars rect.on {
   opacity: 1;
 }
-/* Cuando Faro elige solo cuánto pensar, las barras son las suyas: más suaves. */
+/* When Faro chooses by itself how much to think, the bars are its own: softer. */
 .think-bars.auto rect.on {
   opacity: 0.6;
 }
-/* Sin sitio para el nombre (el iPhone, una ventana estrecha): solo los dibujos, del tamaño de los demás botones. */
+/* No room for the name (the iPhone, a narrow window): only the drawings, the size of the other buttons. */
 .think-chip.compact {
   justify-content: center;
   gap: 4px;
@@ -92,7 +92,7 @@
   }
 }
 
-/* ── La hoja ── */
+/* ── The sheet ── */
 .think-sheet {
   position: absolute;
   display: flex;
@@ -112,11 +112,11 @@
 .think-sheet::-webkit-scrollbar {
   display: none;
 }
-/* Todo cabe sin deslizar la hoja: lo que cede es la lista de modelos, que desliza por dentro. */
+/* When it does not all fit, what gives is the list of models, which slides inside, before the sheet itself does. */
 .think-sheet > * {
   flex: none;
 }
-/* En Android (y en una ventana web estrecha) sube desde abajo, a lo ancho. */
+/* On Android (and in a narrow window on the web) it rises from below, the whole width. */
 .think-sheet.low {
   left: 10px;
   right: 10px;
@@ -125,7 +125,7 @@
   width: auto;
   animation-name: sheet-up;
 }
-/* En iOS el chat sigue a la vista y el menú nace del botón, incluso en una ventana dividida. */
+/* On iOS the chat stays in sight and the menu is born from the button, in a split window too. */
 .think-layer[data-popover] .sheet-veil {
   background: transparent;
   animation: none;
@@ -189,7 +189,7 @@
   text-wrap: pretty;
 }
 
-/* Cuánto piensa: «Auto» y una barra por nivel, de nada a lo más que da el modelo. */
+/* How much it thinks: «Auto» and a bar per level, from nothing to the most the model gives. */
 .think-effort {
   margin-bottom: 10px;
 }
@@ -244,7 +244,7 @@
   height: 40px;
   min-width: 0;
 }
-/* Pocas barras, anchas de tocar; muchas se aprietan sin salirse de la hoja. */
+/* Few bars, wide to the touch; many squeeze up without leaving the sheet. */
 .think-step {
   flex: 0 1 40px;
   display: flex;
@@ -272,7 +272,7 @@
     opacity var(--quick) var(--ease),
     box-shadow var(--quick) var(--ease);
 }
-/* «Nada»: un punto en el renglón, no una barra. */
+/* «Nada»: a dot on the line, not a bar. */
 .think-step.none .think-bar {
   height: 8px;
   border-radius: 50%;
@@ -283,7 +283,7 @@
 .think-scale.auto .think-step.lit .think-bar {
   opacity: 0.55;
 }
-/* El nivel que ella eligió lleva un halo de tinta: se ve cuál es aunque las de debajo estén igual de llenas. */
+/* The level she chose has a halo of ink: it can be told though those below it are just as full. */
 .think-step[aria-checked='true'] .think-bar {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 16%, transparent);
 }
@@ -296,8 +296,8 @@
   background: none;
 }
 
-/* Los modelos que se pueden elegir ahora, por programa de la Mac o servicio de la nube. La hoja mide lo que tiene: con
-   uno o dos modelos no deja hueco debajo. */
+/* The models she can choose now, by the program that serves them where Faro runs or by service of the cloud. The
+   sheet is as tall as what it has: with one or two models it leaves no gap below. */
 .think-sheet > .think-choose {
   flex: 0 1 auto;
   display: flex;
@@ -305,16 +305,16 @@
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-/* Con tres o más, cuando la hoja no cabe, lo que cede es su lista, que desliza por dentro: nunca tanto que no se vea
-   un modelo y medio. */
+/* With three or more, when the sheet does not fit, what gives is their list, which slides inside: never so much
+   that less than a model and a half is seen. */
 .think-sheet > .think-choose:has(.think-model:nth-of-type(3)) {
   min-height: 9.5rem;
 }
 .think-choose > * {
   flex: none;
 }
-/* Se desliza de lado con el dedo, y en la Mac también con dos dedos hacia arriba o abajo o arrastrándola
-   (chat/sideways.ts): arrastrar no selecciona sus nombres. */
+/* It slides sideways under a finger, and on the Mac also with two fingers up or down, or dragged
+   (chat/sideways.ts): dragging does not select its names. */
 .think-places {
   display: flex;
   gap: 6px;
@@ -368,7 +368,7 @@
   width: calc(100% - 12px);
   margin: 4px 6px 6px;
 }
-/* El sitio abierto: su línea, su filtro y su lista, que es la que cede cuando la hoja es baja. */
+/* The place that is open: its line, its filter and its list, which is what gives when the sheet is low. */
 .think-choose > .think-panel {
   flex: 0 1 auto;
   display: flex;
@@ -449,7 +449,7 @@
     background var(--calm) var(--ease),
     box-shadow var(--calm) var(--ease);
 }
-/* El modelo en uso: la linterna encendida. */
+/* The model in use: the lantern lit. */
 .think-model[aria-checked='true'] .think-dot {
   background: var(--mark-beam);
   box-shadow:

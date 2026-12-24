@@ -1,7 +1,8 @@
 /*
- * Las imágenes en la conversación: la imagen misma en su sitio (chat/Picture.tsx) y cómo se colocan varias
- * (chat/Album.tsx). Enteras, con su forma, sobre el papel y sin marco: solo un filo que separa una clara del papel.
- * Su hueco es el suyo desde el principio; la que llega tarde no mueve nada. En grande, viewer.css.
+ * The pictures in the conversation: the picture itself in its place (chat/Picture.tsx) and how several are laid out
+ * (chat/Album.tsx). Whole, with their own shape, on the paper and with no frame: only an edge, which sets a light one
+ * apart from the paper. Their room is theirs from the start: one that comes late moves nothing. Seen large,
+ * viewer.css.
  */
 .pic {
   position: relative;
@@ -40,12 +41,12 @@
   font: var(--t-small);
   color: var(--ink-faint);
 }
-/* La que se está viendo en grande ha salido de su sitio: allí queda su hueco hasta que vuelve. */
+/* The one being seen large has left its place: its room stays there until it comes back. */
 [data-lifted] img {
   visibility: hidden;
 }
 
-/* ── Las suyas: pequeñas; una sola, entera y con su forma ──────────────────────────────────────────────────── */
+/* ── Hers: small; a single one, whole and with its shape ───────────────────────────────────────────────────── */
 .pics {
   display: flex;
   flex-wrap: wrap;
@@ -68,7 +69,8 @@
     filter calc(var(--calm) * 1.3) var(--ease),
     opacity calc(var(--calm) * 1.3) var(--ease);
 }
-/* Lo suyo aún de camino a la Mac: la foto espera en tinta, con la luz dando la vuelta, y toma sus colores al llegar. */
+/* Hers still on its way to Faro's computer: the photo waits in ink, with the light going round it, and takes its
+   colours on arriving. */
 .pic.hers.travels img {
   filter: grayscale(1) contrast(0.9);
   opacity: 0.72;
@@ -77,8 +79,8 @@
   --way: 2.2;
   animation: appear var(--calm) var(--ease) both;
 }
-/* Una foto de camino: un punto de la luz del faro recorre su borde, con una estela que se apaga detrás. Es el único
-   color; quieta (sin movimiento), la luz espera en su esquina. */
+/* A photo on its way: a point of the lighthouse's light goes round its edge, with a wake that fades behind it. It
+   is the only colour; still (with no motion), the light waits in its corner. */
 .pic-way {
   --turn: 1.7s;
   position: absolute;
@@ -92,8 +94,8 @@
   stroke-linecap: round;
   stroke-width: var(--way, 3);
 }
-/* Cada trazo descansa donde entra en la vuelta (--at, en centésimas del borde): la estela, de lo más tenue a lo más
-   vivo, y la luz en su punta. */
+/* Each stroke rests where it comes into the round (--at, in hundredths of the edge): the wake, from the faintest to the
+   brightest, and the light at its tip. */
 .pic-way path {
   stroke-dashoffset: var(--at);
 }
@@ -118,8 +120,8 @@
   stroke-width: calc(var(--way, 3) * 1.6);
   filter: drop-shadow(0 0 2px var(--mark-beam));
 }
-/* La vuelta va en números llanos, de 0 a −100: con un calc() sobre la variable Chromium no la interpola y la luz no
-   se movía. Cada trazo entra en ella por donde descansa, con su retraso. */
+/* The round goes in plain numbers, from 0 to −100: with a calc() over the variable Chromium does not interpolate
+   it, and the light would not move. Each stroke comes into it where it rests, with its delay. */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-still]) .pic-way path {
     animation: pic-way var(--turn) linear infinite;
@@ -138,7 +140,7 @@
   }
 }
 
-/* ── Las que enseña Faro ───────────────────────────────────────────────────────────────────────────────────── */
+/* ── Those Faro shows ──────────────────────────────────────────────────────────────────────────────────────── */
 .album {
   container-type: inline-size;
   min-width: 0;
@@ -168,7 +170,7 @@
 .al-detail {
   text-wrap: pretty;
 }
-/* La palabra que la nombra («Antes», «Planta baja»): en la cursiva con que Faro aparta una palabra, nunca un sello. */
+/* The word that names it («Antes», «Planta baja»): in the italics with which Faro sets a word apart, never a stamp. */
 .al-label {
   font-family: var(--serif);
   font-style: italic;
@@ -178,7 +180,7 @@
 .al-label:last-child {
   color: var(--ink);
 }
-/* El número de un paso. */
+/* The number of a step. */
 .al-n {
   flex: none;
   min-width: 0.7em;
@@ -187,7 +189,7 @@
   color: var(--ink-faint);
 }
 
-/* Una: tan ancha como deja la columna y nunca mayor que ella misma. */
+/* One: as wide as the column lets it be, and never larger than itself. */
 .al-one {
   --tallest: min(60vh, 27rem);
   --wide: min(100%, var(--tallest) * var(--shape), var(--own, 100%));
@@ -208,7 +210,7 @@
   width: 100%;
   border-radius: 0;
 }
-/* De pie, con palabras y sitio al lado: van a su pie, como en una revista. */
+/* Upright, with words and room beside it: they go at its foot, as in a magazine. */
 @container (min-width: 30rem) {
   .al-one[data-tall][data-says] > figure {
     display: grid;
@@ -222,8 +224,8 @@
   }
 }
 
-/* De dos a cuatro: en filas, o la primera grande y las otras a su lado. Sin palabras son una sola pieza, con sus cuatro
-   esquinas redondas y una rendija entre ellas. */
+/* Two to four: in rows, or the first large and the others beside it. With no words they are a single piece, with
+   its four round corners and a slit between them. */
 .al-rows,
 .al-lead {
   gap: var(--gap);
@@ -270,7 +272,7 @@
 .al-lead .pic:focus-visible {
   outline-offset: -4px;
 }
-/* Más: en la fila que se desliza (shelf.css), todas a una altura y cada una con su ancho. */
+/* More: in the row that slides (shelf.css), all of one height and each with its own width. */
 .al-shelf {
   --strip: clamp(10rem, 34cqi, 14.5rem);
   display: flex;
@@ -299,7 +301,7 @@
   overflow: hidden;
 }
 
-/* ── Cómo se hizo algo: una imagen cada vez, y las palabras de cada paso ───────────────────────────────────── */
+/* ── How something was done: a picture at a time, and the words of each step ───────────────────────────────── */
 .al-steps .turner {
   aspect-ratio: var(--shape);
   max-height: min(60vh, 27rem);
@@ -324,7 +326,8 @@
   height: 100%;
   object-fit: cover;
 }
-/* Las palabras de todos en el mismo sitio, y se leen las del que se ve: pasar de uno a otro no mueve nada. */
+/* The words of all of them in the same place, and those of the one in sight are read: going from one to another
+   moves nothing. */
 .al-said {
   display: grid;
   margin: 0;
@@ -352,7 +355,7 @@
   text-align: start;
   pointer-events: none;
 }
-/* Pocos y con sitio: se leen todos a la vez, cada uno bajo su raya, y el que se ve está en tinta. */
+/* Few of them and with room: all are read at once, each under its line, and the one in sight is in ink. */
 @container (min-width: 34rem) {
   .al-steps[data-few] .minis {
     display: none;
@@ -401,8 +404,9 @@
   border-color: var(--line);
 }
 
-/* ── Antes y después: la misma vista, una sobre otra, y la línea que se arrastra ───────────────────────────── */
-/* Registrada para que se pueda mover; su nombre es solo de aquí: una propiedad registrada vale lo mismo en toda la página. */
+/* ── Before and after: the same view, one over the other, and the line that is dragged ─────────────────────── */
+/* Registered so that it can move; its name is only for here: a registered property is worth the same on the whole
+   page. */
 @property --split {
   syntax: '<percentage>';
   inherits: true;
@@ -418,7 +422,7 @@
   -webkit-touch-callout: none;
   transition: --split var(--fluid) var(--ease-out);
 }
-/* Con la mano encima, la línea va con ella; al cogerla lejos de donde estaba, llega enseguida. */
+/* With the hand on it, the line goes with it; taken far from where it was, it comes at once. */
 .al-frame:active {
   transition: none;
 }
@@ -470,7 +474,7 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-/* Lo que se dice de cada lado, bajo el suyo. */
+/* What is said of each side, under its own. */
 .album.al-over figcaption {
   justify-content: space-between;
   gap: 24px;
@@ -478,7 +482,7 @@
 .al-over .al-words:last-child {
   text-align: end;
 }
-/* Al llegar, la línea se mueve un poco: se ve que se puede arrastrar. */
+/* On arriving, the line moves a little: it shows that it can be dragged. */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-still]) .al-frame:has(.pic.ready + .pic.ready) {
     animation: al-hint 1.5s var(--ease) 0.5s 1;

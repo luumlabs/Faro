@@ -99,7 +99,7 @@ test('the window opens and folds in its own box, cut only meanwhile, and tells t
   assert.match(line, /const handoff = useStore\(\(s\) => \(live \|\| moved\) && !!pendingHandoff\(s, conversationId\)\)/)
   assert.match(line, /<LiveView conversationId=\{conversationId\} surface=\{surface\.surface\} away=\{surface\.foldSince !== undefined\} into=\{place\} \/>/)
   const css = src('styles/live.css')
-  const fold = css.slice(css.indexOf('.live-fold {'), css.indexOf('/* Dentro del turno la imagen ya está'))
+  const fold = css.slice(css.indexOf('.live-fold {'), css.indexOf('/* In the turn the picture is there already'))
   assert.match(fold, /\.live-fold \{[^}]*grid-template-rows: 1fr;[^}]*transition:\s*grid-template-rows var\(--calm\) var\(--ease\),\s*margin var\(--calm\) var\(--ease\),\s*opacity var\(--calm\) var\(--ease\);/)
   assert.match(fold, /\.live-fold:is\(\.shut, \.away\) \{[^}]*grid-template-rows: 0fr;[^}]*opacity: 0;[^}]*pointer-events: none;/)
   // Whole, nothing clips it (its bar sticks to the top of the thread); opening or folding, it is cut to its moving box.

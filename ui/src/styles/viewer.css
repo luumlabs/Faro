@@ -1,6 +1,6 @@
 /*
- * Lo que se ve en grande sobre la conversación: las imágenes (chat/Viewer.tsx) y los videos (chat/Files.tsx). La imagen
- * sale de su sitio y vuelve a él; alrededor, papel, y los controles dibujados.
+ * What is seen large over the conversation: the pictures (chat/Viewer.tsx) and the videos (chat/Files.tsx). A picture
+ * leaves its place and goes back to it; round it, paper, and the drawn controls.
  */
 .pic-viewer {
   position: fixed;
@@ -31,7 +31,7 @@
 .pv-strip::-webkit-scrollbar {
   display: none;
 }
-/* Ampliada, la imagen es lo que se mueve: la tira se queda quieta. */
+/* Magnified, the picture is what moves: the strip keeps still. */
 .pv-strip.locked {
   overflow-x: hidden;
 }
@@ -63,7 +63,7 @@
   border-radius: var(--r-xs);
   cursor: zoom-in;
 }
-/* Con su tamaño sabido, la copia ligera y la imagen entera ocupan lo mismo: una releva a la otra sin que se note. */
+/* With its size known, the light copy and the whole picture take the same room: one relieves the other unnoticed. */
 .pv-box[data-shaped] {
   container-type: size;
 }
@@ -75,11 +75,12 @@
 .pv-strip.locked img {
   cursor: grab;
 }
-/* Hasta que ha salido de su sitio no se la ve en este. */
+/* Until it has left its place, it is not seen in this one. */
 .pic-viewer:not([data-come]) .pv-box img {
   opacity: 0;
 }
-/* Suelta antes de irse, vuelve a su sitio; acercarla o devolverla también va despacio. Bajo los dedos, sigue a los dedos. */
+/* Let go before it leaves, it goes back to its place; bringing it closer or putting it back goes slowly too. Under
+   her fingers, it follows them. */
 .pv-box img {
   transition:
     translate var(--fluid) var(--ease-out),
@@ -224,7 +225,7 @@
   height: 100%;
   object-fit: cover;
 }
-/* Mientras se la lleva el dedo, y al irse, lo que la rodea se aparta. */
+/* While her finger takes it away, and as it leaves, what is round it steps aside. */
 .pic-viewer :is(.pv-top, .pv-turn, .pv-foot) {
   transition: opacity var(--quick) var(--ease);
   animation: appear var(--fluid) var(--ease) backwards;
@@ -242,14 +243,14 @@
     --side: 76px;
   }
 }
-/* Con el dedo se desliza: las flechas son para el puntero. */
+/* A finger slides it: the arrows are for the pointer. */
 @media (pointer: coarse) {
   .pv-turn {
     display: none;
   }
 }
 
-/* Un video en grande, como una imagen. */
+/* A video seen large, like a picture. */
 .film-viewer .pv-page {
   position: absolute;
   inset: 0;

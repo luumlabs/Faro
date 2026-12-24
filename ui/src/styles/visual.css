@@ -1,7 +1,7 @@
 /*
- * Lo que un tablero muestra además de las gráficas (chat/Visual.tsx): el título de lo que enseña y los archivos que Faro
- * pasa. Las imágenes están en pictures.css; las gráficas, en plot.css; las presentaciones, en deck.css; los artículos,
- * en articulos.css; las opciones, los planes y las líneas de tiempo, en outline.css.
+ * What a board shows besides its charts (chat/Visual.tsx, chat/Files.tsx): the title of what it shows and the files
+ * Faro hands her. The pictures are in pictures.css; the charts, in plot.css; the decks, in deck.css; the articles, in
+ * articulos.css; options, plans and lines of time, in outline.css.
  */
 .vis-show {
   gap: 12px;
@@ -23,8 +23,8 @@
 }
 
 /*
- * Lo que va debajo de una foto que Faro le pasa entre sus archivos: cómo se llama, lo que pesa y el control que la
- * guarda, dibujado.
+ * What goes under a photo Faro hands her among its files: what it is called, what it weighs and the control that
+ * keeps it, drawn.
  */
 .photo-foot {
   display: flex;
@@ -58,7 +58,7 @@
   }
 }
 
-/* Los archivos que Faro le pasa: una ficha cada uno, con lo único que se hace con ella a la derecha. */
+/* The files Faro hands her: a card each, with the one thing to do with it at the right. */
 .files {
   display: grid;
   gap: 8px;
@@ -128,7 +128,7 @@
 .file-card.busy .file-act {
   opacity: 0.45;
 }
-/* Lo único que se hace con un video o un audio, aparte de verlo u oírlo: guardarlo. Palabras en tinta, sin caja. */
+/* The one thing to do with a video or a sound, besides seeing it or hearing it: keep it. Words in ink, with no box. */
 button.file-act {
   padding: 8px 4px 8px 8px;
   border-radius: var(--r-s);
@@ -141,7 +141,7 @@ button.file-act.busy {
   opacity: 0.45;
   cursor: progress;
 }
-/* Con el dedo, «Compartir» o «Guardar» se toca en 44 pt aunque su línea mida 36: la tarjeta no crece. */
+/* With a finger, «Compartir» or «Guardar» is touched in 44 pt though its line measures 36: the card does not grow. */
 @media (pointer: coarse) {
   button.file-act {
     position: relative;
@@ -154,8 +154,8 @@ button.file-act.busy {
 }
 
 /*
- * Un video: la hoja levantada de la galería, con el video dentro (se reproduce aquí mismo, con los controles del
- * sistema) y debajo su nombre, lo que dura y lo que pesa. La caja tiene su forma desde el principio: no mueve nada.
+ * A video: a raised sheet with the video inside (it plays right here, with the system's controls) and under it its
+ * name, how long it is and what it weighs. Its box has its shape from the start: it moves nothing.
  */
 .film {
   display: grid;
@@ -194,9 +194,9 @@ button.file-act.busy {
   background: var(--paper-sunk);
 }
 /*
- * Debajo del video, una sola línea como la ficha de un archivo: el nombre y lo que dura y pesa a la izquierda, lo que
- * se hace con él a la derecha. Con el margen de la lámina, las palabras quedan donde las de una ficha (12 a la
- * izquierda, 14 a la derecha, 11 abajo).
+ * Under the video, a single line like that of a file's card: its name, how long it is and what it weighs at the left,
+ * what can be done with it at the right. With the sheet's own margin the words stand where a card's do (12 at the
+ * left, 14 at the right, 11 below).
  */
 .file-foot {
   display: flex;
@@ -216,7 +216,7 @@ button.file-act.busy {
   height: 34px;
 }
 
-/* Un audio: la ficha de un archivo con su reproductor dentro; dónde va es una línea de tinta fina. */
+/* A sound: a file's card with its player inside; where it goes is a thin line of ink. */
 .file-card.sound {
   cursor: default;
 }
@@ -244,7 +244,7 @@ button.file-act.busy {
   appearance: none;
   cursor: pointer;
 }
-/* Con el dedo, la línea de un sonido se agarra en 44 pt de alto; se ve igual de fina y no mueve nada. */
+/* With a finger, a sound's line is held in 44 pt of height; it looks just as thin and moves nothing. */
 @media (pointer: coarse) {
   .sound-line {
     height: 44px;

@@ -1,11 +1,11 @@
 /*
- * Lo que Faro encontró para ella, en el chat (chat/Links.tsx, chat/Reader.tsx): las
- * historias y los enlaces (`ac-`) y el lector (`rd-`). Papel, aguada, tinta y la luz del faro, en ese orden. Cada cosa
- * se enseña como lo que es: una historia, abierta en la hoja con su foto; un enlace cualquiera, como una línea que se
- * abre fuera; un producto o un sitio, en productos.css. Lo que dice Faro, en serif (su voz); lo de la página, en sans.
+ * What Faro found for her, in the chat (chat/Links.tsx, chat/Reader.tsx): the stories and the links (`ac-`) and the
+ * reader (`rd-`). Paper, wash, ink and the lighthouse's light, in that order. Each thing is shown as what it is: a
+ * story, open on the page with its picture; any other link, as a line that opens outside; a product or a place, in
+ * productos.css.
  */
 
-/* ── Lo que tienen en común: la lista, el titular que la abre y el aro que la elige ─────────────────────────── */
+/* ── What they share: the list, the headline that opens it and the ring that picks it ───────────────────────── */
 
 .ac {
   display: grid;
@@ -66,7 +66,7 @@
 .ac-item {
   min-width: 0;
 }
-/* Solo lo que acaba de llegar entra una tras otra; una conversación abierta otra vez ya las tiene en su sitio. */
+/* Only what has just arrived comes in one after another; a conversation opened again has them in their place. */
 .ac[data-fresh] .ac-item {
   animation: rise var(--calm) var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 70ms);
@@ -99,7 +99,8 @@
   gap: 6px;
   min-width: 0;
 }
-/* De quién es y cuándo: una línea callada. El género («Reportaje») lo dijo Faro: va delante, en el sol del faro. */
+/* Whose it is and when: a quiet line. The genre («Reportaje») is Faro's word: it goes first, in the lighthouse's
+   sun. */
 .ac-meta {
   display: flex;
   flex-wrap: wrap;
@@ -138,7 +139,7 @@
   --mk-size: 1rem;
   flex: none;
 }
-/* Se abre fuera: un catalejo pequeño, tras lo demás. */
+/* It opens outside: a small spyglass, after the rest. */
 .ac-out {
   flex: none;
   width: 14px;
@@ -146,7 +147,7 @@
   margin-left: 1px;
   opacity: 0.7;
 }
-/* El titular, en serif. Bajo él, la pincelada de tinta de lo elegido. */
+/* The headline, in the serif. Under it, the line of ink of what she has picked. */
 .ac-title {
   margin: 0;
   min-width: 0;
@@ -180,7 +181,7 @@
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
-/* Lo que Faro cuenta de la historia (su voz, en serif), o lo que la página dice de sí misma (en sans). */
+/* What Faro tells of the story, or what the page says of itself when Faro said nothing. */
 .ac-note,
 .ac-about {
   display: -webkit-box;
@@ -199,7 +200,7 @@
   font: var(--t-small);
 }
 
-/* El aro que la elige: con el puntero aparece al acercarse, o mientras se elige. */
+/* The ring that picks it: with a pointer it shows on coming near, or while she is picking. */
 .ac-ring {
   display: grid;
   place-items: center;
@@ -223,7 +224,7 @@
 .ac-ring:focus-visible {
   opacity: 1;
 }
-/* Con el dedo está a la vista, callado (también se elige manteniendo pulsado). */
+/* With a finger it is in sight, quiet (holding the card picks it too). */
 @media (pointer: coarse) {
   .ac-ring {
     width: 44px;
@@ -232,10 +233,11 @@
   }
 }
 
-/* ── Las historias: abiertas sobre la hoja, una tras otra, como las cuenta quien las leyó ──────────────────────────
-   No son cajas. Cada una lleva su titular, de quién es (callado, debajo), lo que Faro dice de ella, su foto ancha bajo
-   las palabras y una línea con lo que hace un toque (leerla aquí, y cuánto) y preguntar por ella. Entre una y otra, un
-   hilo. En una lista larga solo la primera lleva la foto ancha; las demás, una pequeña a su lado. */
+/* ── The stories: open on the page, one after another, as whoever read them tells them ──────────────────────────────
+   They are not boxes. Each has its headline, whose it is (quiet, under it), what Faro says of it, its picture wide
+   under the words and a line with what a touch does (reading it here, and how long), asking about it and picking it.
+   Between one and the next, a hairline. With more than three, only the first has the wide picture; the others, a
+   small one beside. */
 .ac-articles {
   gap: 0;
 }
@@ -276,7 +278,7 @@
 .ac[data-compact] .ac-story .ac-title {
   font-size: 1.0625rem;
 }
-/* De quién es, bajo el titular: una línea pequeña y callada. Solo lo que Faro la llamó lleva su sol. */
+/* Whose it is, under the headline: a small, quiet line. Only what Faro called it has its sun. */
 .ac-story .ac-fact {
   max-width: 100%;
   white-space: normal;
@@ -285,8 +287,8 @@
 .ac-story .ac-meta {
   margin-bottom: 2px;
 }
-/* Lo que Faro dice de ella se lee entero o casi: es la razón de traerla. Lo que la página dice de sí misma (cuando
-   Faro no dijo nada) va en la misma letra, un tono más callado. */
+/* What Faro says of it is read whole or nearly: it is why it was brought. What the page says of itself (when Faro said
+   nothing) goes in the same letter, a tone quieter. */
 .ac-story .ac-note,
 .ac-story .ac-about {
   -webkit-line-clamp: 4;
@@ -299,7 +301,8 @@
 .ac-story .ac-about {
   color: var(--ink-soft);
 }
-/* La foto, de lado a lado, con su alto contado: deja asomar la historia siguiente (el tope recorta, no estrecha). */
+/* The picture, from side to side, with its height counted: it lets the next story show (the limit crops, it does
+   not narrow). */
 .ac-story .ac-photo {
   width: 100%;
   aspect-ratio: 2 / 1;
@@ -328,7 +331,7 @@
 .ac-item[data-photo='thumb'] .ac-foot {
   grid-column: 1 / -1;
 }
-/* El destino, la consulta y la selección permanecen a la vista. */
+/* Where it leads, asking about it and picking it stay in sight. */
 .ac-foot {
   display: flex;
   flex-wrap: wrap;
@@ -388,7 +391,7 @@
     max-height: 9rem;
   }
 }
-/* Un tablero de historias lleva su título como un rótulo, no como un titular más: el titular es de cada historia. */
+/* A board of stories has its title as a label, not as one more headline: the headline is each story's. */
 .vis-show:has(.ac-articles) .vis-board-title {
   padding-bottom: 6px;
   font: var(--t-label);
@@ -398,7 +401,7 @@
   border-bottom: none;
 }
 
-/* ── Los enlaces: no son nada que leer aquí. Una lista callada de líneas que se abren fuera ── */
+/* ── The links: nothing to read here. A quiet list of lines that open outside ── */
 .ac-more {
   margin: 6px 2px -4px;
   font: var(--t-label);
@@ -445,7 +448,7 @@
   width: 18px;
   height: 18px;
 }
-/* Si su página dio una foto, es su marca: pequeña, nunca una portada. */
+/* If its page gave a picture, it is its mark: small, never a cover. */
 .ac-link-mark[data-pictured] {
   width: 38px;
   height: 38px;
@@ -483,7 +486,7 @@
   height: 16px;
 }
 
-/* De noche, la luz baja en las fotos. */
+/* At night, the light goes down in the pictures. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .ac-photo .ac-img {
     filter: brightness(0.9) saturate(0.96);
@@ -493,7 +496,7 @@
   filter: brightness(0.9) saturate(0.96);
 }
 
-/* Una ventana estrecha o el teléfono (el ancho es el de la columna, no el de la ventana: el lector la estrecha). */
+/* A narrow column: a phone's, or a small window's (the width is the column's, not the window's). */
 @container (max-width: 34rem) {
   .ac-item[data-photo='thumb'] .ac-story {
     grid-template-columns: minmax(0, 1fr) 4.5rem;
@@ -512,7 +515,7 @@
     transition: none;
   }
 }
-/* ── El lector ─────────────────────────────────────────────────────────────────────────────────────────────── */
+/* ── The reader ────────────────────────────────────────────────────────────────────────────────────────────── */
 
 .rd {
   --rd-p: 0;
@@ -625,8 +628,8 @@
   gap: 2px;
   min-height: 44px;
 }
-/* Junto a la cruz, como un dato del lector; en el centro parecía su título. Cabe la frase o solo «4 MIN» según el sitio
-   que le dejan sus botones (seis en un teléfono que comparte), nunca cortada. */
+/* Beside the cross, as one of the reader's facts; in the middle it looked like its title. The phrase or only «4
+   MIN», as the room its buttons leave allows: never cut. */
 .rd-left {
   flex: 1;
   min-width: 0;
@@ -729,7 +732,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  /* Lo que sube se funde bajo la cabecera: ninguna línea asoma cortada por la mitad junto a su filo. */
+  /* What goes up fades under the header: no line shows cut in half beside its edge. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
   mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
@@ -739,7 +742,7 @@
   margin: 0 auto;
   padding: 0 var(--rd-pad) calc(56px + var(--safe-bottom));
 }
-/* Una lámina del cuerpo: una foto apoyada en el papel, con su filo. */
+/* A plate of the body: a photo laid on the paper, with its edge. */
 .rd-plate {
   display: block;
   width: 100%;
@@ -765,7 +768,8 @@
 .rd-plate .wash-layer {
   animation: none;
 }
-/* La portada: la foto (o la aguada de esa historia) a sangre, de lado a lado de la hoja, y se funde con el papel donde empieza el título. */
+/* The cover: the photo (or that story's wash) in full bleed, from side to side of the sheet, fading into the paper
+   where the title begins. */
 .rd-lead {
   position: relative;
   margin: 0 calc(-1 * var(--rd-pad)) 22px;
@@ -776,7 +780,7 @@
   border-radius: 0;
   box-shadow: none;
 }
-/* Sin foto, la portada es solo una franja de la aguada de esa historia: el título empieza arriba, no tras un hueco. */
+/* With no photo, the cover is only a strip of that story's wash: the title begins at the top, not after a gap. */
 .rd-lead .rd-plate.painted {
   aspect-ratio: auto;
   height: 5.5rem;
@@ -821,8 +825,9 @@
 }
 
 /*
- * Lo que dice Faro, antes de empezar a leer: su frase, los puntos que destaca y la cita que tomó de la página (un
- * toque lleva a ella). Una hoja pequeña con la luz del faro en su esquina: es su voz, no la del artículo.
+ * What Faro says, before the reading begins: its sentence, the quote it took from the page (a touch leads to it) and
+ * the points it picks out. A small sheet with the lighthouse's light in its corner: it is its voice, not the
+ * article's.
  */
 .rd-context {
   position: relative;
@@ -843,13 +848,13 @@
   text-transform: uppercase;
   color: var(--beam-ink);
 }
-/* Su voz, como en el recorte: en serif y redonda (la cursiva es de las citas). */
+/* Its voice, as on the card: in the serif and upright (italics are for the quotes). */
 .rd-note {
   margin: 0;
   font: 400 1.0625rem/1.5 var(--serif);
   color: var(--ink);
 }
-/* La frase que citó, y debajo, dicho con palabras, adónde lleva el toque: a su sitio en el texto. */
+/* The sentence it quoted and, under it, said in words, where the touch leads: to its place in the text. */
 .rd-quote {
   display: grid;
   justify-items: start;

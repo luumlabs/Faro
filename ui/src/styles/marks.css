@@ -1,9 +1,10 @@
 /*
- * Los dibujos pequeños (art/Marks.tsx): la marca de una conexión o de un modelo, el sello de lo que no la tiene. Van
- * dentro de un renglón de texto y no lo hacen más alto: la caja mide lo que una letra y el dibujo la rebasa por
- * arriba y por abajo. No se mueven.
+ * The small drawings (art/Marks.tsx): the mark of a connection or of a model, the seal of what has none. They stand
+ * in a line of text and do not make it taller: the box measures what a letter does, and the drawing goes past it
+ * above and below. They move only with the control they belong to (art/ink.css).
  *
- * Las acuarelas también se usan en las ilustraciones. La impresión pequeña .mk lleva su propia tinta y papel.
+ * The watercolours below are for the illustrations (art/marks-data.ts PAINT). The small print (.mk) has its own ink
+ * and paper.
  */
 :root {
   --mk-white: #fbf8f1;
@@ -65,7 +66,7 @@
   --mark-wash: #67788c;
   --mark-accent: #c9af82;
 }
-/* Fuera del flujo y centrado en su caja: ni la altura del renglón ni su línea de base dependen del dibujo. */
+/* Out of the flow and centred on its box: neither the line's height nor its baseline depends on the drawing. */
 .mk svg {
   position: absolute;
   left: 0;
@@ -79,9 +80,9 @@
 }
 
 /*
- * Colgado: en una línea de Ajustes (el nombre arriba, su detalle debajo) el dibujo va en el margen, a la altura
- * del nombre, y los dos renglones se sangran lo mismo. La línea es de Ajustes; aquí solo se le hace sitio al
- * dibujo cuando lo lleva.
+ * Hung: on a line of Ajustes (the name above, its detail under it) the drawing goes in the margin, level with the
+ * name, and both lines are indented alike. The line is Ajustes'; here it only makes room for the drawing when it has
+ * one.
  */
 .aj-line-what:has(> span > .mk-hang) {
   position: relative;

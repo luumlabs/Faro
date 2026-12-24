@@ -1,7 +1,7 @@
 /*
- * El armazón: una sola franja arriba y nada más. En el centro, los dos lugares; a sus lados, lo del lugar que está
- * delante (en Faro: de qué conversación se trata y la lámpara del modelo) y el ajuste. En el iPhone los dos lugares
- * bajan a una barra compacta.
+ * The frame: one band at the top and nothing more. In its middle, the two places; at its sides, what belongs to the
+ * place in front (in Faro, which conversation it is) and the gear. On a phone the two places go down to a compact
+ * bar.
  */
 .app {
   position: relative;
@@ -10,7 +10,7 @@
   --bar: 56px;
   --top: calc(var(--bar) + var(--safe-top));
 }
-/* La franja flota sobre el papel: lo de debajo (el cielo de la Bitácora) llega hasta el borde de la ventana. */
+/* The band floats over the paper: what is under it (the Bitácora's coast) reaches the window's edge. */
 .top {
   position: absolute;
   inset: 0 0 auto 0;
@@ -55,9 +55,9 @@
 .base-link[data-state='away']::before { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
 .base-link:enabled { text-decoration: underline; text-underline-offset: 3px; }
 /*
- * Los dos lados. Cada uno lleva lo suyo (`.top-slot`, que pone el lugar de delante: ui/TopSlots.tsx) y un tramo vacío
- * (`.top-drag`) por el que se arrastra la ventana de la Mac. Nunca la franja entera: una zona de arrastre se come los
- * clics de todo lo que tapa, y los velos de la franja (::before, ::after) la heredarían.
+ * The two sides. Each holds its own (`.top-slot`, filled by the place in front: ui/TopSlots.tsx) and an empty stretch
+ * (`.top-drag`) by which the Mac's window is dragged. Never the whole band: a drag region swallows the clicks of all it
+ * covers, and the band's veil (::before) would inherit it.
  */
 .top-side {
   display: flex;
@@ -84,7 +84,7 @@
   min-width: 12px;
   -webkit-app-region: drag;
 }
-/* El sitio de los tres botones de la ventana en la Mac: también se arrastra por ahí. */
+/* Where the window's three buttons are on the Mac: it is dragged by there too. */
 .top-lights {
   flex: none;
   width: 68px;
@@ -176,7 +176,7 @@
   outline: 2px solid var(--lamp);
   outline-offset: -3px;
 }
-/* El recuento completo está en el nombre accesible; el punto móvil deja sitio a la palabra y al arte. */
+/* The whole count is in the accessible name; on a phone the dot leaves room for the word and the drawing. */
 .place-count {
   display: inline-grid;
   place-items: center;
@@ -198,7 +198,7 @@
   }
 }
 
-/* El ajuste: un botón redondo y callado en su esquina. */
+/* The gear: a round, quiet button in its corner. */
 .corner {
   display: grid;
   place-items: center;
@@ -232,7 +232,7 @@
   inset: 0;
   z-index: 1;
 }
-/* Cada lugar es la pantalla de una app, no una página: entrada fluida y limpia al cambiar de vista. */
+/* Each place is an app's screen, not a page: it comes in smoothly at a change of view. */
 .view {
   position: absolute;
   inset: 0;
@@ -251,8 +251,8 @@
     transform: none;
   }
 }
-/* En el chat solo desliza .thread: .view nunca crea un segundo contenedor desplazable alrededor de .chat
-   (en iOS WKWebView un contenedor padre con overflow-y: auto podía desplazarse al arrastrar una selección hasta el final). */
+/* In the chat only .thread scrolls: .view never makes a second scrolling box around .chat (in iOS WKWebView a parent
+   with overflow-y: auto could scroll when a selection was dragged to the end). */
 .view:has(> .chat) {
   overflow: clip;
 }
@@ -287,8 +287,8 @@
 }
 
 /*
- * El iPhone: los dos lugares bajan a una barra compacta; arriba queda lo del lugar (a la izquierda) y el
- * ajuste (a la derecha), en una fila que solo ocupa lo que lleva: el resto es de la página.
+ * A phone: the two places go down to a compact bar; on top stay what belongs to the place (at the left) and the gear
+ * (at the right), in a row that only takes what it holds: the rest is the page's.
  */
 @media (max-width: 720px) {
   .app {
@@ -341,7 +341,7 @@
   }
 }
 @media (pointer: coarse) {
-  /* Los lugares de arriba (el iPad) crecen a 44 puntos sin moverse de su sitio. */
+  /* The places at the top (the iPad) grow to 44 points without leaving their spot. */
   .top .place { min-height: 44px; }
   .corner { width: 44px; height: 44px; }
 }

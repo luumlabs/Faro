@@ -158,7 +158,7 @@ test('how long a step took is said only when it is worth saying', () => {
 
 test('activity carries meaning in words and shape with a real focusable disclosure', () => {
   const css = readFileSync(new URL('../src/styles/chat.css', import.meta.url), 'utf8')
-  const rules = css.slice(css.indexOf('/* Actividad del turno'), css.indexOf('/* Las imágenes, en pictures.css'))
+  const rules = css.slice(css.indexOf('/* What the turn is doing.'), css.indexOf('/* The pictures, in pictures.css'))
   assert.match(rules, /min-height: 44px/)
   assert.match(rules, /button\.work-line:focus-visible/)
   assert.match(rules, /\.ws-mark\.off \{[^}]*border:/)

@@ -1,4 +1,4 @@
-/* Bitácora: una portada breve, la hoja de hoy y el registro de lo que pasó. */
+/* The Bitácora: a short cover, today's sheet and the record of what happened. */
 .bitacora {
   --bt-width: 69rem;
   --bt-hour: min(6.25rem, max(3rem, 2.6em));
@@ -216,7 +216,7 @@
   }
 }
 
-/* En el teléfono la hoja empieza con sus cuatro entradas. Cada detalle abre en su propio espacio. */
+/* On the phone the sheet begins with its four entries. Each one opens in a space of its own. */
 .bitacora[data-phone-book] :is(.bt-mast, .bt-return, .bt-body) {
   padding-inline-start: max(var(--gutter), var(--safe-left));
   padding-inline-end: max(var(--gutter), var(--safe-right));
@@ -225,10 +225,10 @@
 .bitacora[data-phone-book] .bt-body { grid-template-columns: minmax(0, 1fr); }
 .bitacora[data-phone-book] .bt-body > :is(.bt-top, .bt-side) { grid-column: 1; }
 /*
- * La costa de la Bitácora es una película pequeña (art/CoastFilm.tsx): la lámina a tinta, el oleaje, la hierba, la
- * gaviota y la luz del faro, pintados en su lienzo fotograma a fotograma. Este hueco dice dónde va la lámina (a su
- * derecha y abajo); el lienzo cubre toda la cabecera para que el haz la cruce. La luz es el único color de la hoja.
- * Es grande: una estampa que encabeza la hoja, con el mar llegando hasta el nombre, no una viñeta en una esquina.
+ * The Bitácora's coast is a small film (art/CoastFilm.tsx): the ink plate, the swell, the grass, the gull and the
+ * lighthouse's light, painted on its canvas frame by frame. This box says where the plate goes (at its right and
+ * bottom); the canvas covers the whole header, so that the beam crosses it. The light is the only colour on the sheet.
+ * It is large: a print that heads the sheet, with the sea reaching the name, not a vignette in a corner.
  */
 .bt-coast {
   --coast-size: contain;
@@ -253,7 +253,7 @@
   width: 100%;
   height: 100%;
 }
-/* Mientras la película no tiene sus piezas (o donde no hay lienzo), la lámina impresa tal cual. */
+/* Until the film has its pieces (or where there is no canvas), the printed plate as it is. */
 .bt-coast:not([data-film]) {
   background: url('../art/bitacora-costa.png') right bottom / var(--coast-size) no-repeat;
 }
@@ -280,7 +280,7 @@
   width: 100%;
   height: clamp(38px, 8dvh, 78px);
 }
-/* En un teléfono alto y de pie la costa encabeza la hoja de lado a lado, y el día y su nombre van debajo. */
+/* On a tall phone held upright the coast heads the sheet from side to side, and the date and the name go under it. */
 @media (min-height: 701px) and (max-width: 520px) and (orientation: portrait) {
   .bitacora[data-phone-book='index'] .bt-mast { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .bitacora[data-phone-book='index'] .bt-mast-copy { grid-area: 2 / 1; }
@@ -432,9 +432,9 @@
   margin-bottom: 0;
 }
 /*
- * El título de cada apartado (Te aviso, He hecho, Hoy…): en la letra de Faro, en negrita y con
- * una pincelada de acuarela debajo, para que se vea de un vistazo dónde empieza cada cosa. La pincelada es una
- * máscara: su color es la aguada de la luz, de día y de noche.
+ * The title of each part («Por revisar», «Entre manos», «Agenda de hoy»): in the serif, bold, with a stroke of
+ * watercolour under it, so that where each thing begins is seen at a glance. The stroke is a mask: its colour is the
+ * wash of the light, by day and by night, unless the part says another.
  */
 .bt-label {
   position: relative;
@@ -460,10 +460,7 @@
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1.5 5.6C14 3.2 38 2.4 62 2.6C78 2.7 92 3.4 98.6 4.6C99.6 5.4 98.8 6.6 97 6.9C84 7.6 70 7.4 56 8C38 8.8 18 9.2 3.4 8.6C0.8 8.2 0.2 6.6 1.5 5.6Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
 }
 
-/*
- * Cada parte de la hoja tiene su aguada bajo el título: la de la luz es de lo que pide su mano (lo que le pregunta,
- * lo que falla); su día lleva la del mar y lo que le avisó la de la arena.
- */
+/* The day's stroke is the sea's wash; the others keep the light's. */
 #bt-day,
 #bt-morrow {
   --bt-wash: var(--wash-sea);
@@ -474,7 +471,7 @@
   --bt-wash-strength: 0.95;
 }
 
-/* He hecho: frases, con la hora al margen (la misma columna de horas que «Hoy»). */
+/* The history: sentences, with the hour in the margin (the same column of hours as the day's). */
 .done {
   list-style: none;
   margin: 0;
@@ -499,7 +496,8 @@
   text-align: end;
   white-space: nowrap;
 }
-/* Una línea que pasó en una conversación se toca entera y lleva allí: la flecha lo dice sin una palabra más. */
+/* A line about something in a conversation is touched whole and leads there: the arrow says so without one more
+   word. */
 .done-line {
   grid-area: 1 / 1 / auto / -1;
   display: grid;
@@ -524,7 +522,8 @@
 .bt-sum-open:hover .chev {
   color: var(--ink);
 }
-/* La línea del día a tinta: el hilo baja entre la hora y lo que pasó, y cada cosa cuelga de él por un punto. */
+/* The day's line in ink: the thread goes down between the hour and what happened, and each thing hangs from it by
+   a point. */
 .done.bt-timeline {
   position: relative;
   gap: 16px;
@@ -556,7 +555,8 @@
 .bt-more {
   margin-top: 14px;
 }
-/* Actividad viva en marcha: pulso de luz + paso actual de TaskProgress, clicable hacia su conversación. */
+/* What is under way now: a point of light that breathes, what it is and the step it is on; a tap leads to its
+   conversation. */
 .bt-running {
   list-style: none;
   margin: 0 0 18px;
@@ -564,7 +564,7 @@
   display: grid;
   gap: 8px;
 }
-/* Entre manos: lo que sigue abierto entre los dos. El aro, dibujado a mano, lo da por hecho; la línea lleva a donde se habló. */
+/* What is still open between the two. The ring, drawn by hand, marks it done; the line opens what is known of it. */
 .bt-hands {
   list-style: none;
   margin: 0;
@@ -681,7 +681,7 @@ button.bt-hand-line:hover .bt-run-title {
   color: var(--ink-soft);
   text-align: start;
 }
-/* El punto que respira ocupa el sitio de la hora: está pasando ahora, y es la luz del faro. */
+/* The point that breathes, before the title: it is happening now, and it is the lighthouse's light. */
 .bt-run-line .work-dot {
   justify-self: end;
   margin-top: 0.48em;
@@ -739,8 +739,8 @@ button.bt-hand-line:hover .bt-run-title {
   animation: appear var(--slow) var(--ease) both;
 }
 /*
- * «Aprendí…»: la línea se toca (o el cursor descansa en ella) y debajo sale una burbuja con lo aprendido y una sola
- * cosa que hacer, «Hablar sobre esto» (ui/Learned.tsx). La burbuja flota sobre lo de abajo: no mueve la página.
+ * «Aprendí…»: the line is touched (or the pointer rests on it) and a bubble comes out under it with what was learned
+ * and one thing to do, «Hablar sobre esto» (ui/Learned.tsx). It floats over what is below: it does not move the page.
  */
 .learned {
   position: relative;
@@ -774,8 +774,7 @@ button.bt-hand-line:hover .bt-run-title {
 .learned-line[aria-expanded='true'] .chev {
   transform: rotate(180deg);
 }
-/* Cada parte de la Bitácora entra con su propia animación y queda en su propia capa: la que tiene la burbuja
-   abierta pasa por encima de las que vienen después. */
+/* The part with the bubble open goes above those that come after it. */
 .bt-body > :has(.learned-bubble) {
   position: relative;
   z-index: 5;
@@ -806,7 +805,7 @@ button.bt-hand-line:hover .bt-run-title {
   display: grid;
   gap: 9px;
 }
-/* (Dentro de «He hecho» sus renglones no son los de esa lista: ni hora al margen ni rejilla.) */
+/* (Inside the history its lines are not that list's: no hour in the margin and no grid.) */
 .learned-list li,
 .done .learned-list li {
   display: block;
@@ -834,7 +833,7 @@ button.bt-hand-line:hover .bt-run-title {
   min-height: 28px;
   color: var(--ink);
 }
-/* En el aviso que llega mientras mira Faro: la burbuja sale bajo él, a todo su ancho. */
+/* In the note that comes while she is in Faro: the bubble opens under it, as wide as it is. */
 .notice-learned .learned-line,
 .notice-learned .notice {
   display: block;
@@ -959,8 +958,9 @@ button.bt-hand-line:hover .bt-run-title {
   opacity: 0.6;
 }
 /*
- * La luz del faro en su día, el único color de la hoja. Lo siguiente que le toca lleva un punto de luz: ahí está ella
- * en su día. Lo que toca ya, o se pasó, lo lleva encendido, con su halo; su hora, en la tinta de lo que pide su mano.
+ * The lighthouse's light in her day, the only colour of the sheet. What comes next has a point of light: that is where
+ * she is in her day. What is due now, or overdue, has it lit, with its halo; and its hour in the ink of what asks for
+ * her hand.
  */
 .day .next::before {
   background: var(--mark-beam);
@@ -982,11 +982,11 @@ button.bt-hand-line:hover .bt-run-title {
 .day .overdue .day-what {
   font-weight: 500;
 }
-/* Lo que no tiene hora («todo el día») se dice bajo su nombre, callado; lo atrasado lleva la luz. */
+/* What has no hour («todo el día») says so under its name, quietly; what is overdue has the light. */
 .day em.day-quiet {
   color: var(--ink-faint);
 }
-/* «en 34 min» cambia cada minuto: bajo lo que es, en una sola línea y con cifras del mismo ancho. */
+/* «en 34 min» changes every minute: under what it is, on one line and with figures of one width. */
 .day em {
   grid-column: 2;
   margin-top: 1px;
@@ -1017,13 +1017,13 @@ button.bt-hand-line:hover .bt-run-title {
 .health span {
   color: var(--ink-soft);
 }
-/* «Ahora no»: una palabra al lado de lo que lo arregla. Lo aparta de aquí; en Ajustes sigue. */
+/* «Ahora no»: a word beside what fixes it. It puts the thing away from here; in Ajustes it is still listed. */
 .health-aside {
   margin: 0;
   min-height: 28px;
 }
 
-/* Mientras llega al servidor. Cuando ya está, la app se dibuja debajo y esto se desvanece encima (ui/Waiting.tsx). */
+/* While the server is reached. Once it is, the app is drawn under this, which fades out on top (ui/Waiting.tsx). */
 .waiting {
   position: fixed;
   inset: 0;
@@ -1041,7 +1041,7 @@ button.bt-hand-line:hover .bt-run-title {
 }
 @keyframes waiting-leave { 25% { opacity: 1; } to { opacity: 0; } }
 :root[data-still] .waiting[data-leaving] { display: none; }
-/* La ventana de la Mac ya se puede mover mientras espera. */
+/* The Mac's window can already be moved while it waits. */
 .waiting-drag {
   position: absolute;
   inset: 0 0 auto;
@@ -1059,8 +1059,8 @@ button.bt-hand-line:hover .bt-run-title {
   padding: max(16px, var(--safe-top), var(--safe-bottom)) var(--gutter);
   text-align: center;
 }
-/* Mismo encuadre que LaunchScreen en iOS. La torre permanece fija desde
- * el primer fotograma. A la derecha queda espacio para el haz de vuelta. */
+/* Framed like LaunchScreen on iOS: the tower stays where it is from the first frame on. At the right there is room for
+   the beam as it comes round. */
 .waiting-shore {
   position: relative;
   isolation: isolate;
@@ -1095,9 +1095,10 @@ button.bt-hand-line:hover .bt-run-title {
   margin-top: 6px;
 }
 
-/* ── Avisos en la Bitácora (ui/Notices.tsx) ── */
+/* ── Notices on the Bitácora (ui/Notices.tsx) ── */
 
-/* Lo que no depende del día: que estoy en pausa, o si quiere que la avise. Una frase y una palabra que se toca. */
+/* What does not depend on the day: that Faro is paused, or whether she wants to be notified. A sentence and a word
+   to touch. */
 .bt-standing {
   display: grid;
   gap: 10px;
@@ -1117,10 +1118,11 @@ button.bt-hand-line:hover .bt-run-title {
   font: var(--t-small);
   color: var(--warn);
 }
-/* Te aviso: lo que le dije, en líneas con la hora al margen (como «He hecho»). Cada línea entera se toca. */
+/* «Te aviso»: what Faro told her, in lines with the hour in the margin (like the history). Each line is touched
+   whole. */
 /*
- * Una lista de bloques, y cada línea una fila flexible (no rejillas anidadas): al girar el iPad, WebKit se quedaba con
- * el alto que la línea tuvo a otro ancho y abría un hueco bajo cada aviso.
+ * A list of blocks, and each line a flexible row (no nested grids): when the iPad was turned, WebKit kept the height
+ * the line had at another width and opened a gap under each notice.
  */
 .told {
   list-style: none;
@@ -1158,7 +1160,7 @@ button.bt-hand-line:hover .bt-run-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Lo que avisó lo dice Faro: en serif, como todo lo suyo. */
+/* What Faro told her, in the serif of the page's titles. */
 .told-title {
   font: 400 1.0625rem/1.4 var(--serif);
   color: var(--ink);
@@ -1167,7 +1169,7 @@ button.bt-hand-line:hover .bt-run-title {
   font-weight: 500;
   color: var(--lamp-ink);
 }
-/* Lo urgente lleva la luz del faro entre su hora y sus palabras, donde el día lleva sus puntos. */
+/* What is urgent has the lighthouse's light between its hour and its words, where the day has its points. */
 .told li.is-urgent .told-words {
   position: relative;
 }
@@ -1190,7 +1192,7 @@ button.bt-hand-line:hover .bt-run-title {
   font: var(--t-small);
   color: var(--ink-soft);
 }
-/* Lo que traía «Mientras dormías»: una línea corta por cosa, con su punto de tinta. */
+/* What «Mientras dormías» brought: one short line for each thing, with its point of ink. */
 .told-items {
   display: grid;
   gap: 3px;
@@ -1211,11 +1213,11 @@ button.bt-hand-line:hover .bt-run-title {
   border-radius: 50%;
   background: var(--ink-faint);
 }
-/* Una línea que se lee aquí mismo no se toca: no lleva a ningún sitio. */
+/* A line that is read right here is not touched: it leads nowhere. */
 .told-line.is-still {
   cursor: default;
 }
-/* Quién y dónde, bajo una respuesta que esperaba en un chat. */
+/* Who and where, under an answer that was waiting in a chat. */
 .told-words .told-where {
   color: var(--ink-faint);
 }
@@ -1225,7 +1227,7 @@ button.bt-hand-line:hover .bt-run-title {
   font: italic 0.84rem/1.45 var(--serif);
   color: var(--ink-faint);
 }
-/* La marca de «visto» al final de la línea: pequeña, a tinta suave; las palabras son de la línea. */
+/* The mark of «visto» at the end of the line: small, in soft ink; the words are the line's. */
 .told-dismiss {
   flex: none;
   display: inline-flex;
@@ -1246,7 +1248,7 @@ button.bt-hand-line:hover .bt-run-title {
 .told li:first-child .told-dismiss {
   margin-top: -4px;
 }
-/* «Todo visto», a la altura del título: esta sí lleva sus palabras. */
+/* «Marcar todo como leído», level with the title: this one does have its words. */
 .told-dismiss.told-all {
   margin: -5px -10px -6px 0;
   padding: 5px 10px 6px;
@@ -1255,7 +1257,7 @@ button.bt-hand-line:hover .bt-run-title {
   color: var(--ink);
   background: var(--line);
 }
-/* El visto, dibujado a mano (el mismo trazo que marca una respuesta elegida): tenue hasta que se acerca. */
+/* The tick, drawn by hand (the same stroke that marks a chosen answer): faint until the pointer is on it. */
 .told-tick.ex-glyph {
   width: 21px;
   height: 21px;
@@ -1307,7 +1309,7 @@ button.bt-hand-line:hover .bt-run-title {
 .coming-day {
   margin-top: 18px;
 }
-/* Mañana, al caer la tarde: bajo el día de hoy, con su misma línea de horas y a su mismo tamaño. */
+/* «Mañana», as the evening comes: under today, with the same line of hours and at the same size. */
 .bt-morrow {
   margin-top: 26px;
 }

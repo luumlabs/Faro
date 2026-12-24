@@ -1,11 +1,12 @@
 /*
- * Las cosas que Faro enseña en el chat (chat/Products.tsx): un producto, varios para elegir, un sitio, un libro, un
- * anuncio. Sin cajas: cada una es su foto y, junto a ella, su nombre, lo que cuesta, de quién es y lo que Faro dice.
- * Cuántas hay decide cómo se colocan: una, contada entera; dos o tres, a la par (en el teléfono, una bajo otra); más,
- * en una fila que se desliza. Todo en tinta y papel; la única luz cálida es la de la que Faro elegiría.
+ * The things Faro shows in the chat (chat/Products.tsx): a product, several to choose from, a place, a book, a
+ * listing. No boxes: each is its picture and, beside it, its name, what it costs, whose it is and what Faro says. How
+ * many there are decides how they are laid out: one, told whole; two to four, side by side (in a narrow column two or
+ * three go one under another, and four slide); more, in a row that slides. All in ink and paper; the only warm light
+ * is on the one Faro would choose.
  */
 
-/* ── Su foto: impresa en una lámina clara cuando el fondo es blanco; llena, cuando es una fotografía ─────────── */
+/* ── Its picture: printed on a light sheet when its ground is white; full, when it is a photograph ───────────── */
 .pr-print {
   position: relative;
   display: grid;
@@ -29,7 +30,7 @@
 .pr-print[data-cut] {
   background: var(--paper-print);
 }
-/* La cosa entera, con aire alrededor. El blanco de su foto es el de la lámina, de día y de noche. */
+/* The whole thing, with air around it. The white of its photo is the sheet's, by day and by night. */
 .pr-print[data-cut] img {
   padding: 7%;
   object-fit: contain;
@@ -44,7 +45,7 @@
   box-shadow: var(--edge);
   pointer-events: none;
 }
-/* Sin foto, el dibujo de Faro: nunca un hueco ni un letrero. */
+/* With no picture, Faro's drawing: never a gap or a notice. */
 .pr-print[data-none] .ex-glyph {
   width: 36%;
   max-width: 3.5rem;
@@ -58,7 +59,7 @@
   aspect-ratio: 1;
 }
 
-/* ── Una cosa ──────────────────────────────────────────────────────────────────────────────────────────────── */
+/* ── One thing ─────────────────────────────────────────────────────────────────────────────────────────────── */
 .pr-list {
   display: grid;
   gap: 0;
@@ -88,7 +89,7 @@
   line-clamp: 3;
   overflow: hidden;
 }
-/* Las estrellas, en tinta: son de la gente, no una llamada. */
+/* The stars, in ink: they are other people's, not a call. */
 .pr-stars,
 .pr-offer p,
 .pr-note {
@@ -173,14 +174,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Lo que Faro dice de ella: su voz, en serif. */
+/* What Faro says of it: its voice, in the serif. */
 .pr-note {
   font: 400 0.9375em/1.44 var(--serif);
   color: var(--ink);
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-/* La que Faro elegiría: su luz sobre la esquina de la foto, como una pincelada de aguada. */
+/* The one Faro would choose: its light on the corner of the picture, like a brushstroke of wash. */
 .pr-best {
   width: fit-content;
   padding: 0.2em 0.85em 0.28em 0.75em;
@@ -195,7 +196,7 @@
   left: 10px;
   z-index: 1;
 }
-/* El aro que la elige va con sus palabras, sobre el papel, nunca encima de la foto. */
+/* The ring that picks it goes with its words, on the paper, never over the picture. */
 .pr-words > .ac-ring {
   position: absolute;
   right: -4px;
@@ -222,8 +223,8 @@
   }
 }
 
-/* ── Dos, tres o cuatro, a la par; más, en su fila. Sus líneas se corresponden: nombre con nombre, precio con precio ── */
-/* La flecha, a la altura de las fotos. */
+/* ── Two, three or four, side by side; more, in their row. Their lines match: name with name, price with price ── */
+/* The arrow, at the height of the pictures. */
 .shelf:has(> .pr-list) {
   --shelf-turn-at: 6.25rem;
 }
@@ -266,7 +267,7 @@
   grid-row: 4;
   padding-top: 7px;
 }
-/* El aro, al final de las líneas del precio, que le dejan su sitio. */
+/* The ring, at the end of the price's lines, which leave it its room. */
 .pr-list:not([data-n='1']) .pr-words > .ac-ring {
   grid-row: 3 / 4;
   inset: auto -4px -4px auto;
@@ -275,7 +276,7 @@
 .pr-list:not([data-n='1']) .pr-seen {
   padding-inline-end: 34px;
 }
-/* Leídos todos el mismo día, se dice una vez, al pie de la fila. */
+/* All read on the same day, it is said once, at the foot of the row. */
 .shelf + .pr-seen {
   font: var(--t-small);
   color: var(--ink-faint);
@@ -293,7 +294,7 @@
     aspect-ratio: 5 / 4;
   }
 }
-/* Dos o tres en una columna estrecha: una bajo otra, con la foto a un lado y todo lo suyo al otro. */
+/* Two or three in a narrow column: one under another, with the picture at one side and all its words at the other. */
 @container (max-width: 34rem) {
   .pr-list:is([data-n='2'], [data-n='3']) {
     grid-auto-flow: row;
@@ -333,7 +334,7 @@
   }
 }
 
-/* ── Una sola: su foto grande y, al lado, todo lo que ayuda a decidir ──────────────────────────────────────── */
+/* ── A single one: its picture large and, beside it, all that helps to decide ──────────────────────────────── */
 .pr-list[data-n='1'] {
   overflow: visible;
 }
@@ -387,7 +388,7 @@
   }
 }
 
-/* ── Sus otras fotos (turner.css): se pasan con el dedo, y las pequeñas dicen que están ───────────────────── */
+/* ── Its other pictures (turner.css): turned with a finger, and the small ones say they are there ───────────── */
 .pr-photos {
   min-width: 0;
   border-radius: inherit;
@@ -395,14 +396,14 @@
 .pr-photos .pr-print {
   border-radius: 0;
 }
-/* El filo de las pequeñas es el de su botón. */
+/* The edge of the small ones is their button's. */
 .minis .pr-print::after {
   content: none;
 }
 .pr-photos .minis .pr-print[data-cut] img {
   padding: 4%;
 }
-/* En la conversación del teléfono bastan unos puntos bajo la foto. */
+/* In the chat, in a narrow column, a few dots under the picture are enough. */
 @container (max-width: 34rem) {
   .pr-list .minis {
     justify-content: center;
@@ -426,7 +427,7 @@
   }
 }
 
-/* ── Su ficha (ui/Leaf.tsx): la foto a un lado y todo lo que se sabe al otro ─── */
+/* ── Its leaf (ui/Leaf.tsx): the picture at one side and all that is known at the other ─── */
 .ps .pr-photos {
   grid-row: 1 / -1;
   display: grid;
@@ -477,7 +478,7 @@
   font-size: 1.0625rem;
   line-height: 1.5;
 }
-/* Lo de la tienda va aparte y en sans: no es la voz de Faro. */
+/* What the shop says goes apart and in the sans: it is not Faro's voice. */
 .ps-shop-says {
   display: grid;
   gap: 8px;
@@ -538,7 +539,8 @@
   }
 }
 
-/* De noche la luz baja en las fotografías; la lámina de las de fondo blanco ya es más callada (tokens.css). */
+/* At night the light goes down in the photographs; the sheet of those on a white ground is already quieter
+   (tokens.css). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .pr-print:not([data-cut]) > img {
     filter: brightness(0.92) saturate(0.97);

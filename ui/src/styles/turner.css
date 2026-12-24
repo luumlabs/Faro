@@ -1,6 +1,6 @@
 /*
- * Imágenes de una en una (chat/Turner.tsx): se pasan con el dedo, y las pequeñas de debajo dicen que están. La forma del
- * hueco es de quien lo usa (productos.css, pictures.css).
+ * Pictures one at a time (chat/Turner.tsx): a finger turns them, and the small ones below say they are there. The
+ * shape of their place belongs to whoever uses it (productos.css, pictures.css).
  */
 .turner {
   display: flex;

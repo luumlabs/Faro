@@ -1,6 +1,6 @@
 /*
- * Una fila que se desliza de lado (chat/Shelf.tsx): lo que queda más allá de cada orilla se desvanece en ella, y con el
- * puntero una flecha dibujada lleva hasta allí. La fila es de quien la usa (productos.css); aquí, solo el deslizarse.
+ * A row that slides sideways (chat/Shelf.tsx): what is past each edge fades out there, and with a pointer a drawn
+ * arrow goes on to it. The row belongs to whoever uses it (productos.css, pictures.css); here, only the sliding.
  */
 .shelf {
   --shelf-fade: 34px;

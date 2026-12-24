@@ -15,10 +15,10 @@
   --paper-raised: #ffffff;
   --composer-surface: #fff;
   --paper-sunk: #e9e9e9;
-  /* La lámina clara donde se imprime una cosa de fondo blanco (una foto de producto). */
+  /* The light sheet a thing with a white ground is printed on (a product's photo). */
   --paper-print: var(--paper-raised);
   --ink: #181818;
-  /* Tinta de los controles y del estado de actividad. */
+  /* The ink of the controls, of what is chosen and of small labels. */
   --beam: #444444;
   --beam-soft: rgb(0 0 0 / 0.08);
   --beam-ink: #343434;
@@ -27,11 +27,12 @@
   --ink-faint: #656565;
   --line: rgb(0 0 0 / 0.10);
   --line-strong: rgb(0 0 0 / 0.20);
-  /* La sombra de lo que flota (rgb(var(--shade) / α)) y el velo bajo una hoja. */
+  /* The shadow of what floats (rgb(var(--shade) / α)) and the veil under a sheet. */
   --shade: 0 0 0;
   --veil: color-mix(in srgb, var(--paper-sunk) 72%, transparent);
 
-  /* Las aguadas: pigmento con agua. Nunca planas: se usan dentro de <Wash>, con borde de agua. */
+  /* The washes: pigment with water. Clouds with a water edge in <Wash> (art/Wash.tsx); the small drawings and the
+     charts lay them as even tints. */
   --wash-sea: #b6b6b6;
   --wash-light: #dddddd;
   --wash-sand: #cbcbcb;
@@ -41,11 +42,11 @@
   --glow-sand: var(--wash-sand);
   --glow-rose: var(--wash-rose);
   --glow-strength: 1;
-  /* Cuánto pigmento lleva cada nube (las aguadas que manchan el papel). En gris sobre papel gris se notaban menos que
-     cuando tenían color: de día llevan más; de noche, un poco más. */
+  /* How much pigment each cloud carries (the washes that stain the paper). Grey on grey paper hardly shows: by day
+     they carry more; at night, a little more. */
   --wash-strength: 1.6;
 
-  /* Pigmentos de los dibujos pequeños y del faro. */
+  /* The pigments of the small drawings and of the lighthouse. */
   --mark-beam: #b8502d;
   --mark-warn: #a5303d;
   --mark-wash-sea: #9fb3b6;
@@ -73,7 +74,7 @@
   --t-title: 400 1.75rem/1.18 var(--serif);
   --t-head: 500 1.1875rem/1.28 var(--serif);
   --t-lead: 400 1.125rem/1.5 var(--serif);
-  /* La voz de Faro: sus frases, en la sans que se lee sola (Inter), con aire. */
+  /* Faro's voice: its sentences, in the sans that reads by itself (Inter), with air. */
   --t-voice: 400 1.0625rem/1.62 var(--sans);
   --t-body: 400 1rem/1.55 var(--sans);
   --t-small: 400 0.8125rem/1.45 var(--sans);
@@ -92,11 +93,11 @@
   --r-m: 18px;
   --r-l: 26px;
 
-  /* Una hoja sobre otra: la sombra corta del papel. */
+  /* One sheet over another: paper's short shadow. */
   --lift-1: 0 1px 1px rgb(var(--shade) / 0.04), 0 8px 22px -14px rgb(var(--shade) / 0.22);
   --lift-2: 0 1px 2px rgb(var(--shade) / 0.05), 0 18px 44px -22px rgb(var(--shade) / 0.34);
   --lift-3: 0 2px 6px rgb(var(--shade) / 0.06), 0 34px 80px -30px rgb(var(--shade) / 0.46);
-  /* El filo de una hoja: de día casi nada; de noche es lo que la separa del fondo. */
+  /* The edge of a sheet: almost nothing by day; at night it is what sets it apart from the ground. */
   --edge: inset 0 0 0 1px var(--line);
   /* One opaque surface in each theme. Controls never filter the scrolling thread. */
   --instrument-rim: var(--edge);

@@ -1,5 +1,5 @@
-/* Las aguadas: dos estratos de nubes fluidas que se deslizan en contraparalaje continuo (cero stop-motion) y
-   responden con una ráfaga veloz y desaceleración sedosa al cambiar entre apartados. */
+/* The washes: two layers of cloud that drift against each other without a stop and, at a change of place, come in
+   with a quick gust that slows down softly. */
 .wash {
   position: absolute;
   inset: 0;
@@ -37,7 +37,8 @@
     wash-in 1500ms var(--ease-out) 140ms both,
     drift-b 50s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1640ms infinite alternate;
 }
-/* Ráfaga direccional al cambiar de apartado: doble paralaje rápido que desacelera suavemente hasta acoplarse. */
+/* The gust at a change of place: both layers come fast from the side she goes to, the near one from further, and slow
+   down until they settle. */
 .wash[data-gust='a'] .wash-travel-0 {
   animation: wash-gust-far-a 860ms cubic-bezier(0.1, 0.94, 0.22, 1) both;
 }
@@ -109,7 +110,7 @@
 :root[data-theme='dark'] .wash-layer {
   mix-blend-mode: screen;
 }
-/* El agua llega: la bruma se abre suave desde un poco más pequeña. */
+/* The water arrives: the haze opens softly from a little smaller. */
 @keyframes wash-in {
   from {
     opacity: 0;
@@ -162,7 +163,8 @@
   opacity: 0.94;
 }
 
-/* Palomitas minimalistas en trazo tipo check (art/SkyBirds.tsx): aleteo articulado suave y viento a favor entre apartados. */
+/* Small birds in one stroke, like a tick (art/SkyBirds.tsx): wings that bend, and a tail wind at a change of
+   place. */
 .sky-birds {
   position: absolute;
   inset: 0;
@@ -362,7 +364,7 @@
   filter: grayscale(1);
 }
 /*
- * Lo que se mueve solo se queda quieto con la ventana detrás (`data-away`) o en capturas (`data-still`).
+ * What moves by itself stays still with the window behind (`data-away`) and in captures (`data-still`).
  */
 :root[data-away] .wash-layer,
 :root[data-away] .wash-travel,
@@ -388,7 +390,8 @@
   height: 26px;
   overflow: visible;
 }
-/* Confirmación táctil en tinta y acuarela (AnswerArt.tsx, InkConfirm): mancha que florece y tilde que se traza. */
+/* What answers her touch, in ink and watercolour (AnswerArt.tsx, InkConfirm): a stain that blooms and a tick that
+   draws itself. */
 .ink-confirm {
   display: inline-flex;
   align-items: center;

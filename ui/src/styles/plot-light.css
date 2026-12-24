@@ -112,7 +112,7 @@
   paint-order: stroke;
 }
 
-/* ── Un flujo tiene su propia luz, sobre el agua: las capas del kit se apartan (la ficha sigue siendo la suya) ── */
+/* ── A flow has its own light, over the water: the kit's layers stand aside (all but the ficha) ── */
 
 .pl-stage[data-plot='flow'] .ex-veil,
 .pl-stage[data-plot='flow'] .ex-light,
@@ -127,7 +127,7 @@
   overflow: visible;
   pointer-events: none;
 }
-/* El papel sobre el agua que no se mira (y sobre la tinta de sus nombres, nunca sobre sus palabras). */
+/* The paper over the water that is not being looked at (and over the ink of its names, never over their words). */
 .pl-flow-veil {
   animation: appear var(--quick) var(--ease) both;
 }
@@ -135,7 +135,7 @@
   fill: var(--paper);
   opacity: calc(1 - var(--retire));
 }
-/* La luz del faro sobre el agua alumbrada: la mezcla, en esta capa y en ninguna otra. */
+/* The lighthouse's light on the water it lights: the blend, on this layer and on no other. */
 .pl-flow-light {
   mix-blend-mode: var(--light-blend);
   animation: appear var(--quick) var(--ease) both;
@@ -143,7 +143,7 @@
 .pl-flow-light[data-held] .pf-beam {
   opacity: 0.55;
 }
-/* Lo elegido: una pincelada de tinta a lo largo del agua, que se pinta una vez. */
+/* What is picked: a brush stroke of ink along the water, which comes in once. */
 .pl-flow-ink .pf-brush {
   fill: none;
   stroke-width: 2.5;
@@ -155,9 +155,9 @@
   stroke-linejoin: round;
 }
 
-/* ── Puntos, celdas y telaraña bajo la luz ── */
+/* ── Dots, cells and webs under the light ── */
 
-/* Los dos números de un punto, sobre los ejes: en una hoja de papel encima de las cifras del eje. */
+/* The two numbers of a dot, on the axes: on a slip of paper over the axis's own figures. */
 .pl-axes,
 .pl-cells {
   position: absolute;
@@ -175,23 +175,25 @@
   font-variant-numeric: tabular-nums;
   fill: var(--ink);
 }
-/* Una telaraña es una pieza redonda, de a lo más 440 px: en medio de la columna (y de la vista en grande), no a su izquierda. */
+/* A web is a round piece, of 440 px at most: in the middle of the column (and of the large view), not at its left. */
 .pl-stage[data-plot='web'] {
   margin-inline: auto;
 }
-/* Una celda bajo la luz: su filo de tinta, sin el punto de la luz suelta. */
+/* A cell under the light: its edge in ink, without the light's loose dot. */
 .pl-stage[data-plot='grid'] .ex-dot {
   display: none;
 }
-/* Un esquema (árbol, diagrama, cuadrante) no tiene ejes a los que llevar un pelo: la luz y su propia tinta (chat/plot/{Tree,Diagram,Quadrant}.tsx). */
+/* A scheme (tree, diagram, quadrant) has no axes to take a hairline to: the light and its own ink
+   (chat/plot/{Tree,Diagram,Quadrant}.tsx). */
 .pl-stage[data-plot='nodes'] .ex-dot,
 .pl-stage[data-plot='nodes'] .ex-hair {
   display: none;
 }
 /*
- * Un árbol, un diagrama y un cuadrante son cosas con su nombre dentro o al lado: la luz de la gráfica (un resplandor redondo
- * que sobre la aguada se vuelve barro: la luz sobre el mar es verde oliva) y la pincelada de lo elegido en el filo de abajo se
- * apartan. La luz de un nodo es la suya, fuera de su filo, y la pincelada va debajo de su nombre (chat/plot/{Tree,Diagram,Quadrant}.tsx).
+ * A tree, a diagram and a quadrant are things with their name inside or beside them: the chart's light (a round glow
+ * that turns to mud over a wash: light over the sea is olive green) and the stroke of what is picked, on the lower
+ * edge, stand aside. A node's light is its own, outside its edge, and the stroke goes under its name
+ * (chat/plot/{Tree,Diagram,Quadrant}.tsx).
  */
 .pl-stage[data-plot='nodes'] .ex-light,
 .pl-stage[data-plot='nodes'] .ex-ink .ex-brush {
@@ -203,7 +205,7 @@
   stroke-opacity: 0.8;
   stroke-width: 1.25;
 }
-/* El radio de la telaraña bajo la luz, en tinta. */
+/* The spoke of the web under the light, in ink. */
 .pl-spoke-ink {
   stroke: var(--ink);
   stroke-opacity: 0.8;
@@ -211,7 +213,7 @@
   stroke-linecap: round;
 }
 
-/* ── La regla de una gráfica acercada: toda la serie en tinta tenue y la parte que se ve, una pincelada de luz ── */
+/* ── The ruler of a zoomed chart: the whole series in faint ink and the part in view, a stroke of light ── */
 
 .pl-ruler {
   position: relative;
@@ -233,7 +235,7 @@
   outline-offset: 3px;
 }
 @media (hover: none), (pointer: coarse) {
-  /* La regla se toca en 44 puntos aunque mida 18. */
+  /* The ruler is touched in 44 points though it measures 18. */
   .pl-ruler::before {
     content: '';
     position: absolute;
@@ -414,7 +416,7 @@
   color: var(--ink);
 }
 
-/* ── Los números: se ordenan tocando la cabecera y se copian ── */
+/* ── The numbers: sorted by touching their header, and copied ── */
 
 .pl-numbers {
   display: grid;
@@ -469,7 +471,7 @@
   font: var(--t-small);
   color: var(--ink-soft);
 }
-/* Con el dedo: copiar y cada cabecera que ordena se tocan en 44 puntos sin verse más grandes. */
+/* With a finger: copying, and each header that sorts, are touched in 44 points without looking any larger. */
 @media (hover: none), (pointer: coarse) {
   .pl-copy {
     position: relative;
@@ -489,13 +491,13 @@
   }
 }
 
-/* ── En grande: la gráfica sola sobre el papel, a todo lo ancho ── */
+/* ── Large: the chart alone on the paper, the whole width ── */
 
 .pl-large {
   position: fixed;
   inset: 0;
   z-index: 60;
-  /* No la rejilla de .vis: la hoja va arriba y a todo lo ancho, y se desliza si es más alta que la ventana. */
+  /* Not the grid of .vis: the sheet goes at the top, the whole width, and slides if it is taller than the window. */
   display: block;
   overflow-y: auto;
   overscroll-behavior: contain;

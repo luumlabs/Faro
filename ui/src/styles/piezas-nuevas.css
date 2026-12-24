@@ -1,10 +1,10 @@
 /*
- * Las piezas nuevas del chat (chat/Facts.tsx, chat/Weather.tsx, chat/Route.tsx): la ficha de algo, el tiempo de unos
- * días y un trayecto en paradas, en el arte de Faro. Papel, aguada y tinta: casi sin
- * cajas (una línea de pelo, una pincelada o aire separan las cosas), la serif para lo que dice Faro y la sans para
- * los datos, cifras tabulares, y los dibujos pequeños a mano (art/skies.ts, art/ways.ts, art/blot.ts), sin filtros.
- * Cada pieza mira su propio ancho (`pn`), así que se ve igual de bien en el chat, en media columna de un tablero o
- * en una lámina. Prefijo `pn-`. Los colores salen de los tokens: de noche cambian solos.
+ * The chat's newer pieces (chat/Facts.tsx, chat/Weather.tsx, chat/Route.tsx): the ficha of something, the weather of
+ * a few days and a journey in stops, in Faro's art. Paper, wash and ink: hardly any boxes (a hairline, a brushstroke
+ * or air sets things apart), the serif for what Faro says and the sans for the data, tabular figures, and the small
+ * drawings by hand (art/skies.ts, art/ways.ts, art/blot.ts), with no filters. Each piece looks at its own width
+ * (`pn`), so it reads as well in the chat as in half a column of a board or on a slide. Prefix `pn-`. The colours
+ * come from the tokens: at night they change by themselves.
  */
 
 .pn-wrap {
@@ -12,7 +12,7 @@
   min-width: 0;
 }
 
-/* Un dibujo pequeño: su tinta pesa lo mismo en pantalla a cualquier tamaño (--pn-ink, px por unidad de trazo). */
+/* A small drawing: its ink weighs the same on screen at any size (--pn-ink, px per unit of stroke). */
 .pn-sk {
   display: inline-block;
   flex: none;
@@ -31,7 +31,7 @@
   stroke-linejoin: round;
 }
 
-/* ── La ficha: una página de cuaderno de campo ─────────────────────────────────────────────────────────────── */
+/* ── The ficha: a page of a field notebook ─────────────────────────────────────────────────────────────────── */
 
 .pn-facts {
   display: grid;
@@ -45,7 +45,7 @@
   gap: 3px;
   margin-bottom: 10px;
 }
-/* Su nombre, en la letra de Faro, con la pincelada de la luz debajo (como los títulos de la Bitácora). */
+/* Its name, in Faro's letter, with the light's brushstroke under it (as the titles of the Bitácora). */
 .pn-facts-title {
   position: relative;
   width: fit-content;
@@ -75,10 +75,11 @@
   color: var(--ink-soft);
 }
 
-/* La foto, montada como una copia en papel: seis puntos de margen, su filo y una sombra larga, pegada un poco torcida. */
+/* The picture, mounted like a print on paper: six points of margin, its edge and a long shadow, stuck on a little
+   askew. */
 .pn-print {
   grid-area: print;
-  /* Su forma (Facts.tsx la lee al cargar), entre la de un retrato y la de un paisaje ancho. */
+  /* Its shape (Facts.tsx reads it when it loads), between a portrait's and a wide landscape's. */
   --pn-r: clamp(0.8, var(--pn-ratio, 1.5), 1.9);
   /* A little narrower than its column, so its turned corners stay inside it (nothing scrolls sideways). */
   width: calc(100% - 8px);
@@ -105,7 +106,7 @@
   background: var(--paper-raised);
   cursor: zoom-in;
 }
-/* Una foto se posa en el papel de su copia; de noche, la luz baja en ella como en las fotos de los artículos. */
+/* A photo settles on the paper of its print; at night, its light goes down as in the photos of the stories. */
 .pn-print .pic img {
   display: block;
   width: 100%;
@@ -124,9 +125,9 @@
   filter: brightness(0.94);
 }
 /*
- * Una cosa de fondo blanco (una foto de producto, como en los artículos: styles/articulos.css) se imprime entera en su
- * lámina: de día el blanco es el papel de la copia, y de noche un pergamino tibio con la luz baja (--paper-print),
- * nunca el blanco frío de la foto, que sería lo que más brilla en la habitación.
+ * A thing on a white ground (a product's photo, as on its own card: styles/productos.css) is printed whole on its
+ * sheet: by day the white is the print's paper, and at night a warm parchment with its light low (--paper-print),
+ * never the photo's cold white, which would be the brightest thing in the room.
  */
 .pn-print[data-cut] .pic {
   background: var(--paper-print);
@@ -147,10 +148,10 @@
 }
 
 /*
- * Sin foto: la aguada de su nombre a su izquierda, donde empieza su pincelada, como la mancha que se probó en el margen de
- * una página de cuaderno: nunca debajo de una letra del nombre. De noche es una luz pequeña: sus dos aguadas en el
- * pigmento de la luz (tokens.css --glow-light), que suman en vez de tapar, y su borde se deshace en lo oscuro. Con sus
- * pigmentos de día, aun los que alumbran, era una piedra parda junto al nombre.
+ * With no picture: the wash of its name at its left, where its brushstroke begins, like the blot tried out in the
+ * margin of a notebook page: never under a letter of the name. At night it is a small light: its two washes in the
+ * light's pigment (tokens.css --glow-light), which add up instead of covering, and its edge comes apart in the dark.
+ * In its day pigments, even those that shine, it would be a brown stone beside the name.
  */
 .pn-facts:not([data-pictured]) {
   grid-template-columns: 58px minmax(0, 1fr);
@@ -193,7 +194,8 @@
   mask: radial-gradient(closest-side, #000 18%, rgb(0 0 0 / 0.4) 56%, transparent 94%);
 }
 
-/* Los datos: dos columnas calladas; la etiqueta pequeña y tenue, el valor en tinta, y una línea de puntos entre uno y otro. */
+/* The facts: two quiet columns; the label small and faint, the value in ink, and a line of dots between one and
+   the next. */
 .pn-facts-list {
   grid-area: list;
   display: grid;
@@ -238,9 +240,9 @@
 }
 
 /*
- * Una ficha que dice más que unas palabras por dato (cifras con su nota, como un informe) baja dato a dato, a lo ancho
- * de la página: su rúbrica en la tinta de la luz, las cifras que abren su valor grandes en la letra de Faro, y su nota
- * debajo, en voz más baja pero legible.
+ * A ficha that says more than a few words a fact (figures with their note, like a report) goes down fact by fact, the
+ * width of the page: its rubric in the light's ink, the figures that open its value large in Faro's letter, and its
+ * note under them, in a lower voice but legible.
  */
 .pn-facts[data-more] .pn-fact {
   grid-template-columns: minmax(0, 1fr);
@@ -259,7 +261,7 @@
 .pn-facts[data-more] .pn-fact dd {
   text-wrap: pretty;
 }
-/* La cifra que abre un valor, en la letra de Faro: algo mayor en una página de cuaderno, grande en un informe. */
+/* The figure that opens a value, in Faro's letter: a little larger on a notebook page, large in a report. */
 .pn-fig {
   font: 400 1.35em/1 var(--serif);
   font-variant-numeric: lining-nums tabular-nums;
@@ -271,7 +273,7 @@
   line-height: 1.05;
   letter-spacing: -0.015em;
 }
-/* Su % o su moneda, más pequeños que la cifra, como se componen en una revista. */
+/* Its % or its currency, smaller than the figure, as they are set in a magazine. */
 .pn-fig-u {
   font-size: 0.62em;
   letter-spacing: 0;
@@ -282,7 +284,8 @@
   color: var(--ink-soft);
 }
 
-/* Lo que dice Faro de ello, en su letra, al pie de la página: en cursiva, como lo que se anota al margen de un cuaderno. */
+/* What Faro says of it, in its letter, at the foot of the page: in italics, like what is noted in a notebook's
+   margin. */
 .pn-facts-note {
   grid-area: note;
   margin: 14px 0 0;
@@ -296,9 +299,9 @@
 }
 
 /*
- * En el teléfono, la copia nunca se come la pantalla: como mucho 15rem de alto, con el ancho que le da su forma y su
- * borde izquierdo en el del nombre. Un retrato o un cuadrado (una maleta, la cubierta de un libro) va al lado del
- * nombre, como en la Mac, y los datos debajo, a todo lo ancho; solo un paisaje se queda a lo ancho de la página.
+ * In a narrow column (a phone's), the print never eats the screen: 15rem tall at most, as wide as its shape makes it
+ * and with its left edge on the name's. A portrait or a square (a suitcase, a book's cover) goes beside the name, as
+ * in a wide one, with the facts under them, the whole width; only a landscape keeps the width of the page.
  */
 @container pn (max-width: 519px) {
   .pn-facts[data-pictured] .pn-print {
@@ -320,7 +323,8 @@
   }
 }
 
-/* Con sitio: la copia a un lado y la página al otro; sin copia, la página no pasa del ancho de una hoja de cuaderno. */
+/* With room: the print at one side and the page at the other; without a print, the page is no wider than a
+   notebook's leaf. */
 @container pn (min-width: 520px) {
   .pn-facts:not([data-pictured]) {
     max-width: 34rem;
@@ -351,7 +355,7 @@
   font: var(--t-piece);
   letter-spacing: 0;
 }
-/* Y la aguada de una ficha sin foto, a la medida de ese nombre, a su izquierda. */
+/* And the wash of a ficha with no picture, to the measure of that name, at its left. */
 :is(.pp-piece:not(:only-child), .pp-board:has(> .vis-board-title), .slide) .pn-facts:not([data-pictured]) {
   grid-template-columns: 44px minmax(0, 1fr);
   column-gap: 8px;
@@ -362,11 +366,11 @@
   margin: -6px 0 -2px -8px;
 }
 
-/* ── El tiempo: una fila de cielos pequeños; el primero, más grande ────────────────────────────────────────── */
+/* ── The weather: a row of small skies; the first, larger ─────────────────────────────────────────────────── */
 
 /*
- * Los días comparten sus líneas (el nombre, el cielo, los grados y la nota): un nombre en dos líneas no baja su cielo,
- * y los grados de la semana quedan a la misma altura. Los cielos pequeños se posan en la línea del grande.
+ * The days share their lines (the name, the sky, the degrees and the note): a name on two lines does not push its sky
+ * down, and the degrees of the week stand at the same height. The small skies rest on the large one's line.
  */
 .pn-days {
   display: grid;
@@ -379,7 +383,7 @@
   padding: 0;
   list-style: none;
 }
-/* Pocos días no se desperdigan por una columna ancha: van juntos, cada uno con el sitio que lee bien. */
+/* A few days are not scattered over a wide column: they go together, each with the room that reads well. */
 .pn-days[data-n='2'] {
   max-width: 19rem;
 }
@@ -407,7 +411,7 @@
   overflow-wrap: break-word;
   hyphens: none;
 }
-/* El nombre corto de un día de la semana («Mié»), solo donde su columna no tiene sitio para el entero. */
+/* A weekday's short name («Mié»), only where its column has no room for the whole one. */
 .pn-day-short {
   display: none;
 }
@@ -427,7 +431,7 @@
   height: 46px;
   margin: 3px 0 2px;
   --pn-ink: 1.2px;
-  /* El sol lleva la luz de verdad: de un vistazo se ve qué días salen con él. */
+  /* The sun carries the real light: at a glance it shows which days come out with it. */
   --wash-light: var(--mark-glow-light);
 }
 .pn-day[data-lead] .pn-sky {
@@ -468,12 +472,12 @@
   text-wrap: balance;
   overflow-wrap: break-word;
 }
-/* El tramo de sus grados solo se dibuja en filas, donde hay largo para él. */
+/* The stretch of its degrees is only drawn in rows, where there is length for it. */
 .pn-band-cell {
   display: none;
 }
 
-/* Un solo día: su cielo grande a un lado y lo demás al otro. */
+/* A single day: its large sky at one side and the rest at the other. */
 .pn-days[data-n='1'] {
   grid-template-rows: none;
 }
@@ -502,8 +506,8 @@
 }
 
 /*
- * En la columna más estrecha (la pantalla de 320 pt), las cifras y los nombres de los días pequeños, un punto menos, y
- * la mínima siempre bajo la máxima: no unas veces al lado y otras debajo, según quepa.
+ * In the narrowest column (the 320 pt screen), the figures and the names of the small days, a point smaller, and the
+ * low always under the high: not beside it at times and under it at others, as it happens to fit.
  */
 @container pn (max-width: 339px) {
   .pn-day:not([data-lead]) .pn-high {
@@ -519,8 +523,8 @@
 }
 
 /*
- * Donde la columna de un día no llega a unos 80 pt, su nombre va corto («Mié»): cuatro días en la pantalla de 320,
- * tres en media columna estrecha y siete en una columna que apenas pasa de la de un teléfono.
+ * Where a day's column is under some 80 pt, its name goes short («Mié»): four days on the 320 screen, three in a
+ * narrow half column and seven in a column barely wider than a phone's.
  */
 @container pn (max-width: 329px) {
   .pn-days[data-n='4'] .pn-day-name:has(> .pn-day-short) > .pn-day-word {
@@ -538,7 +542,7 @@
     display: inline;
   }
 }
-/* (Siete días por debajo de 520 son filas: cada uno tiene su columna para el nombre entero.) */
+/* (Under 520, seven days are rows: each has its column for the whole name.) */
 @container pn (min-width: 520px) and (max-width: 579px) {
   .pn-days[data-n='7'] .pn-day-name:has(> .pn-day-short) > .pn-day-word {
     display: none;
@@ -548,7 +552,7 @@
   }
 }
 
-/* En una columna estrecha, más de cuatro días son filas bajo el primero, cada una con el tramo de sus grados. */
+/* In a narrow column, more than four days are rows under the first, each with the stretch of its degrees. */
 @container pn (max-width: 519px) {
   .pn-days:is([data-n='5'], [data-n='6'], [data-n='7']) {
     grid-auto-flow: row;
@@ -557,8 +561,8 @@
     row-gap: 0;
   }
   /*
-   * Las columnas de los grados tienen el mismo ancho en todas las filas: así los tramos de la semana se comparan. La
-   * unidad va una sola vez (en la primera cifra), y el tramo se queda con lo que sobra.
+   * The columns of the degrees are the same width in every row: that is how the stretches of the week compare. The
+   * unit is written once (on the first figure), and the stretch takes what is left.
    */
   .pn-days:is([data-n='5'], [data-n='6'], [data-n='7']) .pn-day {
     grid-row: auto;
@@ -586,7 +590,7 @@
     margin: 0;
     --pn-ink: 1.1px;
   }
-  /* Los grados se reparten a los dos lados de su tramo: la mínima a la izquierda y la máxima a la derecha. */
+  /* The degrees go to the two sides of their stretch: the low at the left and the high at the right. */
   .pn-days:is([data-n='5'], [data-n='6'], [data-n='7']) .pn-temps {
     display: contents;
   }
@@ -612,7 +616,7 @@
     align-self: start;
     margin: 0;
   }
-  /* El primero, más grande: su cielo a la izquierda, su nombre y su nota en medio y sus grados a la derecha. */
+  /* The first, larger: its sky at the left, its name and its note in the middle and its degrees at the right. */
   .pn-days:is([data-n='5'], [data-n='6'], [data-n='7']) .pn-day[data-lead] {
     grid-template-columns: 66px minmax(0, 1fr) auto;
     grid-template-areas: 'sky name temps' 'sky note temps';
@@ -639,8 +643,8 @@
   }
 }
 /*
- * Con la letra muy grande en la columna más estrecha (la medida va en rem: crece con la letra), los días de las filas
- * van con su nombre corto y sus columnas caben: nada se sale de la página.
+ * With very large text in the narrowest column (the measure is in rem: it grows with the text), the days in rows take
+ * their short name and their columns fit: nothing runs off the page.
  */
 @container pn (max-width: 16.9rem) {
   .pn-days:is([data-n='5'], [data-n='6'], [data-n='7']) .pn-day:not([data-lead]) {
@@ -653,7 +657,7 @@
     display: inline;
   }
 }
-/* Un tramo más corto que un dedo se leería como una mancha, no como un tramo: entonces no se dibuja. */
+/* A stretch shorter than a finger would read as a stain, not as a stretch: then it is not drawn. */
 .pn-band {
   display: block;
   width: 100%;
@@ -666,8 +670,8 @@
   }
 }
 /*
- * El tramo de un día: una pincelada de su mínima a su máxima, sobre una línea de pelo tan larga como la semana. Un solo
- * degradado la recorre entera, de la tinta (frío) a la luz (cálido).
+ * A day's stretch: a brushstroke from its low to its high, on a hairline as long as the week. A single gradient runs
+ * the whole of it, from ink (cold) to the light (warm).
  */
 .pn-band .pn-cold {
   stop-color: color-mix(in oklab, var(--ink) 46%, var(--paper));
@@ -680,7 +684,7 @@
   stroke-width: 1px;
 }
 
-/* ── El trayecto: una línea de tinta que baja con un punto en cada parada ──────────────────────────────────── */
+/* ── The journey: a line of ink that goes down with a dot at each stop ─────────────────────────────────────── */
 
 .pn-stops {
   --pn-time: 0px;
@@ -719,9 +723,9 @@
   font-weight: 500;
 }
 /*
- * El punto de cada parada: el papel de donde está (el del chat, o el de la hoja de una lámina) con su aro de tinta, así
- * el hilo no lo cruza. El de salida y el de llegada: un punto de tinta, no más grande, sobre una aguada pequeña: del
- * mar donde sale y de la luz donde llega (art/blot.ts).
+ * Each stop's dot: the paper of where it is (the chat's, or a slide's sheet) with its ring of ink, so that the line
+ * does not cross it. Where it leaves and where it arrives: a dot of ink, no larger, on a small wash: of the sea where
+ * it leaves and of the light where it arrives (art/blot.ts).
  */
 .pn-wrap {
   --pn-ground: var(--paper);
@@ -755,7 +759,7 @@
   height: 26px;
   margin-top: -1.5px;
 }
-/* El hilo: de su punto al de la siguiente parada. Por el aire o por el mar, a trazos; a pie, a puntos. */
+/* The line: from its dot to the next stop's. Through the air or over the sea, dashed; on foot, dotted. */
 .pn-stop:not(:last-child)::before {
   content: '';
   position: absolute;
@@ -803,7 +807,7 @@
   font: var(--t-small);
   color: var(--ink-soft);
 }
-/* Cómo se va a la siguiente: su dibujo junto al hilo y cuánto se tarda, en pequeño. */
+/* How one goes to the next: its drawing beside the line and how long it takes, small. */
 .pn-leg {
   grid-area: leg;
   display: flex;
@@ -823,10 +827,10 @@
 }
 
 /*
- * Con sitio, un trayecto de pocas paradas que no tienen más que decir que su nombre y su sitio va de izquierda a
- * derecha (chat/Route.tsx decide cuáles): arriba, sobre cada tramo, el dibujo de cómo se va y cuánto se tarda, juntos;
- * justo encima de los puntos, solo las horas; luego el hilo con sus puntos, y bajo cada uno su nombre y su sitio, en
- * dos líneas como mucho. Las filas de arriba solo están si algo las llena.
+ * With room, a journey of a few stops with nothing more to say than their name and their place goes from left to
+ * right (components/chat/visual/route.ts decides which): at the top, over each stretch, the drawing of how one goes
+ * and how long it takes, together; right above the dots, only the times; then the line with its dots, and under each
+ * its name and its place, on two lines at most. The rows above are only there if something fills them.
  */
 @container pn (min-width: 560px) {
   .pn-stops[data-across] {
@@ -886,7 +890,7 @@
   .pn-stops[data-across] .pn-stop[data-by='walk']:not(:last-child)::before {
     background: repeating-linear-gradient(to right, var(--ink) 0 2px, transparent 2px 5px);
   }
-  /* Sobre su tramo, centrado entre sus dos paradas: el dibujo y lo que se tarda, como una sola cosa. */
+  /* Over its stretch, centred between its two stops: the drawing and how long it takes, as a single thing. */
   .pn-stops[data-across] .pn-leg {
     position: absolute;
     z-index: 2;
@@ -906,7 +910,7 @@
   }
 }
 
-/* ── Lo que acaba de llegar entra una vez; el historial, ya puesto (con ?still y con menos movimiento, quieto) ── */
+/* ── What has just arrived comes in once; the history, already in place (with ?still and with less motion, still) ── */
 
 .pn-facts[data-fresh] .pn-print {
   animation: pn-print var(--slow) var(--ease-out) both;

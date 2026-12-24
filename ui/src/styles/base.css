@@ -8,7 +8,7 @@ body,
 #root {
   height: 100%;
 }
-/* La página entera no rebota al tirar de ella: el navegador lo lee aquí, en html, no en body. */
+/* The page as a whole does not bounce when it is pulled: the browser reads that here, on html, not on body. */
 html {
   -webkit-text-size-adjust: 100%;
   /* iOS paints a grey box over whatever is touched, the size of its hit area (a square over the round + of the chat,
@@ -35,7 +35,7 @@ body {
 :root[data-turning] *::after {
   transition: none !important;
 }
-/* El grano del papel mate: una textura mínima bajo todo, limpia y serena. */
+/* The grain of matte paper: the faintest texture, under everything. */
 body::before {
   content: '';
   position: fixed;
@@ -105,7 +105,7 @@ a {
   animation: rise var(--quick) var(--ease-out) both;
 }
 
-/* Aparecer sin moverse: un lugar entero al cambiar, una imagen, una nota. */
+/* Appearing without moving: a picture, a note, what has just arrived. */
 @keyframes appear {
   from {
     opacity: 0;
@@ -114,7 +114,7 @@ a {
     opacity: 1;
   }
 }
-/* Una hoja que llega desde abajo (el iPhone): sube un poco y aparece, sin cruzar la pantalla. */
+/* A sheet that comes from below (a phone): it rises a little as it appears, without crossing the screen. */
 @keyframes sheet-up {
   from {
     opacity: 0;
@@ -125,7 +125,7 @@ a {
     transform: none;
   }
 }
-/* El punto de «estoy en ello»: respira, sin crecer ni moverse. Uno solo para toda la interfaz. */
+/* The point that says «I am on it»: it breathes, without growing or moving. One for the whole interface. */
 @keyframes breathe {
   0%,
   100% {
@@ -136,7 +136,7 @@ a {
   }
 }
 
-/* Quieto: las entradas terminan al instante y lo que se mueve solo se queda donde está. */
+/* Still: entrances end at once and what moves by itself stays where it is. */
 :root[data-still] *,
 :root[data-still] *::before,
 :root[data-still] *::after {
@@ -146,9 +146,9 @@ a {
   transition: none !important;
 }
 /*
- * Al volver del fondo, todo se esconde y se vuelve a mostrar dentro de una misma tarea (api/repaint.ts): ningún cuadro
- * lo enseña escondido, y WebKit pinta de nuevo cada capa. Lo que tiene el foco se queda a la vista (escondido no
- * podría tenerlo, y el teclado se iría); lo que lo rodea, que se esconde, pinta también su sitio.
+ * Back from the background, everything is hidden and shown again within one task (api/repaint.ts): no frame shows it
+ * hidden, and WebKit paints every layer anew. What has the focus stays in sight (hidden, it could not keep it, and
+ * the keyboard would go); what surrounds it is hidden, and paints its place too.
  */
 :root[data-repaint] *:not(:focus) {
   visibility: hidden !important;
@@ -199,7 +199,7 @@ a {
   background: var(--veil);
   animation: appear var(--quick) var(--ease) both;
 }
-/* Quien pide menos movimiento al sistema recibe lo mismo: nada entra por pasos, nada late, nada gira. */
+/* Whoever asks the system for less motion gets the same: nothing comes in by steps, nothing beats, nothing turns. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -225,9 +225,9 @@ a {
 }
 
 /*
- * El dedo: en una pantalla táctil lo que se toca mide 44 puntos, aunque se vea igual de pequeño. Los botones crecen;
- * las palabras que se tocan ganan un margen invisible alrededor. (`:root` delante: estas reglas valen aunque la hoja
- * de cada pantalla se cargue después.)
+ * The finger: on a touch screen what is touched measures 44 points, however small it looks. Buttons grow; words that
+ * are touched get an invisible margin around them. (`:root` in front: these rules hold even when a screen's own sheet
+ * is loaded later.)
  */
 @media (pointer: coarse) {
   :root .btn {
@@ -267,7 +267,7 @@ a {
     position: absolute;
     inset: -13px -8px;
   }
-  /* Palabras vecinas en la misma línea, o en líneas seguidas: el margen es el que cabe sin pisar a la de al lado. */
+  /* Neighbouring words, on one line or on lines one after another: the margin is what fits between them. */
   .aj-word::before {
     content: '';
     position: absolute;

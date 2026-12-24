@@ -1,22 +1,22 @@
 /*
- * El panel de ⌥Espacio (views/Quick.tsx): una hoja de papel, el faro pequeño y una línea para escribir. Debajo, lo
- * que Faro responde, en la misma letra que la conversación. Ni título, ni cajas, ni botones con borde.
+ * The ⌥Space panel (views/Quick.tsx): a sheet of paper, the small lighthouse and a line to write in. Under it, what
+ * Faro answers. No title, no boxes, no buttons with a border.
  *
- * La ventana es de la Mac (desktop/src/main.ts): sin marco, 496 de ancho, con sus esquinas y su sombra, y un
- * material del sistema detrás de la página. El papel la cubre entera, de borde a borde, y es la ventana quien lo
- * redondea: un radio propio dejaría ver ese material en las cuatro esquinas.
+ * The window is the Mac's (desktop/src/main.ts): frameless, 496 wide, with its corners and its shadow, and one of the
+ * system's materials behind the page. The paper covers it whole, from edge to edge, and it is the window that rounds
+ * it: a radius of its own would let that material show at the four corners.
  *
- * Los altos son un contrato con components/quick.ts (lo que se pide a la app con `quickResize`): la barra mide 64,
- * el pie de una respuesta 44, y la nota y la respuesta lo que midan. Nada aquí lleva margen: lo que separa es
- * relleno, para que lo medido sea lo que ocupa.
+ * The heights are a contract with components/quick.ts (what the app is asked for with `quickResize`): the bar measures
+ * 64, the foot of an answer 44, and the note and the answer whatever they measure. Nothing here has a margin above or
+ * below: what sets things apart is padding, so that what is measured is what it takes.
  *
- * Todo se llama `quick-…`: esta hoja se carga en todas las pantallas.
+ * Everything is called `quick-…`: this sheet is loaded on every screen.
  *
- * El movimiento es el de siempre (`appear`, con los tiempos de tokens.css): quien pide menos movimiento y
- * `:root[data-still]` lo reciben de base.css, y el faro de art.css.
+ * The movement is that of always (`appear`, with the times of tokens.css): whoever asks for less motion, and
+ * `:root[data-still]`, get it from base.css, and the lighthouse's from its film (art/film-clock.ts).
  */
 
-/* El grano del papel, por encima de la hoja del panel (que pinta su propio papel para que la luz del faro tiña). */
+/* The paper's grain, over the panel's sheet (which paints its own paper, so that the lighthouse's light stains it). */
 :root[data-quick] body::before {
   z-index: 2;
 }
@@ -29,12 +29,13 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--paper);
-  /* Donde empiezan las palabras (pasado el faro) y el aire a la derecha: la línea, la nota y la respuesta comparten columna. */
+  /* Where the words begin (past the lighthouse) and the air at the right: the line, the note and the answer share
+     a column. */
   --quick-text: 66px;
   --quick-edge: 20px;
 }
 
-/* ── La barra: el faro, la línea, el micrófono ─────────────────────────────────────────────────────────── */
+/* ── The bar: the lighthouse, the line, the microphone ─────────────────────────────────────────────────── */
 
 .quick-bar {
   flex: none;
@@ -44,7 +45,7 @@
   align-items: center;
   column-gap: 10px;
   padding: 0 10px 0 12px;
-  /* El panel se mueve agarrándolo por el faro; la línea y el micrófono son suyos. */
+  /* The panel is moved by holding it by the lighthouse; the line and the microphone are hers. */
   -webkit-app-region: drag;
 }
 .quick-ask,
@@ -54,7 +55,7 @@
 .quick-ask {
   min-width: 0;
 }
-/* (Dos clases: la ventana mide 496 de ancho, y a ese ancho phone.css deja los campos en 16 px con `:root input`.) */
+/* (Two classes: the window is 496 wide, and at that width phone.css leaves the fields at 16 px with `:root input`.) */
 .quick-ask .quick-field,
 .quick-voice {
   display: block;
@@ -76,7 +77,7 @@
 .quick-ask .quick-field[hidden] {
   display: none;
 }
-/* Es el único campo y siempre tiene el cursor: el cursor es la señal, no un marco. */
+/* It is the only field and it always has the caret: the caret is the sign, not a frame. */
 .quick-field:focus,
 .quick-field:focus-visible {
   outline: none;
@@ -85,7 +86,7 @@
   color: var(--ink-faint);
   opacity: 1;
 }
-/* Mientras habla, la línea es la voz. */
+/* While she speaks, the line is the voice. */
 .quick-voice {
   display: flex;
   align-items: center;
@@ -112,7 +113,7 @@
   opacity: 0.45;
 }
 
-/* ── La frase de debajo: algo que decirle sobre lo que acaba de hacer ──────────────────────────────────── */
+/* ── The sentence under the bar: something to tell her about what she has just done ────────────────────── */
 
 .quick-live {
   flex: none;
@@ -133,7 +134,7 @@
   color: var(--ink-faint);
 }
 
-/* Lo que se puede hacer, dicho con una palabra. */
+/* What can be done, said in a word. */
 .quick-word {
   flex: none;
   font: var(--t-small);
@@ -153,13 +154,13 @@
 .quick-note .quick-word {
   margin-left: 12px;
 }
-/* Lo único que pide su mano: seguir en Faro, donde están las tarjetas. */
+/* The one thing that asks for her hand: going on in Faro, where the cards are. */
 .quick-word[data-lamp] {
   color: var(--lamp-ink);
   text-decoration-color: var(--lamp);
 }
 
-/* ── La respuesta ──────────────────────────────────────────────────────────────────────────────────────── */
+/* ── The answer ────────────────────────────────────────────────────────────────────────────────────────── */
 
 .quick-answer {
   position: relative;
@@ -169,7 +170,7 @@
   flex-direction: column;
   animation: appear var(--calm) var(--ease) both;
 }
-/* Una pincelada fina entre la pregunta y lo que sigue. */
+/* A fine brushstroke between the line she asks in and what follows. */
 .quick-answer::before {
   content: '';
   position: absolute;
@@ -190,7 +191,7 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
-  /* Lo que sube o baja se pierde en el papel, no contra un borde. */
+  /* What goes up or down is lost in the paper, not against an edge. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 12px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 12px), transparent);
 }
@@ -206,11 +207,11 @@
 .quick-turn-in > * {
   min-width: 0;
 }
-/* Mientras Faro trabaja la página no se acorta bajo ella; al acabar, se asienta despacio (chat/follow.ts). */
+/* While Faro works the page does not get shorter under her; when it ends, it settles slowly (chat/follow.ts). */
 .quick-tail {
   transition: height var(--calm) var(--ease);
 }
-/* Lo que preguntó: pequeño y tenue, dos renglones como mucho. La línea de arriba ya está libre para lo siguiente. */
+/* What she asked: small and faint, two lines at most. The line at the top is already free for the next thing. */
 .quick-asked {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -220,14 +221,14 @@
   font: var(--t-small);
   color: var(--ink-faint);
 }
-/* Lo que hace ahora, o lo que hizo: una línea. */
+/* What it does now, or what it did: one line. */
 .quick-line {
   font: var(--t-small);
   color: var(--ink-soft);
   overflow-wrap: anywhere;
   animation: appear var(--calm) var(--ease) both;
 }
-/* La letra de la conversación, un punto más recogida (y por delante de `:root .prose`, de phone.css). */
+/* Faro's words, here in the serif and a little closer together (and ahead of phone.css's `:root .prose`). */
 .quick-turn-in .prose.quick-prose {
   font: 400 1rem/1.55 var(--serif);
 }
@@ -237,7 +238,7 @@
   overflow-wrap: anywhere;
 }
 
-/* El pie: «Abrir en Faro», y a su izquierda la frase de que Faro la necesita allí. */
+/* The foot: «Abrir en Faro» and, at its left, the sentence that Faro needs her there. */
 .quick-foot {
   flex: none;
   height: 44px;

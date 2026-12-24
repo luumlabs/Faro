@@ -1,7 +1,7 @@
 /*
- * Las tarjetas: lo único de Faro que lleva botones, porque es lo único que espera su mano (un permiso, una pregunta).
- * Las mismas en la Bitácora y dentro de la conversación: una hoja levantada sobre el papel, y la de un permiso con la
- * luz de la lámpara en su esquina, para que no se confunda con nada de lo que Faro hace por su cuenta.
+ * What waits for her hand: a question of Faro's (ui/AskCard.tsx) and «Te toca» (chat/Handoff.tsx), on a sheet raised
+ * over the paper; in the conversation the question has no sheet (.ask.talk, below), and a permission has its own look
+ * (permit.css). With them, the buttons and the links of the whole app, and the notices that float over it.
  */
 .ask {
   padding: 20px 22px 18px;
@@ -38,7 +38,7 @@
   flex-wrap: wrap;
   gap: inherit;
 }
-/* Bajo los botones de «Te toca»: una línea para decírselo con sus palabras; se envía y devuelve el control. */
+/* Under the buttons of «Te toca»: a line to say something in her own words; it is sent, and the control goes back. */
 .ask-say {
   display: flex;
   align-items: baseline;
@@ -70,7 +70,7 @@
 .ask-say .link:disabled {
   opacity: 0.45;
 }
-/* La casilla de un código de verificación: sus cifras se leen una a una, a la misma anchura. */
+/* The field of a verification code: its figures are read one by one, all of one width. */
 .ask-code input {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
@@ -122,9 +122,9 @@
 }
 
 /*
- * Una duda de Faro dentro de la conversación (chat/Thread.tsx): sin hoja sobre el papel. La pregunta va con su voz, donde
- * van sus palabras, y las respuestas debajo, pequeñas, todas iguales: la que recomienda lleva delante el punto de luz de
- * la lámpara. «Otra cosa» abre una línea de tinta para decírselo con sus palabras.
+ * A doubt of Faro's inside the conversation (chat/Thread.tsx): no sheet on the paper. The question goes in its voice,
+ * where its words go, and the answers under it, small, all alike: the one it recommends (the first, if it recommends
+ * none) has the lamp's dot of light before it. «Otra cosa» opens a line of ink to say it in her own words.
  */
 .ask.talk {
   padding: 0;
@@ -178,7 +178,7 @@
   margin-top: 10px;
 }
 
-/* Una pregunta de Faro, dentro de la Bitácora y dentro de la conversación (un permiso: permit.css). */
+/* The parts of a question of Faro's, in the Bitácora and in the conversation (a permission's: permit.css). */
 .ask-who {
   display: flex;
   align-items: center;
@@ -241,7 +241,7 @@
 }
 .ask-write input,
 .dev-form input {
-  /* Un campo de una línea es una línea de tinta, como su nombre en la bienvenida. */
+  /* A field of one line is a line of ink, like her name in the welcome. */
   padding: 6px 0 7px;
   background: none;
   border: 0;
@@ -312,7 +312,7 @@
   margin-top: 8px;
 }
 
-/* Avisos flotantes: burbujas Liquid Glass difuso que entran y se desvanecen con fluidez en cualquier modo. */
+/* Floating notices (ui/Notices.tsx): slips of raised paper that come in from above and fade away. */
 .notices {
   position: fixed;
   z-index: 65;
@@ -394,7 +394,8 @@
   animation: none;
 }
 
-/* Un aviso que llega mientras mira Faro: su título y, debajo, una frase. Se toca para ir a lo que señala. */
+/* A notice that arrives while she is in Faro: its title and, under it, a sentence. Touching it goes to what it
+   points at. */
 .notice-told {
   display: grid;
   gap: 2px;
