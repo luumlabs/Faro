@@ -131,7 +131,6 @@ export class SkillService {
         // She goes first: a message in a conversation under review cuts the review (it stays owed).
         if (e.type === 'run.started' && typeof e.conversationId === 'string') this.yieldTo(e.conversationId)
         if (e.type === 'run.finished' && typeof e.runId === 'string') this.store.finishRun(e.runId)
-        if (e.type === 'agent.deleted' && typeof e.id === 'string') this.agentGone(e.id)
       } catch (err: any) {
         log.warn('skills:', err?.message ?? err)
       }
@@ -267,9 +266,8 @@ export class SkillService {
     // Paused: it stays owed, and the sweep schedules it again once she resumes. Her conversation running again: the
     // end of that queue schedules a fresh one.
     if (!held || app.runtime.isPaused() || app.runtime.isRunning(conversationId)) return
-    let agent: Agent
     try {
-      agent = app.agents.get(app.conversations.get(conversationId).agentId)
+      app.conversations.get(conversationId)
     } catch {
       return
     }
@@ -285,16 +283,8 @@ export class SkillService {
     }
     if (idleBlock) return
     if (!explicit && reviewCooldownRemaining(app.db, conversationId) > 0) return
-    const running = app.runtime.running()
-    const busy = running.some((c) => {
-      try {
-        return app.conversations.get(c).agentId === agent.id
-      } catch {
-        return false
-      }
-    })
-    // While that agent works elsewhere it waits; with a model on this Mac it waits for every run (review_idle_queue.py).
-    if (!aged && (busy || (agent.provider === 'local' && running.length > 0))) {
+    // While Faro works elsewhere it waits.
+    if (!aged && app.runtime.running().length > 0) {
       this.timers.set(conversationId, held)
       return this.schedule(conversationId)
     }
@@ -745,20 +735,6 @@ export class SkillService {
     this.store.clearUses()
     this.forgets++
     this.abortAll()
-  }
-
-  /** «Despedir»: that agent's loops stop and its scheduled reviews go (its skills were deleted with it). */
-  agentGone(agentId: string) {
-    this.store.clearUses(agentId)
-    for (const r of this.inFlight.values()) if (r.agentId === agentId) r.controller.abort(new Error('Agente despedido'))
-    this.curatorRuns.get(agentId)?.abort(new Error('Agente despedido'))
-    for (const [conversationId, t] of this.timers) {
-      const row = this.app.db.get<{ agent_id: string }>('SELECT agent_id FROM conversations WHERE id = ?', conversationId)
-      if (!row || row.agent_id === agentId) {
-        clearTimeout(t.timer)
-        this.timers.delete(conversationId)
-      }
-    }
   }
 
   /** She wrote in a conversation under review: cancel any pending timer and stop an active review so it stays owed. */

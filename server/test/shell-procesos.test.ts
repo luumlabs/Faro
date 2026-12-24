@@ -9,7 +9,6 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { eraseAll, endIncognito } = await import('../src/gate/privacy.ts')
-const { retireAgentWork } = await import('../src/services/agent-retirement.ts')
 const { allToolNames, toolsFor } = await import('../src/tools/registry.ts')
 const { agentWorkDir, sandboxAvailable } = await import('../src/tools/seatbelt.ts')
 const {
@@ -229,7 +228,7 @@ test('a second launch of the same session or command runs, and its result says a
   }
 })
 
-test('isolation & cleanup: isolated per App and per agent; cleaned on retireAgentWork and eraseAll without touching peers', live, async () => {
+test('isolation & cleanup: isolated per App and per agent; eraseAll ends what is left without touching another App', live, async () => {
   const wA = setupWorld('ask')
   const wB = setupWorld('ask')
   try {
@@ -256,16 +255,9 @@ test('isolation & cleanup: isolated per App and per agent; cleaned on retireAgen
     await waitFor(() => !alive(pidA2), { ms: 5000, step: 25, what: 'pidA2 stopped' })
     assert.ok(alive(pidA1) && alive(pidB1))
 
-    // Relaunch a2, then retire main in appA -> stops pidA1, leaves pidA2 and pidB1 alive.
-    const rA2b = await tool('shell_run').run({ command: 'sleep 120 >/dev/null 2>&1 & echo pid=$!', session: 'a2b' }, wA.ctxFor(wA.peer))
-    const pidA2b = Number(/pid=(\d+)/.exec(rA2b.content)![1])
-    retireAgentWork(wA.app, wA.main.id)
-    await waitFor(() => !alive(pidA1), { ms: 5000, step: 25, what: 'retired main shell process stopped' })
-    assert.ok(alive(pidA2b) && alive(pidB1))
-
     // eraseAll on appA stops remaining appA shell processes without touching appB.
     await eraseAll(wA.app, { workDir: join(wA.dir, 'Trabajo') })
-    await waitFor(() => !alive(pidA2b), { ms: 5000, step: 25, what: 'eraseAll appA shell process stopped' })
+    await waitFor(() => !alive(pidA1), { ms: 5000, step: 25, what: 'eraseAll appA shell process stopped' })
     assert.ok(alive(pidB1), 'appB remains completely untouched')
   } finally {
     await stopShellProcesses(wA.app)
@@ -1011,8 +1003,8 @@ test('a late process that ignores SIGTERM goes with the SIGKILL, and what left t
   }
 })
 
-test('what a command starts late ends with its chat: an incognito chat that ends, «borrar todo» and an agent that leaves the team', live, async () => {
-  for (const how of ['incognito', 'erase', 'retire'] as const) {
+test('what a command starts late ends with its chat: an incognito chat that ends and «borrar todo»', live, async () => {
+  for (const how of ['incognito', 'erase'] as const) {
     const { app, main, dir, restoreEnv } = setupWorld('ask')
     const chat = how === 'incognito' ? app.conversations.create(main.id, 'chat', '', true) : app.conversations.create(main.id)
     const ctx = { app, agent: main, conversationId: chat.id, runId: 'run_late', signal: new AbortController().signal, depth: 0, tainted: false, incognito: how === 'incognito' } as any
@@ -1022,8 +1014,7 @@ test('what a command starts late ends with its chat: an incognito chat that ends
       await tool('shell_processes').run({}, ctx)
       pid = (await release()).pid
       if (how === 'incognito') endIncognito(app, { agentId: main.id })
-      else if (how === 'erase') await eraseAll(app, { workDir: join(dir, 'Trabajo') })
-      else retireAgentWork(app, main.id)
+      else await eraseAll(app, { workDir: join(dir, 'Trabajo') })
       await waitFor(() => !alive(pid), { ms: 8000, step: 25, what: `the late process to end (${how})` })
     } finally {
       if (pid) try { process.kill(pid, 'SIGKILL') } catch {}

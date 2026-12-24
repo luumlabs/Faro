@@ -70,8 +70,10 @@ function setup() {
   const app = new App({ dataDir: dir })
   const mk = (template: string, extra: Record<string, unknown> = {}) => app.agents.create({ template, provider: 'deepseek', model: 'm', reasoning: 'off', ...extra } as any)
   const faro = mk('main', { role: 'main' })
-  const compras = mk('shopping')
-  const inv = mk('research', { tools: ['web', 'browser', 'credentials', 'payments'] })
+  const compras = mk('shopping', { name: 'Compras' })
+  const inv = mk('research', { name: 'Investigador', tools: ['web', 'browser', 'credentials', 'payments'] })
+  // Rows of an older base: the Cofre still tells them from Faro.
+  app.db.run("UPDATE agents SET role = 'specialist' WHERE id IN (?, ?)", compras.id, inv.id)
   const desktop = new FakeDesktop()
   app.bridge.attach(desktop as any)
   const ctx = (agent: { id: string; name: string }, conversationId = `cnv_${agent.name}`) =>
@@ -159,31 +161,9 @@ test('cards: an agent pays only with a card it may use, and losing it stops the 
   cleanup()
 })
 
-test('deleting an agent takes its grants; what only it used goes too only when the person says so', async () => {
-  const { app, faro, compras, inv, cleanup } = setup()
-  const { call, close } = http(app)
-  const shared = await app.vault.addLogin({ domain: 'a.example', username: 'u', password: 'x', agents: [faro.id, compras.id] })
-  const onlyCompras = await app.vault.addLogin({ domain: 'b.example', username: 'u', password: 'x', agents: [compras.id] })
-  const onlyInv = await app.vault.addCard({ number: '4242424242424242', expMonth: '1', expYear: '30', cvc: '123', name: 'L', agents: [inv.id] })
-  // What it may use; she is asked about what only it could use.
-  assert.deepEqual(app.vault.usableBy(compras.id).map((i) => i.id).sort(), [shared.id, onlyCompras.id].sort())
-  // Kept: the item stays in the Cofre for nobody.
-  assert.deepEqual((await call('DELETE', `/api/agents/${compras.id}`)).json, { ok: true, removed: 0, memories: 0 })
-  assert.deepEqual(app.vault.get(shared.id).agents, [faro.id])
-  assert.deepEqual(app.vault.get(onlyCompras.id).agents, [])
-  assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM vault_grants WHERE agent_id = ?', compras.id)?.n, 0)
-  // Removed: the person chose to take what only it used.
-  assert.deepEqual((await call('DELETE', `/api/agents/${inv.id}?credentials=remove`)).json, { ok: true, removed: 1, memories: 0 })
-  assert.throws(() => app.vault.get(onlyInv.id), /no encontrado/)
-  assert.equal((await call('DELETE', `/api/agents/${faro.id}?credentials=remove`)).status, 400, 'the main agent cannot be deleted')
-  assert.deepEqual(app.vault.get(shared.id).agents, [faro.id])
-  close()
-  cleanup()
-})
-
 // ── Su propio navegador ──
 
-test('each agent browses in its own profile; the old shared one is the main agent\'s and stays his when the role moves', async () => {
+test('each agent browses in its own profile; the old shared one is the main agent\'s', async () => {
   const { app, faro, compras, inv, desktop, ctx, cleanup } = setup()
   const opened = async (a: { id: string; name: string }) => {
     await tool('browser_open').run({ url: 'https://example.org/' }, ctx(a))
@@ -192,9 +172,6 @@ test('each agent browses in its own profile; the old shared one is the main agen
   assert.equal(await opened(faro), 'persist:faro-agent')
   assert.equal(await opened(compras), `persist:agent-${compras.id}`)
   assert.equal(await opened(inv), `persist:agent-${inv.id}`)
-  app.agents.update(compras.id, { role: 'main' })
-  assert.equal(await opened(compras), `persist:agent-${compras.id}`, 'becoming main does not hand it the old sign-ins')
-  assert.equal(await opened(faro), 'persist:faro-agent')
   assert.equal(app.db.setting(LEGACY_JAR, null), faro.id)
   cleanup()
 })
@@ -274,34 +251,6 @@ test('«Su navegador»: its sites, «Cerrar sesión en este sitio» and «Borrar
   close()
   cleanup()
 })
-
-test('deleting an agent wipes its profile — later if the Mac app is away — and the old shared one is never handed on', async () => {
-  const { app, faro, compras, inv, desktop, cleanup } = setup()
-  app.profiles.jar(faro.id)
-  // Connected: wiped at once.
-  app.agents.archive(compras.id)
-  await tick()
-  assert.deepEqual(desktop.wiped, [`persist:agent-${compras.id}`])
-  // Away: the wipe waits, and runs when the desktop connects again.
-  desktop.readyState = 3
-  app.agents.archive(inv.id)
-  await tick()
-  assert.deepEqual(app.profiles.pending(), [{ agentId: inv.id, legacy: false }])
-  const back = new FakeDesktop()
-  app.bridge.attach(back as any)
-  await tick()
-  assert.deepEqual(back.wiped, [`persist:agent-${inv.id}`])
-  assert.deepEqual(app.profiles.pending(), [])
-  // The owner of the old profile leaves (after the role moved): that profile is wiped, and nobody inherits it.
-  const nuevo = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm' } as any)
-  app.agents.update(nuevo.id, { role: 'main' })
-  app.agents.archive(faro.id)
-  await tick()
-  assert.deepEqual(back.wiped.at(-1), 'persist:faro-agent')
-  assert.deepEqual(app.profiles.jar(nuevo.id), { agentId: nuevo.id, legacy: false })
-  cleanup()
-})
-
 
 test('«Borrar todo»: a profile whose wipe fails does not keep the others signed in, and is tried again a minute later', async (t) => {
   const { app, faro, compras, inv, desktop, cleanup } = setup()

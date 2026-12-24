@@ -4,15 +4,15 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('neither Faro nor a legacy specialist can create a new agent or acquire its tools', async () => {
+test('Faro cannot make another agent, not even with a group of tools that no longer exists', async () => {
   const { App } = await import('../src/app.ts')
   const { coreTools } = await import('../src/tools/core.ts')
   const dir = mkdtempSync(join(tmpdir(), 'faro-permisos-'))
   const app = new App({ dataDir: dir, realMac: false })
   try {
     const { toolsFor } = await import('../src/tools/registry.ts')
-    const main = app.agents.create({ template: 'main', provider: 'deepseek', model: 'm', role: 'main' })
-    const old = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm', tools: ['memory', 'agents'] as any })
+    const main = app.agents.create({ provider: 'deepseek', model: 'm' })
+    const old = app.agents.create({ provider: 'deepseek', model: 'm', tools: ['memory', 'agents'] as any })
     for (const agent of [main, old]) {
       assert.ok(!toolsFor(app, agent).some(tool => tool.name === 'agent_create'))
     }

@@ -74,8 +74,6 @@ export default {
   porqueTarde: 'more than {mins} minutes went by',
   porqueCaduco: 'the approval ran out',
   porqueLaDetuviste: 'you stopped the task',
-  porqueSalioElAgente: 'the agent left the team',
-  agenteSalio: 'The agent left the team; the work it had pending was cancelled.',
   tareaCambio: 'The task changed. I dropped the step that was still waiting from before.',
   tareaCambioActuando: 'The task changed while one of its steps was running. Check the result before repeating it.',
   tareaDeFondo: 'a background task',

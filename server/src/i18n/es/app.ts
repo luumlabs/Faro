@@ -10,8 +10,6 @@ export default {
   saludoSinNombre: "Hola, soy **{agent}**. Vivo en tu Mac y te acompaño también desde tu iPhone o iPad.\n\nPuedo buscar cosas, usar tu Mac y su navegador, recordarte lo importante y, con tu permiso, comprar o iniciar sesión por ti. Cuanto más me cuentes, mejor te conoceré.\n\nPara empezar, cuéntame cómo te llamas y en qué te ayudo hoy. También puedes mantener pulsado el micrófono y hablarme.",
   saludoConNombreEnTuBase: "Hola, {name}. Soy **{agent}**: vivo en tu base y te acompaño también desde tu móvil.\n\nPuedo mirar tu día, recordarte lo importante y buscar cosas, siempre pidiéndote permiso antes de actuar. ¿Por dónde empezamos? También puedes mantener pulsado el micrófono y hablarme.",
   saludoSinNombreEnTuBase: "Hola, soy **{agent}**. Vivo en tu base y te acompaño también desde tu móvil.\n\nPuedo buscar cosas y recordarte lo importante. Cuanto más me cuentes, mejor te conoceré.\n\nPara empezar, cuéntame cómo te llamas y en qué te ayudo hoy. También puedes mantener pulsado el micrófono y hablarme.",
-  saludoEquipoConNombre: "Hola, {name}. Soy **{agent}**: {tagline}. Pídeme lo que necesites de lo mío.",
-  saludoEquipo: "Hola. Soy **{agent}**: {tagline}. Pídeme lo que necesites de lo mío.",
   conoceA: 'Conoce a {agent}',
   tuMacEstuvoDormida: 'Tu Mac estuvo dormida',
   tuBaseEstuvoDormida: 'Tu base estuvo dormida',

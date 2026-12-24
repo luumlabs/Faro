@@ -49,7 +49,7 @@ function readProgressMap(raw: unknown): Record<string, TaskProgress> {
 export interface Agent {
   id: string
   name: string
-  role: 'main' | 'specialist'
+  role: 'main'
   glyph: string
   color: string
   tagline: string
@@ -59,10 +59,6 @@ export interface Agent {
   reasoning: 'auto' | import('../../../shared/model-policy').ModelEffort
   tools: string[]
   notes: string
-  /** What it reads of what the person shares with all her agents: all, only her profile, or nothing. */
-  memoryAccess?: 'shared' | 'profile' | 'own'
-  /** Sensitive topics (salud, dinero…) she lets it know; none by default. */
-  sensitiveOk?: string[]
 }
 
 export interface Usage {
@@ -1574,7 +1570,6 @@ function onEvent(e: any) {
       if (e.approval?.id && e.approval.status === 'pending') setState((s) => ({ approvals: s.approvals.map((a) => (a.id === e.approval.id ? { ...a, ...plain(e.approval) } : a)) }))
       break
     case 'agent.updated':
-    case 'agent.deleted':
       setState((s) => ({ agents: updateAgents(s.agents, e) }))
       break
     case 'notification':

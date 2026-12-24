@@ -1,22 +1,18 @@
 import type { Db } from '../db.ts'
 import type { BrowserBridge } from './bridge.ts'
-import { bus } from '../bus.ts'
 import { id, log, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
- * Each agent's own browser (desktop/src/agent-browser.ts, agent-profile.ts): its cookies, storage, cache and
- * permissions live in a Chromium profile no other agent opens. The agent that was main when profiles were split per
- * agent keeps the old shared profile ("persist:faro-agent") as its own, so the person's sign-ins survive: that
- * binding is stored once (browser.legacyJarAgent) and never moves to another agent. When that agent leaves the
- * team, its profile is wiped and the binding is retired for good.
+ * Faro's own browser (desktop/src/agent-browser.ts, agent-profile.ts): its cookies, storage, cache and permissions live
+ * in a Chromium profile of its own. An installation whose profile had no owner yet goes on using that one
+ * ("persist:faro-agent"), so her sign-ins survive: the binding is stored once (browser.legacyJarAgent) and never moves.
  *
- * Deleting an agent wipes its profile. If the Mac app is not connected at that moment, the wipe waits in
- * browser.pendingWipes and runs as soon as it connects: a deleted agent's sign-ins never stay behind.
+ * A wipe asked for while the Mac app is not connected waits in browser.pendingWipes and runs as soon as it connects: no
+ * sign-in she erased stays behind.
  */
 
 export const LEGACY_JAR = 'browser.legacyJarAgent'
-const RETIRED = '-'
 const PENDING = 'browser.pendingWipes'
 const PRIVATE_PENDING = 'browser.privatePending'
 /** A wipe that failed is tried again this much later. */
@@ -55,7 +51,7 @@ export class BrowserProfiles {
   private retry?: NodeJS.Timeout
   private incompleteCleanup: () => void
   private privatePendingNotice: () => void
-  private unsubBus?: () => void
+  private stopped = false
 
   constructor(db: Db, bridge: BrowserBridge, incompleteCleanup: () => void = () => {}, privatePendingNotice: () => void = () => {}) {
     this.incompleteCleanup = incompleteCleanup
@@ -69,14 +65,10 @@ export class BrowserProfiles {
       void this.flush()
       void this.forgetIncognito()
     })
-    this.unsubBus = bus.subscribe((e) => {
-      if (e.type === 'agent.deleted' && typeof e.id === 'string') this.retire(e.id)
-    })
   }
 
   stop() {
-    this.unsubBus?.()
-    this.unsubBus = undefined
+    this.stopped = true
     clearTimeout(this.retry)
   }
 
@@ -160,21 +152,6 @@ export class BrowserProfiles {
     }
   }
 
-  /** The agent left the team: its profile is wiped now, or as soon as the Mac app connects. */
-  retire(agentId: string) {
-    try {
-      // The bus is shared by every Faro in this process (tests): only this database's agents.
-      if (!this.db.get('SELECT 1 FROM agents WHERE id = ?', agentId)) return
-      const legacy = this.db.setting<string | null>(LEGACY_JAR, null) === agentId
-      // The old shared profile goes with its owner and is never handed to anyone else.
-      if (legacy) this.db.setSetting(LEGACY_JAR, RETIRED)
-      this.db.setSetting(PENDING, [...this.pending().filter((j) => j.agentId !== agentId), { agentId, legacy }])
-    } catch {
-      return // this Faro's database is already closed
-    }
-    void this.flush()
-  }
-
   /**
    * «Borrar todo»: every agent's profile (the old shared one with its owner) is wiped — sign-ins, cookies, stored
    * page data and cache — now if the Mac app is connected, else as soon as it connects. The bindings stay: each agent
@@ -218,7 +195,7 @@ export class BrowserProfiles {
             this.db.setSetting(PENDING, this.pending().filter((j) => !(j.agentId === next.agentId && j.legacy === next.legacy)))
           }
         }
-        if (this.unsubBus && this.bridge.connected && this.pending().length) {
+        if (!this.stopped && this.bridge.connected && this.pending().length) {
           this.retry = setTimeout(() => void this.flush(), RETRY_MS)
           this.retry.unref()
         }

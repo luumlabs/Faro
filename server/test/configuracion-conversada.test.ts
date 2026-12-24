@@ -212,7 +212,7 @@ function nowhere(f: ReturnType<typeof fresh>, key: string, results: ToolResult[]
 const connected = (app: AppType, id = 'groq') => !!app.providers.list().find((p) => p.id === id)?.configured
 const form = (f: ReturnType<typeof fresh>, conversationId: string) => providerKeyRequest(f.app, conversationId)!
 
-test('what it costs on every turn: one short tool for the main agent, and not a word more in the prompt', () => {
+test('what it costs on every turn: one short tool, and not a word more in the prompt', () => {
   const f = fresh()
   assert.ok(allToolNames().includes('provider_connect'))
   assert.equal(providerConnect.group, 'memory')
@@ -229,9 +229,6 @@ test('what it costs on every turn: one short tool for the main agent, and not a 
   assert.deepEqual(providerConnect.secretArgs, ['llave'])
   // No other tool came with it: the model, dictation and voice are settings of the tools that were there.
   assert.deepEqual(allToolNames().filter((n) => /model|voice|dictat|stt|tts/.test(n)), [])
-  // A specialist does not carry it.
-  const helper = f.app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' } as any)
-  assert.ok(!toolsFor(f.app, helper).some((t) => t.name === 'provider_connect'))
   assert.doesNotMatch(systemPrompt(f.app, f.main, tools), /provider_connect|dictationEngine|voiceEngine/)
 })
 
@@ -296,7 +293,7 @@ test('she has the key: a private form in the chat, checked with the provider at 
   assert.equal(providerKeyRequest(f.app, other.conversation.id), null)
 })
 
-test('only the main agent, only on her own message, and only a provider that takes a key', async (t) => {
+test('only on her own message, and only a provider that takes a key', async (t) => {
   const net = groq(t)
   const f = fresh()
   const c = f.chat()
@@ -311,10 +308,6 @@ test('only the main agent, only on her own message, and only a provider that tak
     const r = await fresh({ host }).chat().connect({ proveedor: 'local' })
     assert.ok(r.content.includes(`Entrar con una cuenta (ChatGPT) o usar un modelo de su ${host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Con qué piensa.`), host)
   }
-  const helper = f.app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' } as any)
-  const h = f.chat(helper)
-  h.says('conéctate a Groq')
-  assert.match((await h.connect({ proveedor: 'groq' })).content, /agente principal/)
   // A background run, a pass, a continuation: no message of hers behind it.
   for (const extra of [{ background: true }, { pass: true }, { depth: 1 }, { humanMessageId: undefined }]) {
     const r = await providerConnect.run({ proveedor: 'groq', llave: KEY }, { ...c.ctx, ...extra })
@@ -767,13 +760,12 @@ test('a provider’s key she writes in the chat never becomes a message: her wor
   for (const none of ['gsk_corta', 'xai-no', 'una-frase-larga-con-guiones-que-no-es-una-llave', 'task-management-is-a-skill-worth-having']) assert.equal(providerKeyIn(none), undefined, none)
 })
 
-test('«usa tal modelo»: a setting, only a model the provider really has, and the team follows', async (t) => {
+test('«usa tal modelo»: a setting, and only a model the provider really has', async (t) => {
   groq(t)
   const f = fresh()
   const c = f.chat()
-  const helper = f.app.agents.create({ template: 'research', provider: f.main.provider, model: f.main.model } as any)
   const hers = c.says('usa el mejor modelo de Groq')
-  const thinks = () => f.app.agents.list().map((a) => `${a.provider}/${a.model}`)
+  const thinks = () => `${f.app.agents.main()!.provider}/${f.app.agents.main()!.model}`
 
   // Groq is not connected: nothing to choose from it.
   const none = await c.configure('model', 'groq/openai/gpt-oss-120b')
@@ -788,12 +780,12 @@ test('«usa tal modelo»: a setting, only a model the provider really has, and t
   const wrong = await c.configure('model', 'groq/gpt-9')
   assert.match(wrong.content, /^groq no tiene «gpt-9» entre los modelos que usan herramientas\. Modelos de groq: openai\/gpt-oss-120b, qwen\/qwen3-32b\./)
   assert.match((await c.configure('model', 'groq/qwen')).content, /Modelos de groq: qwen\/qwen3-32b\. Elige/)
-  assert.deepEqual(thinks(), [`${f.main.provider}/${f.main.model}`, `${helper.provider}/${helper.model}`])
+  assert.equal(thinks(), `${f.main.provider}/${f.main.model}`)
 
-  // One it has: the main agent thinks with it, and so does the team.
+  // One it has: Faro thinks with it.
   const done = await c.configure('model', ' Groq/openai/gpt-oss-120b ')
   assert.equal(done.content, `Hecho: «model» pasó de "${f.main.provider}/${f.main.model}" a "groq/openai/gpt-oss-120b".`)
-  assert.deepEqual(thinks(), ['groq/openai/gpt-oss-120b', 'groq/openai/gpt-oss-120b'])
+  assert.equal(thinks(), 'groq/openai/gpt-oss-120b')
   assert.deepEqual(settingsHistory(f.app, { name: 'model' })[0]!.origin, { by: 'agent', agentId: f.main.id, conversationId: c.conversation.id, messageId: hers.id })
   assert.match((await c.configure('model', 'groq/openai/gpt-oss-120b')).content, /ya estaba en/)
 
@@ -809,7 +801,7 @@ test('«usa tal modelo»: a setting, only a model the provider really has, and t
   assert.equal(tainted.outcome, 'blocked')
   assert.match(tainted.content, /No cambio ajustes después de leer contenido de fuera/)
   assert.equal((await faroConfigure.run({ name: 'model', value: 'groq/qwen/qwen3-32b' }, { ...c.ctx, background: true })).outcome, 'blocked')
-  assert.deepEqual(thinks(), ['groq/openai/gpt-oss-120b', 'groq/openai/gpt-oss-120b'])
+  assert.equal(thinks(), 'groq/openai/gpt-oss-120b')
   // Reading a provider's models changes nothing, so it is answered there too.
   assert.match((await faroConfigure.run({ name: 'model', value: 'groq' }, { ...c.ctx, tainted: true })).content, /^Modelos de groq: openai\/gpt-oss-120b, qwen\/qwen3-32b\./)
   // …but after Faro's own step of connecting a provider, her words are still the only thing behind the turn.

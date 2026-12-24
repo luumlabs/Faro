@@ -26,7 +26,6 @@ import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type T
 import { herWord } from '../../../shared/her-words.ts'
 import { inViewRoom, stillInView } from './in-view.ts'
 import { batchOf, lighter } from './lighter.ts'
-import { IS_MAIN } from './sheet.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
 import { ERASE } from '../services/erase.ts'
 
@@ -405,7 +404,7 @@ export class ConversationService {
   }
 
   find(conversationId: string): Conversation | undefined {
-    const r = this.db.get(`SELECT c.*, ${IS_MAIN} AS main FROM conversations c WHERE c.id = ?`, conversationId)
+    const r = this.db.get(`SELECT c.*, c.is_main AS main FROM conversations c WHERE c.id = ?`, conversationId)
     return r ? toConversation(r) : undefined
   }
 
@@ -416,16 +415,15 @@ export class ConversationService {
   }
 
   /**
-   * A new conversation. A title given here is Faro's or an agent's (a routine's name, the reason another agent wrote
-   * to this one): plain words, never Markdown (shared/plain-title.ts). Her own first words name a chat later, as she
-   * typed them (agents/runtime.ts).
+   * A new conversation. A title given here is Faro's (a routine's name): plain words, never Markdown
+   * (shared/plain-title.ts). Her own first words name a chat later, as she typed them (agents/runtime.ts).
    */
   create(agentId: string, kind: Conversation['kind'] = 'chat', title = '', incognito = false): Conversation {
     return createConversation(this.db, agentId, kind, title, incognito)
   }
 
   /**
-   * A blank chat with this agent: the one already waiting unwritten if there is one (asking for a new conversation
+   * A blank chat: the one already waiting unwritten if there is one (asking for a new conversation
    * twice leaves one blank page, not two), or a new one. Never Faro's own.
    */
   fresh(agentId: string): Conversation {
@@ -446,7 +444,7 @@ export class ConversationService {
 
   /** Faro's own conversation, if it has been made. */
   mainId(agentId: string): string | undefined {
-    return this.db.get<{ id: string }>(`SELECT c.id FROM conversations c WHERE c.agent_id = ? AND ${IS_MAIN}`, agentId)?.id
+    return this.db.get<{ id: string }>(`SELECT c.id FROM conversations c WHERE c.agent_id = ? AND c.is_main = 1`, agentId)?.id
   }
 
   /**
@@ -457,7 +455,6 @@ export class ConversationService {
   ensureMain(agentId: string): string {
     const existing = this.mainId(agentId)
     if (existing) return existing
-    if (this.db.get<{ role: string }>('SELECT role FROM agents WHERE id = ?', agentId)?.role !== 'main') throw new Error('only the main agent has a conversation of its own')
     return this.db.tx(() => {
       const own = this.create(agentId, 'chat', MAIN_TITLE).id
       this.db.run('UPDATE conversations SET is_main = 1 WHERE id = ?', own)
@@ -465,10 +462,10 @@ export class ConversationService {
     })
   }
 
-  /** The agent's ongoing thread, where what it says unprompted goes: its own conversation (Faro's), else the most recent chat that is not incognito, or a new one. */
+  /** Where what Faro says unprompted goes: its own conversation, else the most recent chat that is not incognito, or a new one. */
   current(agentId: string): Conversation {
     const r = this.db.get(
-      `SELECT c.*, ${IS_MAIN} AS main FROM conversations c
+      `SELECT c.*, c.is_main AS main FROM conversations c
        WHERE c.agent_id = ? AND c.kind = 'chat' AND c.incognito = 0 ORDER BY main DESC, c.updated_at DESC LIMIT 1`,
       agentId,
     )

@@ -1120,7 +1120,6 @@ export class Runtime {
    */
   private sayUnfinished(conversationId: string, asked?: string) {
     const app = this.app
-    if (app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 1', conversationId)) return
     const last = app.db.get<{ role: string; content: string; tool_calls: string | null; source: string | null; meta: string | null }>('SELECT role, content, tool_calls, source, meta FROM messages WHERE conversation_id = ? AND hidden = 0 ORDER BY seq DESC LIMIT 1', conversationId)
     const answered = last?.role === 'assistant' && !!last.content?.trim() && (!last.tool_calls || last.tool_calls === '[]')
     if (answered) return
@@ -1130,8 +1129,8 @@ export class Runtime {
     app.conversations.add(conversationId, { role: 'assistant', content: later ? say('runtime.turnoSinTerminarDe', { inicio: start }) : say('runtime.turnoSinTerminar'), source: 'error' })
   }
 
+  /** An old conversation that is not Faro's own is only read. A missing one still uses drain's existing failure callback. */
   assertNotRetired(conversationId: string) {
-    // Missing conversations still use drain's existing failure callback; an archived owner cannot enter a queue.
     if (this.app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 1', conversationId)) {
       throw new UserError(say('agents.agenteNoEncontrado'), 404)
     }
@@ -1246,9 +1245,7 @@ export class Runtime {
   resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope?: { background?: boolean; cap?: string[]; depth?: number; alone?: boolean; bank?: number; workMessageId?: string; meta?: Record<string, unknown> }): boolean {
     // Erasing: a result delivered now would start a turn with the history that is going.
     if (this.erasing) return false
-    // A late result is kept by its producer, but cannot revive a worker that left the team.
     const conversation = this.app.conversations.get(conversationId)
-    if (!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', conversation.agentId)) return false
     const background = scope?.background ?? conversation.kind !== 'chat'
     // Only an explicit link to the original authenticated instruction can survive a hidden continuation.
     // A changed instruction, another chat or an arbitrary synthetic message grants nothing.
@@ -1306,9 +1303,9 @@ export class Runtime {
   }
 
   /**
-   * A routine or a planned check that is gone (she removed it, or its agent left): its runs still waiting leave their
-   * queue and its turn stops if it is the one running. Only what belongs to it: whatever else shares the conversation
-   * (her own message in the chat a follow-up runs in, another check's pass) goes on. True when a turn was stopped.
+   * A routine or a planned check that she removed: its runs still waiting leave their queue and its turn stops if it is
+   * the one running. Only what belongs to it: whatever else shares the conversation (her own message in the chat a
+   * follow-up runs in, another check's pass) goes on. True when a turn was stopped.
    * `sparing`: the conversation whose turn is the one removing it (a routine that retires itself, task_cancel):
    * that turn finishes what it was saying.
    */
@@ -1369,7 +1366,7 @@ export class Runtime {
         const rest = waiting.filter((s) => !approved.includes(s))
         if (rest.length) this.asked.set(conversationId, rest)
         else this.asked.delete(conversationId)
-        this.letGo(conversationId, approved, 'stop')
+        this.letGo(conversationId, approved)
       }
       if (hers) this.app.approvals?.expireForConversation?.(conversationId, 'stop')
       if (a) {
@@ -1378,7 +1375,7 @@ export class Runtime {
         const ends = (x: QueueItem) => (hers && x.kind === 'approved') || continues(x)
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         for (const q of a.queue.filter(ends)) {
-          if (q.kind === 'approved') this.letGo(conversationId, q.approved ?? [], 'stop')
+          if (q.kind === 'approved') this.letGo(conversationId, q.approved ?? [])
           // A routine's continuation carries its callbacks: it settles once, as a run she stopped (by the turn aborted
           // below when that turn is the round it continues, which shares them).
           else if (!(a.current && a.currentItem?.continued && a.currentItem.fail === q.fail)) safely(() => q.fail?.(err, by === 'her', !!q.opts.actedBefore))
@@ -1392,7 +1389,7 @@ export class Runtime {
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         if (hers) {
           for (const q of a.queue.splice(0)) {
-            if (q.approved) this.letGo(conversationId, q.approved, 'stop')
+            if (q.approved) this.letGo(conversationId, q.approved)
             if (q.kind === 'person') {
               for (const inp of q.input.coalesced?.length ? q.input.coalesced : [q.input]) safely(() => this.keep(conversationId, inp))
             }
@@ -1412,44 +1409,6 @@ export class Runtime {
     if (!a?.current) return false
     a.current.abort(Object.assign(new Error(paused ? 'Faro está en pausa' : by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by: paused ? 'pause' : by }))
     return true
-  }
-
-  /** Retiring an agent cancels all of its queues, including while Faro is paused; history is kept. */
-  retireAgent(agentId: string) {
-    for (const task of this.app.tasks.list(agentId)) this.unsettled.delete(task.id)
-    const conversations = new Set(this.app.db.all<{ id: string }>('SELECT id FROM conversations WHERE agent_id = ?', agentId).map((r) => r.id))
-    // Remove follow-up bookkeeping before resolving pending approvals: promise callbacks may arrive later.
-    for (const conversationId of conversations) this.asked.delete(conversationId)
-    for (const step of [...this.open]) if (step.ctx.agent.id === agentId) {
-      this.open.delete(step)
-      this.setStep(step.approvalId, 'dropped')
-    }
-    for (const { id } of this.app.db.all<{ id: string }>("SELECT id FROM approvals WHERE agent_id = ? AND status = 'pending'", agentId)) this.app.approvals.expire(id, 'stop')
-    for (const conversationId of conversations) {
-      const active = this.active.get(conversationId)
-      const queued = active?.queue.splice(0) ?? []
-      active?.burstWake?.()
-      for (const item of queued) {
-        // Her queued words and a result already received stay in the history, without a perpetual waiting badge.
-        if (item.kind === 'person' || item.kind === 'resume') {
-          for (const inp of item.input.coalesced?.length ? item.input.coalesced : [item.input]) safely(() => this.keep(conversationId, inp))
-        }
-        if (item.approved) this.letGo(conversationId, item.approved, 'retired')
-        if (item.kind === 'scheduled') safely(() => item.skip?.())
-        this.store.remove(item.rowId)
-      }
-      this.carried.delete(conversationId)
-      this.stop(conversationId)
-      if (queued.length) safely(() => this.app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.agenteSalio'), source: 'stop' }))
-    }
-    // Persisted queues may not be in memory yet (startup); approved steps must not be recovered either.
-    for (const row of this.store.all()) if (conversations.has(row.conversationId) && (row.state === 'queued' || this.held.has(row.id))) {
-      if (row.kind === 'person' || row.kind === 'resume') {
-        for (const inp of row.input.coalesced?.length ? row.input.coalesced : [row.input]) safely(() => this.keep(row.conversationId, inp))
-      }
-      this.store.remove(row.id)
-    }
-    for (const step of this.store.openSteps()) if (step.agentId === agentId && step.stepState !== 'running') this.setStep(step.approvalId, 'dropped')
   }
 
   /** Her new message: what she refused, or what failed, in this conversation may be tried again. */
@@ -1626,7 +1585,6 @@ export class Runtime {
           const ended = !controller.signal.aborted || !!this.cutBy(controller.signal)
           ledger?.(ended ? 'acted' : 'stopped')
           if (!ended) controller.signal.throwIfAborted()
-          this.assertNotRetired(conversationId)
           if (!item.continued) safely(() => item.done?.(text, !item.opts.watchPartial))
           error = undefined
           active.stopped = false
@@ -1693,7 +1651,7 @@ export class Runtime {
       // A turn that outlived the database (Faro quitting while it wound down) has nothing left to schedule.
       let follow = false
       try {
-        follow = !this.isPaused() && !!agentId && !!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', agentId)
+        follow = !this.isPaused() && !!agentId
       } catch {}
       if (follow) {
         try {
@@ -3726,14 +3684,7 @@ export class Runtime {
    */
   private follow(step: ApprovedStep) {
     const { conversationId, decided } = step
-    const alive = (() => {
-      try {
-        const owner = this.app.conversations.get(conversationId).agentId
-        return !!this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', owner)
-      } catch {
-        return false
-      }
-    })()
+    const alive = safelyRead(() => this.alive(conversationId))
     if (!alive || decided?.status !== 'approved') this.setStep(step.approvalId, 'dropped')
     if (!alive || decided?.decidedBy === 'deleted') return void this.open.delete(step)
     // However it was decided, the step no longer waits for her: the task's progress stops listing it. A withdrawn ask
@@ -3835,13 +3786,13 @@ export class Runtime {
   }
 
   /** Approved steps that will not run: each leaves the open asks and the agent hears why. */
-  private letGo(conversationId: string, steps: ApprovedStep[], by: 'stop' | 'retired') {
+  private letGo(conversationId: string, steps: ApprovedStep[]) {
     for (const step of steps) {
       this.open.delete(step)
       this.setStep(step.approvalId, 'dropped')
-      this.note(conversationId, `[Tu persona aprobó «${step.title}», pero no se hizo: ${by === 'stop' ? 'detuvo la tarea' : 'el agente salió del equipo'}. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
+      this.note(conversationId, `[Tu persona aprobó «${step.title}», pero no se hizo: detuvo la tarea. Ya no está pendiente; si sigue haciendo falta, pídelo de nuevo.]`)
       try {
-        this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why: say(by === 'stop' ? 'runtime.porqueLaDetuviste' : 'runtime.porqueSalioElAgente') }), { approval: step.approvalId, conversationId })
+        this.app.activity.add(step.ctx.agent.id, 'blocked', say('runtime.noSeHizoTitleWhy', { title: step.title, why: say('runtime.porqueLaDetuviste') }), { approval: step.approvalId, conversationId })
       } catch {}
     }
   }
@@ -4339,7 +4290,7 @@ export class Runtime {
    */
   runTask(task: Task, news?: TaskNews, resume?: RoutineResume): Promise<void> {
     // Paused: the task stays due and runs once Faro is resumed.
-    if (this.isPaused() || !this.app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', task.agentId)) return Promise.resolve()
+    if (this.isPaused()) return Promise.resolve()
     const app = this.app
     const once = task.watch?.once?.key
     if (resume && resume.opts.watchOnce !== once) return Promise.resolve()
@@ -4382,7 +4333,7 @@ export class Runtime {
     // that was cut. Only when that cannot be kept (a full disk) is it reported, as after a restart (routineCut).
     const pausedAfterActing = (cut: QueueItem['opts'], locked = false) => {
       if (!occurrenceCurrent()) return
-      if (!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', task.agentId) || !app.db.get('SELECT 1 FROM tasks WHERE id = ?', task.id)) return
+      if (!app.db.get('SELECT 1 FROM tasks WHERE id = ?', task.id)) return
       if (this.holdForResume(conversation.id, task.id, cut, locked)) return
       const what = locked ? say('runtime.pantallaBloqueadaRutina', { title: task.title }) : say('runtime.pausasteRutina', { title: task.title })
       this.routineUncertain(task, conversation.id, what, () => (unheard ? news?.failed?.() : news?.taken?.()))
@@ -4451,7 +4402,6 @@ export class Runtime {
         // as the disk allows (settle()), and it does not run again meanwhile.
         done: (result, complete = true) => {
           try {
-            if (!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', task.agentId)) return
             if (!occurrenceCurrent()) return
             safely(() => app.activity.add(task.agentId, complete ? 'task' : 'incomplete', say(complete ? 'runtime.hizoTitle' : 'runtime.incompleteTask', { title: task.title }), { taskId: task.id, conversationId: conversation.id }))
             this.settleRoutine(task.id, () => app.db.tx(() => {
@@ -4492,7 +4442,6 @@ export class Runtime {
               else safely(() => news?.failed?.())
               return
             }
-            if (!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 0', task.agentId)) return
             // She removed the routine while it ran (dropScheduled stopped it): not a failure either, and nothing to tell her.
             if (!app.db.get('SELECT 1 FROM tasks WHERE id = ?', task.id)) return
             // No replay of a continuation, user stop, watch, or a run which may have acted.
@@ -4677,24 +4626,6 @@ export class Runtime {
     const app = this.app
     safely(() => this.pruneReceipts())
     const { rows, steps } = left
-    // A crash may commit archive before its cleanup hook. Keep durable human words/results in the existing
-    // archived chat before removing the queue row; unlike a deleted chat, its history is still meant to exist.
-    for (const row of rows) {
-      if (!app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 1', row.conversationId)) continue
-      app.db.tx(() => {
-        if (row.kind === 'person' || row.kind === 'resume') {
-          for (const inp of row.input.coalesced?.length ? row.input.coalesced : [row.input]) {
-            // A running input may have been stored before the crash without its id being copied to run_queue.
-            const kept = !inp.messageId && row.state === 'running'
-              ? app.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND content = ? AND source = ? AND created_at >= ? ORDER BY seq LIMIT 1", row.conversationId, inp.text, inp.source, row.createdAt)
-              : undefined
-            this.keep(row.conversationId, { ...inp, ...(kept ? { messageId: kept.id } : {}) })
-          }
-        }
-        app.conversations.add(row.conversationId, { role: 'assistant', content: say('runtime.agenteSalio'), source: 'stop' })
-        app.db.run('DELETE FROM run_queue WHERE id = ?', row.id)
-      })
-    }
     // The helpers of a turn that was cut ended with Faro, and so did its wait for a model that did not answer: what goes
     // on from it must not wait for them, nor does its chat go on saying that it does.
     for (const conversationId of new Set(rows.filter((r) => r.state === 'running').map((r) => r.conversationId))) {
@@ -4730,9 +4661,9 @@ export class Runtime {
     return went.length
   }
 
-  /** Whether a conversation is still there, and its agent in the team. */
+  /** Whether a conversation is still there. */
   private alive(conversationId: string | null): boolean {
-    return !!conversationId && !!this.app.db.get('SELECT 1 FROM conversations c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND a.archived = 0', conversationId)
+    return !!conversationId && !!this.app.db.get('SELECT 1 FROM conversations WHERE id = ?', conversationId)
   }
 
   /** Whether a row waits, or runs, in a queue of this process. */

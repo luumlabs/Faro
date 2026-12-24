@@ -21,7 +21,6 @@ export interface FaroEvent {
     /** An approved step's progress (agents/runtime.ts): queued, waiting for an earlier ask, running, done, dropped. */
     | 'approval.updated'
     | 'agent.updated'
-    | 'agent.deleted'
     | 'conversation.updated'
     /** «Borrar todo» finished (gate/privacy.ts): every other screen starts from nothing, as the one that asked does. */
     | 'data.erased'

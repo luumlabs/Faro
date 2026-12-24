@@ -10,21 +10,10 @@
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
-/** What `requested` has that `current` does not: tools added, agents added, topics added. Removing is never here. */
+/** What `requested` has that `current` does not: the tools added. Removing is never here. */
 export function added(current: unknown, requested: unknown): string[] {
   const have = new Set(strings(current))
   return [...new Set(strings(requested))].filter((x) => !have.has(x))
-}
-
-// ── What an agent sees of her memory ──
-
-export const MEMORY_ACCESS_RANK: Record<string, number> = { own: 0, profile: 1, shared: 2 }
-
-/** own < profile < shared. A value that is not one of the three changes nothing (the server ignores it). */
-export function memoryAccessRaised(current: unknown, next: unknown): boolean {
-  const rank = (v: unknown) => (typeof v === 'string' && Object.hasOwn(MEMORY_ACCESS_RANK, v) ? MEMORY_ACCESS_RANK[v]! : undefined)
-  const to = rank(next)
-  return to !== undefined && to > (rank(current) ?? MEMORY_ACCESS_RANK.shared!)
 }
 
 // ── Spending caps ──
@@ -86,36 +75,24 @@ export function budgetWidens(current: Caps & { agents?: Record<string, Caps | un
   return false
 }
 
-// ── An agent ──
+// ── Faro ──
 
 export interface AgentNow {
-  role: string
-  provider: string
-  model: string
   tools: readonly string[]
-  sensitiveOk: readonly string[]
-  memoryAccess: string
   persona: string
   notes: string
-  dailyBudgetUsd: number | null
 }
 
 /**
- * PATCH /api/agents/:id. `mac`: what only the Mac app may do (more tools, more delicate topics, more of her memory,
- * becoming the main agent, other standing instructions). `proof`: what a phone may do with Face ID (a higher or no
- * cap: money). Fewer tools, fewer topics, less memory, a lower cap, another model to think with: neither.
+ * PATCH /api/agents/:id: what of the change only the Mac app may do (more tools, other standing instructions). Fewer
+ * tools, or another model to think with: from anywhere.
  */
-export function agentPatchWidens(current: AgentNow, patch: Record<string, unknown>): { mac: string[]; proof: string[] } {
+export function agentPatchWidens(current: AgentNow, patch: Record<string, unknown>): string[] {
   const mac: string[] = []
-  const proof: string[] = []
   if (patch.tools !== undefined && patch.tools !== null && (!Array.isArray(patch.tools) || added(current.tools, patch.tools).length)) mac.push('tools')
-  if (Array.isArray(patch.sensitiveOk) && added(current.sensitiveOk, patch.sensitiveOk).length) mac.push('sensitiveOk')
-  if (memoryAccessRaised(current.memoryAccess, patch.memoryAccess)) mac.push('memoryAccess')
-  if (patch.role === 'main' && current.role !== 'main') mac.push('role')
   for (const text of ['persona', 'notes'] as const) if (patch[text] !== undefined && patch[text] !== current[text]) mac.push(text)
-  // Its line and its skills are read by the model too (who it is, what it knows how to do): standing words, like
-  // `persona`. They are not in what the server tells a phone it has, so any value counts as a change.
-  for (const text of ['tagline', 'skills'] as const) if (patch[text] !== undefined) mac.push(text)
-  if (capRaised(current.dailyBudgetUsd, patch.dailyBudgetUsd)) proof.push('dailyBudgetUsd')
-  return { mac, proof }
+  // Its line is read by the model too (who it is): standing words, like `persona`. It is not in what the server tells a
+  // phone it has, so any value counts as a change.
+  if (patch.tagline !== undefined) mac.push('tagline')
+  return mac
 }

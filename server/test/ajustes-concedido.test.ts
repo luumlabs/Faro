@@ -308,58 +308,6 @@ test('a routine removed while it works in a conversation of its own stops as «D
 
 // ── 2. Removing an agent ──
 
-test('removing an agent removes its routines and planned checks; what already ran, what it learned and her password stay', async (t) => {
-  const { app, ana, luis, mac } = await fixture(t, { paused: true })
-  // Its routines (one switched off), what it planned to look at, and a check that already ran.
-  const every = { type: 'interval', minutes: 60 } as const
-  app.tasks.create({ agentId: ana.id, title: 'Mirar ofertas', instructions: 'x', schedule: every })
-  app.tasks.create({ agentId: ana.id, title: 'Apagada', instructions: 'x', schedule: every, enabled: false })
-  const others = app.tasks.create({ agentId: luis.id, title: 'De Luis', instructions: 'x', schedule: every })
-  const planned = V.planCheck(app, { agentId: ana.id, conversationId: null, inMinutes: 30, reason: 'r', what: 'Si llegó el paquete de la esterilla' }).check
-  const ran = V.planCheck(app, { agentId: ana.id, conversationId: null, inMinutes: 45, reason: 'r', what: 'Si cambió la hora del vuelo a Lisboa' }).check
-  app.db.update('checks', ran.id, { status: 'done', ran_at: new Date().toISOString() })
-  const othersCheck = V.planCheck(app, { agentId: luis.id, conversationId: null, inMinutes: 30, reason: 'r', what: 'Si el casero contestó sobre la fianza' }).check
-  // What the route keeps on purpose: her password stays in the Cofre (for nobody), what it learned goes to Faro.
-  const login = await app.vault.addLogin({ domain: 'tienda.example', username: 'lupe', password: 'x', agents: [ana.id] })
-  const learned = app.memory.remember({ content: 'Prefiere la tienda del barrio.', kind: 'preference', agentId: ana.id })
-
-  const gone = await mac('DELETE', `/api/agents/${ana.id}`)
-  assert.equal(gone.status, 200)
-  assert.deepEqual(gone.json, { ok: true, removed: 0, memories: 1 })
-
-  assert.deepEqual(app.tasks.list().map((x) => x.id), [others.id], 'its routines are removed, not switched off and kept')
-  assert.deepEqual((await mac('GET', '/api/checks')).json.map((c: any) => c.id), [othersCheck.id])
-  assert.equal(app.db.get('SELECT 1 FROM checks WHERE id = ?', planned.id), undefined)
-  assert.ok(app.db.get('SELECT 1 FROM checks WHERE id = ?', ran.id), 'a check that already ran is history')
-  assert.deepEqual(app.vault.get(login.id).agents, [])
-  assert.equal(app.memory.get(learned.id).content, 'Prefiere la tienda del barrio.', 'what it learned is kept, now hers for Faro')
-})
-
-test('removing an agent: a step that fails while its work is taken back does not keep the rest from being taken back', async (t) => {
-  const { app, ana, mac } = await fixture(t)
-  const every = { type: 'interval', minutes: 60 } as const
-  app.tasks.create({ agentId: ana.id, title: 'Mirar ofertas', instructions: 'x', schedule: every })
-  app.tasks.create({ agentId: ana.id, title: 'Mirar precios', instructions: 'x', schedule: every })
-  V.planCheck(app, { agentId: ana.id, conversationId: null, inMinutes: 30, reason: 'r', what: 'Si llegó el paquete de la esterilla' })
-  const login = await app.vault.addLogin({ domain: 'tienda.example', username: 'lupe', password: 'x', agents: [ana.id] })
-  // The first routine cannot be removed (a full disk).
-  const remove = app.tasks.delete.bind(app.tasks)
-  let refused = 0
-  t.mock.method(app.tasks, 'delete', (id: string) => {
-    if (!refused++) throw new Error('Synthetic storage refusal')
-    remove(id)
-  })
-  t.mock.method(console, 'error', () => {})
-
-  const gone = await mac('DELETE', `/api/agents/${ana.id}`)
-  assert.equal(gone.status, 500, 'she is told something went wrong')
-  assert.equal(app.agents.list().some((a) => a.id === ana.id), false)
-  // Everything else was still taken back: the other routine, its check, and what it could use in the Cofre.
-  assert.equal(app.tasks.list().length, 1)
-  assert.equal(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM checks')!.n, 0)
-  assert.deepEqual(app.vault.get(login.id).agents, [])
-})
-
 // ── 3. A route that answers with no more than its screen needs ──
 
 test('GET /api/mac/protected-access: the Mac app gets the full diagnostic; a paired phone only whether it works', async (t) => {

@@ -120,12 +120,6 @@ test('«Faro» is made once, comes first in her list however long ago she wrote 
     assert.equal(current.json.id, faro)
     assert.equal(current.json.main, true)
     assert.equal((await h.call('GET', `/api/conversations/${faro}`)).json.main, true)
-    // Another agent has no main conversation: its ongoing one is its latest chat.
-    const team = h.app.agents.create({ template: 'main', role: 'specialist', name: 'Equipo', provider: 'fake-conversaciones', model: 'm' } as any)
-    assert.throws(() => h.app.conversations.ensureMain(team.id))
-    const theirs = h.app.conversations.create(team.id).id
-    assert.equal(h.app.conversations.current(team.id).id, theirs)
-    assert.ok(listed(h.app.db, team.id).every((c) => !c.main))
   } finally { await h.cleanup() }
 })
 

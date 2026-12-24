@@ -27,7 +27,6 @@ function fixture(t: { after(fn: () => unknown): void }) {
   const app = new App({ dataDir: dir, realMac: false })
   t.after(() => (app.db.raw.isOpen ? app.stop() : undefined))
   const main = app.agents.create({ template: 'main', name: 'Luz', role: 'main', provider: 'ollama', model: 'm' })
-  const other = app.agents.create({ template: 'research', name: 'Estudio', provider: 'ollama', model: 'm' })
   /** A copy that holds the data as it is now, made `daysAgo`; the debt is clear, so only the removal under test can owe it. */
   const copy = async (daysAgo = 0) => {
     const made = await app.backups.backup('antes')
@@ -57,7 +56,7 @@ function fixture(t: { after(fn: () => unknown): void }) {
     assert.deepEqual(listBackups(dir).map((b) => [b.name, b.at.getTime()]), before, 'every copy stays, the copy of its day')
     for (const b of listBackups(dir)) assert.ok(checkFile(b.file))
   }
-  return { app, dir, main, other, copy, holding, kept }
+  return { app, dir, main, copy, holding, kept }
 }
 
 test('a deleted conversation leaves the copies of every day, with what the others were told of it', async (t) => {

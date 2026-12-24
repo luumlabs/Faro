@@ -419,20 +419,11 @@ test('she removes it in Ajustes and it does not come back; planned again, the ag
   assert.equal(V.repeatChecks(app, past(running.dueAt, 5)), 0)
   assert.equal(rows(app).length, 0)
 
-  // One that did not repeat, removed by her, and one removed because its agent left: neither is a «no» to remember.
+  // One that did not repeat, removed by her, is no «no» to remember.
   app.db.setSetting('checks.removedByHer', [])
   const single = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 30, reason: 'r', what: 'Una sola vez, la gestoría Ficticia' }).check
   V.deleteCheck(app, single.id, { her: true })
-  const helper = app.agents.create({ template: 'research', provider: 'fake-repite', model: 'm' } as any)
-  const theirs = daily(app, helper.id, null, { what: 'Las notas del curso de cerámica' })
-  // Its look ended and the beat has not come yet when the agent leaves: nothing is planned for an agent that is gone.
-  const ended = daily(app, helper.id, null, { what: 'El precio del billete a Villaficticia' })
-  app.db.update('checks', ended.id, { status: 'done', ran_at: new Date().toISOString() })
-  app.agents.archive(helper.id)
   assert.deepEqual(app.db.setting('checks.removedByHer', []), [])
-  assert.equal(app.db.get('SELECT 1 AS x FROM checks WHERE id = ?', theirs.id), undefined)
-  assert.deepEqual(V.listChecks(app), [], 'nor is the one that waited shown as something Faro will do')
-  assert.equal(V.repeatChecks(app, past(ended.dueAt, 5)), 0)
   assert.equal(pending(app).length, 0)
   cleanup()
 })

@@ -1690,41 +1690,6 @@ export class MemoryService {
   }
 
   /**
-   * An agent is let go: what it learned of her is handed to the main agent (`pass`: its own memories become hers for
-   * the main agent only, and what it had in hand the main agent's) or forgotten (`forget`). Either way nothing stays
-   * kept for an agent that no longer exists, and her memories kept for a set that named it no longer name it. Returns
-   * how many memories it touched.
-   */
-  handOver(agentId: string, mode: 'pass' | 'forget', mainId: string | null): number {
-    const own = this.db.all<{ id: string }>('SELECT id FROM memories WHERE agent_id = ? AND archived = 0', agentId).map((r) => r.id)
-    let n = 0
-    if (mode === 'forget') {
-      for (const memoryId of own) {
-        try {
-          this.forget(memoryId)
-          n++
-        } catch {}
-      }
-      this.db.run('DELETE FROM matters WHERE agent_id = ?', agentId)
-    } else if (mainId) {
-      this.db.tx(() => {
-        n += Number(this.db.run("UPDATE memories SET agent_id = NULL, audience = ?, visibility = NULL, share_with = '[]', updated_at = ? WHERE agent_id = ?", JSON.stringify([mainId]), now(), agentId).changes ?? 0)
-        this.db.run('UPDATE matters SET agent_id = ? WHERE agent_id = ?', mainId, agentId)
-      })
-    }
-    // Hers, kept for a set that named it: the set without it (the main agent when nobody else is left).
-    for (const r of this.db.all<{ id: string; audience: string }>('SELECT id, audience FROM memories WHERE audience IS NOT NULL')) {
-      const list = parseJson<string[]>(r.audience, [])
-      if (!list.includes(agentId)) continue
-      const rest = list.filter((x) => x !== agentId)
-      this.db.run('UPDATE memories SET audience = ? WHERE id = ?', JSON.stringify(rest.length ? rest : mainId ? [mainId] : []), r.id)
-      n++
-    }
-    this.changed()
-    return n
-  }
-
-  /**
    * Hybrid search for the memory_search tool and the UI. `remote: false` (an incognito chat) searches by meaning only
    * with an embedder on the Mac, and otherwise by words.
    */

@@ -1,9 +1,7 @@
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, UserError } from '../util.ts'
-import { isCategory, type SensitiveCategory } from '../memory/sensitive.ts'
-import { say, sayIn, type Key } from '../i18n/index.ts'
-import { capOf } from '../../../shared/widening.ts'
+import { say, sayIn } from '../i18n/index.ts'
 
 const publishAgent = (agent: Agent) => bus.publish({ type: 'agent.updated', agent })
 
@@ -36,7 +34,7 @@ export type ToolGroup = (typeof TOOL_GROUPS)[number]
 export interface Agent {
   id: string
   name: string
-  role: 'main' | 'specialist'
+  role: 'main'
   glyph: string
   color: string
   tagline: string
@@ -46,147 +44,27 @@ export interface Agent {
   reasoning: Reasoning
   tools: ToolGroup[]
   notes: string
-  sort: number
-  /** What it is good at, for its card and the team's directory. */
-  skills: string[]
-  /**
-   * What it sees of the person's memory: everything (`shared`), only the profile (`profile`) or nothing (`own`).
-   * The main agent always sees everything.
-   */
-  memoryAccess: MemoryAccess
-  /**
-   * Sensitive topics (memory/sensitive.ts) the person lets this agent know: none by default. The main agent knows
-   * them all; any agent only in a chat that read nothing untrusted.
-   */
-  sensitiveOk: SensitiveCategory[]
-  /** Spend cap for its delegated work per day (USD); null = no cap of its own. */
-  dailyBudgetUsd: number | null
   createdAt: string
   updatedAt: string
 }
 
-export type MemoryAccess = 'shared' | 'profile' | 'own'
-export const MEMORY_ACCESS: readonly MemoryAccess[] = ['shared', 'profile', 'own']
-
-export interface AgentTemplate {
-  key: string
-  name: string
-  glyph: string
-  color: string
-  tagline: string
-  persona: string
-  tools: ToolGroup[]
+/** What Faro is made with. Its name and its line are in her language the moment it is made: from then on they are hers. */
+const FARO = {
+  glyph: 'lighthouse',
+  color: '#D97757',
+  persona:
+    'Eres Faro, el asistente personal único de tu persona. Conoces su vida, proyectos, gustos y rutinas, recuerdas lo importante sin perder el hilo y te adelantas a lo que necesita. Hablas con calidez y vas al grano.',
+  tools: ['memory', 'tasks', 'notify', 'web', 'browser', 'credentials', 'payments', 'mac', 'files', 'apps', 'mail', 'contacts', 'notes', 'shortcuts', 'messages', 'images', 'visuals', 'plugins', 'shell', 'mcp'] as ToolGroup[],
 }
 
-export const TEMPLATES: AgentTemplate[] = [
-  {
-    key: 'main',
-    // Name and line in her language when the agent is created; an agent that exists keeps its own (they are hers).
-    get name() {
-      return say('agents.tpl_main_name')
-    },
-    glyph: 'lighthouse',
-    color: '#D97757',
-    get tagline() {
-      return say('agents.tpl_main_tagline')
-    },
-    persona:
-      'Eres Faro, el asistente personal único de tu persona. Conoces su vida, proyectos, gustos y rutinas, recuerdas lo importante sin perder el hilo y te adelantas a lo que necesita. Hablas con calidez y vas al grano.',
-    tools: ['memory', 'tasks', 'notify', 'web', 'browser', 'credentials', 'payments', 'mac', 'files', 'apps', 'mail', 'contacts', 'notes', 'shortcuts', 'messages', 'images', 'visuals', 'plugins', 'shell', 'mcp'],
-  },
-  {
-    key: 'shopping',
-    // Name and line in her language when the agent is created; an agent that exists keeps its own (they are hers).
-    get name() {
-      return say('agents.tpl_shopping_name')
-    },
-    glyph: 'basket',
-    color: '#6F9A7A',
-    get tagline() {
-      return say('agents.tpl_shopping_tagline')
-    },
-    persona:
-      'Eres el agente de compras. Comparas precios y reseñas, respetas el presupuesto y las preferencias de tu persona, y solo pagas con autorización o una regla que lo permita.',
-    tools: ['memory', 'tasks', 'notify', 'web', 'browser', 'credentials', 'payments', 'visuals'],
-  },
-  {
-    key: 'research',
-    // Name and line in her language when the agent is created; an agent that exists keeps its own (they are hers).
-    get name() {
-      return say('agents.tpl_research_name')
-    },
-    glyph: 'compass',
-    color: '#6E95B8',
-    get tagline() {
-      return say('agents.tpl_research_tagline')
-    },
-    persona: 'Eres el agente investigador. Buscas en varias fuentes, verificas y entregas resúmenes cortos con enlaces.',
-    tools: ['memory', 'tasks', 'notify', 'web', 'browser', 'images', 'visuals'],
-  },
-  {
-    key: 'mac',
-    // Name and line in her language when the agent is created; an agent that exists keeps its own (they are hers).
-    get name() {
-      return say('agents.tpl_mac_name')
-    },
-    glyph: 'hand',
-    color: '#9A7BB0',
-    get tagline() {
-      return say('agents.tpl_mac_tagline')
-    },
-    persona:
-      'Eres el agente que opera la Mac. Usas el árbol de accesibilidad de las apps para leer y actuar con precisión, y solo usas coordenadas cuando no hay otra forma.',
-    tools: ['memory', 'notify', 'mac', 'files', 'apps', 'shell'],
-  },
-  {
-    key: 'agenda',
-    // Name and line in her language when the agent is created; an agent that exists keeps its own (they are hers).
-    get name() {
-      return say('agents.tpl_agenda_name')
-    },
-    glyph: 'sun',
-    color: '#D9A441',
-    get tagline() {
-      return say('agents.tpl_agenda_tagline')
-    },
-    persona: 'Eres el agente de agenda. Cuidas el calendario y los recordatorios de tu persona y le avisas a tiempo, sin ruido.',
-    tools: ['memory', 'tasks', 'notify', 'apps', 'visuals'],
-  },
-]
-
-function cleanSkills(input: unknown): string[] {
-  if (!Array.isArray(input)) return []
-  return [...new Set(input.filter((s): s is string => typeof s === 'string').map((s) => s.trim().slice(0, 60)).filter(Boolean))].slice(0, 12)
-}
-
-function cleanTopics(input: unknown): SensitiveCategory[] {
-  return Array.isArray(input) ? [...new Set(input.filter(isCategory))] : []
-}
-
-/**
- * An agent's daily cap as it is written in a request: read by the same reader that decides whether the change needs
- * her proof (shared/widening.ts `capOf`), so «1,0» cannot be a cap to one and «no cap» to the other. What cannot be
- * read is refused, never taken as «no cap».
- */
-function budgetOrNull(input: unknown): number | null {
-  const cap = capOf(input)
-  if (cap === 'unreadable') throw new UserError(say('agents.topeIlegible'), 422)
-  return cap === undefined || cap === null ? null : Math.round(cap * 100) / 100
-}
-
-/** A template's line as Faro wrote it in Spanish → its key: an agent that still has it reads it in her language. */
-const DEFAULT_TAGLINES = new Map(TEMPLATES.map((t) => [sayIn('es', `agents.tpl_${t.key}_tagline` as Key), `agents.tpl_${t.key}_tagline` as Key]))
-/** Her own words stay; Faro's untouched default line follows the language. */
-const taglineFor = (tagline: string) => {
-  const key = DEFAULT_TAGLINES.get(tagline)
-  return key ? say(key) : tagline
-}
+/** Her own words stay; Faro's untouched line, kept as it was written in Spanish, follows the language. */
+const taglineFor = (tagline: string) => (tagline === sayIn('es', 'agents.tpl_main_tagline') ? say('agents.tpl_main_tagline') : tagline)
 
 function toAgent(r: any): Agent {
   return {
     id: r.id,
     name: r.name,
-    role: r.role,
+    role: 'main',
     glyph: r.glyph,
     color: r.color,
     tagline: taglineFor(r.tagline),
@@ -196,11 +74,6 @@ function toAgent(r: any): Agent {
     reasoning: r.reasoning,
     tools: parseJson(r.tools, []),
     notes: r.notes,
-    sort: r.sort,
-    skills: parseJson(r.skills, []),
-    memoryAccess: MEMORY_ACCESS.includes(r.memory_access) ? r.memory_access : 'shared',
-    sensitiveOk: cleanTopics(parseJson(r.sensitive_ok, [])),
-    dailyBudgetUsd: typeof r.daily_budget_usd === 'number' ? r.daily_budget_usd : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -209,15 +82,12 @@ function toAgent(r: any): Agent {
 export class AgentService {
   private db: Db
 
-  private afterArchive?: (agentId: string) => void
-
-  constructor(db: Db, afterArchive?: (agentId: string) => void) {
+  constructor(db: Db) {
     this.db = db
-    this.afterArchive = afterArchive
   }
 
   list(): Agent[] {
-    return this.db.all('SELECT * FROM agents WHERE archived = 0 ORDER BY role = \'main\' DESC, sort, created_at').map(toAgent)
+    return this.db.all('SELECT * FROM agents WHERE archived = 0 ORDER BY created_at').map(toAgent)
   }
 
   get(agentId: string): Agent {
@@ -231,36 +101,25 @@ export class AgentService {
     return r ? toAgent(r) : undefined
   }
 
-  findByName(name: string): Agent | undefined {
-    const wanted = name.trim().toLowerCase()
-    return this.list().find((a) => a.name.toLowerCase() === wanted || a.id === name)
-  }
-
-  create(input: Partial<Agent> & { template?: string; provider: string; model: string }): Agent {
-    const t = TEMPLATES.find((x) => x.key === input.template) ?? TEMPLATES.find((x) => x.key === 'research')!
+  /** Faro, thinking with the model given. */
+  create(input: Partial<Agent> & { template?: 'main'; provider: string; model: string }): Agent {
     const ts = now()
     const agent: Agent = {
       id: id('agt'),
-      name: input.name?.trim() || t.name,
-      role: input.role ?? (input.template === 'main' ? 'main' : 'specialist'),
-      glyph: input.glyph ?? t.glyph,
-      color: input.color ?? t.color,
-      tagline: input.tagline ?? t.tagline,
-      persona: input.persona ?? t.persona,
+      name: input.name?.trim() || say('agents.tpl_main_name'),
+      role: 'main',
+      glyph: input.glyph ?? FARO.glyph,
+      color: input.color ?? FARO.color,
+      tagline: input.tagline ?? say('agents.tpl_main_tagline'),
+      persona: input.persona ?? FARO.persona,
       provider: input.provider,
       model: input.model,
       reasoning: input.reasoning ?? 'auto',
-      tools: input.tools ?? t.tools,
+      tools: input.tools ?? FARO.tools,
       notes: '',
-      sort: input.sort ?? this.list().length,
-      skills: cleanSkills(input.skills),
-      memoryAccess: input.memoryAccess && MEMORY_ACCESS.includes(input.memoryAccess) ? input.memoryAccess : 'shared',
-      sensitiveOk: cleanTopics(input.sensitiveOk),
-      dailyBudgetUsd: budgetOrNull(input.dailyBudgetUsd),
       createdAt: ts,
       updatedAt: ts,
     }
-    if (agent.role === 'main' && this.main()) agent.role = 'specialist'
     this.db.insert('agents', {
       id: agent.id,
       name: agent.name,
@@ -274,11 +133,6 @@ export class AgentService {
       reasoning: agent.reasoning,
       tools: JSON.stringify(agent.tools),
       notes: agent.notes,
-      sort: agent.sort,
-      skills: JSON.stringify(agent.skills),
-      memory_access: agent.memoryAccess,
-      sensitive_ok: JSON.stringify(agent.sensitiveOk),
-      daily_budget_usd: agent.dailyBudgetUsd,
       created_at: ts,
       updated_at: ts,
     })
@@ -287,15 +141,14 @@ export class AgentService {
   }
 
   update(agentId: string, patch: Partial<Agent>, changed = publishAgent): Agent {
-    const current = this.get(agentId)
+    this.get(agentId)
     // Calls from older or faulty clients still arrive as untyped JSON. Check before any field is saved.
-    const textFields = ['name', 'glyph', 'color', 'tagline', 'persona', 'provider', 'model', 'reasoning', 'notes', 'role', 'memoryAccess'] as const
+    const textFields = ['name', 'glyph', 'color', 'tagline', 'persona', 'provider', 'model', 'reasoning', 'notes'] as const
     if (textFields.some((key) => patch[key] !== undefined && typeof patch[key] !== 'string') ||
-      (patch.tools !== undefined && (!Array.isArray(patch.tools) || patch.tools.some((tool) => typeof tool !== 'string'))) ||
-      (patch.sort !== undefined && !Number.isFinite(patch.sort))) throw new UserError(say('http.peticionNoValida'))
+      (patch.tools !== undefined && (!Array.isArray(patch.tools) || patch.tools.some((tool) => typeof tool !== 'string')))) throw new UserError(say('http.peticionNoValida'))
     const tools = patch.tools?.filter((t) => (TOOL_GROUPS as readonly string[]).includes(t))
     this.db.update('agents', agentId, {
-      // A name goes into every agent's team line: a name, not a paragraph.
+      // It goes into the prompt: a name, not a paragraph.
       name: typeof patch.name === 'string' ? patch.name.trim().replace(/\s+/g, ' ').slice(0, 60) || undefined : undefined,
       glyph: patch.glyph,
       color: patch.color,
@@ -306,64 +159,10 @@ export class AgentService {
       reasoning: patch.reasoning,
       tools: tools ? JSON.stringify(tools) : undefined,
       notes: patch.notes,
-      sort: patch.sort,
-      skills: Array.isArray(patch.skills) ? JSON.stringify(cleanSkills(patch.skills)) : undefined,
-      memory_access: patch.memoryAccess && MEMORY_ACCESS.includes(patch.memoryAccess) ? patch.memoryAccess : undefined,
-      sensitive_ok: Array.isArray(patch.sensitiveOk) ? JSON.stringify(cleanTopics(patch.sensitiveOk)) : undefined,
       updated_at: now(),
     })
-    // null clears the cap; a number sets it.
-    if (patch.dailyBudgetUsd !== undefined) this.db.run('UPDATE agents SET daily_budget_usd = ? WHERE id = ?', budgetOrNull(patch.dailyBudgetUsd), agentId)
-    if (patch.role === 'main' && current.role !== 'main') {
-      const previous = this.main()
-      this.db.tx(() => {
-        this.db.run("UPDATE agents SET role = 'specialist' WHERE role = 'main'")
-        this.db.run("UPDATE agents SET role = 'main' WHERE id = ?", agentId)
-        // What she kept «Solo <main agent>» was kept for her main agent, not for a name: it goes with the new one.
-        if (previous) this.db.run('UPDATE memories SET audience = ? WHERE audience = ?', JSON.stringify([agentId]), JSON.stringify([previous.id]))
-      })
-      for (const a of this.list()) changed(a)
-    }
-    // She chose what Faro thinks with, or made another agent the main one: the team thinks with it too.
-    if ((current.role === 'main' && (patch.provider !== undefined || patch.model !== undefined)) || (patch.role === 'main' && current.role !== 'main')) this.teamFollowsMain(changed)
     const agent = this.get(agentId)
     changed(agent)
     return agent
-  }
-
-  /**
-   * One model for the whole team. Every other agent is born with the model of the one that creates it and nothing
-   * lets her choose theirs, so the model she picks in «Modelo de IA» is the team's: left behind, they kept the old
-   * one for ever (even one whose provider she had since disconnected).
-   */
-  teamFollowsMain(changed = publishAgent) {
-    const main = this.main()
-    if (!main) return
-    const behind = this.list().filter((a) => a.id !== main.id && (a.provider !== main.provider || a.model !== main.model))
-    if (!behind.length) return
-    const ts = now()
-    this.db.tx(() => {
-      for (const a of behind) this.db.update('agents', a.id, { provider: main.provider, model: main.model, updated_at: ts })
-    })
-    for (const a of behind) changed(this.get(a.id))
-  }
-
-  archive(agentId: string) {
-    const agent = this.get(agentId)
-    if (agent.role === 'main') throw new UserError(say('agents.elAgentePrincipalNoSePuede'))
-    // «Despedir» promises that what it learned of how she works goes with it: its skills, their ledger and the
-    // hashes of what she deleted. Its loops stop when agent.deleted is heard.
-    this.db.tx(() => {
-      this.db.update('agents', agentId, { archived: 1, updated_at: now() })
-      this.db.run('DELETE FROM skills WHERE agent_id = ?', agentId)
-      this.db.run('DELETE FROM skill_events WHERE agent_id = ?', agentId)
-      this.db.run('DELETE FROM skill_tombstones WHERE agent_id = ?', agentId)
-    })
-    // Marked first: callbacks and late results cannot enqueue another turn while its work is released.
-    try {
-      this.afterArchive?.(agentId)
-    } finally {
-      bus.publish({ type: 'agent.deleted', id: agentId })
-    }
   }
 }

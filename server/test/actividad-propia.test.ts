@@ -80,17 +80,6 @@ test('only Faro’s own line counts: a page that writes a browser line in its te
   assert.equal(ownActivity(app.db, 'Nuevo inicio de sesión en Cuadernia.', { agentId: agent.id }), '')
 })
 
-test('another agent’s errand is told by the agent’s name, not by what it was doing', t => {
-  const { app, agent } = fixture(t)
-  const other = app.agents.create({ name: 'Cuentas', template: 'research', provider: 'local', model: 'fixture' })
-  const theirs = app.conversations.create(other.id, 'task', 'Revisar el banco de prueba')
-  visit(app, theirs.id, 'https://cuadernia.test/', daysAgoAt(1, 23, 55))
-  const note = ownActivity(app.db, 'Nuevo inicio de sesión en Cuadernia.', { agentId: agent.id })
-  assert.match(note, /cuadernia\.test/)
-  assert.match(note, /«Cuentas»/)
-  assert.doesNotMatch(note, /Revisar el banco de prueba/)
-})
-
 test('a charge alert: what Faro paid, by the amount or the merchant it names; an authorization never used is not a payment', t => {
   const { app, agent, errand } = fixture(t)
   pay(app, { agentId: agent.id, conversationId: errand.id, merchant: 'Luz del Sur', domain: 'luzdelsur.test', cents: 5840, status: 'confirmed', at: daysAgoAt(2, 11, 15) })

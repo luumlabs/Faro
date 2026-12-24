@@ -439,19 +439,17 @@ test('the Mac terminal uses Spotlight only and tells the model where it searched
   assert.equal(photos, 0)
 })
 
-test('only the templates that could find files get the tool on every base, through the ordinary capability switch', async () => {
+test('Faro gets the tool on every base while it may use her files, through the ordinary capability switch', async () => {
   const { systemPrompt } = await import('../src/agents/prompt.ts')
-  const { TEMPLATES } = await import('../src/agents/agents.ts')
   for (const [host, platform] of [['server', 'linux'], ['server', 'darwin'], ['app', 'darwin']] as const) {
     const { app, agent, ctx, tool } = setup(host, platform)
     assert.ok(baseGroups(app).has('files'))
-    for (const template of TEMPLATES) {
-      const who = { ...agent, tools: template.tools }
+    for (const has of [true, false]) {
+      const who = { ...agent, tools: has ? agent.tools : agent.tools.filter((group) => group !== 'files' && group !== 'mac') }
       const tools = toolsFor(app, who)
-      const has = ['main', 'mac'].includes(template.key)
-      assert.equal(tools.some((t) => t.name === 'find_files'), has, template.key)
+      assert.equal(tools.some((t) => t.name === 'find_files'), has)
       const prompt = systemPrompt(app, who, tools, '', '')
-      assert.equal(prompt.includes('find_files'), has && template.tools.includes('visuals'))
+      assert.equal(prompt.includes('find_files'), has)
       assert.equal(tools.some((t) => t.name === 'mac_ui'), host === 'app' && has)
       if (host === 'server') assert.doesNotMatch(prompt, /# Using the web and the Mac/)
     }

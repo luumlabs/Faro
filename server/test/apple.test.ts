@@ -38,7 +38,7 @@ import {
   textFromAttributedBody,
 } from '../src/tools/apple.ts'
 import { allToolNames } from '../src/tools/registry.ts'
-import { TOOL_GROUPS, TEMPLATES } from '../src/agents/agents.ts'
+import { AgentService, TOOL_GROUPS } from '../src/agents/agents.ts'
 import type { Action } from '../src/gate/policy.ts'
 import type { ToolResult } from '../src/tools/types.ts'
 
@@ -552,7 +552,7 @@ test('apple: tools are registered in their groups and reach the main agent', () 
   const names = allToolNames()
   for (const t of ['mail_search', 'mail_read', 'mail_draft', 'mail_send', 'contacts_find', 'notes_search', 'notes_read', 'notes_create', 'shortcuts_list', 'shortcuts_run', 'messages_recent', 'imessage_send'])
     assert.equal(names.filter((n) => n === t).length, 1, t)
-  const main = TEMPLATES.find((t) => t.key === 'main')!
+  const main = new AgentService({ insert() {} } as any).create({ provider: 'local', model: 'm' })
   for (const g of ['mail', 'contacts', 'notes', 'shortcuts', 'messages'] as const) {
     assert.ok((TOOL_GROUPS as readonly string[]).includes(g))
     assert.ok(main.tools.includes(g))

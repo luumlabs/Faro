@@ -93,7 +93,6 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
 
   try {
     const main = app.agents.main() ?? app.agents.create({ template: 'main', provider: 'openrouter', model: 'fixture', reasoning: 'off' })
-    const team = app.agents.create({ template: 'main', role: 'specialist', name: 'Equipo de prueba', provider: 'openrouter', model: 'fixture' })
     const conversation = app.conversations.ensureMain(main.id)
     const start = await request('POST', '/api/pair/start', admin, { mode: 'tailscale' })
     assert.equal(start.status, 200)
@@ -131,8 +130,7 @@ test('a paired phone selects an installed Mac model and uses it in the same chat
       assert.equal(chosen.status, 200)
       assert.equal(chosen.body.model, localModel)
       assert.equal(chosen.body.provider, 'local')
-      assert.equal(app.agents.get(team.id).model, localModel)
-      assert.deepEqual(events.sort(), ['agent.updated', 'agent.updated', 'providers.updated'])
+      assert.deepEqual(events.sort(), ['agent.updated', 'providers.updated'])
 
       events.length = 0
       const error = t.mock.method(app.agents, 'update', () => { throw new Error('model write failed in fixture') })

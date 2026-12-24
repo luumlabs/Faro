@@ -79,7 +79,7 @@ test('the first hello on a Faro Server base lives on the base and offers only wh
   }
 })
 
-test('first greetings use the current language with and without a name, including a specialist', async t => {
+test('first greetings use the current language with and without a name', async t => {
   const app = fixture(t)
   setLanguage('en')
   for (const [i, name] of ['', 'Ada'].entries()) {
@@ -89,9 +89,6 @@ test('first greetings use the current language with and without a name, includin
     const c = app.conversations.current(a.id)
     assert.match(app.conversations.messages(c.id)[0]!.content, name ? /Hello, Ada/ : /Hello, I’m/)
   }
-  const a = app.agents.create({ template: 'research', name: 'Research', provider: 'ollama', model: 'fixture' })
-  app.introduce(a)
-  assert.match(app.conversations.messages(app.conversations.current(a.id).id)[0]!.content, /Hello, Ada/)
 })
 
 

@@ -13,9 +13,6 @@ import { toConversation, type Conversation } from './conversations.ts'
  * of everything that was said (said_fts, db.ts), so a search is answered while she types however long her history is.
  */
 
-/** Whether a conversation (the row `c`) is Faro's own. Only her main agent has one: an agent that no longer is keeps its chat. */
-export const IS_MAIN = "(c.is_main = 1 AND EXISTS (SELECT 1 FROM agents a WHERE a.id = c.agent_id AND a.role = 'main'))"
-
 // A background pass becomes hers only when she writes in it. A task she requested has its own entry from the start.
 const HERS = `(c.kind = 'chat' OR (c.kind = 'task' AND (
   EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.role = 'user' AND h.source IN ('mac', 'iphone'))
@@ -31,14 +28,14 @@ const seenText = (text: string) => `CASE WHEN role = 'assistant' AND
 
 /** A row of the list. Nothing heavy: neither its summary nor its history. */
 const ROW = `c.id, c.agent_id, c.title, c.kind, '' AS summary, c.summary_until, c.reflected_until, c.tainted, c.bank,
-  c.incognito, c.task_progress, c.created_at, c.updated_at, ${IS_MAIN} AS main,
+  c.incognito, c.task_progress, c.created_at, c.updated_at, c.is_main AS main,
   EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > c.seen_seq AND m.role = 'assistant' AND m.hidden = 0 AND m.content != '') AS news,
   CASE WHEN c.incognito = 0 AND c.kind = 'task' THEN
     (SELECT t.schedule FROM tasks t WHERE t.conversation_id = c.id AND t.agent_id = c.agent_id
        AND t.enabled = 1 AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1) END AS task_schedule`
 
 /**
- * Her conversations with an agent, the latest first: a page of her chats and one of her tasks (many watches never push
+ * Her conversations, the latest first: a page of her chats and one of her tasks (many watches never push
  * her chats out), or the next page of one kind (`before`, cursorOf its last row). Faro's own comes first, however long
  * ago she wrote there. An incognito one shows neither its title nor its words, nor the goal and steps of its task: only
  * that it is there, and how far its work is. One a task will run in again says when.
@@ -52,7 +49,7 @@ export function listed(db: Db, agentId: string, o: { kind?: 'chat' | 'task'; bef
            AND m.hidden = 0 AND m.role != 'tool' AND m.content != '' AND preview != '' ORDER BY seq DESC LIMIT 1
        ) END AS last_message
        FROM conversations c
-       WHERE c.agent_id = ? AND c.kind = ? AND ${HERS} ${at ? `AND NOT ${IS_MAIN} AND (c.updated_at, c.id) < (?, ?)` : ''}
+       WHERE c.agent_id = ? AND c.kind = ? AND ${HERS} ${at ? `AND c.is_main = 0 AND (c.updated_at, c.id) < (?, ?)` : ''}
        ORDER BY main DESC, c.updated_at DESC, c.id DESC LIMIT ?`,
       agentId, kind, ...(at ? [at, id!] : []), o.limit ?? SHEET_PAGE,
     )

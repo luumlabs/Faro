@@ -278,12 +278,10 @@ test('one call: «entonces» on each option makes the question; the plan never r
   await cleanup()
 })
 
-test('a question of another agent, a closed one, a half-written slide or a long label refuse the deck and make nothing', async () => {
+test('a question nobody asked, a closed one, a half-written slide or a long label refuse the deck and make nothing', async () => {
   const { app, agent, c, tool, ctx, cleanup } = setup()
-  const other = app.agents.create({ template: 'mac', provider: 'fake-choice', model: 'm' })
-  const theirs = A.createAsk(app, { agentId: other.id, originConversationId: c.id, conversationId: c.id, question: '¿Ordeno el escritorio?', options: [{ etiqueta: 'Sí', entonces: 'Ordeno' }, { etiqueta: 'No', entonces: 'Nada' }], tainted: false, origin: 'chat', foreground: true }).ask
   const before = A.listAsks(app.db, 'all').length
-  const no1 = await tool.run(trip({ ask: theirs.id, options: ['Sí', 'No'] }), ctx)
+  const no1 = await tool.run(trip({ ask: 'ask_no_existe', options: ['Sí', 'No'] }), ctx)
   assert.equal(no1.visual, undefined)
   assert.match(no1.content, /no tienes ninguna pregunta/)
   const mine = A.createAsk(app, { agentId: agent.id, originConversationId: c.id, conversationId: c.id, question: '¿Adónde vamos en mayo?', options: cities, tainted: false, origin: 'chat', foreground: true }).ask

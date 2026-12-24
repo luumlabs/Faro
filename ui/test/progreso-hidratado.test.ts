@@ -300,15 +300,14 @@ test('a snapshot in transit never revives a deleted session or undoes what chang
   try {
     const pending = store.refreshState()
     emit({ type: 'agent.updated', agent: { id: 'main', role: 'main', model: 'new' } })
-    emit({ type: 'agent.deleted', id: 'old' })
     emit({ type: 'conversation.updated', deleted: 'removed' })
     stale.resolve({ running: ['removed', 'open'], runningAgents: { removed: 'old', open: 'other' },
       taskProgress: { removed: progress('Anterior', 5) },
-      agents: [{ id: 'old' }, { id: 'main', role: 'main', model: 'old' }, { id: 'other' }] })
+      agents: [{ id: 'main', role: 'main', model: 'old' }] })
     await pending
     const state = store.getState()
     assert.equal(state.agents[0].model, 'new')
-    assert.deepEqual(Array.from(state.agents, (a: any) => a.id), ['main', 'other'])
+    assert.equal(state.agents.length, 1)
     for (const field of ['running', 'taskProgress', 'runStarts']) assert(!('removed' in state[field]), field)
     assert.equal(state.running.open, 'other')
   } finally { store.detachClient() }

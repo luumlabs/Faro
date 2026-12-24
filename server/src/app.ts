@@ -2,7 +2,6 @@ import { companionPowerChanged, recheckEyes } from './services/companion-media.t
 import { directLinkOnly } from '../../shared/publisher-access.ts'
 import { safeFetch } from './tools/netguard.ts'
 import { inMacAppSandbox } from './host-paths.ts'
-import { retireAgentWork } from './services/agent-retirement.ts'
 import { recoverVaultEditContinuations } from './services/vault-edit-proposals.ts'
 import { recoverVaultCreateContinuations } from './services/vault-create.ts'
 import { Db } from './db.ts'
@@ -122,9 +121,6 @@ const ENV_KEYS: Record<string, string> = {
 /** How many names each list of the recovery notice says before «and N more». */
 const NAMED_BACK = 8
 
-/** A line inside a sentence: «Tus viajes a Japón» → «tus viajes a Japón». Only its first letter, never «IA» or a name. */
-const lowerFirst = (line: string) => (/^\p{Lu}(?!\p{Lu})/u.test(line) ? line.charAt(0).toLocaleLowerCase() + line.slice(1) : line)
-
 export class App {
   // A base shares histories, background work and tool results with every paired device.
   // Apply one policy to this base until its last Store pairing is revoked.
@@ -199,7 +195,7 @@ export class App {
     setLanguage(this.db.setting<string>('ui.language', 'auto'))
     this.secrets = options.secrets ?? createSecretStore(options.dataDir)
     this.providers = new ProviderService(this.db, this.secrets)
-    this.agents = new AgentService(this.db, (agentId) => retireAgentWork(this, agentId))
+    this.agents = new AgentService(this.db)
     this.conversations = new ConversationService(this.db, options.dataDir)
     this.memory = new MemoryService(this.db, () => this.memoryEmbedder())
     this.matters = new Matters(this)
@@ -572,8 +568,8 @@ export class App {
   }
 
   /**
-   * A new agent greets the person in its own words, so the first screen is a conversation, not a form. The chat is
-   * named for meeting it («Conoce a Rumbo»), in her language: never by its hello, whose Markdown is not a title.
+   * Faro greets the person in its own words, so the first screen is a conversation, not a form. The chat is named for
+   * meeting it («Conoce a Faro»), in her language: never by its hello, whose Markdown is not a title.
    */
   introduce(agent: Agent) {
     const conversation = this.conversations.current(agent.id)
@@ -584,11 +580,8 @@ export class App {
     const hello = this.host === 'server'
       ? (name ? 'app.saludoConNombreEnTuBase' : 'app.saludoSinNombreEnTuBase')
       : (name ? 'app.saludoConNombre' : 'app.saludoSinNombre')
-    const text = agent.role === 'main'
-      ? say(hello, { name, agent: agent.name })
-      : say(name ? 'app.saludoEquipoConNombre' : 'app.saludoEquipo', { name, agent: agent.name, tagline: lowerFirst(agent.tagline) })
     if (!conversation.title) this.conversations.update(conversation.id, { title: say('app.conoceA', { agent: agent.name }) })
-    this.conversations.add(conversation.id, { role: 'assistant', content: text, source: 'intro', provider: agent.provider, model: agent.model })
+    this.conversations.add(conversation.id, { role: 'assistant', content: say(hello, { name, agent: agent.name }), source: 'intro', provider: agent.provider, model: agent.model })
   }
 
   /**

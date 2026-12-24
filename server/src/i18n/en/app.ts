@@ -10,8 +10,6 @@ export default {
   saludoSinNombre: "Hello, I’m **{agent}**. I live on your Mac and also stay with you on your iPhone or iPad.\n\nI can find things, use your Mac and its browser, remind you of what matters and, with your permission, buy things or sign in for you. The more you tell me, the better I’ll know you.\n\nTo start, tell me your name and how I can help today. You can also hold the microphone and talk to me.",
   saludoConNombreEnTuBase: "Hello, {name}. I’m **{agent}**: I live on your base and also stay with you on your phone.\n\nI can look at your day, remind you of what matters and find things, always asking permission before acting. Where shall we start? You can also hold the microphone and talk to me.",
   saludoSinNombreEnTuBase: "Hello, I’m **{agent}**. I live on your base and also stay with you on your phone.\n\nI can find things and remind you of what matters. The more you tell me, the better I’ll know you.\n\nTo start, tell me your name and how I can help today. You can also hold the microphone and talk to me.",
-  saludoEquipoConNombre: "Hello, {name}. I’m **{agent}**: {tagline}. Ask me for whatever you need in my field.",
-  saludoEquipo: "Hello. I’m **{agent}**: {tagline}. Ask me for whatever you need in my field.",
   conoceA: 'Meet {agent}',
   tuMacEstuvoDormida: 'Your Mac was asleep',
   tuBaseEstuvoDormida: 'Your base was asleep',

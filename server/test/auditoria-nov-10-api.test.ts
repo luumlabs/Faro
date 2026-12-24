@@ -289,12 +289,3 @@ test('removing a phone is owed to the copies of faro.db: a restore does not trus
   cleanup()
 })
 
-test('letting an agent go is owed to the copies of faro.db: a restore does not bring it back', async () => {
-  const { app, call, cleanup } = await setup()
-  app.agents.create({ template: 'main', role: 'main', provider: 'deepseek', model: 'm' } as any)
-  const worker = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm' } as any)
-  assert.equal(app.backups.owes(), false)
-  assert.equal((await call('DELETE', `/api/agents/${worker.id}`, { token: ADMIN })).status, 200)
-  assert.equal(app.backups.owes(), true)
-  cleanup()
-})

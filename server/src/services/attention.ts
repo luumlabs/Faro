@@ -1131,7 +1131,7 @@ function close(app: AttentionApp, r: AskRow, status: AskStatus, answer: Ask['ans
 }
 
 /** A question nobody needs any more (a newer one on its subject, or the agent resolved it). */
-export function withdrawAsk(app: AttentionApp, askId: string, _why = 'superseded'): Ask | undefined {
+export function withdrawAsk(app: AttentionApp, askId: string): Ask | undefined {
   const r = askRow(app.db, askId)
   if (!r || r.status !== 'open') return undefined
   close(app, r, 'withdrawn')
@@ -1294,7 +1294,7 @@ export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unk
   assertSafeAnswer(app, r, input.text)
   if (r.status !== 'open') throw new UserError('Esa pregunta ya no está abierta')
   if (input.withdraw) {
-    const done = withdrawAsk(app, askId, 'resolved')!
+    const done = withdrawAsk(app, askId)!
     // Taking back a question she may have seen is something done: the Bitácora says so (and a pass is not erased).
     app.activity.add(r.agent_id, 'ask', say('attention.retiroLaPreguntaQuestionYaNo', { question: r.question }), { askId, conversationId: r.conversation_id, withdrawn: true })
     return done

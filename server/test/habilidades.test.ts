@@ -95,7 +95,7 @@ function setup() {
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-hab', model: 'm' })
   app.db.setSetting('skills.reviewDelayMs', 0)
-  const faro = app.agents.create({ template: 'main', role: 'main', provider: 'fake-hab', model: 'm', reasoning: 'off' })
+  const faro = app.agents.create({ provider: 'fake-hab', model: 'm', reasoning: 'off' })
   const cleanup = async () => {
     await until(() => app.runtime.running().length === 0, 3000).catch(() => undefined)
     app.skills.stop()

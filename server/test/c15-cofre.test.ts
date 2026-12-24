@@ -95,7 +95,7 @@ async function makeHttpWorld() {
     return { as, proved }
   }
   const main = app.agents.create({ template: 'main', provider: 'deepseek', model: 'deepseek-flash' })
-  const helper = app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash' })
+  const helper = app.agents.create({ provider: 'deepseek', model: 'deepseek-flash' })
   let closed = false
   const cleanup = () => {
     if (closed) return

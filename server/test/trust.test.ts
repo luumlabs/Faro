@@ -195,6 +195,7 @@ test('a conversation never waits on an approval: the agent goes on; yes runs exa
   const { db, cleanup } = fresh()
   db.setSetting('autonomy', 'ask') // «Pregúntame antes»: sending a mail asks there, and this is about what happens with that question.
   agent(db)
+  db.insert('conversations', { id: 'cnv_1', agent_id: 'agt_1', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
   const policy = new Policy(db)
   const approvals = new Approvals(db, policy)
   const runs: string[] = []

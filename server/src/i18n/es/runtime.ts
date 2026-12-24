@@ -74,8 +74,6 @@ export default {
   porqueTarde: 'pasaron más de {mins} minutos',
   porqueCaduco: 'la aprobación caducó',
   porqueLaDetuviste: 'detuviste la tarea',
-  porqueSalioElAgente: 'el agente salió del equipo',
-  agenteSalio: 'El agente salió del equipo; su trabajo pendiente se canceló.',
   tareaCambio: 'La tarea cambió. Descarté el paso pendiente de la sesión anterior.',
   tareaCambioActuando: 'La tarea cambió mientras se ejecutaba un paso. Revisa el resultado antes de repetirlo.',
   tareaDeFondo: 'una tarea en segundo plano',

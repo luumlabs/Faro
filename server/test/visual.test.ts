@@ -335,7 +335,7 @@ test('show_slides: image slides only take this conversation’s images; the prom
     assert.ok(r.value, json)
     assert.deepEqual(r.issues, [], json)
   }
-  const plain = app.agents.create({ template: 'mac', provider: 'fake-visual', model: 'm' })
+  const plain = { ...agent, tools: agent.tools.filter((group) => group !== 'visuals') }
   assert.doesNotMatch(systemPrompt(app, plain, toolsFor(app, plain), ''), /show_chart/)
   cleanup()
 })
@@ -381,10 +381,10 @@ test('what the visual tools teach draws clean, through a turn: a flow and milest
   assert.deepEqual(metric.metrics[0].trend, [180, 260, 420])
   // Her files are named only to an agent that can find them; one that only draws gets the rest of the guide.
   assert.match(systemPrompt(app, agent, toolsFor(app, agent), ''), /find_files\) are seen and heard in her chat/)
-  const research = app.agents.create({ template: 'research', provider: 'fake-visual', model: 'm' })
-  const theirs = systemPrompt(app, research, toolsFor(app, research), '')
-  assert.match(theirs, /opens in her reader/)
-  assert.doesNotMatch(theirs, /find_files/)
+  const drawsOnly = { ...agent, tools: agent.tools.filter((group) => group !== 'files' && group !== 'mac') }
+  const without = systemPrompt(app, drawsOnly, toolsFor(app, drawsOnly), '')
+  assert.match(without, /opens in her reader/)
+  assert.doesNotMatch(without, /find_files/)
   cleanup()
 })
 

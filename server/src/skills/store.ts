@@ -147,7 +147,7 @@ export function activityOf(s: Pick<Skill, 'lastUsedAt' | 'lastViewedAt' | 'lastP
 export class SkillStore {
   private db: Db
   /** Only identifiers of ongoing runs; run.finished/stop/erasure discard them. No skill text is cached. */
-  private uses = new Map<string, { agentId: string; skills: Set<string> }>()
+  private uses = new Map<string, Set<string>>()
 
   constructor(db: Db) {
     this.db = db
@@ -299,7 +299,7 @@ export class SkillStore {
     if (!s) return
     const ts = now()
     // One use per run: loading it again in the same turn (after a summary, or to re-read it) is not another use.
-    const again = !!runId && (this.uses.get(runId)?.skills.has(skillId) || this.db.get<{ last_use_run: string | null }>('SELECT last_use_run FROM skills WHERE id = ?', skillId)?.last_use_run === runId)
+    const again = !!runId && (this.uses.get(runId)?.has(skillId) || this.db.get<{ last_use_run: string | null }>('SELECT last_use_run FROM skills WHERE id = ?', skillId)?.last_use_run === runId)
     const reused = !again && s.useCount > 0 && s.patchGeneration > Math.min(s.lastReusedPatchGeneration, s.patchGeneration)
     const routines = routineId && !s.routines.includes(routineId) ? this.routineRefs(s.agentId, [...s.routines, routineId]) : s.routines
     this.db.run(
@@ -313,17 +313,15 @@ export class SkillStore {
       skillId,
     )
     if (runId) {
-      let run = this.uses.get(runId)
-      if (!run) this.uses.set(runId, run = { agentId: s.agentId, skills: new Set() })
-      run.skills.add(skillId)
+      const run = this.uses.get(runId) ?? new Set<string>()
+      this.uses.set(runId, run.add(skillId))
     }
   }
 
   finishRun(runId: string) { this.uses.delete(runId) }
 
-  clearUses(agentId?: string) {
-    if (!agentId) this.uses.clear()
-    else for (const [runId, run] of this.uses) if (run.agentId === agentId) this.uses.delete(runId)
+  clearUses() {
+    this.uses.clear()
   }
 
   /** She taught it: the curator may extend it, never archive it, and the daily cleanup leaves it. */

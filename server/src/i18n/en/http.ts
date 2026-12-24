@@ -31,7 +31,6 @@ export default {
   elCuerpoDebeSerUnObjetoJson: 'The body must be a JSON object',
   noSeEscuchoNada: 'Nothing was heard',
   capacidadDesconocida: 'Unknown capability',
-  elAgentePrincipalNoSePuede: 'The main agent can’t be deleted; make another one the main agent first.',
   formatoDeImagenNoSoportado: 'Image format not supported',
   eseMomentoYaNoEsta: 'That moment of the conversation is no longer there.',
   imagenYaNoEsta: 'That picture is no longer waiting here: send it again with the message.',

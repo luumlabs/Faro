@@ -591,14 +591,11 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
 
   // ── Agents ──
   on('GET', '/api/agents', () => app.agents.list())
-  // Fewer tools, fewer delicate topics, less of her memory, a lower cap: free from anywhere. More tools or topics,
-  // more memory, the main role, other standing instructions (its persona, its notebook): only the Mac. A higher cap,
-  // or none, is money: the proof. Another model to think with is a plain request.
-  on('PATCH', '/api/agents/:id', ({ params, body, who, prove }) => {
+  // Fewer tools: free from anywhere. More of them, or other standing instructions (its persona, its notebook): only
+  // the Mac. Another model to think with is a plain request.
+  on('PATCH', '/api/agents/:id', ({ params, body, who }) => {
     const current = app.agents.get(params.id!)
-    const widens = agentPatchWidens(current, body)
-    if (widens.mac.length) macOnly(who, app.host)
-    if (widens.proof.length) prove()
+    if (agentPatchWidens(current, body).length) macOnly(who, app.host)
     const provider = body?.provider ?? current.provider
     const model = body?.model ?? current.model
     if (who.kind === 'device' && provider === 'local' && (provider !== current.provider || model !== current.model)) {
@@ -606,40 +603,10 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     }
     const updated = app.agents.update(params.id!, body)
     // The model she picks is hers: nothing stands in for another one any more (agents/relief.ts).
-    if (updated.role === 'main' && (body?.provider !== undefined || body?.model !== undefined)) forgetRelief(app)
+    if (body?.provider !== undefined || body?.model !== undefined) forgetRelief(app)
     return updated
   })
-  on('DELETE', '/api/agents/:id', async ({ params, query, prove }) => {
-    // Its grants in the Cofre go with it (its browser profile is wiped by services/profiles.ts). What only it could
-    // use leaves the Cofre too when the person says so (?credentials=remove); otherwise it stays, for nobody.
-    const removeCreds = query.get('credentials') === 'remove'
-    if (removeCreds) prove()
-    const only = removeCreds ? app.vault.onlyFor(params.id!) : []
-    // What only it knew of her is handed to the main agent (by default) or forgotten (?memories=forget): nothing stays
-    // kept for an agent that no longer exists (memory.ts handOver).
-    const agent = app.agents.get(params.id!)
-    if (agent.role === 'main') throw new UserError(say('http.elAgentePrincipalNoSePuede'))
-    const memories = app.memory.handOver(agent.id, query.get('memories') === 'forget' ? 'forget' : 'pass', app.agents.main()?.id ?? null)
-    // Archiving also takes back everything that acted for it: its routines and planned checks, and what it is doing now
-    // (agent-retirement.ts).
-    let failed: unknown
-    try {
-      app.agents.archive(params.id!)
-    } catch (e) {
-      // Still on the team (the archive itself failed): nothing was taken back, and nothing more is.
-      if (!app.db.get('SELECT 1 FROM agents WHERE id = ? AND archived = 1', params.id!)) throw e
-      // Gone, but something failed while its work was taken back: what it could use in the Cofre is released all
-      // the same (she cannot ask again for an agent that is no longer there), and the error is still answered.
-      failed = e
-    }
-    app.vault.forgetAgent(params.id!)
-    for (const item of only) await app.vault.remove(item.id)
-    // The copies of faro.db still hold this agent, its grants and its Cofre access: they are replaced.
-    app.backups.refreshSoon()
-    if (failed !== undefined) throw failed
-    return { ok: true, removed: only.length, memories }
-  })
-  // Each agent's own browser: where it is signed in, signing it out of one site, wiping it.
+  // Faro's own browser: where it is signed in, signing it out of one site, wiping it.
   on('GET', '/api/agents/:id/browser', ({ params }) => app.profiles.sites(app.agents.get(params.id!).id))
   on('POST', '/api/agents/:id/browser/sign-out', ({ params, body }) => app.profiles.signOut(app.agents.get(params.id!).id, body.site))
   on('DELETE', '/api/agents/:id/browser', ({ params }) => app.profiles.wipe(app.agents.get(params.id!).id))
@@ -690,16 +657,13 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     const stands = app.matters.standing(params.id!, rows)
     return rows.map((c) => (stands.has(c.id) ? { ...c, stands: stands.get(c.id) } : c))
   })
-  on('GET', '/api/agents/:id/current', ({ params }) => {
-    const agent = app.agents.get(params.id!)
-    // Faro's own conversation is always there to come back to; another agent's is its most recent chat.
-    return agent.role === 'main' ? app.conversations.get(app.conversations.ensureMain(agent.id)) : app.conversations.current(agent.id)
-  })
+  // Faro's own conversation, always there to come back to.
+  on('GET', '/api/agents/:id/current', ({ params }) => app.conversations.get(app.conversations.ensureMain(app.agents.get(params.id!).id)))
   on('POST', '/api/agents/:id/conversations', ({ params }) => {
     const agent = app.agents.get(params.id!)
-    // Starting another conversation with this agent ends its incognito one: it is not kept (gate/privacy.ts).
+    // Starting another conversation ends the incognito one: it is not kept (gate/privacy.ts).
     endIncognito(app, { agentId: agent.id })
-    if (agent.role === 'main') app.conversations.ensureMain(agent.id)
+    app.conversations.ensureMain(agent.id)
     return app.conversations.fresh(agent.id)
   })
   on('GET', '/api/conversations/:id', ({ params }) => ({ ...app.conversations.get(params.id!), running: app.runtime.isRunning(params.id!) }))

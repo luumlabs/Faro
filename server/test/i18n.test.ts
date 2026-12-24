@@ -164,11 +164,8 @@ test('agents are told her language: the «# Idioma» section and the line for ba
     assert.match(prompt, /# Idioma\nEn el chat manda el idioma de la persona/)
     assert.match(prompt, /interfaz es inglés/)
     assert.doesNotMatch(prompt, /por defecto, español/)
-    // A new agent from a template gets its name and line in her language; an existing one keeps its own.
-    const research = app.agents.create({ template: 'research', provider: 'deepseek', model: 'm', reasoning: 'off' })
-    assert.equal(research.name, 'Research')
-    assert.equal(research.tagline, 'Researches and summarizes')
-    assert.equal(app.agents.get(agent.id)?.name, 'Faro')
+    // Its line, untouched, follows her language; its name is its own.
+    assert.deepEqual([app.agents.get(agent.id).name, app.agents.get(agent.id).tagline], ['Faro', 'Your main assistant'])
   } finally {
     setLanguage('auto')
     app.db.close()

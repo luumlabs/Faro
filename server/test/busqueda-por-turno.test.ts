@@ -333,7 +333,7 @@ test('a turn that goes on from her answer to a question is still her chat: it se
 
 test('every search asks Reddit or says why it did not, whoever is asking', async t => {
   const w = chatWorld(t)
-  const cloud = w.app.agents.create({ template: 'researcher', role: 'specialist', provider: 'deepseek', model: 'fixture' })
+  const cloud = w.app.agents.create({ provider: 'deepseek', model: 'fixture' })
   w.app.db.setSetting('plugins.enabled', ['productos'])
   w.app.conversations.add(w.chat.id, { role: 'user', content: '¿Qué glaciar visito?', source: 'mac' })
   const human = w.app.conversations.lastDirectHumanId(w.chat.id)
@@ -522,7 +522,7 @@ test('another index stands in whenever the first one does not answer, for schedu
     sent.push(new URL(url).hostname)
     return Response.json({results:[{url:'https://not-survey.example/ice',title:'wrong'},{url:glacier,title:'Alto'}]})
   })
-  const agent = w.app.agents.create({ template: 'researcher', role: 'specialist', provider: 'deepseek', model: 'fixture' })
+  const agent = w.app.agents.create({ provider: 'deepseek', model: 'fixture' })
   const search = webTools.find(tool => tool.name === 'web_search')!
   const run = async (over: object) => {
     const ctx = { app: w.app, agent, conversationId: w.chat.id, runId: 'run', tainted: false, signal: new AbortController().signal, depth: 0, ...over } as any

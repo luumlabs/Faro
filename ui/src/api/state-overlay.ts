@@ -54,7 +54,6 @@ export function settleRunning(map: Record<string, TaskProgress>, conversationId:
 /** The events that change what a snapshot holds and can overtake it. */
 export const OVERLAID = new Set([
   'agent.updated',
-  'agent.deleted',
   'approval.created',
   'approval.updated',
   'approval.decided',
@@ -69,12 +68,8 @@ export const OVERLAID = new Set([
   'handoffs.updated',
 ])
 
-export function updateAgents(agents: Agent[], event: { agent?: Agent; id?: string }) {
-  const agent = event.agent
-  if (!agent) return agents.filter(a => a.id !== event.id)
-  const next = agents.some(a => a.id === agent.id)
-    ? agents.map(a => a.id === agent.id ? agent : a) : [...agents, agent]
-  return next.sort((a, b) => Number(b.role === 'main') - Number(a.role === 'main'))
+export function updateAgents(agents: Agent[], { agent }: { agent: Agent }) {
+  return agents.some(a => a.id === agent.id) ? agents.map(a => a.id === agent.id ? agent : a) : [...agents, agent]
 }
 
 export interface Overlaid<A extends { id: string }> {
@@ -94,7 +89,6 @@ export function overlayLive<A extends { id: string }>(base: Overlaid<A>, events:
   for (const e of events) {
     switch (e?.type) {
       case 'agent.updated':
-      case 'agent.deleted':
         if (agents) agents = updateAgents(agents, e)
         break
       case 'conversation.deleted':

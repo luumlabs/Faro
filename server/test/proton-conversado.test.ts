@@ -282,13 +282,11 @@ const save = (f: Awaited<ReturnType<typeof fresh>>, conversationId: string, pass
   return saveProtonKey(f.app, r.id, { token: r.token, email, password })
 }
 
-test('the tool is the main agent’s, listed with its siblings, and the prompt sends «conéctate a Proton» to it', async () => {
+test('the tool is listed with its siblings, and the prompt sends «conéctate a Proton» to it', async () => {
   const f = await fresh()
   assert.ok(allToolNames().includes('proton_connect'))
   assert.equal(protonConnect.group, 'mcp')
   assert.ok(toolsFor(f.app, f.main).some((t) => t.name === 'proton_connect'))
-  const helper = f.app.agents.create({ template: 'research', provider: 'deepseek', model: 'deepseek-flash', tools: ['memory', 'web', 'mcp'] } as any)
-  assert.ok(!toolsFor(f.app, helper).some((t) => t.name === 'proton_connect'), 'a specialist with connectors does not get it')
   assert.match(protonConnect.description, /conéctate a Proton/)
   assert.match(protonConnect.description, /sin navegador, también en tareas programadas/)
   assert.match(protonConnect.description, /la escribe Faro, no tú/)
@@ -301,12 +299,6 @@ test('the tool is the main agent’s, listed with its siblings, and the prompt s
   const mac = macTools.map((t) => `${t.description}\n${JSON.stringify(t.parameters)}`).join('\n')
   for (const text of [prompt, mac, protonConnect.description]) assert.doesNotMatch(text, /navegador no las abre|nunca por el navegador|solo suyas/)
   assert.match(prompt, /Proton[^\n]*its pages open in your browser like any site[^\n]*browser_fill_login[^\n]*browser_handoff/)
-  // Called by a specialist all the same (an old tool list): it changes nothing.
-  const c = f.chat(helper)
-  c.says('conéctate a Proton')
-  const r = await c.step('descargar')
-  assert.equal(r.outcome, 'blocked')
-  assert.match(r.content, /agente principal/)
 })
 
 test('the whole mail path: download and verify, her yes, install and open, the private form, connected', async () => {
