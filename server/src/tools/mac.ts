@@ -16,7 +16,7 @@ import { fromIncognito } from './incognito.ts'
 export const CLOSED_TO_SHELL =
   /(^|[;&|(`]\s*|\bsudo\s+)(\/usr\/bin\/)?security\s+[a-z]|Library\/Keychains|Application(\\?\s|%20)+Support["']?\/+["']?Faro\b|faro\.db|secrets\.enc/im
 /**
- * In automatic mode only what stays closed there (seatbelt.ts faroClosed): the Keychain, Faro's database and secret
+ * In Autonomous only what stays closed there (seatbelt.ts faroClosed): the Keychain, Faro's database and secret
  * stores, its Tailscale state, its backups and its models. The rest of Faro's data folder (media, logs) is open.
  */
 export const CLOSED_TO_SHELL_AUTO =
@@ -24,7 +24,7 @@ export const CLOSED_TO_SHELL_AUTO =
 const CLOSED_NOTE =
   'La terminal de Faro no puede entrar en el Llavero ni en la carpeta de datos de Faro (están cerrados a propósito): el comando fallaría aunque tu persona lo aprobara, así que no se lo pido. Lo de Faro se hace con sus herramientas (memoria, tareas, los ajustes). '
 const CLOSED_NOTE_AUTO =
-  'En modo automático la terminal llega a toda la carpeta personal de tu persona, también a la de datos de Faro, salvo lo que rompería Faro o le pediría su contraseña de la Mac: faro.db, secrets.enc, tailscale/, backups/, models/ y el Llavero. Este comando toca algo de eso: fallaría igual, así que no lo ejecuté ni se lo pido. Lo de Faro se hace con sus herramientas (memoria, tareas, los ajustes). '
+  'En modo autónomo la terminal llega a toda la carpeta personal de tu persona, también a la de datos de Faro, salvo lo que rompería Faro o le pediría su contraseña de la Mac: faro.db, secrets.enc, tailscale/, backups/, models/ y el Llavero. Este comando toca algo de eso: fallaría igual, así que no lo ejecuté ni se lo pido. Lo de Faro se hace con sus herramientas (memoria, tareas, los ajustes). '
 
 const REDIRECT_OP_RE = /^(?:\d?&)?>>?\|?$/
 const REDIRECT_PREFIX_RE = /^(?:\d?&)?>>?\|?(.+)$/
@@ -200,8 +200,8 @@ const shellRun = defineTool<{ command: string; cwd?: string; network?: boolean; 
   name: 'shell_run',
   group: 'shell',
   description:
-    'Ejecuta zsh en la caja de Faro desde ~/Faro/Trabajo/<tu id>. En «Pregúntame antes»: escribe solo ahí y en temporal; sin apps. ' +
-    'En modo automático: lee y escribe en toda la carpeta personal salvo faro.db, secrets.enc, tailscale/, backups/, models/ y el Llavero. ' +
+    'Ejecuta zsh en la caja de Faro desde ~/Faro/Trabajo/<tu id>. En modo cuidadoso: escribe solo ahí y en temporal; sin apps. ' +
+    'En modo autónomo: lee y escribe en toda la carpeta personal salvo faro.db, secrets.enc, tailscale/, backups/, models/ y el Llavero. ' +
     'En segundo plano trabaja en tu carpeta sin acceso a servicios locales. Para comprobar el modelo local usa faro_status con modelo_local. ' +
     'Sin red salvo network: true. Se corta a los 2 min; lo que deje con & sigue vivo.',
   parameters: obj(
@@ -216,9 +216,9 @@ const shellRun = defineTool<{ command: string; cwd?: string; network?: boolean; 
   ),
   describe: (a, ctx) => {
     const mode = autonomyOf(ctx.app)
-    // Opening or scripting an app is closed in the «Pregúntame antes» box (launchApps: false below): said before
+    // Opening or scripting an app is closed in the Careful box (launchApps: false below): said before
     // asking anyone, with the tool that does it (mac_open_app), instead of a misleading «Unable to find application».
-    // In automatic mode the terminal opens and scripts apps (her choice: the whole Mac).
+    // In Autonomous the terminal opens and scripts apps (her choice: the whole Mac).
     if (mode !== 'auto' && launcherIn(a.command)) throw new ToolError(`No lo ejecuté. ${LAUNCH_BLOCKED}`)
     // Reading a password out of the Keychain: refused before asking her (it would only waste her approvals).
     if (shellCommands(a.command).some(([cmd, sub]) => cmd?.split('/').pop() === 'security' && /^(find-(generic|internet)-password|dump-keychain|export)$/i.test(sub ?? ''))) throw new ToolError(`No lo ejecuté. ${PASSWORDS_NOTE}`)
@@ -237,9 +237,9 @@ const shellRun = defineTool<{ command: string; cwd?: string; network?: boolean; 
     return { tool: 'shell_run', category: 'shell', tier: 2, title: say('macTools.ejecutarUnComandoEnLa'), details }
   },
   async run(a, ctx) {
-    // «Pregúntame antes», the box: writes only in Faro's own folder (any other base's are closed), secrets and
+    // Careful, the box: writes only in Faro's own folder (any other base's are closed), secrets and
     // Faro's data never, the network only when asked for and never towards this Mac, no apps.
-    // Automatic mode (her choice: the whole Mac): reads and writes anywhere in her home, Faro's data folder included,
+    // Autonomous (her choice: the whole Mac): reads and writes anywhere in her home, Faro's data folder included,
     // except what would corrupt Faro or ask for her Mac password (faroClosed); opens and scripts apps; with network,
     // this Mac's services too (never Faro's own server).
     // An automatic command composed after reading outside content runs in the agent's workspace.

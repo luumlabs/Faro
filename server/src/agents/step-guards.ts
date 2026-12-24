@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import type { Action } from '../gate/policy.ts'
 import { normalizeDomain } from '../gate/policy.ts'
 import { approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
-import { EFFECTS, type Effect } from '../tools/effects.ts'
+import { EFFECT_WEIGHT, EFFECTS, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
+import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
 import { say } from '../i18n/index.ts'
 import { money, sha256 } from '../util.ts'
@@ -440,12 +441,12 @@ async function pageText(ctx: ToolContext): Promise<string> {
 }
 
 /**
- * The labels a Mac step presses, from its description: a click («Pulsar «Comprar»») or the accessibility action that
- * presses a button (mac_press: «Press en «Comprar»», AXPress, AXConfirm).
+ * The labels a Mac step presses, from its description in either language: a click («Pulsar «Comprar»», “Press “Buy””) or
+ * the accessibility action that presses a button (mac_press: «Press en «Comprar»», AXPress, AXConfirm).
  */
 function macLabels(action: Action): string[] {
   const text = `${action.details?.Paso ?? ''}\n${action.details?.Pasos ?? ''}`
-  return [...text.matchAll(/(?:Pulsar|Doble clic en|Clic derecho en|(?:AX)?(?:Press|Confirm) en)\s+«([^»]{1,80})»/g)].map((m) => m[1]!)
+  return [...text.matchAll(/(?:Pulsar|Press|Doble clic en|Double-click|Clic derecho en|Right-click|(?:AX)?(?:Press|Confirm) (?:en|on))\s+[«“]([^»”]{1,80})[»”]/g)].map((m) => m[1]!)
 }
 
 /** What a key press does on a page: Enter presses the focused button or submits the focused field's form; Space presses a focused button. */
@@ -624,7 +625,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
     if (auth.ruleId ? !finalTotalMatches(text, auth.amountCents, auth.currency) : !approvedTotalShown(text, auth.amountCents, auth.currency)) {
       throw new ToolError(`No pulso «${label}»: completa la compra y la página no muestra el total que se autorizó (${money(auth.amountCents, auth.currency)}). Lee la página y busca el total final; si es otro, pide una autorización nueva con payment_authorize por el total real.`)
     }
-    return { tool: action.tool, browserUploadClick: action.browserUploadClick, category: 'payments', tier: 1, title: `Confirmar en ${action.domain} el pago que ya autorizaste`, details: action.details, domain: action.domain, merchant: auth.domain ?? action.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id, effect: 'pagar' }
+    return { tool: action.tool, browserUploadClick: action.browserUploadClick, category: 'payments', tier: 1, title: say('steps.pagoYaAutorizado', { place: action.domain }), details: action.details, domain: action.domain, merchant: auth.domain ?? action.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id, effect: 'pagar' }
   }
   return asPurchase(action, label, pricesOn(text), action.domain, totalOn(label, text))
 }
@@ -641,13 +642,15 @@ function withAmounts(action: Action, prices: string[], total: string | undefined
 
 /** A step treated as a purchase: tier 3, asked as money, and the card says why (the model called it something else). */
 function asPurchase(action: Action, label: string, prices: string[], where: string | undefined, total?: string): Action {
-  const said = action.effect ?? 'otra cosa'
+  const effect = asEffect(action.effect)
+  const said = say(effect ? EFFECT_WEIGHT[effect].said : 'steps.dichoOtraCosa')
+  const on = named(label)
   return withAmounts(
     {
       ...action,
       category: 'payments',
       tier: 3,
-      title: `Comprar${where ? ` en ${where}` : ''}: pulsar «${label}»`,
+      title: where ? say('steps.comprarEn', { place: where, on }) : say('steps.comprar', { on }),
       merchant: action.domain,
       effect: 'pagar',
       guard: 'purchase',
@@ -819,7 +822,7 @@ export function substance(a: Action): string {
   // What a purchase charges is part of it: the page's total and its prices (withAmounts).
   for (const k of ['Sitio', 'Elemento', 'Campo', 'Texto', 'Tecla', 'Tarjeta', 'Cuenta', 'Archivo', 'App', 'Paso', 'Pasos', 'Total', 'Importes en la página', 'Total en la página']) {
     if (d[k] === undefined) continue
-    keep[k] = k === 'Pasos' ? d[k]!.split('\n').map((l) => l.replace(/ — para: .*$/, '')).join('\n') : d[k]!
+    keep[k] = k === 'Pasos' ? d[k]!.split('\n').map(withoutPurpose).join('\n') : d[k]!
   }
   return JSON.stringify([a.tool, a.category, a.tier, a.title.replace(/\s+/g, ' ').trim().toLowerCase(), normalizeDomain(a.domain) ?? null, a.app ?? null, normalizeDomain(a.merchant) ?? null, a.amountCents ?? null, a.currency ?? null, a.recipient ?? null, a.vaultItem ?? null, a.vaultSource ?? null, a.paymentAuthorization ?? null, a.verificationDocument ?? null, a.browserUploadClick ?? null, Object.entries(keep).sort()])
 }

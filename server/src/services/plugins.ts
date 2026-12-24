@@ -165,7 +165,7 @@ export class Plugins {
 
   /**
    * Where a plugin Faro ships is made ready before it goes in place: under runtimes/, which every box (the terminal's in
-   * «Automático» included) reads but never writes (seatbelt.ts faroClosed). Anywhere in the data folder a command left
+   * Autonomous included) reads but never writes (seatbelt.ts faroClosed). Anywhere in the data folder a command left
    * running could put links inside the copy while it is made, and the copy would write through them into what is closed.
    */
   private updateRoot(): string {

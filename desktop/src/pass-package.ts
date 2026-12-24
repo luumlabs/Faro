@@ -45,7 +45,7 @@ async function ownDirectory(path: string) {
 
 /**
  * Where the working copies live: <data>/runtimes, which every box closes to writes (server/src/tools/seatbelt.ts
- * faroClosed().readOnly: «read and run, never changed»), the terminal's in «Automático» included. Chromium reads an
+ * faroClosed().readOnly: «read and run, never changed»), the terminal's in Autonomous included. Chromium reads an
  * unpacked extension's files from disk each time a page of it loads, and nothing checks them again after this: in a
  * folder a box could write, code put there would run inside Pass with her vault open.
  */

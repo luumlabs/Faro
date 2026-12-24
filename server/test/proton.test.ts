@@ -509,7 +509,7 @@ test('vault: a Pass-linked login keeps only a reference and resolves at fill tim
   const s = await vault.secret<{ password: string }>(item.id, 'Iniciar sesión en banco.example como ana')
   assert.equal(s.password, 'from-pass-123')
   assert.deepEqual(reads[0]!.ref, { shareId: 'shr_A', itemId: 'itm_1' })
-  // Automatic mode can read under a standing grant; do not claim a fresh human approval on every read.
+  // Autonomous can read under a standing grant; do not claim a fresh human approval on every read.
   assert.match(reads[0]!.reason, /^Faro: Iniciar sesión en banco\.example como ana$/)
   await vault.secret(item.id)
   assert.match(reads[1]!.reason, /«Banco» en banco\.example/)

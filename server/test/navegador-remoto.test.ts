@@ -134,7 +134,7 @@ async function setup() {
 const handoff = browserTools.find((t) => t.name === 'browser_handoff') as unknown as Tool<{ reason: string }>
 
 function toolCtx(app: any, conversationId: string, signal = new AbortController().signal) {
-  // «Pregúntame antes»: there the agent hands the window over for any reason (in «Automático» only for a code, a
+  // Careful: there the agent hands the window over for any reason (in Autonomous only for a code, a
   // CAPTCHA, her fingerprint or her own request: whole-mac.ts checkHandoff). These tests are about how a handoff ends.
   app.db.setSetting('autonomy', 'ask')
   return {

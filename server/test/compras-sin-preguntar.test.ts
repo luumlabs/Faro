@@ -7,7 +7,7 @@ import { until } from './support/wait.ts'
 import { describing } from './support/describing.ts'
 
 /*
- * In «Automático», a pay control the model calls something else still asks her as money, also when the page or the
+ * In Autonomous, a pay control the model calls something else still asks her as money, also when the page or the
  * app reports it as a choice: a <div role="button" aria-pressed> «Pagar» in Faro's browser, a toggle «Pagar» that her
  * browser exposes as an AXCheckBox, a «Comprar» radio in an app that does not say it shows a web page, a «Check out
  * 34,90 €» checkbox. However long its name is, and in whichever of its names the buy words are (a Mac control's title,
@@ -43,7 +43,7 @@ after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 const CHECKOUT = 'https://tienda.example/checkout'
 const TEXT = 'Tu pedido\nEsterilla 29,99 €\nEnvío 4,91 €\nTotal 34,90 €\nPago: Visa •••• 4242'
 
-/** Faro's browser on a checkout whose [e1] is `el` (and whose other refs are `others`), in «Automático». */
+/** Faro's browser on a checkout whose [e1] is `el` (and whose other refs are `others`), in Autonomous. */
 function setup(el: Record<string, unknown>, others: Record<string, Record<string, unknown>> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-sin-preguntar-'))
   dirs.push(dir)

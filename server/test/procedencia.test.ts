@@ -18,8 +18,8 @@ import { Db } from '../src/db.ts'
 type Said = { role: 'user' | 'assistant' | 'tool'; content: string; args?: Record<string, unknown> }
 
 /**
- * A conversation that read something untrusted. `mode` 'ask' is «Pregúntame antes», for what only holds there: in
- * «Automático» (the default) any bare home page opens, and a path read on a site's own page too. Addresses that could
+ * A conversation that read something untrusted. `mode` 'ask' is Careful, for what only holds there: in
+ * Autonomous (the default) any bare home page opens, and a path read on a site's own page too. Addresses that could
  * carry her data are refused in both.
  */
 function conversation(said: Said[], mode?: 'ask') {
@@ -86,7 +86,7 @@ test('evil.sitio.com stays refused: a sub-domain the agent picks could carry her
   e.cleanup()
 })
 
-test('in automatic mode the home page of a name under co.de, nom.wtf or com.de opens like any other front door', () => {
+test('in Autonomous the home page of a name under co.de, nom.wtf or com.de opens like any other front door', () => {
   // siteOf takes three labels under a generic second label whatever the ending: x.co.de is a site of its own.
   const e = conversation([
     { role: 'user', content: 'Búscame la cita' },

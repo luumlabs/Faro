@@ -783,7 +783,7 @@ test('the phone\'s app may send the two proof headers: the preflight allows them
   cleanup()
 })
 
-// ── Automatic mode and the Mac's Touch ID on a decision ──────────────────────────────────────────────────
+// ── Autonomous and the Mac's Touch ID on a decision ──────────────────────────────────────────────────
 
 test('Autonomous needs a fresh signature when switching from Careful. Returning to Careful is free', async () => {
   const { app, call, mac, phone, cleanup } = await setup()

@@ -171,8 +171,8 @@ test('an address or a title of megabytes is cut in the line that says where the 
 // ── The address rule after untrusted content (tools/provenance.ts) ──
 
 /**
- * A conversation that read something untrusted. `mode` 'ask' is «Pregúntame antes», for what only holds there: in
- * «Automático» (the default) any bare home page opens, and a path read on a site's own page too. Addresses that could
+ * A conversation that read something untrusted. `mode` 'ask' is Careful, for what only holds there: in
+ * Autonomous (the default) any bare home page opens, and a path read on a site's own page too. Addresses that could
  * carry her data are refused in both.
  */
 function conversation(said: { role: 'user' | 'assistant' | 'tool'; content: string; args?: Record<string, unknown> }[], mode?: 'ask') {

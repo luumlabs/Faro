@@ -157,7 +157,7 @@ async function fixture(t: TestContext) {
   return { app, agent, dir, source, calls, cursors, connect, notify, discoveryRequests: () => discoveryRequests, tokenRequests: () => tokenRequests }
 }
 
-test('an unverified connector asks in automatic mode, and a benign catalog id cannot hide money', async t => {
+test('an unverified connector asks in Autonomous, and a benign catalog id cannot hide money', async t => {
   const { app, agent, calls, connect } = await fixture(t)
   await connect('Stripe Fixture', 'github')
   app.db.setSetting('autonomy', 'auto')

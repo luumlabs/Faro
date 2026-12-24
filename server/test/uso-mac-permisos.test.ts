@@ -223,7 +223,7 @@ test('the agents terminal never opens apps, and says which tool does', async () 
     assert.ok(launcherIn(c), c)
   for (const c of ['echo open the door', 'openssl rand 4', 'grep open notes.txt', 'python3 -c "open(1)"', './open']) assert.equal(launcherIn(c), undefined, c)
   const shell = shellTools.find((t) => t.name === 'shell_run') as Tool<any>
-  // «Pregúntame antes»: its box does not open or script apps (in «Automático» the terminal does: the whole Mac).
+  // Careful: its box does not open or script apps (in Autonomous the terminal does: the whole Mac).
   const ctx: any = { agent: { id: 'agt_manos', name: 'Manos' }, app: { db: { setting: (k: string, d: unknown) => (k === 'autonomy' ? 'ask' : d) } } }
   assert.throws(() => shell.describe({ command: 'open -a Telegram' }, ctx), /mac_open_app/)
   assert.equal((shell.describe({ command: 'ls' }, ctx) as { tool: string }).tool, 'shell_run')

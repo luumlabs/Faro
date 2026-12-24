@@ -374,7 +374,7 @@ test('a run cut by a restart after it began acting is not done again: what its l
   assert.equal(woke.length, 1)
 })
 
-test('a «Preguntar» rule of hers on tasks holds for a watch, also in automatic mode', async (t) => {
+test('a «Preguntar» rule of hers on tasks holds for a watch, also in Autonomous', async (t) => {
   const { app, hers, ctx, ask } = fresh(t)
   const m = hers('Si llega un correo de Marco avísame')
   assert.equal((await tool.describe(ask, ctx(m))).category, 'shell')

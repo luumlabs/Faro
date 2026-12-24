@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 /*
  * «Leer correos solo, sin mi permiso»: reading her mail never puts an approval in front of her. Pinned here for the
  * three ways Faro reads mail — the Proton connector, Apple Mail, and a webmail page in its browser — in both modes
- * («Automático» and «Pregúntame antes»), from her chat, from a scheduled task, from a proactive pass, and in a turn
+ * (Autonomous and Careful), from her chat, from a scheduled task, from a proactive pass, and in a turn
  * that already read outside content. Each read is judged the way the runtime judges it (the tool's own description,
  * the step guards, the policy, the background rules) and then really run through the runtime's gate against a
  * stand-in back-end, so «allowed» means «it reached the mailbox with no card».
@@ -397,7 +397,7 @@ test('Proton, as it is today: drafts, moving, labelling and marking are tier 1; 
     for (const name of PROTON_MAIL_OUT) {
       await assertWrite(w, mode, name, PROTON[name]!.args, { tier: 2, category: 'mcp', effect: { auto: 'ask', ask: 'ask' }, pass: { auto: 'refused', ask: 'refused' } })
     }
-    // A broad «Siempre» of hers for connectors lets a clean turn send; after outside content, «Pregúntame antes» still
+    // A broad «Siempre» of hers for connectors lets a clean turn send; after outside content, Careful still
     // asks (the recipient may have come from that content), and a pass does not send in either mode.
     w.app.policy.addRule({ agentId: null, category: 'mcp', tool: '*', conditions: {}, effect: 'allow', note: '' })
     const send = PROTON.proton_mail_send!.args
@@ -554,13 +554,13 @@ test('browser, as it is today: on her webmail, organizing is tier 1; «enviar» 
   }
 })
 
-test('exception: «Pregúntame antes», after reading outside content, does not open a mail site that never came up (refused, not asked)', async () => {
-  // Not an approval but a refusal (tools/provenance.ts): once a turn read a page or an email, «Pregúntame antes» opens
+test('exception: Careful, after reading outside content, does not open a mail site that never came up (refused, not asked)', async () => {
+  // Not an approval but a refusal (tools/provenance.ts): once a turn read a page or an email, Careful opens
   // only addresses that came from outside, or the front door of a site she knows (she named it, saved a login for it,
-  // took the control there, or the agent opened it before reading anything). «Automático» opens any front door.
+  // took the control there, or the agent opened it before reading anything). Autonomous opens any front door.
   const url = 'https://mail.proton.me/'
   const auto = await world('auto')
-  assert.deepEqual((await auto.run('browser_open', { url }, { tainted: true })).reached, ['bridge:open'], 'automatic mode opens the front door of any site')
+  assert.deepEqual((await auto.run('browser_open', { url }, { tainted: true })).reached, ['bridge:open'], 'Autonomous opens the front door of any site')
   const ask = await world('ask')
   const refused = await ask.run('browser_open', { url }, { tainted: true })
   assert.deepEqual(refused.reached, [], 'not opened')
@@ -601,7 +601,7 @@ test('exception: opening a mail whose subject reads like a buy button, on a list
 
 test('exception: reading Mail by driving the app is free only to look (mac_ui); opening it or clicking in it asks in both profiles', async () => {
   // Mail is one of the apps where a click can send or delete as her (tools/computer.ts SENSITIVE): every step in it
-  // is tier 2 whatever the agent declares, so «Pregúntame antes» asks even to open a message there. mail_search and
+  // is tier 2 whatever the agent declares, so Careful asks even to open a message there. mail_search and
   // mail_read are the way to read Apple Mail without a card.
   const click = { app: 'Mail', element: 1, efecto: 'navegar', para_que: 'Abrir el correo de Ana' }
   for (const mode of MODES) {

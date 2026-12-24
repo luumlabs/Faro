@@ -14,7 +14,7 @@ import { say } from '../i18n/index.ts'
  *
  *  - May it read them? Her switch in Ajustes › Cofre (`codes.allowed`, off by default, from any of her devices), her
  *    own words in this chat («puedes usar el código que me llegue»; «no uses mis códigos» takes it back), or her
- *    «Automático», which already let Faro type the ones it read. Only her own messages count: never what Faro read.
+ *    Autonomous, which already let Faro type the ones it read. Only her own messages count: never what Faro read.
  *  - A page or an app waiting for one (tools/browser.ts browser_code, tools/computer.ts mac_code, and a «Te toca» that
  *    asks for one): every app shows a box for it, and what she types there or in the chat goes straight to that field.
  *  - A code she gave while a «Te toca» held the window waits here, for that site or app only, until the agent puts it

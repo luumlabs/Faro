@@ -28,8 +28,8 @@ import { fakeEngine } from './support/mac-tools.ts'
  * A reported case: she asked Faro to type the code of a sign-in itself. It read the SMS and answered that code
  * fields were «sensitive» and only the Cofre could fill them, so she had to type it. Asked to, Faro has to do it.
  *
- * In «Automático» a one-time code Faro read in her own channels (Mensajes, her mail) goes into a one-time-code field.
- * Never a code a web page showed, never into a password field, never where money is confirmed; «Pregúntame antes» is
+ * In Autonomous a one-time code Faro read in her own channels (Mensajes, her mail) goes into a one-time-code field.
+ * Never a code a web page showed, never into a password field, never where money is confirmed; Careful is
  * as it was.
  *
  * A code is tied to who sent it: it is typed only where the place is the one that sent it (a mail's sender, a site or
@@ -415,7 +415,7 @@ test('her mail: a code in a subject (mail_search) or in a mail\'s text (mail_rea
 
 // ── The browser ──
 
-test('browser: in «Automático» the code read in her Mensajes goes into the code field like a secret (filled, never typed, never said back); no Face ID', async () => {
+test('browser: in Autonomous the code read in her Mensajes goes into the code field like a secret (filled, never typed, never said back); no Face ID', async () => {
   const w = browserWorld('auto', [SHE_NAMED_IT])
   try {
     w.cofre('cuenta.ejemplo.com')
@@ -425,7 +425,7 @@ test('browser: in «Automático» the code read in her Mensajes goes into the co
     const a = await web('browser_type').describe({ ref: 'e3', text: CODE, submit: true, efecto: 'entrar', para_que: 'Entrar en su cuenta' }, w.ctx)
     assert.deepEqual([a.category, a.tier, a.domain, a.details.Texto], ['credentials', 2, 'cuenta.ejemplo.com', '••••••'], 'a sign-in step, and no secret of her Cofre: never Face ID')
     assert.equal(a.title, say('browserTools.escribirElCodigoQueTeLlego', { field: 'Código', domain: 'cuenta.ejemplo.com' }))
-    assert.equal(w.app.policy.evaluate('agt_1', a, true).effect, 'allow', 'not asked in «Automático», also after reading her messages')
+    assert.equal(w.app.policy.evaluate('agt_1', a, true).effect, 'allow', 'not asked in Autonomous, also after reading her messages')
     assert.ok(!JSON.stringify(a).includes(CODE), 'the card and the Bitácora never show the code')
     const r = await web('browser_type').run({ ref: 'e3', text: CODE, submit: true, efecto: 'entrar' }, { ...w.ctx, action: a })
     assert.match(r.content, /^Escribí el código en su campo \(no se lee de vuelta\)\./)
@@ -476,7 +476,7 @@ test('browser: what a code field refuses — a text that is not hers, a code a w
   }
 })
 
-test('browser: «Pregúntame antes» is as it was; and fifteen minutes after it was read the code is read again, not typed', async (t) => {
+test('browser: Careful is as it was; and fifteen minutes after it was read the code is read again, not typed', async (t) => {
   const ask = browserWorld('ask', [SHE_NAMED_IT])
   const auto = browserWorld('auto', [SHE_NAMED_IT])
   try {
@@ -819,7 +819,7 @@ test('Mac: a field the app calls a code takes her code, whole (a protected one, 
     assert.ok(!JSON.stringify(plain).includes(CODE))
     await mac('mac_set_text').run({ app: 'Acme', element: 25, text: CODE }, { ...w.ctx, action: plain })
     assert.deepEqual([e.last('act').steps[0].value, e.last('act').steps[0].secret], [CODE, undefined])
-    // Money, and «Pregúntame antes».
+    // Money, and Careful.
     await assert.rejects(async () => set(22, CODE, w.ctx, { efecto: 'pagar', para_que: 'Confirmar el pago' }), /Ese código confirma un pago[\s\S]*mac_handoff/)
     ask.received('ACME: Tu código de verificación es 482913')
     await assert.rejects(async () => set(22, CODE, ask.ctx), /solo tu persona escribe ahí/)
@@ -1047,7 +1047,7 @@ test('browser (the relay the review found): a page that asks for «the code you 
     } finally {
       handed.cleanup()
     }
-    // «Pregúntame antes»: there Faro types no code of hers at all, and that box is no exception.
+    // Careful: there Faro types no code of hers at all, and that box is no exception.
     for (const ref of ['e4', 'e1']) await assert.rejects(async () => web('browser_type').describe({ ref, text: CODE }, ask.ctx), HERS_ELSEWHERE, ref)
     await assert.rejects(web('browser_type').run({ ref: 'e4', text: CODE }, ask.ctx), HERS_ELSEWHERE)
     assert.equal(ask.ops('type').length + ask.ops('fill').length, 0)
@@ -1269,7 +1269,7 @@ test('a code of her channels leaves through no other tool; the ones that type it
       ['mac_actions', { app: 'Notas', steps: [{ action: 'menu', path: 'Editar > 482913' }] }],
     ] as const) {
       assert.match(leaves(tool, args) ?? '', refused, tool)
-      assert.match(leaves(tool, args, ask.ctx) ?? '', refused, `${tool} in «Pregúntame antes»`)
+      assert.match(leaves(tool, args, ask.ctx) ?? '', refused, `${tool} in Careful`)
     }
     for (const [tool, args] of [
       ['browser_type', { ref: 'e3', text: CODE, para_que: 'Escribir el código 482913' }],
@@ -1497,7 +1497,7 @@ test('what the agent is told: one short rule in her mode, nothing that sends eve
     const perms = auto.app.policy.forAgent('agt_1', () => 'Manos') as string
     assert.doesNotMatch(perms, /pide un código|pasa el control/)
     assert.doesNotMatch(perms, /campo de contraseña o de código/)
-    assert.doesNotMatch(ask.app.policy.forAgent('agt_1', () => 'Manos'), /el que leas en sus Mensajes/, '«Pregúntame antes» is not told to type them')
+    assert.doesNotMatch(ask.app.policy.forAgent('agt_1', () => 'Manos'), /el que leas en sus Mensajes/, 'Careful is not told to type them')
     const agent: any = { id: 'agt_1', name: 'Manos', role: 'main', persona: '', tagline: '', tools: ['mac', 'browser'] }
     const tools = [...computerTools, ...browserTools] as any
     const prompt = systemPrompt({ ...auto.app, plugins: { skills: () => [] }, agents: { list: () => [agent] } }, agent, tools, '', '')

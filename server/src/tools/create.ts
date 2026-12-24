@@ -8,11 +8,11 @@ export function pluginTier(risk: unknown, network: boolean): 0 | 1 | 2 {
   return network ? 2 : declared
 }
 
-/** What each tool of a plugin will do once installed, as the gate will treat it (registry.ts pluginTier). */
+/** What each tool of a plugin will do once installed, as the gate will treat it (pluginTier), in the words of her card. */
 function toolEffect(risk: unknown, network: boolean): string {
   const tier = pluginTier(risk, network)
-  if (tier === 2) return network ? 'con internet: cuenta como enviar datos fuera, te pregunta en «Pregúntame antes»' : 'efectos fuera de Faro: te pregunta en «Pregúntame antes»'
-  return tier === 0 ? 'solo lee: se usa sin preguntarte' : 'cambio reversible: se usa sin preguntarte'
+  if (tier === 2) return say(network ? 'create.enviaFuera' : 'create.actuaFuera')
+  return say(tier === 0 ? 'create.soloLee' : 'create.reversible')
 }
 
 // ── Images ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -78,13 +78,13 @@ const pluginCreate = defineTool<{
       tool: 'plugin_create',
       category: 'plugins',
       tier: 2,
-      title: existing ? `Reemplazar el plugin «${existing.name}»` : `Instalar el plugin «${a.name}»`,
+      title: existing ? say('create.reemplazarPlugin', { name: existing.name }) : say('create.instalarPlugin', { name: a.name }),
       details: {
-        ...(existing ? { Atención: `Ya existe «${existing.name}» (${existing.createdBy === 'agent' ? 'creado por un agente' : 'instalado por ti'}); se reemplaza por completo y sus datos guardados se borran.` } : {}),
+        ...(existing ? { Atención: say(existing.createdBy === 'user' ? 'create.yaLoInstalaste' : 'create.yaLoHizoFaro', { name: existing.name }) } : {}),
         Qué: a.description,
-        Conexión: a.needs_internet ? 'Con internet: sus herramientas pueden enviar y recibir datos de cualquier sitio' : 'Sin internet',
+        Conexión: say(a.needs_internet ? 'create.conInternet' : 'create.sinInternet'),
         // Each tool with what it will do without asking: the risk is what the agent declared, shown as it will count.
-        Herramientas: (a.tools ?? []).map((t) => `${t.name.replace(/_/g, ' ')} (${toolEffect(t.risk, !!a.needs_internet)})`).join('\n') || 'Solo instrucciones',
+        Herramientas: (a.tools ?? []).map((t) => `${t.name.replace(/_/g, ' ')} (${toolEffect(t.risk, !!a.needs_internet)})`).join('\n') || say('create.soloInstrucciones'),
         ...(a.instructions?.trim() ? { Instrucciones: a.instructions.trim() } : {}),
         Código: (a.tools ?? []).map((t) => `// ${t.name}\n${t.code}`).join('\n\n') || '—',
       },

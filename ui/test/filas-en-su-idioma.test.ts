@@ -58,6 +58,18 @@ const BARE = String.raw`\p{Lu}[\p{L}\d_]*`
 const keysIn = (text: string) => [...text.matchAll(new RegExp(String.raw`[{,]\s*(?:'([^']+)'|"([^"]+)"|(${BARE}))\s*:(?!:)`, 'gu'))].map((m) => (m[1] ?? m[2] ?? m[3])!).filter((k) => /^[\p{Lu}¿]/u.test(k))
 
 /**
+ * What an expression would write in a row in one language only: its quoted phrases (one word alone is an app's name or an
+ * internal one), without the names of the rows, what goes through say(), what is compared and what a pattern replaces.
+ */
+function fixedIn(text: string): string[] {
+  const rest = text.replace(/\bsay(?:In)?\((?:[^()]|\([^()]*\))*\)/g, 'said').replace(/\/(?:\\.|[^/\\\n])+\/[a-z]*/g, 'pattern')
+  return [...rest.matchAll(/([^\n]{0,24}?)(['`])((?:\\.|(?!\2).)*)\2(\s*:)?/g)]
+    .filter(([, before, , , after]) => !/(?:[=!]==?|\[|join\(|includes\(|replace\()\s*$/.test(before!) && !(after && /(?:^|[{,(])\s*(?:\.\.\.)?$/.test(before!)))
+    .map((m) => m[3]!)
+    .filter((w) => /\p{L}{3,}.*\s|\s.*\p{L}{3,}/u.test(w.replace(/\$\{[^}]*\}/g, '').trim()))
+}
+
+/**
  * Every row name the server writes, with where: the keys of what is written as an approval's `details` (an object, a
  * ternary or a spread of them), the rows added one by one (`details.X =`, `details['X'] =`, `details[a ? 'X' : 'Y'] =`),
  * those of a page step (`declaredAction(…)`) and those of a helper that builds them (`function mailDetails`). Keys
@@ -95,6 +107,25 @@ test('every row the server can put on a card has a name in Spanish and in Englis
     assert.equal(typeof es[short], 'string', `es ${key}`)
     assert.equal(typeof en[short], 'string', `en ${key}`)
   }
+})
+
+test('what a card and its rows say is in her language too, like the rows’ names', { skip: !existsSync(SERVER) }, () => {
+  const fixed: string[] = []
+  let read = 0
+  // `details` in providers/ is a model's count of tokens, not a card.
+  for (const file of sources(SERVER).filter((f) => !f.pathname.includes('/providers/'))) {
+    const src = readFileSync(file, 'utf8')
+    const rows = [
+      ...[...src.matchAll(/\bdetails\s*(?::\s*Record<string,\s*string>\s*=|:|=(?!=))/g)].map((m) => expression(src, m.index! + m[0].length)),
+      ...[...src.matchAll(new RegExp(String.raw`\bdetails(?:\.(${BARE})|\[([^\]]+)\])\s*=(?!=)`, 'gu'))].map((m) => src.slice(m.index! + m[0].length).split('\n')[0]!),
+    ]
+    // The title of what is described: after its tier, as every tool writes it.
+    const titles = [...src.matchAll(/\btier(?::[^,\n]+)?,\s*title:/g)].map((m) => expression(src, m.index! + m[0].length))
+    read += rows.length + titles.length
+    for (const said of [...rows, ...titles]) for (const w of fixedIn(said)) if (w !== es.metodoGuardadoEnElSitio) fixed.push(`${file.pathname.slice(SERVER.pathname.length)}: ${w}`)
+  }
+  assert.ok(read > 100, `${read} read`)
+  assert.deepEqual(fixed, [])
 })
 
 test('a purchase authorized ahead reads in English: what, maximum per purchase, currency, site, payments, expires', () => {

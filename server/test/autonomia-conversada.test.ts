@@ -91,7 +91,7 @@ test('automatic preparation is independent while external commitments need appro
     assert.equal(app.policy.evaluate(main.id, pay, false).effect, 'ask')
     // Faro's own secrets through the terminal: asked too.
     assert.equal(app.policy.evaluate(main.id, act('shell_run', 'shell', 3), false).effect, 'ask')
-    // Her choice still stands: «Pregúntame antes» asks again before anything with effects outside.
+    // Her choice still stands: Careful asks again before anything with effects outside.
     app.db.setSetting('autonomy', 'ask')
     assert.equal(app.policy.evaluate(main.id, act('mail_send', 'messages', 2), false).effect, 'ask')
   } finally {

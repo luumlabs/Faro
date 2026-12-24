@@ -80,7 +80,7 @@ function listedSchedule(json: unknown): ListedSchedule | undefined {
 const readAt = promisify(read)
 
 /**
- * How a file of media/ is opened to be served or read back. A box in automatic mode may write in Faro's data folder,
+ * How a file of media/ is opened to be served or read back. A box in Autonomous may write in Faro's data folder,
  * media/ included, though it may not read faro.db, the secret stores or the Tailscale state: a name there could be
  * swapped for a link to one of those, or a second name of it, and her apps would get its bytes under a card she
  * trusts. So: never through a link (OPEN_NO_LINKS, from where media/ really was at start), only a plain file with one

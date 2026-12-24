@@ -14,11 +14,11 @@ import { humanRequestsControl } from './handoff-intent.ts'
  * deny list in computer.ts (macctlEnv).
  */
 
-/** Her mode now is «Automático», as the gate reads it. */
+/** Her mode now is Autonomous, as the gate reads it. */
 export const autoMode = (ctx: Pick<ToolContext, 'app'>) => autonomyOf(ctx.app) === 'auto'
 
 /**
- * What may be handed to her in «Automático»: only what is physically impossible for the agent. Everything else it does
+ * What may be handed to her in Autonomous: only what is physically impossible for the agent. Everything else it does
  * itself; missing credentials use the Cofre/private input, never a request to paste a password in ordinary chat.
  */
 export const HANDOFF_REASONS = ['codigo', 'captcha', 'huella'] as const
@@ -29,7 +29,7 @@ export const HANDOFF_MOTIVO = str(
 )
 
 /**
- * Automatic mode handles the work itself except private interventions or handing its current browser to
+ * Autonomous handles the work itself except private interventions or handing its current browser to
  * the person. Browser transfer is reversible and grants the agent no authority: the model may request it
  * only in a live human conversation, with an explicit persona reason. An answer she has just given to a question about
  * her last message is one too. This authenticates the conversation, not the intention expressed in arbitrary natural
@@ -78,7 +78,7 @@ function secretIsHers(conversationId: string): boolean {
 const MONEY_SECRET = /tarjeta|IBAN/i
 
 /**
- * A text that looks like a secret (memory.ts detectSecret's words) may be typed only in «Automático», only if she
+ * A text that looks like a secret (memory.ts detectSecret's words) may be typed only in Autonomous, only if she
  * wrote it in this conversation exactly so, and never a card or a bank account.
  */
 export function secretMayBeTyped(ctx: ToolContext, text: unknown, secret: string | undefined): boolean {

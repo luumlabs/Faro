@@ -38,7 +38,7 @@ after(() => {
   setMacEngine(undefined)
 })
 
-/** `mode` 'ask' is «Pregúntame antes», for the tests about that mode; otherwise the stand-in app is unconfigured («Automático»). */
+/** `mode` 'ask' is Careful, for the tests about that mode; otherwise the stand-in app is unconfigured (Autonomous). */
 function setup(env: Record<string, string> = {}, mode?: 'ask') {
   const engine = new SpyEngine(env)
   engines.push(engine)
@@ -174,7 +174,7 @@ test('gate: a step is judged from what the agent declares it does, on the elemen
 })
 
 test('gate: passwords, cards and codes are never typed; protected apps are refused before acting', async () => {
-  // «Pregúntame antes»: its wording for a protected app («está protegida»); «Automático» refuses it too, in other words.
+  // Careful: its wording for a protected app («está protegida»); Autonomous refuses it too, in other words.
   const { ctx, engine, done } = setup({}, 'ask')
   await assert.rejects(async () => tool('mac_set_text').describe({ element: 4, text: 'hunter2' }, ctx), /contraseña/)
   await assert.rejects(async () => tool('mac_keyboard').describe({ text: 'La tarjeta es 4242 4242 4242 4242' }, ctx), /tarjeta/)
@@ -196,7 +196,7 @@ test('gate: a batch carries one declared effect and lists every step for the app
   done()
 })
 
-test('automatic mode: sensitive Mac steps and payments need consent', () => {
+test('Autonomous: sensitive Mac steps and payments need consent', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mac-'))
   const db = new Db(dir)
   db.setSetting('autonomy', 'auto')
@@ -291,7 +291,7 @@ test('Esc: the person stops the whole run, and the step says so', async () => {
 })
 
 test('stopping the run cancels what the engine is doing', async () => {
-  // «Pregúntame antes», the mode a MacEngine starts in: in another one the tool starts a new helper (MacEngine.follow)
+  // Careful, the mode a MacEngine starts in: in another one the tool starts a new helper (MacEngine.follow)
   // and the writes watched below would be the first one's.
   const { ctx, engine, controller, done } = setup({}, 'ask')
   const writes: string[] = []

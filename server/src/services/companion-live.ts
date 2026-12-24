@@ -456,6 +456,6 @@ export function beside(app: App, conversationId: string): Beside | undefined {
   return panel?.chat === conversationId ? new Beside(app, panel) : undefined
 }
 
-/** She is there and waits for each step: in «Automático», no more thought than that allows. A level she chose is hers. */
+/** She is there and waits for each step: in Autonomous, no more thought than that allows. A level she chose is hers. */
 export const quick = (agent: Agent, level: ReasoningLevel, info: ModelInfo | undefined): ReasoningLevel =>
   agent.reasoning === 'auto' && !['off', 'minimal', 'low'].includes(level) && supportedEfforts(agent.provider, agent.model, info).includes('low') ? 'low' : level

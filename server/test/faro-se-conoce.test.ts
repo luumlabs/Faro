@@ -134,7 +134,7 @@ test('faro_status: the mode, the model, what is connected, what fails with its f
     assert.ok(out.length < 5000, `${out.length} characters`)
     assert.ok(out.split('\n').every((l) => l.length < 320), 'no line runs on')
 
-    // «Pregúntame antes», a pause, a healthy board and her language in English: the model still reads Spanish.
+    // Careful, a pause, a healthy board and her language in English: the model still reads Spanish.
     app.db.setSetting('autonomy', 'ask')
     app.db.setSetting('paused', true)
     app.db.setSetting('proactivity', 'off')

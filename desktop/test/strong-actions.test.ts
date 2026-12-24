@@ -51,7 +51,7 @@ test('when the confirmation fails nothing strong is sent, in any of the five', a
   assert.ok(!t.log.some((l) => l.startsWith('POST')), t.log.join('\n'))
 })
 
-test('«Automático» asks and sends strong; going back to «Pregúntame antes» sends without it and without asking', async () => {
+test('Autonomous asks and sends strong; going back to Careful sends without it and without asking', async () => {
   const on = setup('pending')
   const p = on.strong.setAutonomy('auto')
   await new Promise((r) => setTimeout(r, 20))

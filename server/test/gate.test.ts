@@ -34,7 +34,7 @@ const pay = (amountCents: number, merchant = 'Amazon', domain = 'www.amazon.com'
 
 test('defaults: read and reversible run, external and money ask', () => {
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes», said outright: these are that mode's defaults (an unconfigured Faro is in «Automático»).
+  db.setSetting('autonomy', 'ask') // Careful, said outright: these are that mode's defaults (an unconfigured Faro is in Autonomous).
   const p = new Policy(db)
   for (const tier of [0, 1] as const) assert.equal(p.evaluate('a', { tool: 't', category: 'web', tier, title: '', details: {} }, false).effect, 'allow')
   for (const tier of [2, 3] as const) assert.equal(p.evaluate('a', { tool: 't', category: 'shell', tier, title: '', details: {} }, false).effect, 'ask')
@@ -100,7 +100,7 @@ test('«Nunca» always wins, however specific an allow is; between allow and ask
 
 test('a rule or a «Siempre» on one Mac app covers that app and no other; a «Nunca» for one app leaves the rest', async () => {
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes»: what is not allowed by a rule asks.
+  db.setSetting('autonomy', 'ask') // Careful: what is not allowed by a rule asks.
   const p = new Policy(db)
   const click = (app: string): Action => ({ tool: 'mac_click', category: 'mac_sensitive', tier: 2, title: 'enviar', details: {}, app })
   p.addRule({ agentId: null, category: 'mac_sensitive', tool: 'mac_click', conditions: { app: 'Notes' }, effect: 'allow', note: '' })
@@ -295,14 +295,14 @@ test('schedules: daily on given weekdays, intervals, one-offs', () => {
   assert.equal(nextRun({ type: 'daily', time: '10:00' }, monday9)!.getDate(), 2)
 })
 
-test('automatic mode: bound sign-in works while sends are confirmed; secrets, the person\'s own rules and untrusted content still are', () => {
+test('Autonomous: bound sign-in works while sends are confirmed; secrets, the person\'s own rules and untrusted content still are', () => {
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   const send: Action = { tool: 'mail_send', category: 'messages', tier: 2, title: 'Enviar correo', details: {} }
   const login: Action = { tool: 'browser_fill_login', category: 'credentials', tier: 3, title: 'Iniciar sesión', details: {}, domain: 'github.com', vaultItem: 'bound' }
   const keychain: Action = { tool: 'shell_run', category: 'shell', tier: 3, title: 'security find-generic-password', details: {} }
   const stripe: Action = { tool: 'mcp__stripe__create_refund', category: 'mcp', tier: 2, title: 'Reembolso', details: {}, money: true }
-  // Starts in «Pregúntame antes», where sending asks.
+  // Starts in Careful, where sending asks.
   db.setSetting('autonomy', 'ask')
   assert.equal(p.evaluate('a', send, false).effect, 'ask')
   db.setSetting('autonomy', 'auto')
@@ -347,7 +347,7 @@ test("the agent's prompt carries the person's mode and rules, and follows Ajuste
   const { db, cleanup } = fresh()
   const p = new Policy(db)
   const names = () => 'Compras'
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes» first, then «Automático».
+  db.setSetting('autonomy', 'ask') // Careful first, then Autonomous.
   assert.match(p.forAgent('a', names), /Modo cuidadoso/)
   assert.match(p.forAgent('a', names), /no tiene reglas propias/)
   db.setSetting('autonomy', 'auto')

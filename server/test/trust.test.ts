@@ -193,7 +193,7 @@ test('pause: a message waits, its chat says so without any model call, and sched
 
 test('a conversation never waits on an approval: the agent goes on; yes runs exactly the approved step once, no never runs it', async () => {
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes»: sending a mail asks there, and this is about what happens with that question.
+  db.setSetting('autonomy', 'ask') // Careful: sending a mail asks there, and this is about what happens with that question.
   agent(db)
   db.insert('conversations', { id: 'cnv_1', agent_id: 'agt_1', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
   const policy = new Policy(db)

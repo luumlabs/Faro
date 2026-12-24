@@ -112,7 +112,7 @@ test('plugins: a bundled plugin is made ready where no box writes, so links a co
   mkdirSync(work, { recursive: true })
   const db = new Db(data)
   t.after(() => (db.close(), rmSync(home, { recursive: true, force: true })))
-  // A command left running (`&`) in the terminal in «Automático» survives Faro's restart: it can put a link at any name
+  // A command left running (`&`) in the terminal in Autonomous survives Faro's restart: it can put a link at any name
   // that box may write, pointing anywhere.
   const profile = sandboxProfile({ workDir: work, dataDir: data, home, network: 'none', scope: 'home', ports: [47820] })
   const plant = (link: string, to: string) => spawnSync(SANDBOX_EXEC, ['-p', profile, '/bin/sh', '-c', 'mkdir -p "$(dirname "$1")" && ln -s "$2" "$1"', 'sh', link, to]).status === 0

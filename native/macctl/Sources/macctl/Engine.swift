@@ -625,11 +625,11 @@ enum Engine {
 
     static func focused(_ c: Ctx) -> AXUIElement? { AXH.element(AXH.get(c.appEl, kAXFocusedUIElementAttribute)) }
 
-    /// Started by Faro in «Automático» (MACCTL_SECURE_TYPING=1): a step Faro marked `secret` may go into a password field.
+    /// Started by Faro in Autonomous (MACCTL_SECURE_TYPING=1): a step Faro marked `secret` may go into a password field.
     static let secureTyping = ProcessInfo.processInfo.environment["MACCTL_SECURE_TYPING"]
 
     /// Passwords are typed by the person only (Faro hands her the keyboard), except a step Faro marked `secret` when it
-    /// started this helper in «Automático»: a text the person gave in the conversation, or her own vault's password.
+    /// started this helper in Autonomous: a text the person gave in the conversation, or her own vault's password.
     static func refuseSecure(_ el: AXUIElement?, marked: Bool = false) throws {
         guard let el else { return }
         if SecureTyping.allowed(env: secureTyping, stepMarked: marked) { return }

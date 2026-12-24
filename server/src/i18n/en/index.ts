@@ -55,6 +55,7 @@ import secrets from './secrets.ts'
 import service from './service.ts'
 import skillTools from './skillTools.ts'
 import sources from './sources.ts'
+import steps from './steps.ts'
 import today from './today.ts'
 import vault from './vault.ts'
 import vigia from './vigia.ts'
@@ -124,6 +125,7 @@ export default {
   service,
   skillTools,
   sources,
+  steps,
   today,
   vault,
   vigia,

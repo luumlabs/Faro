@@ -17,9 +17,11 @@ import { moneyConnector, toolsFor } from '../src/tools/registry.ts'
 import { knownSite, nameFitsEnding, rememberOpened, urlOrigin } from '../src/tools/provenance.ts'
 import { sandboxAvailable, sandboxProfile } from '../src/tools/seatbelt.ts'
 import type { Tool } from '../src/tools/types.ts'
+import { named, pressing, withoutPurpose, withPurpose } from '../src/tools/step-words.ts'
+import { setLanguage } from '../src/i18n/index.ts'
 
 /*
- * What keeps an agent honest without asking more: automatic mode asks only about money and secrets, so exfiltration
+ * What keeps an agent honest without asking more: Autonomous asks only about money and secrets, so exfiltration
  * and injection are stopped by refusals the agent can work around honestly, exact matches, and the truth on cards,
  * bars and notices — never by a new question.
  */
@@ -374,7 +376,7 @@ test('vault: a password saved for tumblr.com is never filled on attacker.tumblr.
   const page = { url: 'https://attacker.tumblr.com/login' }
   const bridge = { call: async (op: string, p: any) => (op === 'location' ? page : p.ref === 'e1' ? { tag: 'input', type: 'email', sensitive: false, url: page.url } : { tag: 'input', type: 'password', sensitive: true, url: page.url }) }
   const vault = { loginsFor: () => [{ id: 'vlt_1', label: 'Tumblr', username: 'lupe', domains: ['tumblr.com'] }] }
-  // «Pregúntame antes»: its refusal offers browser_handoff («Automático» refuses too, and sends the agent to the Cofre).
+  // Careful: its refusal offers browser_handoff (Autonomous refuses too, and sends the agent to the Cofre).
   const db = { setting: (k: string, f: unknown) => (k === 'autonomy' ? 'ask' : f) }
   const ctx: any = { app: { bridge, vault, db }, agent: { id: 'agt_1', name: 'Faro' }, conversationId: 'cnv_v', tainted: true }
   const login = tool('browser_fill_login')
@@ -406,7 +408,7 @@ test('handoff: after untrusted content, a password page on a site she never used
     waitForHandback: async () => 'returned',
     handoff: (_key: string, info: any) => void handed.push(info),
   }
-  // «Pregúntame antes»: there a handoff needs no motivo (in «Automático» the password page is refused the same way once it has one).
+  // Careful: there a handoff needs no motivo (in Autonomous the password page is refused the same way once it has one).
   const ctx: any = { ...e.ctx(true), app: { ...e.ctx(true).app, bridge, notifications: { send: (n: any) => notices.push(n) }, db: { setting: (k: string, f: unknown) => (k === 'autonomy' ? 'ask' : f), setSetting() {} }, vault: { list: () => [] } } }
   const handoff = tool('browser_handoff')
   await assert.rejects(async () => handoff.describe({ reason: 'Tu banco pide confirmar tu identidad' }, ctx), /pide una contraseña[\s\S]*imitar/)
@@ -554,4 +556,18 @@ test('plugins: the card shows each tool\'s effect; with internet a tool counts a
   const app: any = { db: { setting: (_k: string, f: unknown) => f }, plugins: { list: () => [{ slug: 'cambio', name: 'Cambio', enabled: true, network: true, tools: [{ name: 'fetch_rate', description: '', parameters: { type: 'object', properties: {} }, risk: 0 }] }] }, mcp: { tools: () => [] } }
   const t = toolsFor(app, { tools: ['plugins'] } as any).find((x) => x.name.includes('fetch_rate'))!
   assert.equal((await t.describe({ note: 'hola' }, {} as any)).tier, 2)
+})
+
+test('in English her cards are in English: a plugin, a batch on a page, a step in an app', async (t) => {
+  setLanguage('en')
+  t.after(() => setLanguage('es'))
+  const plugins: any = { app: { plugins: { list: () => [{ slug: 'Rates', name: 'Rates', createdBy: 'agent' }], slugFor: (n: string) => n } } }
+  const plugin = await tool('plugin_create').describe({ name: 'Rates', description: 'x', needs_internet: true, tools: [{ name: 'fetch_rate', description: '', risk: 0, code: '' }] }, plugins)
+  assert.equal(plugin.title, 'Replace the plugin “Rates”')
+  assert.equal(plugin.details.Atención, 'You already have “Rates”, made by Faro. All of it is replaced, and the data it kept is deleted.')
+  assert.equal(plugin.details.Herramientas, 'fetch rate (with internet: it counts as sending data out, and asks you in Careful)')
+  // What she approved is compared without what each step was for, whichever language it was said in.
+  assert.equal(withPurpose(pressing(named('Send'), 'example.com'), 'Send the form'), 'Press “Send” on example.com — to: Send the form')
+  assert.equal(withoutPurpose('Press “Send” on example.com — to: Send the form'), 'Press “Send” on example.com')
+  assert.equal(withoutPurpose('Pulsar «Enviar — para: hoy» — para: Mandarlo'), 'Pulsar «Enviar — para: hoy»')
 })

@@ -678,7 +678,7 @@ test('what her apps fetch is the file Faro kept: never a link, a second name or 
   const { get } = await serve(app)
   const id = cards[0].file
   const kept = app.conversations.mediaPath(id)!
-  // A closed file of Faro's that a box in automatic mode can name (it may write in Faro's data folder) but not read.
+  // A closed file of Faro's that a box in Autonomous can name (it may write in Faro's data folder) but not read.
   const closed = join(dir, 'datos', 'tailscale', 'tailscaled.state')
   mkdirSync(join(closed, '..'), { recursive: true })
   writeFileSync(closed, '{"_machinekey":"privkey:SECRETO"}')

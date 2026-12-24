@@ -163,7 +163,7 @@ test('details the model wrote as a list or a number never crash the card, and a 
   assert.match(safe, /decideApproval\(approval, 'deny'\)/)
 })
 
-test('«Automático» from the phone signs exactly what the server verifies', async () => {
+test('Autonomous from the phone signs exactly what the server verifies', async () => {
   // api/platform.ts pulls in the app's connection code, so its function is read from the source and run as it is.
   const source = read('../src/api/platform.ts')
   const found = /export function autonomySigningMessage\(nonce: string, mode: string\) \{\s*(return [^\n]+)\s*\}/.exec(source)

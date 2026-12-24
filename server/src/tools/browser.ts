@@ -22,6 +22,7 @@ import { detectSecret } from '../memory/memory.ts'
 import { downloadNotes, takeDownloads } from './downloads.ts'
 import { agentWorkDir, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
 import { EFFECT_WEIGHT, effectNote, effectParams, readEffect, readPurpose, withRetryVerification, type Effect } from './effects.ts'
+import { named, pressing, wholeText, withPurpose } from './step-words.ts'
 import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, rememberHandoff, rememberOpened, siteOf, urlOrigin } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
@@ -47,7 +48,7 @@ import { asksForCode } from '../../../shared/code-given.ts'
  * person's Chrome). Each conversation drives its own window. Pages are untrusted content. What a click, a key
  * or a submit does is what the agent declares (`efecto` and `para_que`, tools/effects.ts): it reads the page and
  * tells an email's subject from a pay button; the card shows its sentence next to the element's real label.
- * Secrets are only written into fields of the right kind on the right site, and are never read back. In «Automático»
+ * Secrets are only written into fields of the right kind on the right site, and are never read back. In Autonomous
  * a password or a code she wrote in the conversation goes into its field the same way (the desktop's `fill`), never
  * one the agent made up; and a one-time code Faro read in her Mensajes or her mail goes into a one-time-code field
  * (her-codes.ts), never into a password's.
@@ -941,7 +942,7 @@ async function declaredAction(ctx: ToolContext, tool: string, effect: Effect, ti
     const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
     if (auth) {
       await assertTotalShown(ctx, auth, domain)
-      return { tool, category: 'payments', tier: 1, title: `Confirmar en ${domain} el pago que ya autorizaste`, details, domain, merchant: auth.domain ?? domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id }
+      return { tool, category: 'payments', tier: 1, title: say('steps.pagoYaAutorizado', { place: domain }), details, domain, merchant: auth.domain ?? domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id }
     }
     return { tool, category: 'payments', tier: 3, title, details: { ...details, Efecto: say('browserTools.efectoSinAutorizacion', { effect: effectNote(effect) }) }, domain, merchant: domain }
   }
@@ -956,7 +957,7 @@ async function clickAction(ctx: ToolContext, ref: unknown, effect: unknown, purp
   const label = d.label || d.tag
   await requireVerification(ctx, d)
   await assertCodeSend(ctx, domain, effect)
-  return declaredAction(ctx, tool, readEffect(effect), readPurpose(purpose, `Pulsar «${label}» en ${domain}`), domain, { Sitio: domain ?? d.url, Elemento: label })
+  return declaredAction(ctx, tool, readEffect(effect), readPurpose(purpose, pressing(named(label), domain ?? d.url)), domain, { Sitio: domain ?? d.url, Elemento: label })
 }
 
 /** A point of the last screenshot (pixels), checked before it goes to the desktop. */
@@ -975,20 +976,15 @@ async function pointAction(ctx: ToolContext, x: unknown, y: unknown, effect: unk
   const at = checkPoint(x, y)
   const d = await ctx.app.bridge.call<Described>('describeAt', { sessionKey: ctx.conversationId, ...at }, { signal: ctx.signal })
   const domain = domainOf(d.url)
-  const label = d.label || d.tag || 'un punto de la página'
+  const label = d.label || d.tag || say('steps.unPuntoDeLaPagina')
   await requireVerification(ctx, d)
   if (d.sensitive) throw new ToolError('Ahí hay un campo de contraseña, código o tarjeta: no lo pulses por coordenadas. Usa su referencia [eN] (browser_type, browser_fill_login, browser_fill_card).')
   await assertCodeSend(ctx, domain, effect)
-  return declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, `Pulsar «${label}» en ${domain}`), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: `${at.x}, ${at.y}` })
-}
-
-/** Text as the card shows it: all of it (only absurd sizes are cut, and the row says so). */
-function fullText(text: string): string {
-  return text.length > 20_000 ? `${text.slice(0, 20_000)}\n… (y ${text.length - 20_000} caracteres más)` : text
+  return declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, pressing(named(label), domain ?? d.url)), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: `${at.x}, ${at.y}` })
 }
 
 const SECRET_FIELD = 'Ese campo es una contraseña, un código o una tarjeta: no lo escribes tú. Usa browser_fill_login, browser_code para un código de acceso o browser_fill_card. Si hace falta intervención manual, usa browser_handoff.'
-/** «Automático»: what the agent hears when it would type into a password or card field something that is not hers. */
+/** Autonomous: what the agent hears when it would type into a password or card field something that is not hers. */
 const SECRET_FIELD_AUTO =
   'Ese campo es una contraseña o una tarjeta. Consulta vault_accounts y usa browser_fill_login para la cuenta autorizada del Cofre; para pagar, payment_authorize y browser_fill_card. No inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre. Si solo ella puede completar el acceso en la página, pásale el control con browser_handoff.'
 
@@ -1000,7 +996,7 @@ function channelText(ctx: ToolContext, text: unknown): boolean {
 
 /**
  * Why a text may go into this field. A sensitive one: `given`, she wrote it in this conversation (any such field, in
- * «Automático»); `channel`, the field is a one-time code's and Faro read that code in her Mensajes or her mail
+ * Autonomous); `channel`, the field is a one-time code's and Faro read that code in her Mensajes or her mail
  * (her-codes.ts). An ordinary one, when the text carries such a code (channelText): `channel`, the code alone and
  * whole, into a one-line input the page calls a code's and no other (the box a message is written in is how a code is
  * handed to whoever asks for it there). Anything else is refused with what to do instead.
@@ -1122,7 +1118,7 @@ const typingPlace = (url: string | undefined) => domainOf(url) ?? ''
 const clickedOn = (ctx: ToolContext, url: string | undefined) => cursorLost(ctx.conversationId, typingPlace(url))
 
 /**
- * Typing into a field. Secrets are never typed by the agent (in «Automático», only hers); with Enter, the agent says
+ * Typing into a field. Secrets are never typed by the agent (in Autonomous, only hers); with Enter, the agent says
  * what Enter does. `before`: the keys that come before its text, not yet typed: what the steps before this one in the
  * same batch type, and where this text goes (typedAt).
  */
@@ -1156,12 +1152,12 @@ async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: 
     // Her password into its field: signing in with credentials, as the Cofre's would be. Never shown on the card.
     return { tool, category: 'credentials', tier: 3, verifiedSignIn: true, title: say('browserTools.escribirLaContrasenaQueTeDio', { field, domain: domain ?? d.url }), details, domain }
   }
-  const field = d.label || 'el campo'
+  const field = d.label || say('steps.elCampo')
   if (submit) await assertCodeSend(ctx, domain, effect)
   const declared = readEffect(effect, submit ? undefined : 'escribir')
-  const title = readPurpose(purpose, `Escribir en «${field}» de ${domain}${submit ? ' y pulsar Enter' : ''}`)
+  const title = readPurpose(purpose, say(submit ? 'steps.escribirYEnter' : 'steps.escribirEnElCampo', { on: named(field), place: domain ?? d.url }))
   // The whole text, as argumentRows shows a connector's arguments: what is typed after character 200 is typed too.
-  return declaredAction(ctx, tool, declared, title, domain, { Sitio: domain ?? d.url, Campo: field, Texto: fullText(text) })
+  return declaredAction(ctx, tool, declared, title, domain, { Sitio: domain ?? d.url, Campo: field, Texto: wholeText(text) })
 }
 
 /**
@@ -1175,7 +1171,7 @@ async function keyAction(ctx: ToolContext, key: string, effect: unknown, purpose
   if (typed && typed !== CURSOR.lost) assertNotMasked(ctx, typed, 'browser', typedSoFar(ctx.conversationId, typingPlace(url), before))
   await keyVerification(ctx, key)
   if (!moving) await assertCodeSend(ctx, domain, effect)
-  return declaredAction(ctx, tool, readEffect(effect, moving ? 'navegar' : undefined), readPurpose(purpose, `Pulsar ${key} en ${domain ?? 'el navegador'}`), domain, { Tecla: key })
+  return declaredAction(ctx, tool, readEffect(effect, moving ? 'navegar' : undefined), readPurpose(purpose, domain ? say('steps.teclaEn', { key, place: domain }) : say('steps.teclaEnElNavegador', { key })), domain, { Tecla: key })
 }
 
 /** Allowed non-character keys when focus is inside a password, code or card field (navigation/submit/edit only; never text or copy/cut/paste/select-all shortcuts). */
@@ -1304,7 +1300,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
 })
 
 /**
- * «Automático»: her password or her code into its field, as the Cofre's is written: by the desktop's `fill`, on the
+ * Autonomous: her password or her code into its field, as the Cofre's is written: by the desktop's `fill`, on the
  * page's own site, over https (or plain http on this Mac's own address), tagged so that it is never read back nor captured.
  * Whose it is is looked at again here (secretSource): a step approved a while ago, a code that expired meanwhile.
  * `channel`: it was a code read in her Mensajes or her mail.
@@ -1637,7 +1633,7 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
       await requireVerification(ctx, d, true)
       await assertCodeSend(ctx, domainOf(d.url), a.efecto)
       readEffect(a.efecto)
-      readPurpose(a.para_que, `Pulsar «${d.label || d.tag}»`)
+      readPurpose(a.para_que, pressing(named(d.label || d.tag || '')))
     }
     // From an incognito chat: its copies go when that chat ends.
     let incognito = !!ctx.incognito
@@ -1723,10 +1719,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
     // Each line says what the step really is on the page (the element's label, the field and the whole text) and,
     // next to it, what the agent says it is for: the person sees «Pulsar «Enviar»» even if the agent wrote «Guardar».
     const lines: string[] = []
-    const purpose = (p: unknown) => {
-      const said = readPurpose(p, '')
-      return said ? ` — para: ${said}` : ''
-    }
+    const line = (step: string, purpose?: unknown) => lines.push(withPurpose(step, readPurpose(purpose, '')))
     // What the steps before each one type: a hidden value split among the steps of a batch is read whole. A click among
     // them leaves the cursor where the server cannot tell (CURSOR.lost).
     let typing = ''
@@ -1737,30 +1730,30 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
         const j = await pointAction(ctx, s.x, s.y, s.efecto, s.para_que)
         typed(CURSOR.lost)
         judged.push({ ...j, tool: 'browser_actions' })
-        lines.push(`Pulsar «${j.details.Elemento ?? `${s.x}, ${s.y}`}»${purpose(s.para_que)}`)
+        line(pressing(named(j.details.Elemento ?? `${s.x}, ${s.y}`)), s.para_que)
       } else if (s.action === 'click') {
         const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions')
         typed(CURSOR.lost)
         judged.push(j)
-        lines.push(`Pulsar «${j.details.Elemento ?? s.ref}»${purpose(s.para_que)}`)
+        line(pressing(named(j.details.Elemento ?? s.ref ?? '')), s.para_que)
       } else if (s.action === 'type') {
         const j = await typeAction(ctx, s.ref, String(s.text ?? ''), !!s.submit, s.efecto, s.para_que, 'browser_actions', typing + typedAt(s.append))
         typed(typedAt(s.append) + asTyped(s.text))
         judged.push(j)
-        lines.push(`Escribir en «${j.details.Campo ?? s.ref}»: «${j.details.Texto ?? ''}»${s.submit ? ' y pulsar Enter' : ''}${purpose(s.para_que)}`)
+        line(say(s.submit ? 'steps.enElCampoYEnter' : 'steps.enElCampo', { on: named(j.details.Campo ?? s.ref ?? ''), text: j.details.Texto ?? '' }), s.para_que)
       } else if (s.action === 'key') {
         const j = await keyAction(ctx, String(s.key ?? ''), s.efecto, s.para_que, 'browser_actions', keyText(s.key), typing)
         typed(keyText(s.key))
         judged.push(j)
-        lines.push(`Pulsar ${s.key}${purpose(s.para_que)}`)
+        line(say('steps.tecla', { key: s.key }), s.para_que)
       } else if (s.action === 'select') {
         const d = await describeRef(ctx, s.ref)
         await requireVerification(ctx, d)
         judged.push({ tool: 'browser_actions', category: 'browser', tier: 1, title: say('browserTools.elegirOption', { option: s.option }), details: {}, domain: domainOf(d.url) })
-        lines.push(`Elegir «${s.option}» en «${d.label || s.ref}»`)
+        line(say('steps.elegirEn', { option: s.option, on: named(d.label || s.ref || '') }))
       } else if (['scroll', 'hover', 'wait'].includes(s.action)) {
         judged.push({ tool: 'browser_actions', category: 'browser', tier: 0, title: s.action, details: {} })
-        lines.push(s.action === 'scroll' ? 'Desplazar la página' : s.action === 'hover' ? `Pasar el ratón por ${s.ref ?? 'un elemento'}` : 'Esperar')
+        line(s.action === 'scroll' ? say('browserTools.desplazarLaPagina') : s.action === 'hover' ? say('steps.pasarElRaton', { on: s.ref ?? say('steps.unElemento') }) : say('steps.esperar'))
       } else throw new ToolError(`Paso desconocido «${s.action}»`)
     }
     if (judged.some((j) => j.category === 'payments')) throw new ToolError('Los pagos van en su propio paso: usa browser_click para el botón de pagar.')
@@ -1929,7 +1922,7 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
     hasta_que_desaparezca: bool('Esperar a que ese texto ya no esté («Cargando…»)'),
     segundos: num('Con texto, como mucho (por defecto 10, máx. 30); sin texto, cuánto esperar'),
   }),
-  describe: (a) => ({ tool: 'browser_wait', category: 'browser', tier: 0, title: a.texto ? `Esperar «${String(a.texto).slice(0, 60)}»` : 'Esperar a la página', details: {} }),
+  describe: (a) => ({ tool: 'browser_wait', category: 'browser', tier: 0, title: a.texto ? say('steps.esperarA', { text: String(a.texto).slice(0, 60) }) : say('steps.esperarALaPagina'), details: {} }),
   async run(a, ctx) {
     const asked = Number(a.segundos) > 0
     const seconds = Math.min(30, Math.max(1, Number(a.segundos) || 10))
@@ -2035,8 +2028,8 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
   group: 'browser',
   description:
     '«Tomar el control»: le pasa el navegador a tu persona (en el Mac o el iPhone, en esta página y con tus cookies). ' +
-    'En «Pregúntame antes», para contraseñas que no estén en el Cofre, códigos 2FA que solo reciba ella (o browser_code) o códigos QR; un CAPTCHA va por browser_verification (Faro no pulsa verificaciones). ' +
-    'En modo automático con motivo codigo (le llega a ella y no puedes leerlo), captcha, huella o persona cuando pide intervenir. Nunca pidas una contraseña por chat. ' +
+    'En modo cuidadoso, para contraseñas que no estén en el Cofre, códigos 2FA que solo reciba ella (o browser_code) o códigos QR; un CAPTCHA va por browser_verification (Faro no pulsa verificaciones). ' +
+    'En modo autónomo, con motivo codigo (le llega a ella y no puedes leerlo), captcha, huella o persona cuando pide intervenir. Nunca pidas una contraseña por chat. ' +
     'Si vuelve enseguida recibes la página como la dejó; si no, termina tu turno con una frase y seguirás cuando pulse «Listo, sigue». Lo que haces ya se ve en la conversación: no hace falta enseñárselo antes.',
   parameters: obj({ reason: str('Qué tiene que hacer, en una frase corta'), motivo: HANDOFF_MOTIVO }, ['reason']),
   async describe(a, ctx): Promise<Action> {

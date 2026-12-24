@@ -281,7 +281,7 @@ test('browser_upload: the copies live where no box writes, and clearing old ones
     for (const f of ['faro.db', 'secrets.enc']) writeFileSync(join(data, f), 'secret')
     mkdirSync(join(data, 'backups'))
     writeFileSync(join(data, 'backups', 'copia'), 'secret')
-    // What a terminal in «Automático» can do in the data folder: a link «subidas» to the folder itself, hours old.
+    // What a terminal in Autonomous can do in the data folder: a link «subidas» to the folder itself, hours old.
     symlinkSync('.', join(data, 'subidas'))
     const old = new Date(Date.now() - 5 * 3600_000)
     for (const f of ['faro.db', 'secrets.enc', 'backups']) utimesSync(join(data, f), old, old)

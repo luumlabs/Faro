@@ -96,7 +96,7 @@ function pluginTools(app: App): Tool[] {
           description: `[${p.name}] ${t.description}`,
           parameters: t.parameters,
           // The risk is what the agent declared when it wrote the plugin; with internet, a tool can send its arguments
-          // anywhere, so it counts as an external effect (asked in «Pregúntame antes», like sending), whatever it said.
+          // anywhere, so it counts as an external effect (asked in Careful, like sending), whatever it said.
           describe: (args) => ({ tool: `plugin__${p.slug}__${t.name}`, category: 'plugins', tier: pluginTier(t.risk, p.network), title: say('registry.usarToolwordsDeName', { toolWords: toolWords(t.name), name: p.name }), details: argumentRows(args, t.parameters) }),
           async run(args, ctx) {
             const r = await app.plugins.run(p.slug, t, args, ctx.signal)

@@ -94,7 +94,7 @@ test('a menu item is judged by the title the helper chooses with that text, and 
   for (const { path, items } of helper.paths) assert.deepEqual(menuItems(path)?.map((x) => x.normalize('NFC')) ?? null, items?.map((x) => x.normalize('NFC')) ?? null, JSON.stringify(path))
 })
 
-// ── End to end, in «Automático» ──
+// ── End to end, in Autonomous ──
 
 PROVIDERS.push({
   id: 'fake-nombres-mac',
@@ -114,7 +114,7 @@ PROVIDERS.push({
 const dirs: string[] = []
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
-/** Faro in «Automático» with the Mac helper faked: element 7 is `el`, element 5 a «Siguiente» button; what the helper is sent is kept. */
+/** Faro in Autonomous with the Mac helper faked: element 7 is `el`, element 5 a «Siguiente» button; what the helper is sent is kept. */
 async function mac(el: Record<string, unknown>, tool: string, args: Record<string, unknown>, shop = { name: 'Tienda', bundleId: 'com.example.tienda' }) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-nombres-mac-'))
   dirs.push(dir)

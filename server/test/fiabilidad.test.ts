@@ -1077,7 +1077,7 @@ test('approved steps: the work that follows them goes on after a crash, whether 
 
 test('approved steps: the non-blocking flow still runs a yes in its own turn, with its step on disk', async () => {
   const { app, agent } = setup()
-  app.db.setSetting('autonomy', 'ask') // «Pregúntame antes»: remembering after untrusted content asks there, and this needs a question to approve.
+  app.db.setSetting('autonomy', 'ask') // Careful: remembering after untrusted content asks there, and this needs a question to approve.
   const c = app.conversations.create(agent.id)
   app.conversations.update(c.id, { tainted: true })
   script = (req) => (lastUser(req).startsWith('Recuerda') ? { calls: [{ name: 'memory_remember', args: { content: 'Su perra se llama Lupe' } }] } : { text: 'Hecho' })

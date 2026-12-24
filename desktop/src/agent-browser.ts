@@ -428,7 +428,7 @@ export interface ChallengeHold {
  * her Proton sessions at the next start), one file per profile, digests only.
  */
 const passPictures = () => join(app.getPath('userData'), 'runtimes', 'pass-web')
-/** Where they were kept before, in a folder the terminal in «Automático» can write: never read again, removed at start. */
+/** Where they were kept before, in a folder the terminal in Autonomous can write: never read again, removed at start. */
 const oldPassPictures = () => join(app.getPath('userData'), 'pass-web')
 const passPicture = (partition: string): PictureFile => ({ file: join(passPictures(), `${partition.replace(/^persist:/, '').replace(/[^\w-]/g, '_')}.json`), partition })
 /** A partition an agent's browser may be: its own, or the old shared one (agent-profile.ts partitionFor). */
@@ -451,7 +451,7 @@ interface PageState {
    */
   secretMoved: boolean
   /**
-   * The secrets the Cofre wrote into this document (a password, a card's number and code; in «Automático», the
+   * The secrets the Cofre wrote into this document (a password, a card's number and code; in Autonomous, the
    * password she gave): kept in memory only, never on disk nor in a log, and gone with the document (a document of
    * the same site soon after looks for it again: `cofreRecent`). While the page
    * may still say one, it is taken out of whatever the agent is given of it (AgentBrowser.veiled).

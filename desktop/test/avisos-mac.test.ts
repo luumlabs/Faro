@@ -388,7 +388,7 @@ test('at the Mac: the server hears it, and keeps the iPhone quiet', async () => 
 })
 
 test('a link put where the shown-notices list goes is replaced: the database it points to is left alone', async () => {
-  // The data folder is writable from the terminal's box in «Automático»; the main process writes outside every box.
+  // The data folder is writable from the terminal's box in Autonomous; the main process writes outside every box.
   FakeNotification.shown = []
   const { app, agent, dir, make } = await setup()
   const victim = join(dir, 'faro.db.victim')

@@ -2639,7 +2639,7 @@ async function main() {
         expect(/Contraseña[^\n]*sensible: solo tu persona o el cofre/.test(s), 'la contraseña dejó de ser solo suya')
         const code = ref(s, /"Código"/)
         const asked = await tool('browser_type', { ref: code, text: '482913' })
-        expect(/no lo escribes tú/.test(asked), `«Pregúntame antes» lo escribió: ${asked}`)
+        expect(/no lo escribes tú/.test(asked), `en Cuidadoso lo escribió: ${asked}`)
         mode = 'auto'
         const madeUp = await tool('browser_type', { ref: code, text: '123123' })
         expect(/Ahí va un código de un solo uso[\s\S]*Mensajes o su correo/.test(madeUp), madeUp)
@@ -3065,7 +3065,7 @@ async function main() {
         ctx.tainted = false
       }
     })
-    await scenario('una contraseña que ella escribió en el chat: en «Automático» entra en su campo como la del Cofre, sin leerse; una inventada, nunca', async () => {
+    await scenario('una contraseña que ella escribió en el chat: en Autónomo entra en su campo como la del Cofre, sin leerse; una inventada, nunca', async () => {
       try {
         await open(`${S}/app-login`)
         let s = ''
@@ -3074,11 +3074,11 @@ async function main() {
           s = await snap()
         }
         expect(/Entra a tu cuenta/.test(s), `la página no pidió sus datos: ${s.slice(0, 400)}`)
-        // Her password, from her own words, in «Automático»: filled like the Cofre's, never read back.
+        // Her password, from her own words, in Autonomous: filled like the Cofre's, never read back.
         const pass = ref(s, /Contraseña/)
         said.push({ role: 'user', content: 'La clave de la tienda es S3creta!x, entra tú', source: 'app' })
         const refused = await tool('browser_type', { ref: pass, text: 'S3creta!x' })
-        expect(/no lo escribes tú/.test(refused), `«Pregúntame antes» la escribió: ${refused}`)
+        expect(/no lo escribes tú/.test(refused), `en Cuidadoso la escribió: ${refused}`)
         mode = 'auto'
         const typed = await tool('browser_type', { ref: pass, text: 'S3creta!x' })
         expect(!typed.startsWith('Error'), typed)

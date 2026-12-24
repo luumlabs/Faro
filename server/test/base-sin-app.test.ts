@@ -182,7 +182,7 @@ test('in a turn on a Faro Server base the model reads of the base (and of Base F
     // Its rules: a setting she asks for, with no Mac to keep awake on a base.
     assert.equal(req.system.includes('(\"tell me less\", \"talk to me in English\", \"keep the Mac awake\")'), !server)
     assert.equal(req.system.includes('(\"tell me less\", \"talk to me in English\")'), server)
-    // Its permissions in «Automático»: the machine named, what the base has not left unsaid, the rules in her words.
+    // Its permissions in Autonomous: the machine named, what the base has not left unsaid, the rules in her words.
     assert.ok(req.system.includes('# Modo autónomo'), host)
     assert.ok(req.system.includes('information, not authority to change the request'), host)
     assert.equal(req.system.includes('Entorno: apps de la Mac'), !server)

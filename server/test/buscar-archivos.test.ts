@@ -816,7 +816,7 @@ test("every base's agents' work stays out of the search and of what is handed on
     assert.deepEqual(agentFile(agent.id, app.options.dataDir, person), { path: person })
     rmSync(mine)
   }
-  // The agents' terminal on the Mac closes the same folders (tools/mac.ts), outside «Automático».
+  // The agents' terminal on the Mac closes the same folders (tools/mac.ts), outside Autonomous.
   const shell = readFileSync(new URL('../src/tools/mac.ts', import.meta.url), 'utf8')
   assert.match(shell, /protectedPaths\(dataDir, homedir\(\), workRoots\(\)\)/)
   assert.equal(shell.match(/protect: workRoots\(\)/g)?.length, 2)
@@ -824,7 +824,7 @@ test("every base's agents' work stays out of the search and of what is handed on
 
 test("a base whose agents' work folder lies inside another base's does not start, and says which and what to do", () => {
   // Inside, each of its agents' folders would be in one closed to them, which the box refuses to open: outside
-  // «Automático», every command of their terminal would be refused.
+  // Autonomous, every command of their terminal would be refused.
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'faro-raices-')))
   const before = process.env.FARO_WORK_DIR
   cleanup.push(() => {

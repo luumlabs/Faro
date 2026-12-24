@@ -613,7 +613,7 @@ export function openExternal(url: string) {
   window.open(url, '_blank')
 }
 
-/** What a phone signs with Face ID to turn automatic mode on; must match the server's autonomyMessage(). */
+/** What a phone signs with Face ID to turn Autonomous on; must match the server's autonomyMessage(). */
 export function autonomySigningMessage(nonce: string, mode: string) {
   return `faro-autonomy:v1:${nonce}:${mode}`
 }

@@ -236,7 +236,7 @@ test('buy labels, prices and saved cards are read the way a checkout writes them
   assert.ok(looksLikePurchase({ ...subscribe, label: 'Cambiar a Premium Familiar' }, 'Se cobrará en tu tarjeta terminada en 4242'))
 })
 
-test('«Comprar ya» declared «navegar» asks as money in automatic mode, says why, and is not clicked; other clicks are not slowed', async () => {
+test('«Comprar ya» declared «navegar» asks as money in Autonomous, says why, and is not clicked; other clicks are not slowed', async () => {
   const e = setup({ autonomy: 'auto' })
   // A newsletter whose subject says «Pay: $20 for…» opens like any email.
   const g = await e.web.read(GMAIL)
@@ -253,7 +253,7 @@ test('«Comprar ya» declared «navegar» asks as money in automatic mode, says 
   assert.equal(a!.tier, 3)
   assert.equal(a!.category, 'payments')
   assert.match(a!.title, /Comprar en amazon\.es: pulsar «Comprar ya»/)
-  assert.match(a!.details.Aviso!, /lo había descrito como «navegar»/)
+  assert.match(a!.details.Aviso!, /lo había descrito como «abrir o leer algo»/)
   assert.match(a!.details['Importes en la página']!, /29,99 €/)
   assert.equal(a!.action.guard, 'purchase')
   assert.equal(e.pending().length, 1)
@@ -752,7 +752,7 @@ test('«cualquier acción» says what it does not cover, tool descriptions are m
   assert.match(text, /Modo cuidadoso/)
   const { appleTools } = await import('../src/tools/apple.ts')
   for (const name of ['mail_send', 'shortcuts_run']) assert.doesNotMatch(appleTools.find((t: any) => t.name === name)!.description, /pide aprobación/i, name)
-  // She turns on automatic mode while a long turn works: its next step reads it.
+  // She turns on Autonomous while a long turn works: its next step reads it.
   script = (_q, n) => {
     if (n === 1) e.app.db.setSetting('autonomy', 'auto')
     return n <= 2 ? { calls: [{ name: 'task_list', args: {} }] } : { text: 'ok' }

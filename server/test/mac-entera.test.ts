@@ -24,9 +24,9 @@ import { sheTookOver } from '../src/tools/whole-mac.ts'
 import { waitFor } from './support/wait.ts'
 
 /*
- * «Control total de la Mac» (in «Automático», full control of the Mac with no «Listo» and no approval for anything;
- * a question only when money is involved). Each point in «Automático» and in «Pregúntame
- * antes» (where nothing changes): the terminal's wider box and what stays closed, the Mac's terminals for the agent,
+ * «Control total de la Mac» (in Autonomous, full control of the Mac with no «Listo» and no approval for anything;
+ * a question only when money is involved). Each point in Autonomous and in
+ * Careful (where nothing changes): the terminal's wider box and what stays closed, the Mac's terminals for the agent,
  * the passwords she gave, no «Listo», this Mac closed to the agents' browser, provenance, and money still asking.
  * Everything runs against fakes and temporary folders: no real app, no macOS prompt, nothing of hers.
  */
@@ -95,7 +95,7 @@ const shell = shellTools[0]!
 
 // ── 1. The terminal ──
 
-test('1 terminal: «Automático» opens actual-server/ and Faro\'s data, keeps faro.db, secrets.enc, tailscale/, backups/ and the Keychain closed; «Pregúntame antes» unchanged', () => {
+test('1 terminal: Autonomous opens actual-server/ and Faro\'s data, keeps faro.db, secrets.enc, tailscale/, backups/ and the Keychain closed; Careful unchanged', () => {
   const data = '/Users/ana/Library/Application Support/Faro'
   const cmds = {
     actual: `ls "${data}/actual-server/data"`,
@@ -111,7 +111,7 @@ test('1 terminal: «Automático» opens actual-server/ and Faro\'s data, keeps f
   assert.equal(closedToShell(cmds.actual, 'auto'), false)
   assert.equal(closedToShell(cmds.actualEsc, 'auto'), false)
   for (const k of ['db', 'wal', 'secrets', 'tailscale', 'backups', 'keychain', 'security'] as const) assert.equal(closedToShell(cmds[k], 'auto'), true, k)
-  // «Pregúntame antes»: the whole data folder stays closed, as before.
+  // Careful: the whole data folder stays closed, as before.
   for (const c of Object.values(cmds)) assert.equal(closedToShell(c, 'ask'), CLOSED_TO_SHELL.test(c), c)
   assert.equal(closedToShell(cmds.actual, 'ask'), true)
   // Faro's data folder where it really is (FARO_DATA_DIR, a test folder).
@@ -119,7 +119,7 @@ test('1 terminal: «Automático» opens actual-server/ and Faro\'s data, keeps f
   assert.equal(closedToShell('ls /tmp/faro-x/actual-server', 'auto', '/tmp/faro-x'), false)
 })
 
-test('1 terminal: the «Automático» profile writes in her home, closes only what corrupts Faro or asks for her password, and opens apps', () => {
+test('1 terminal: the Autonomous profile writes in her home, closes only what corrupts Faro or asks for her password, and opens apps', () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'faro-home-')))
   const dataDir = join(home, 'Library/Application Support/Faro')
   const work = join(home, 'Faro/Trabajo/agt_1')
@@ -141,7 +141,7 @@ test('1 terminal: the «Automático» profile writes in her home, closes only wh
     assert.ok(p.includes('(deny mach-lookup (global-name "com.apple.SecurityServer"))'))
     assert.ok(p.includes('(deny signal)'))
     assert.ok(p.includes('(deny network-outbound (remote ip "localhost:47820"))') && !p.includes('localhost:*'))
-    // The «Pregúntame antes» box is the same as ever.
+    // The Careful box is the same as ever.
     const box = sandboxProfile({ workDir: work, dataDir, home, network: 'internet', launchApps: false })
     assert.ok(box.includes(`(subpath "${dataDir}")`) && box.includes('(deny lsopen)') && box.includes('(deny network-outbound (remote ip "localhost:*"))'))
     // The home folder itself can never be the work folder.
@@ -151,7 +151,7 @@ test('1 terminal: the «Automático» profile writes in her home, closes only wh
   }
 })
 
-test('1 terminal: shell_run says before running what each mode refuses (open and osascript only in «Pregúntame antes»)', async () => {
+test('1 terminal: shell_run says before running what each mode refuses (open and osascript only in Careful)', async () => {
   for (const mode of ['ask', 'auto'] as Mode[]) {
     const w = world(mode)
     try {
@@ -183,7 +183,7 @@ function run(argv: string[], policy: SandboxPolicy): Promise<{ code: number; out
 }
 const sh = (script: string) => ['/bin/sh', '-c', script]
 
-test('1 terminal, for real: in «Automático» actual-server/ is read and written; faro.db*, secrets.enc, tailscale/, backups/ and Keychains are not', live, async () => {
+test('1 terminal, for real: in Autonomous actual-server/ is read and written; faro.db*, secrets.enc, tailscale/, backups/ and Keychains are not', live, async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'faro-home-')))
   const dataDir = join(home, 'Library/Application Support/Faro')
   const work = join(home, 'Faro/Trabajo/agt_1')
@@ -218,7 +218,7 @@ test('1 terminal, for real: in «Automático» actual-server/ is read and writte
     } finally {
       rmSync(outside, { force: true })
     }
-    // The same box in «Pregúntame antes» does not reach Faro's data at all.
+    // The same box in Careful does not reach Faro's data at all.
     const box = await run(sh(`cat "${join(dataDir, 'actual-server/data/config.json')}"`), { workDir: work, dataDir, home, network: 'none', launchApps: false })
     assert.notEqual(box.code, 0)
   } finally {
@@ -233,7 +233,7 @@ function listen(): Promise<{ server: Server; port: number }> {
   })
 }
 
-test('1 terminal, for real: shell_run in «Automático» reaches Faro\'s data folder and, with network, this Mac\'s services (never Faro\'s)', live, async () => {
+test('1 terminal, for real: shell_run in Autonomous reaches Faro\'s data folder and, with network, this Mac\'s services (never Faro\'s)', live, async () => {
   const w = world('auto')
   const before = process.env.FARO_WORK_DIR
   process.env.FARO_WORK_DIR = join(w.dir, 'Trabajo')
@@ -336,11 +336,11 @@ test('2 computer use: the helper starts with her mode\'s list and is restarted w
     assert.equal(auto.secure, true)
     assert.notEqual(auto.pid, asked.pid, 'a new helper for the new mode')
     assert.equal(auto.deny, 'com.faro.*,com.github.Electron')
-    // Back to «Pregúntame antes»: the next step already runs on a helper that closes the terminals again.
+    // Back to Careful: the next step already runs on a helper that closes the terminals again.
     w.db.setSetting('autonomy', 'ask')
     await assert.rejects(mac('mac_ui').run({ app: 'Terminal' }, w.ctx), /protegida/)
     assert.equal((await e.call<any>('env')).runners, false)
-    // Faro itself and the password apps stay closed in «Automático».
+    // Faro itself and the password apps stay closed in Autonomous.
     w.db.setSetting('autonomy', 'auto')
     await assert.rejects(mac('mac_ui').run({ app: 'Faro' }, w.ctx), /propia Faro/)
     await assert.rejects(mac('mac_ui').run({ app: 'Llaves' }, w.ctx), /Cofre[\s\S]*nunca pidas su clave por chat/)
@@ -375,7 +375,7 @@ test('3 passwords: only the exact text she wrote, as a whole, counts as hers', (
   }
 })
 
-test('3 passwords on the Mac: «Automático» types the one she gave (hidden on the card, marked for the helper); never one made up, a card, or in «Pregúntame antes»', async () => {
+test('3 passwords on the Mac: Autonomous types the one she gave (hidden on the card, marked for the helper); never one made up, a card, or in Careful', async () => {
   const e = engineFor()
   const ask = world('ask', [`Mi clave es ${PASSWORD}`])
   const auto = world('auto', [`Mi clave es ${PASSWORD}. La tarjeta: 4242 4242 4242 4242`])
@@ -397,7 +397,7 @@ test('3 passwords on the Mac: «Automático» types the one she gave (hidden on 
     await assert.rejects(async () => mac('mac_keyboard').describe({ app: 'Notas', text: '4242 4242 4242 4242' }, auto.ctx), /payment_authorize/)
     // The helper itself refuses a password field unless the step is marked (a step the agent marks is unmarked).
     await assert.rejects(mac('mac_actions').run({ app: 'Actual', steps: [{ action: 'set_value', element: 4, value: 'Inventada-99', secret: true }] }, auto.ctx), /todavía no escribe en campos de contraseña|campo de contraseña/)
-    // In «Pregúntame antes» the helper is started without password typing: even a marked step is refused there.
+    // In Careful the helper is started without password typing: even a marked step is refused there.
     await assert.rejects(mac('mac_set_text').run({ app: 'Actual', element: 4, text: PASSWORD }, ask.ctx), /campo de contraseña/)
   } finally {
     e.stop()
@@ -452,7 +452,7 @@ test('3 passwords on the Mac: in her real browser the Cofre fills the password o
     assert.deepEqual([a.details.App, a.details.Sitio, a.details.Cuenta], ['Google Chrome', 'github.com', 'GitHub'])
     assert.doesNotMatch(JSON.stringify(a), /Gh-Secreta-9/)
     assert.equal(auto.app.policy.evaluate('agt_1', a, true).effect, 'allow')
-    // «Pregúntame antes»: her yes first, as for any login of the Cofre.
+    // Careful: her yes first, as for any login of the Cofre.
     assert.equal(ask.app.policy.evaluate('agt_1', await mac('mac_set_text').describe({ app: 'Google Chrome', element: 7, cofre: 'GitHub' }, ask.ctx), true).effect, 'ask')
     const r = await mac('mac_set_text').run({ app: 'Google Chrome', element: 7, cofre: 'GitHub' }, { ...auto.ctx, action: a })
     assert.match(r.content, /La contraseña de «GitHub» está puesta \(no se te muestra\)/)
@@ -930,7 +930,7 @@ function browserWorld(mode: Mode, said: string[] = []) {
   return { ...w, bridge, desktop, ops: (op: string) => desktop.sent.filter((m) => m.op === op) }
 }
 
-test('3 passwords in the browser: «Automático» fills the one she gave like the Cofre does (never typed, never read back); not in «Pregúntame antes»', async () => {
+test('3 passwords in the browser: Autonomous fills the one she gave like the Cofre does (never typed, never read back); not in Careful', async () => {
   const ask = browserWorld('ask', [`Entra con lupe y ${PASSWORD}`])
   const auto = browserWorld('auto', [`Entra con lupe y ${PASSWORD}`])
   try {
@@ -1001,7 +1001,7 @@ test('3 passwords: what a password manager\'s page hid from the model is not typ
 
 // ── 4. No «Listo» ──
 
-test('4 no «Listo»: in «Automático» a handoff is refused unless it is a code she receives, a CAPTCHA or her fingerprint', async () => {
+test('4 no «Listo»: in Autonomous a handoff is refused unless it is a code she receives, a CAPTCHA or her fingerprint', async () => {
   const e = engineFor()
   const auto = browserWorld('auto')
   const ask = browserWorld('ask')
@@ -1010,7 +1010,7 @@ test('4 no «Listo»: in «Automático» a handoff is refused unless it is a cod
       await assert.rejects(async () => tool.describe({ reason: 'Pulsa Listo cuando termines' }, auto.ctx), /herramientas y cuentas[\s\S]*vault_accounts[\s\S]*No pidas contraseñas/)
       await assert.rejects(async () => tool.describe({ reason: 'Escribe tu contraseña', motivo: 'otro' }, auto.ctx), /Antes de devolverle el trabajo/)
       for (const motivo of ['codigo', 'captcha', 'huella']) assert.equal((await tool.describe({ reason: 'x', motivo }, auto.ctx)).tier, 0, motivo)
-      // «Pregúntame antes»: as before, any reason.
+      // Careful: as before, any reason.
       assert.equal((await tool.describe({ reason: 'Escribe tu contraseña' }, ask.ctx)).tier, 0)
     }
     // A missing login: recover the existing account or private source; never ask for plaintext in chat.
@@ -1023,7 +1023,7 @@ test('4 no «Listo»: in «Automático» a handoff is refused unless it is a cod
   }
 })
 
-test('4 no «Listo»: the prompt gives the whole Mac in «Automático» and only there', () => {
+test('4 no «Listo»: the prompt gives the whole Mac in Autonomous and only there', () => {
   for (const mode of ['ask', 'auto'] as Mode[]) {
     const w = world(mode)
     try {
@@ -1037,9 +1037,9 @@ test('4 no «Listo»: the prompt gives the whole Mac in «Automático» and only
         assert.match(perms, /ficha autorizada del Cofre[\s\S]*aprobación que corresponda/)
       }
       // The tools say what each mode allows, in their own (cached) descriptions.
-      assert.match(mac('mac_handoff').description, /En modo automático con motivo codigo, captcha, huella o persona/)
-      assert.match(web('browser_handoff').description, /En modo automático con motivo codigo/)
-      assert.match(shell.description, /En modo automático: lee y escribe en toda la carpeta personal/)
+      assert.match(mac('mac_handoff').description, /En modo autónomo, con motivo codigo, captcha, huella o persona/)
+      assert.match(web('browser_handoff').description, /En modo autónomo, con motivo codigo/)
+      assert.match(shell.description, /En modo autónomo: lee y escribe en toda la carpeta personal/)
     } finally {
       w.cleanup()
     }
@@ -1069,7 +1069,7 @@ test('5 this Mac: the bridge tells the desktop of no local origin when it connec
 
 // ── 6. Provenance ──
 
-test('6 provenance: «Automático» opens any home page and links read on a site; a path or query the agent puts together stays refused', () => {
+test('6 provenance: Autonomous opens any home page and links read on a site; a path or query the agent puts together stays refused', () => {
   for (const mode of ['ask', 'auto'] as Mode[]) {
     const w = world(mode, ['Resume esta web'])
     try {
@@ -1095,7 +1095,7 @@ test('6 provenance: «Automático» opens any home page and links read on a site
 
 // ── 7. Money ──
 
-test('7 money: «Automático» still asks for payments and purchases (Face ID), and confirms other sensitive changes', () => {
+test('7 money: Autonomous still asks for payments and purchases (Face ID), and confirms other sensitive changes', () => {
   const w = world('auto')
   try {
     const base = { title: '', details: {} }
@@ -1112,7 +1112,7 @@ test('7 money: «Automático» still asks for payments and purchases (Face ID), 
   }
 })
 
-test('7 money: a «pagar» step on the Mac or in the browser is payments in «Automático» too', async () => {
+test('7 money: a «pagar» step on the Mac or in the browser is payments in Autonomous too', async () => {
   const e = engineFor()
   const w = browserWorld('auto')
   try {

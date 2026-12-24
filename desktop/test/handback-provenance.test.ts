@@ -183,7 +183,7 @@ for (const failure of ['stop', 'clear']) for (const activeTool of [true, false])
   bridge.attach(transport)
   const originalSend = socket.send.bind(socket)
   socket.send = (raw: string) => { originalSend(raw); transport.emit('message', raw) }
-  // «Pregúntame antes»: there the agent hands her the browser for a step; in automatic it keeps the work (whole-mac.ts).
+  // Careful: there the agent hands her the browser for a step; in Autonomous it keeps the work (whole-mac.ts).
   const settings = new Map<string, unknown>([['autonomy', 'ask']])
   const app: any = {
     bridge, db: { setting: (key: string, fallback: unknown) => settings.get(key) ?? fallback, setSetting: (key: string, value: unknown) => settings.set(key, value), all: () => [] },

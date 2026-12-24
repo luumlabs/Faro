@@ -294,7 +294,7 @@ test('the compact form answers every address check as the whole conversation doe
 
 test('a final sigma is lowercased by what follows it, also across what the compact form cut away', async () => {
   // «a.ΑΣ.'x» lowercases to «a.ασ.'x» (the sigma is followed by a letter), but its compact form, «a.ΑΣ.», to «a.ας.»:
-  // the host «a.ας» is not in that text, and the compact form must not say it is (in «Pregúntame antes» that is what
+  // the host «a.ας» is not in that text, and the compact form must not say it is (in Careful that is what
   // lets its path open).
   const world = open(1, 'ask')
   try {
@@ -375,7 +375,7 @@ test('a huge conversation gives the same answers compact and whole, and a check 
 
 test('the existing provenance cases give the same results with every conversation compact', () => {
   const ran = spawnSync(process.execPath, ['--import', new URL('./compacta-precarga.mjs', import.meta.url).pathname, '--test', '--test-timeout=300000', '--test-force-exit', new URL('./procedencia.test.ts', import.meta.url).pathname, new URL('./navegador-fiabilidad.test.ts', import.meta.url).pathname, new URL('./uso-fallos-reales.test.ts', import.meta.url).pathname], {
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(FARO|MACCTL|CUA|NODE_TEST)_/.test(k))), FARO_WORK_DIR: mkdtempSync(join(tmpdir(), 'faro-trabajo-')) },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^FARO_SYSTEM_/.test(k) || !/^(FARO|MACCTL|CUA|NODE_TEST)_/.test(k))), FARO_WORK_DIR: mkdtempSync(join(tmpdir(), 'faro-trabajo-')) },
     encoding: 'utf8',
   })
   assert.equal(ran.status, 0, `${ran.stdout}\n${ran.stderr}`.slice(-3000))

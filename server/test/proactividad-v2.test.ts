@@ -703,7 +703,7 @@ test('a routine an agent wrote after its chat read outside content: its order co
   cleanup()
 })
 
-test('in «Pregúntame antes» the pass of a check opens on a host that came from outside in its chat what that chat could: a link read on that site’s page', async () => {
+test('in Careful the pass of a check opens on a host that came from outside in its chat what that chat could: a link read on that site’s page', async () => {
   const { app, agent, chat, cleanup } = setup()
   const { urlOrigin } = await import('../src/tools/provenance.ts')
   app.db.setSetting('autonomy', 'ask')

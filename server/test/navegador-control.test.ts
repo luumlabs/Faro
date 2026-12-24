@@ -45,7 +45,7 @@ function ctx(bridge: BrowserBridge, signal = new AbortController().signal) {
   return {
     notices,
     ctx: {
-      // «Pregúntame antes»: there the agent hands the window over for any reason (whole-mac.ts checkHandoff).
+      // Careful: there the agent hands the window over for any reason (whole-mac.ts checkHandoff).
       app: { bridge, notifications: { send: (n: any) => notices.push(n) }, db: { setting: (k: string, fallback: unknown) => (k === 'autonomy' ? 'ask' : fallback) } },
       agent: { id: 'agt_uno', name: 'Uno' },
       conversationId: 'cnv_1',

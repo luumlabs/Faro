@@ -94,7 +94,7 @@ export const TOLD_AS = 'Díselo en una línea, como lo diría una persona; la ho
 /**
  * A watch is a command that keeps running by itself: it is set up in her own chat, in a turn she started, by an agent
  * that has the terminal, and never where the terminal itself may not run. What the gate does with it is what it does
- * with the terminal: in «Pregúntame antes» she sees the command and says yes.
+ * with the terminal: in Careful she sees the command and says yes.
  */
 function herWatch(ctx: ToolContext) {
   if (conversationKind(ctx) !== 'chat' || !activeOrder(ctx)) throw new ToolError('Una vigilancia se pone cuando tu persona te la pide en su chat, no desde una tarea ni una pasada de fondo.')
@@ -137,7 +137,7 @@ const taskSchedule = defineTool<{ title: string; instructions: string; when?: st
     // that it has the network; no «Siempre» for it), and refused before anyone is asked where it cannot be.
     if (schedule.type === 'watch') {
       herWatch(ctx)
-      // A «Preguntar» rule of hers on tasks holds for this way of scheduling too (also in automatic mode): then it
+      // A «Preguntar» rule of hers on tasks holds for this way of scheduling too (also in Autonomous): then it
       // is judged as the task it is, which asks; otherwise as the terminal it runs.
       const asTask = ctx.app.policy.evaluate(ctx.agent.id, { tool: 'task_schedule', category: 'tasks', tier: 1, title, details: {} }, false)
       return { tool: 'task_schedule', category: asTask.effect === 'ask' && asTask.rule ? 'tasks' : 'shell', tier: 2, title, details: { ...details, Comando: schedule.command, Red: say('macTools.redInternet') } }

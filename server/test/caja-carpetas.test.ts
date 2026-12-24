@@ -55,7 +55,7 @@ const kept = (profile: string) => literals(profile, 'file-write-unlink file-writ
 /** The folders whose flags stay closed too (Faro's own data folders). */
 const locked = (profile: string) => literals(profile, 'file-write-flags')
 
-test('automatic mode profile: the folders that hold what is closed stay in place, computed from what is closed; runtimes/ only read', () => {
+test('Autonomous profile: the folders that hold what is closed stay in place, computed from what is closed; runtimes/ only read', () => {
   const s = layout()
   try {
     const p = sandboxProfile({ workDir: s.work, workRoot: s.workRoot, dataDir: s.dataDir, home: s.home, network: 'none', scope: 'home' })
@@ -125,12 +125,12 @@ test('work folder: one that leads into something closed is refused; a link elsew
     const toBackups = link('agt_copias', join(s.dataDir, 'backups'))
     mkdirSync(join(s.home, 'Proyectos', 'web'), { recursive: true })
     const toProject = link('agt_proyecto', join(s.home, 'Proyectos', 'web'))
-    // «Pregúntame antes»: keys, Faro's data, another agent's folder or the whole root would be reopened.
+    // Careful: keys, Faro's data, another agent's folder or the whole root would be reopened.
     for (const w of [toKeys, toData, toOther, toRoot, toBackups]) assert.throws(() => sandboxProfile(ask(w)), /cerrado para la caja de seguridad/, w)
     const project = sandboxProfile(ask(toProject))
     assert.ok(project.includes(`(allow file-read* file-write* (subpath "${join(s.home, 'Proyectos', 'web')}"))`))
     assert.doesNotThrow(() => sandboxProfile(ask(s.work)))
-    // Automatic mode: only what stays closed there (Faro's data and keys are open to it; so are the other folders).
+    // Autonomous: only what stays closed there (Faro's data and keys are open to it; so are the other folders).
     for (const w of [toBackups]) assert.throws(() => sandboxProfile(auto(w)), /cerrado para la caja de seguridad/, w)
     for (const w of [toKeys, toData, toOther, toProject, s.work]) assert.doesNotThrow(() => sandboxProfile(auto(w)), w)
     // The work root itself on another disk: each agent's folder is its own place there.
@@ -149,7 +149,7 @@ test('work folder: one that leads into something closed is refused; a link elsew
   }
 })
 
-test('automatic mode, for real: the data folder, ~/Library and Application Support do not move; inside them everything works as before', live, async () => {
+test('Autonomous, for real: the data folder, ~/Library and Application Support do not move; inside them everything works as before', live, async () => {
   const s = layout()
   const policy: SandboxPolicy = { workDir: s.work, workRoot: s.workRoot, dataDir: s.dataDir, home: s.home, network: 'none', scope: 'home' }
   try {
@@ -205,7 +205,7 @@ test('automatic mode, for real: the data folder, ~/Library and Application Suppo
   }
 })
 
-test('automatic mode, for real: Faro\'s runtimes are read and run, never changed', live, async () => {
+test('Autonomous, for real: Faro\'s runtimes are read and run, never changed', live, async () => {
   const s = layout()
   const policy: SandboxPolicy = { workDir: s.work, workRoot: s.workRoot, dataDir: s.dataDir, home: s.home, network: 'none', scope: 'home' }
   const uv = join(s.dataDir, 'runtimes/uv/uv')
@@ -290,7 +290,7 @@ test('shell_run and watches, for real: a work folder turned into a link to Faro\
   const app = { options: { dataDir: s.dataDir }, db } as any
   const ctx = { app, agent: { id: 'agt_1' }, signal: new AbortController().signal } as any
   try {
-    // In «Pregúntame antes» the box cannot replace its own folder with a link: it never removes nor renames it…
+    // In Careful the box cannot replace its own folder with a link: it never removes nor renames it…
     const swap = await shell.run({ command: `cd / && rmdir ${q(s.work)} && ln -s ${q(s.dataDir)} ${q(s.work)} && echo cambiado` }, ctx)
     assert.doesNotMatch(swap.content, /cambiado/)
     assert.ok(!lstatSync(s.work).isSymbolicLink())
@@ -315,13 +315,13 @@ test('shell_run and watches, for real: a work folder turned into a link to Faro\
   }
 })
 
-test('a box never removes nor renames the folder it writes in to leave a link there: the terminal of «Pregúntame antes» and a third-party connector', live, async () => {
+test('a box never removes nor renames the folder it writes in to leave a link there: the terminal of Careful and a third-party connector', live, async () => {
   const s = layout(fueraDeTemp(import.meta.dirname))
   const agents = join(s.library, 'LaunchAgents')
   mkdirSync(agents, { recursive: true })
   const lstat = (p: string) => lstatSync(p, { throwIfNoEntry: false })
   try {
-    // shell_run's (and a watch look's) policy in «Pregúntame antes».
+    // shell_run's (and a watch look's) policy in Careful.
     const ask: SandboxPolicy = { workDir: s.work, workRoot: s.workRoot, dataDir: s.dataDir, home: s.home, network: 'none', protect: [s.workRoot], launchApps: false }
     const swap = await run(sh(`cd /; rmdir ${q(s.work)} && ln -s ${q(agents)} ${q(s.work)} && echo SWAPPED`), ask)
     assert.doesNotMatch(swap.out, /SWAPPED/)

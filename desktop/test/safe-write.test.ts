@@ -9,7 +9,7 @@ import { RotatingLog } from '../src/server-files.ts'
 import { markRefused, markStayRunning } from '../src/stay-running.ts'
 
 /*
- * The main process writes Faro's files in the data folder outside every box, and the terminal's box in «Automático»
+ * The main process writes Faro's files in the data folder outside every box, and the terminal's box in Autonomous
  * may write in that folder: it can put a link (or a pipe) where one of those files goes. Nothing the main process
  * writes may land on what the link points to (faro.db, secrets.enc, her Keychain), and nothing may hang on a pipe.
  */

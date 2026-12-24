@@ -55,10 +55,10 @@ function spanish(word: string): string | undefined {
 const ENGLISH = new Set(
   (
     'accept access activate add adjust allow analyze answer apply approve archive ask attach book browse buy call cancel change check choose clean clear click close collapse collect ' +
-    'compare complete compose confirm connect continue copy correct create customize cut decline delete deselect disable dismiss download drag draw edit enable enter erase expand explore export fill filter ' +
-    'find finish fix focus follow forget get give go hand hide import insert install join keep leave load log look make manage mark move mute navigate open order organize paste pause pay pick place play post ' +
-    'prepare press preview print proceed publish put read refresh register reject reload remove rename reopen reply report request reserve reset resize respond restore resume retry return reveal review run save ' +
-    'scan schedule scroll search see select send set share show sign skip sort start stay stop submit subscribe switch tap test toggle translate try turn type undo unmute unsubscribe update upgrade upload use ' +
+    'compare complete compose confirm connect continue coordinate copy correct create customize cut decline delete deselect disable dismiss download drag draw edit enable enter erase expand explore export fill filter ' +
+    'find finish fix focus follow forget get give go hand hide import insert install join keep leave load log look make manage mark move mute navigate notify open order organize paste pause pay pick place play post ' +
+    'prepare press preview print proceed publish put read recall refresh register reject reload remember remove rename reopen replace reply report request reserve reset resize respond restore resume retry return reveal review run save ' +
+    'scan schedule scroll search see select send set share show sign skip sort start stay stop submit subscribe switch tap test toggle translate try turn type undo uninstall unmute unsubscribe update upgrade upload use ' +
     'validate verify view visit wait watch write zoom'
   ).split(' '),
 )

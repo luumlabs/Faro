@@ -3414,7 +3414,7 @@ export class Runtime {
         conversationId: ctx.conversationId,
         action,
         tainted: ctx.tainted,
-        // Why it asks, in the person's words (automatic mode asks rarely: the card says why this time).
+        // Why it asks, in the person's words (Autonomous asks rarely: the card says why this time).
         reason: verdict.reason,
       }
       // An approval she already gave for this very step, which could not run as asked (the page had changed), covers

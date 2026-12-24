@@ -193,7 +193,7 @@ export const askResolve = defineTool<{ id: string; respuesta?: string; retirar?:
   description:
     'Cierra una pregunta tuya abierta: con respuesta (sus palabras) si te contestó escribiendo en vez de tocar un botón, y actúa según eso en este turno; o con retirar: true si ya no hace falta.',
   parameters: obj({ id: str('id de la pregunta (ask_…)'), respuesta: str('Lo que te respondió, con sus palabras'), retirar: bool('true para retirarla sin respuesta') }, ['id']),
-  describe: (a) => ({ tool: 'ask_resolve', category: 'notify', tier: 0, title: a.retirar ? 'Retirar una pregunta' : 'Dar por respondida una pregunta', details: {} }),
+  describe: (a) => ({ tool: 'ask_resolve', category: 'notify', tier: 0, title: say(a.retirar ? 'proactive.retirarPregunta' : 'proactive.preguntaRespondida'), details: {} }),
   async run(a, ctx) {
     const heard = liveRequest(ctx)
     const ask = resolveAsk(ctx.app, String(a.id ?? ''), { text: a.respuesta, withdraw: a.retirar === true, agentId: ctx.agent.id, message: heard ? ctx.app.conversations.message(heard) : undefined })
@@ -285,7 +285,7 @@ export const planCheckTool = defineTool<{
     tool: 'plan_check',
     category: 'tasks',
     tier: 0,
-    title: a.cancelar ? 'Quitar una revisión apuntada' : a.que_mirar === undefined ? 'Repasar sus revisiones apuntadas' : `Apuntarse mirar: ${clip(String(a.que_mirar), 90)}`,
+    title: a.cancelar ? say('proactive.quitarRevision') : a.que_mirar === undefined ? say('proactive.repasarRevisiones') : say('proactive.apuntarRevision', { what: clip(String(a.que_mirar), 90) }),
     details: a.cancelar
       ? ({} as Record<string, string>)
       : { Motivo: String(a.motivo ?? ''), ...(a.fuente ? { Fuente: `${a.fuente.tipo}/${a.fuente.id}` } : {}), ...(a.termina_cuando ? { Termina: String(a.termina_cuando) } : {}) },

@@ -4,7 +4,7 @@ import { siteOf } from './provenance.ts'
 /*
  * One-time codes that reached her own channels (Mensajes, her mail, WhatsApp, Telegram) and that Faro read there with
  * its own tools (tools/apple.ts, a mail connector, a window of those apps through tools/computer.ts, their pages in a
- * browser), kept for the conversation that read them, each with who sent it. In «Automático» such a code may go,
+ * browser), kept for the conversation that read them, each with who sent it. In Autonomous such a code may go,
  * whole, into a code's field of the place that sent it (tools/browser.ts, tools/computer.ts): a mail's, the site of
  * its sender's address; an SMS's, a site or an app the message itself names. Anywhere else it is not typed, nor
  * passed on (masked-secrets.ts, whole-mac.ts): a page that asks for «the code you just got» is how another site's

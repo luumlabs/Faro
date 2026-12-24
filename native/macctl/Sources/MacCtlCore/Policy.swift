@@ -22,8 +22,8 @@ public enum BuiltInDeny {
         "com.faro.*",
     ]
 
-    /// Terminals and script runners: closed while commands go only through Faro's sandboxed shell tool («Pregúntame
-    /// antes»); Faro opens them when the person gave her agents the whole Mac («Automático», MACCTL_ALLOW_RUNNERS=1).
+    /// Terminals and script runners: closed while commands go only through Faro's sandboxed shell tool (Careful);
+    /// Faro opens them when the person gave it the whole Mac (Autonomous, MACCTL_ALLOW_RUNNERS=1).
     public static let runners: [String] = [
         "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.*", "com.mitchellh.ghostty", "org.alacritty",
         "io.alacritty", "net.kovidgoyal.kitty", "co.zeit.hyper", "com.github.wez.wezterm", "com.apple.ScriptEditor2",
@@ -49,7 +49,7 @@ public extension DenyList {
 }
 
 /// Typing into a password field. Never, unless the caller started the helper with `MACCTL_SECURE_TYPING=1` (Faro in
-/// «Automático») AND marked that very step `secret: true` (a text the person gave, or her own vault's password).
+/// Autonomous) AND marked that very step `secret: true` (a text the person gave, or her own vault's password).
 public enum SecureTyping {
     public static func allowed(env: String?, stepMarked: Bool) -> Bool {
         env == "1" && stepMarked

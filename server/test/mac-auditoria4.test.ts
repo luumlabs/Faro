@@ -128,7 +128,7 @@ const DENIED = [
   "com.docker.docker"
 ]
 
-test('every configured app deny pattern reaches the helper, with runners open in automatic mode', () => {
+test('every configured app deny pattern reaches the helper, with runners open in Autonomous', () => {
   const ask = macctlEnv('ask').MACCTL_DENY!.split(',')
   for (const pattern of DENIED) assert.ok(ask.includes(pattern), pattern)
   assert.deepEqual(macctlEnv('auto').MACCTL_DENY!.split(','), ['com.faro.*', 'com.github.Electron'])

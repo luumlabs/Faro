@@ -39,16 +39,19 @@ export function readPurpose(v: unknown, fallback: string): string {
   return (s || fallback).slice(0, 140)
 }
 
-/** How the gate weighs a declared effect, and the «Efecto» line the card shows (`effectNote`, in her language). */
-export const EFFECT_WEIGHT: Record<Effect, { tier: 1 | 2 | 3; note?: Key; rank: number }> = {
-  navegar: { tier: 1, rank: 0 },
-  escribir: { tier: 1, rank: 0 },
-  buscar: { tier: 1, rank: 0 },
-  entrar: { tier: 1, rank: 0 },
-  organizar: { tier: 1, rank: 0 },
-  enviar: { tier: 2, note: 'browserTools.efectoEnviar', rank: 1 },
-  borrar: { tier: 2, note: 'browserTools.efectoBorrar', rank: 2 },
-  pagar: { tier: 3, note: 'browserTools.efectoPagar', rank: 3 },
+/**
+ * How the gate weighs a declared effect, the «Efecto» line the card shows (`effectNote`) and how the effect itself is
+ * named to her (`said`).
+ */
+export const EFFECT_WEIGHT: Record<Effect, { tier: 1 | 2 | 3; said: Key; note?: Key; rank: number }> = {
+  navegar: { tier: 1, said: 'steps.dichoNavegar', rank: 0 },
+  escribir: { tier: 1, said: 'steps.dichoEscribir', rank: 0 },
+  buscar: { tier: 1, said: 'steps.dichoBuscar', rank: 0 },
+  entrar: { tier: 1, said: 'steps.dichoEntrar', rank: 0 },
+  organizar: { tier: 1, said: 'steps.dichoOrganizar', rank: 0 },
+  enviar: { tier: 2, said: 'steps.dichoEnviar', note: 'browserTools.efectoEnviar', rank: 1 },
+  borrar: { tier: 2, said: 'steps.dichoBorrar', note: 'browserTools.efectoBorrar', rank: 2 },
+  pagar: { tier: 3, said: 'steps.dichoPagar', note: 'browserTools.efectoPagar', rank: 3 },
 }
 
 /** The «Efecto» line of a request's details, as she reads it. */

@@ -19,7 +19,7 @@ import { refsSaid } from '../services/refs.ts'
  *
  * Nothing is asked: the step is refused with what to do instead, and the person sees it in the activity.
  *
- * In automatic mode (her choice: the whole Mac) the rule keeps only what carries data out: a path or a query the
+ * In Autonomous (her choice: the whole Mac) the rule keeps only what carries data out: a path or a query the
  * agent put together. The home page of any registrable site opens, and so does a link read on a page of a host that
  * came up from outside anywhere (not only first).
  */
@@ -576,7 +576,7 @@ export function urlOrigin(ctx: ToolContext, raw: string, known?: Said[]): UrlOri
   // A front door (the home page of a site, or of its web./mail./app.… door) of a site that came up from outside
   // anywhere, that she named (by its name, «telegram»), saved a login for or took the control on, or that the agent
   // opened before reading anything untrusted. A sub-domain the agent picked could carry data: never a front door.
-  // In automatic mode any front door: the bare home page of a registrable site carries nothing of hers.
+  // In Autonomous any front door: the bare home page of a registrable site carries nothing of hers.
   if (frontDoor(u)) return auto || clean || doorSeen(said, u) || knownSite(ctx, u.hostname, said) ? 'site' : 'agent'
   // The home page of a host that a search result, a page or she showed, first or not: a refused try by the agent must
   // not lock that site out for the whole chat, and a host written by someone else carries nothing of hers.
@@ -591,7 +591,7 @@ export function urlOrigin(ctx: ToolContext, raw: string, known?: Said[]): UrlOri
 
 /**
  * Whether a path on `u`'s host may open, as far as the host goes: it came from outside first, or the agent was there
- * before reading anything untrusted. In automatic mode, from outside anywhere (a link read on that site's own page).
+ * before reading anything untrusted. In Autonomous, from outside anywhere (a link read on that site's own page).
  */
 function hostOk(said: Said[], u: URL, clean: boolean, auto: boolean): boolean {
   return outside(firstSeen(said, hostForms(u), true)) || clean || (auto && mentionedOutside(said, hostForms(u)))
@@ -744,7 +744,7 @@ const GIVEN_MAX = 512
 /**
  * The exact text (a password, a code) is in her own words in this conversation, as a whole: in a message she wrote
  * (isPersonSaid: never what was read, what an agent wrote, nor Faro's notes), not glued to letters or digits around it.
- * In automatic mode that is what may be typed into a password or code field (tools/browser.ts, tools/computer.ts):
+ * In Autonomous that is what may be typed into a password or code field (tools/browser.ts, tools/computer.ts):
  * hers, never one the agent made up or read on a page. A trailing line break (Return) is not part of it.
  */
 export function personGave(ctx: ToolContext, text: unknown): boolean {

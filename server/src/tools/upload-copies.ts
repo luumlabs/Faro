@@ -12,7 +12,7 @@ import { join } from 'node:path'
 
 export const UPLOAD_COPY_KEEP_MS = 3 * 3600_000
 
-/** Where the copies to upload go: under Faro's runtimes, which every box (the terminal in «Automático» too) only reads. */
+/** Where the copies to upload go: under Faro's runtimes, which every box (the terminal in Autonomous too) only reads. */
 export const uploadRoot = (dataDir: string) => join(dataDir, 'runtimes', 'subidas')
 
 /** In an upload's folder: the incognito chat it was made for. */

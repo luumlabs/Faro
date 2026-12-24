@@ -10,7 +10,7 @@ import { movedSource, trustedJournal, type InstallJournal, type Release } from '
  * Where Faro for Mac keeps its update state (updater.ts): the update under way (install.json), a version that failed
  * (failed.json), where releases moved (source.json), and what the update helper and the new version tell each other
  * (helper.pid, rollback-request, started-<version>-<build>). It is in <data>/runtimes/updates, which every box (the
- * terminal's in «Automático» included) can read but never write (server/src/tools/seatbelt.ts faroClosed). In the data
+ * terminal's in Autonomous included) can read but never write (server/src/tools/seatbelt.ts faroClosed). In the data
  * folder itself, where versions before kept it (updates/), a command left running there could ask a waiting helper to
  * go back, tell it the new version had started when it had not (so nothing went back), or keep a version from being
  * announced. No Electron here: the tests use it as is.

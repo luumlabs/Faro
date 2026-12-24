@@ -22,7 +22,7 @@ import { language, say, sayIn, type Key, type Lang } from '../i18n/index.ts'
  * Allow rules never cover what touches Faro's own secrets (the Keychain or Faro's data through the terminal),
  * and cover money only under bounded legacy rules or explicit new trust for an exact site.
  *
- * In automatic mode a live request from the person can be carried through without a card per step.
+ * In Autonomous a live request from the person can be carried through without a card per step.
  * Background checks, changes to access, secrets and money keep their own boundaries.
  */
 
@@ -104,7 +104,7 @@ export interface Action {
   macTargets?: Array<{ label: string; names?: string[]; role?: string; subrole?: string; webContent?: boolean; actions?: string[]; mark?: string; action: string; stepIndex?: number }>
 }
 
-/** Whatever pays, charges, refunds or moves money: the one thing automatic mode always asks about. */
+/** Whatever pays, charges, refunds or moves money: the one thing Autonomous always asks about. */
 export function isMoney(a: Action): boolean {
   return a.category === 'payments' || a.amountCents !== undefined || !!a.money || a.effect === 'pagar'
 }
@@ -126,7 +126,7 @@ export function touchesSecrets(a: Action): boolean {
  * Whether an allow rule still stands once the run has read untrusted content: only when something other than the
  * agent's word bounds what it lets through — a money limit, or a site where the site itself is the boundary (a
  * password only filled on its own site, a card only on the authorized store). A rule for «anything» never does.
- * Used where nobody is in front of the action: «Pregúntame antes» (evaluate) and every background pass
+ * Used where nobody is in front of the action: Careful (evaluate) and every background pass
  * (gate/background.ts), in any mode.
  */
 export function boundedAfterExternal(rule: Pick<Rule, 'category' | 'conditions'>, action: Action): boolean {
@@ -144,9 +144,9 @@ export const DEFAULT_AUTONOMY: Autonomy = 'auto'
 export const PURCHASE_MAX_DAYS = 30
 
 /**
- * Her mode as the gate reads it (app.policy.autonomy()), for tools that act differently in «Automático» (the terminal,
+ * Her mode as the gate reads it (app.policy.autonomy()), for tools that act differently in Autonomous (the terminal,
  * the Mac, typing a password she gave). A stand-in app with only its settings (tests) is read the same way; anything
- * unreadable is «Pregúntame antes».
+ * unreadable is Careful.
  */
 export function autonomyOf(app: { policy?: { autonomy?: () => Autonomy }; db?: { setting?: <T>(key: string, fallback: T) => T } } | undefined): Autonomy {
   try {
@@ -643,7 +643,7 @@ export class Policy {
       return { effect: 'ask', reason: say('policy.razonSubida') }
     if (!best) return { effect: fallback, reason: fallback === 'ask' && misses[0] ? say('policy.preguntoPorque', { why: misses[0] }) : say(DEFAULT_REASON[action.tier]) }
     const rule = best.rule
-    // «Pregúntame antes», after untrusted content: what is sent (the text, the command, the recipient) may come
+    // Careful, after untrusted content: what is sent (the text, the command, the recipient) may come
     // from that content. An app or a site does not bound that: "Siempre" on one email to Mail must not let an
     // injected email go out to anyone. Only money limits do, or a site where the site itself is the boundary (a
     // password only filled on its own site, a card only on the authorized store).

@@ -8,7 +8,7 @@ import { lang, t } from '../i18n/index.ts'
 import { eraseSigningMessage, firstModel, isOn, removalNeedsProof, sentence, type ModelInfo, type Rule } from './logic.ts'
 
 /*
- * What Ajustes and the welcome ask of the server. The three things that give Faro a freer hand (the automatic mode,
+ * What Ajustes and the welcome ask of the server. The three things that give Faro a freer hand (Autonomous,
  * taking back an «ask me» or a «never», erasing everything) carry each device's strong proof: on the Mac the app's main
  * process does them after Touch ID (the window never has that token); on the iPhone, a Face ID signature over a number
  * used once. A development tab has neither: the server says no, in its own sentence.

@@ -199,7 +199,7 @@ function handoffCtx(held?: { reason: string }) {
     },
   }
   const ctx: any = {
-    // «Pregúntame antes»: there the agent hands the window over for any reason (whole-mac.ts checkHandoff).
+    // Careful: there the agent hands the window over for any reason (whole-mac.ts checkHandoff).
     app: { bridge, notifications: { send: (n: any) => notices.push(n) }, db: { setting: (k: string, d: unknown) => (k === 'autonomy' ? 'ask' : d), all: () => [] } },
     agent: { id: 'agt_web', name: 'Web' },
     conversationId: 'cnv_banco',

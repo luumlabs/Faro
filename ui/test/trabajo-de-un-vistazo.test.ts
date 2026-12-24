@@ -102,7 +102,7 @@ test('her yes: a step that waits for her, or that only asked, is hers to decide 
   const waiting = rows([pay], { live: true, waiting: true, asked: ['payment_authorize'] })
   assert.deepEqual(waiting.filter((r) => OWED.has(r.state)).map((r) => r.state), ['waiting'])
   assert.equal(waiting.filter((r) => TROUBLED.has(r.state)).length, 0)
-  // Asked and gone on (the automatic mode): still hers, still not a failure.
+  // Asked and gone on (Autonomous): still hers, still not a failure.
   const asked = rows([pay, result(pay, 'Le pedí permiso a tu persona para «Pagar 24,00 € en tienda.example»; lo verá en su pantalla.')])
   assert.deepEqual(asked.filter((r) => OWED.has(r.state)).map((r) => r.state), ['asked'])
   assert.equal(asked.filter((r) => TROUBLED.has(r.state)).length, 0)

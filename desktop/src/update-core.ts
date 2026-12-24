@@ -841,7 +841,7 @@ export function appBundleOf(execPath: string): string | null {
 
 /**
  * Where a release's zip is downloaded, hashed and unzipped from: inside <data>/runtimes, which every box (the terminal's
- * in «Automático» included) can read but never write. In the shared temporary folder a boxed process could swap the zip
+ * in Autonomous included) can read but never write. In the shared temporary folder a boxed process could swap the zip
  * between the hash and the unzip (or make it a link), and the genuine release would then fail as «verify».
  */
 export function updateDownloadDir(dataDir: string): string {

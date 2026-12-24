@@ -40,6 +40,7 @@ import { bus } from '../bus.ts'
 import { setHerIdleSource } from '../services/activity-signal.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { language, say as sayx } from '../i18n/index.ts'
+import { named, scrolling, wholeText } from './step-words.ts'
 import { appCovers } from '../services/sites.ts'
 import { inProtectedScope } from '../services/protected-access.ts'
 import { protectedEndpoint, type ProtectedEndpoint } from '../../../shared/protected-access.ts'
@@ -61,13 +62,13 @@ import { asksForCode } from '../../../shared/code-given.ts'
  * Every step goes through Faro's gate. What a press, a menu or Return does is what the agent declares (`efecto`,
  * tools/effects.ts); the card shows its sentence next to the real labels of the elements as the app reports them.
  * Paying is money (always asked, Face ID), sending or deleting is asked like any external effect, a sensitive app
- * is asked in «Pregúntame antes» whatever the step. Typing a password: in «Pregúntame antes» never (the person gets
- * the control instead); in «Automático» only the exact text she wrote in the conversation or her Cofre's password for
+ * is asked in Careful whatever the step. Typing a password: in Careful never (the person gets
+ * the control instead); in Autonomous only the exact text she wrote in the conversation or her Cofre's password for
  * that app, never one the agent made up.
  *
  * Apps: everything is usable except a built-in list the helper enforces itself (Keychain, password managers,
- * System Settings' security panes, Faro, and in «Pregúntame antes» the terminals: commands go through shell_run's
- * sandbox). In «Automático» (her choice: the whole Mac) the terminals, script editors and code editors are usable too;
+ * System Settings' security panes, Faro, and in Careful the terminals: commands go through shell_run's
+ * sandbox). In Autonomous (her choice: the whole Mac) the terminals, script editors and code editors are usable too;
  * the helper is started with the list of her mode and restarted when she changes it (MacEngine.follow).
  */
 
@@ -106,7 +107,7 @@ export const DENY = [
 ]
 
 /**
- * «Automático»: the whole Mac, terminals and code runners included. Only Faro itself stays out on Faro's side; the
+ * Autonomous: the whole Mac, terminals and code runners included. Only Faro itself stays out on Faro's side; the
  * helper's own list keeps the password apps and the system's sign-in prompts, and its panes check keeps System
  * Settings' security panes (they would ask for her Mac password or her fingerprint anyway).
  */
@@ -115,11 +116,11 @@ export const DENY_AUTO = ['com.faro.*', 'com.github.Electron']
 /** Proton Mail Bridge, as the helper names it when it refuses (its built-in list: native/macctl Policy.swift). */
 const BRIDGE_APP = /com\.protonmail\.bridge|protonmail-bridge/i
 
-/** Apps the helper's built-in list closes only in «Pregúntame antes» (MACCTL_ALLOW_RUNNERS opens them). */
+/** Apps the helper's built-in list closes only in Careful (MACCTL_ALLOW_RUNNERS opens them). */
 const RUNNERS = /com\.apple\.(Terminal|ScriptEditor2|Automator)|com\.googlecode\.iterm2|dev\.warp\.|com\.mitchellh\.ghostty|alacritty|net\.kovidgoyal\.kitty|co\.zeit\.hyper|com\.github\.wez\.wezterm|com\.latenightsw\.ScriptDebugger/i
 
 /**
- * The environment `macctl serve` starts with in each mode. «Automático» also lets it type into a password field the
+ * The environment `macctl serve` starts with in each mode. Autonomous also lets it type into a password field the
  * steps Faro marked `secret` (a text she gave, or her Cofre's password): the helper refuses any other.
  */
 export function macctlEnv(mode: Autonomy): Record<string, string> {
@@ -343,8 +344,8 @@ export class MacEngine extends EventEmitter {
 
   /**
    * Follows her mode: the helper reads its deny list and whether it may type a password she gave once, when it starts
-   * (Safety.deny in native/macctl), so a change of mode starts a new one. Back to «Pregúntame antes» (less allowed):
-   * at once, even mid-step. To «Automático»: once nothing is in flight.
+   * (Safety.deny in native/macctl), so a change of mode starts a new one. Back to Careful (less allowed):
+   * at once, even mid-step. To Autonomous: once nothing is in flight.
    */
   follow(mode: Autonomy) {
     this.mode = mode
@@ -863,7 +864,7 @@ const WHAT_STILL_WORKS =
 /** The terminal and apps, as each mode has it (mac.ts shell_run). */
 const TERMINAL_APPS = {
   ask: 'No intentes abrir ni controlar apps desde la terminal (open, osascript, lsregister): está bloqueado a propósito.',
-  auto: 'En modo automático la terminal también abre apps (open -a) y las controla con osascript (la primera vez con cada app, macOS puede pedirle a tu persona que deje a Faro controlarla).',
+  auto: 'En modo autónomo la terminal también abre apps (open -a) y las controla con osascript (la primera vez con cada app, macOS puede pedirle a tu persona que deje a Faro controlarla).',
 }
 
 /**
@@ -922,9 +923,9 @@ export function explain(e: unknown, db?: SettingsDb, auto = false): Error {
     case 'denied':
       if (/com\.faro\.|com\.github\.Electron/.test(e.message))
         return say('Esa es la propia Faro, que nunca se usa como app (sin app, es la que estaba al frente). Nombra la app con app («Notas», «Telegram»…).')
-      // A terminal refused in «Automático»: the helper installed is older than the mode (it reads it when it starts).
+      // A terminal refused in Autonomous: the helper installed is older than the mode (it reads it when it starts).
       if (auto && RUNNERS.test(e.message))
-        return say('El control de la Mac de este Faro todavía no puede usar terminales ni editores de scripts (hay que actualizarlo). Para comandos usa shell_run: en modo automático llega a toda la carpeta de tu persona y abre y controla apps.')
+        return say('El control de la Mac de este Faro todavía no puede usar terminales ni editores de scripts (hay que actualizarlo). Para comandos usa shell_run: en modo autónomo llega a toda la carpeta de tu persona y abre y controla apps.')
       if (BRIDGE_APP.test(e.message))
         return say('Esa es Proton Mail Bridge, cuya ventana muestra la contraseña del buzón: Faro nunca la lee ni la maneja. Para abrirla usa proton_connect con paso=abrir; la contraseña la pega tu persona en el formulario privado del chat (paso=clave).')
       if (auto)
@@ -1811,7 +1812,7 @@ export interface Step {
   foreground?: boolean
   /**
    * Set by Faro only (never by the agent: prepareStep drops it): the text is hers (she wrote it in the conversation)
-   * or her Cofre's password, so in «Automático» the helper may type it into a password field.
+   * or her Cofre's password, so in Autonomous the helper may type it into a password field.
    */
   secret?: boolean
   /**
@@ -1970,7 +1971,7 @@ const SETTINGS = /^com\.apple\.(systempreferences|Settings)$/
 const DELETE_KEYS = /(cmd|command|super|meta)\+(backspace|delete|del)$/i
 /** A field one types text into, as the helper names its role (a combo box is one too). */
 const TEXT_FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/
-/** What the agent hears in «Automático» when it would type into a password field something that is not hers. */
+/** What the agent hears in Autonomous when it would type into a password field something that is not hers. */
 export const SECURE_AUTO =
   'Es un campo de contraseña. Consulta vault_accounts y usa la cuenta autorizada del Cofre para esta app, o para el sitio de la página si es un navegador (mac_set_text con cofre); no inventes ni solicites secretos por chat o ask_person. Si falta la cuenta, tu persona puede añadirla en Ajustes → Cofre. Si es el desbloqueo de la Mac o la autenticación del sistema, lo completa tu persona directamente en su pantalla; nunca pidas ni escribas su clave.'
 
@@ -2025,7 +2026,7 @@ async function assertCodePlace(ctx: ToolContext, app: string | undefined, d: Des
   throw new ToolError(CODE_REFUSED.site(page?.site ?? 'esa página', 'mac_handoff'))
 }
 
-/** Where a typed text comes from, for «Automático»: hers (her words in this conversation) or not. */
+/** Where a typed text comes from, for Autonomous: hers (her words in this conversation) or not. */
 const typesText = (s: Step) => TYPING_STEPS.includes(s.action) && !!(s.text ?? s.value)
 /** Where what the agent types on the Mac is kept in a row (masked-secrets.ts): the Mac, whichever app it is in. */
 const MAC_TYPING = 'mac'
@@ -2144,7 +2145,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
   // A step is judged and run on the same app: without `app`, the one in front now, by its bundle id. If that
   // cannot be told, it is not guessed at run time.
   if (!appArg && !base.app?.bundleId) throw new ToolError('No pude ver qué app está al frente. Nombra la app con app («Notas», «Telegram»…).')
-  const appName = base.app?.name ?? appArg ?? 'la app al frente'
+  const appName = base.app?.name ?? appArg ?? sayx('steps.laAppAlFrente')
   const appKey = base.app?.bundleId ?? appArg ?? undefined
   if (!appIn && appKey && declared && typeof declared === 'object') judgedApp.set(declared, appKey)
   const sensitive = sensitiveApp(base.app?.bundleId ?? undefined) || sensitiveApp(base.app?.name) || sensitiveApp(appArg)
@@ -2155,7 +2156,7 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
   const macTargets: NonNullable<Action['macTargets']> = []
   let draft = tool === 'mac_keyboard' && steps.length === 1 && steps[0]?.action === 'type'
   let acting = false
-  // «Automático»: a password or a code she wrote in this conversation, exactly as she wrote it, may be typed (also in a
+  // Autonomous: a password or a code she wrote in this conversation, exactly as she wrote it, may be typed (also in a
   // password field); one the agent made up, a card or a bank account never.
   const auto = autoMode(ctx)
   // Whatever built the steps (a tool with one text of its own, a batch): what is judged is a text.
@@ -2228,12 +2229,12 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
     const pressing = newline || s.action === 'click' || s.action === 'secondary' || s.action === 'menu' || s.action === 'drag' || (s.action === 'key' && !NAV_KEY.test(s.key ?? ''))
     if (pressing) acting = true
     if (pressing || intoSecret || channel || given || !text || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(text)) draft = false
-    if (newline && sensitive) effects.add('Puede enviar lo escrito (lleva saltos de línea)')
+    if (newline && sensitive) effects.add(sayx('steps.puedeEnviarSaltos'))
     if (s.action === 'key' && sensitive && ENTER.test(s.key ?? '')) {
-      effects.add('Puede enviar lo escrito')
+      effects.add(sayx('steps.puedeEnviar'))
     } else if (s.action === 'key' && DELETE_KEYS.test(s.key ?? '')) {
       tier = Math.max(tier, 2) as 2 | 3
-      effects.add('Puede borrar algo')
+      effects.add(sayx('steps.puedeBorrar'))
     }
     if (tier === 2 && category === 'mac') category = 'mac_sensitive'
     // What goes into a password field, and a code sent to her, are not written on the card or in the Bitácora.
@@ -2256,47 +2257,41 @@ export async function judge(ctx: ToolContext, tool: string, appIn: string | unde
   const note = effectNote(effect)
   if (note) effects.add(note)
   if (tier === 2 && category === 'mac') category = 'mac_sensitive'
-  const verb = steps.length === 1 ? lines[0]! : `${steps.length} pasos`
   const details: Record<string, string> = { App: appName }
   details[steps.length > 1 ? 'Pasos' : 'Paso'] = steps.length > 1 ? lines.map((l, i) => `${i + 1}. ${l}`).join('\n') : lines[0]!
   if (effects.size) details.Efecto = [...effects].join('; ')
   const typing = draft && sensitive && effect === 'escribir' ? { macDraft: true as const, effect } : {}
-  return { tool, category, tier, ...typing, title: readPurpose(declared.para_que, `${verb} en ${appName}`), details, app: appKey ?? undefined, macTargets }
+  return { tool, category, tier, ...typing, title: readPurpose(declared.para_que, steps.length === 1 ? sayx('steps.enApp', { what: lines[0]!, app: appName }) : sayx('browserTools.nPasosEnV', { n: steps.length, v: appName })), details, app: appKey ?? undefined, macTargets }
 }
 
-function whole(text: unknown): string {
-  const t = String(text ?? '')
-  return t.length > 20_000 ? `${t.slice(0, 20_000)}… (y ${t.length - 20_000} caracteres más)` : t
-}
-
+/** A step as its card says it. `hidden`: what it types is a secret, and only that something is typed is said. */
 function describeStep(s: Step, what: string | undefined, hidden = false): string {
-  const on = what ? ` «${what.slice(0, 60)}»` : s.element !== undefined ? ` [${s.element}]` : ''
-  // The whole text: what is typed after the 80th character is typed too (only absurd sizes are cut).
-  const shown = (t: unknown) => (hidden ? HIDDEN : whole(t))
+  const on = what ? named(what.slice(0, 60)) : s.element !== undefined ? `[${s.element}]` : ''
+  const text = hidden ? HIDDEN : wholeText(s.action === 'set_value' ? (s.value ?? s.text) : s.text)
   switch (s.action) {
     case 'click':
-      return `${s.button === 'right' ? 'Clic derecho en' : (s.count ?? 1) > 1 ? 'Doble clic en' : 'Pulsar'}${on || ' un punto de la ventana'}`
+      return sayx(s.button === 'right' ? 'steps.clicDerecho' : (s.count ?? 1) > 1 ? 'steps.dobleClic' : 'steps.pulsar', { on: on || sayx('steps.unPunto') })
     case 'secondary':
       // As the reading shows the element's actions: «Press», not AXPress.
-      return `${String(s.name ?? 'Acción').replace(/^AX(?=[A-Z])/, '')} en${on}`
+      return sayx('steps.accionEn', { name: String(s.name ?? sayx('steps.accion')).replace(/^AX(?=[A-Z])/, ''), on })
     case 'set_value':
-      return `Poner «${shown(s.value ?? s.text)}» en${on}`
+      return sayx('steps.poner', { text, on })
     case 'type':
-      return `Escribir «${shown(s.text)}»${on ? ` en${on}` : ''}`
+      return on ? sayx('steps.escribirEn', { text, on }) : sayx('steps.escribir', { text })
     case 'paste':
-      return `Pegar «${shown(s.text)}»${on ? ` en${on}` : ''}`
+      return on ? sayx('steps.pegarEn', { text, on }) : sayx('steps.pegar', { text })
     case 'key':
-      return `Pulsar ${s.key}${(s.repeat ?? 1) > 1 ? ` ×${s.repeat}` : ''}`
+      return `${sayx('steps.tecla', { key: s.key ?? '' })}${(s.repeat ?? 1) > 1 ? ` ×${s.repeat}` : ''}`
     case 'scroll':
-      return `Desplazar ${s.direction ?? 'abajo'}${on ? ` en${on}` : ''}`
+      return on ? sayx('steps.enApp', { what: scrolling(s.direction), app: on }) : scrolling(s.direction)
     case 'drag':
-      return 'Arrastrar'
+      return sayx('steps.arrastrar')
     case 'select_text':
-      return `Seleccionar «${String(s.text ?? '').slice(0, 60)}»`
+      return sayx('steps.seleccionar', { text: String(s.text ?? '').slice(0, 60) })
     case 'menu':
-      return `Menú «${s.path}»`
+      return sayx('steps.menu', { path: String(s.path ?? '') })
     case 'focus':
-      return `Enfocar${on}`
+      return sayx('steps.enfocar', { on })
     default:
       return s.action
   }
@@ -2310,7 +2305,7 @@ async function codeStep(ctx: ToolContext, app: string | undefined, s: Step): Pro
 }
 
 /**
- * Runs steps and returns what happened plus the app's new state. In «Automático» a text she wrote in the conversation
+ * Runs steps and returns what happened plus the app's new state. In Autonomous a text she wrote in the conversation
  * (or, with `secret`, her Cofre's password; or a code of her channels into a protected code field) goes marked
  * `secret`: the helper then types it into a password field too.
  * `pageOrigin` goes with a secret chosen for a page of her browser, for the helper to check where it writes.
@@ -2493,7 +2488,7 @@ const macOpen = defineTool<{ app: string; al_frente?: boolean }>({
   describe: (a) => {
     // Never a bundle outside the application folders (one the shell box wrote would run outside it).
     checkApp(a.app)
-    const title = `${a.al_frente ? 'Abrir y traer al frente' : 'Abrir'} ${a.app}`
+    const title = sayx(a.al_frente ? 'steps.abrirAlFrente' : 'steps.abrirApp', { app: a.app })
     return sensitiveApp(a.app)
       ? { tool: 'mac_open_app', category: 'mac_sensitive', tier: 2, title, details: {}, app: a.app }
       : { tool: 'mac_open_app', category: 'mac', tier: 1, title, details: {}, app: a.app }
@@ -2518,7 +2513,7 @@ const macUi = defineTool<MacUIArgs>({
   description:
     'Lee una app de la Mac, en segundo plano (la abre si hace falta), como árbol de accesibilidad: cada elemento con un número [N] estable para las demás mac_*. Tras actuar devuelve solo los cambios (+ nuevo, ~ cambió, - ya no está).',
   parameters: obj({ ...screenQueryParams, app: appParam, window: num('Índice de la ventana (por defecto la activa)'), full: bool('Árbol completo en vez de los cambios'), screenshot: bool('Adjuntar una captura, solo si el árbol no basta (lienzos, juegos, diseño)') }),
-  describe: (a) => ({ tool: 'mac_ui', category: 'mac', tier: 0, title: sayx('computer.mirarV', { v: a.app ?? 'la app al frente' }), details: {}, app: a.app }),
+  describe: (a) => ({ tool: 'mac_ui', category: 'mac', tier: 0, title: sayx('computer.mirarV', { v: a.app ?? sayx('steps.laAppAlFrente') }), details: {}, app: a.app }),
   async run(a, ctx) {
     return (await readMacUI(a, ctx)).result
   },
@@ -2702,7 +2697,7 @@ const macScreenshot = defineTool<{ app?: string; display?: number }>({
   group: 'mac',
   description: 'Captura la ventana de una app (aunque esté tapada) o, sin app, la pantalla, cuando mac_ui no basta; sus x/y en píxeles sirven para mac_click.',
   parameters: obj({ app: str('App (por defecto la pantalla)'), display: num('Qué pantalla, si hay varias') }),
-  describe: (a) => ({ tool: 'mac_screenshot', category: 'mac', tier: 0, title: sayx('computer.capturaDeV', { v: a.app ?? 'la pantalla' }), details: {}, app: a.app }),
+  describe: (a) => ({ tool: 'mac_screenshot', category: 'mac', tier: 0, title: sayx('computer.capturaDeV', { v: a.app ?? sayx('steps.laPantalla') }), details: {}, app: a.app }),
   async run(a, ctx) {
     if (a.app) {
       const { st, image } = await windowShot(ctx, a.app)
@@ -2843,8 +2838,8 @@ function refuseFramed(ctx: ToolContext, d: Described, element: number) {
 }
 
 /**
- * mac_set_text with `cofre`: her Cofre's password for this app into its password field [N], only in «Automático»,
- * never shown to the model. A login of the Cofre is credentials (asked with Face ID in «Pregúntame antes», where this
+ * mac_set_text with `cofre`: her Cofre's password for this app into its password field [N], only in Autonomous,
+ * never shown to the model. A login of the Cofre is credentials (asked with Face ID in Careful, where this
  * is not offered: there the person types it). In her real browser the login is the one saved for the site of the page
  * the field is on, which the gate then judges as it does a sign-in on that site.
  */
@@ -2890,7 +2885,7 @@ const macSetText = defineTool<{ app?: string; element: number; text?: string; co
   parameters: obj({ app: appParam, element: elementParam, text: str('Texto, opción o número'), cofre: str('Cuenta del Cofre (id, etiqueta o usuario único); solo en campos de contraseña'), ...effectParams() }, ['element']),
   describe: (a, ctx) => {
     if (a.cofre !== undefined && a.cofre !== null) return cofreAction(ctx, a)
-    if (a.text === undefined) throw new ToolError('Indica text (o, en un campo de contraseña y en modo automático, cofre)')
+    if (a.text === undefined) throw new ToolError('Indica text (o, en un campo de contraseña y en modo autónomo, cofre)')
     return judge(ctx, 'mac_set_text', a.app, [{ action: 'set_value', element: Number(a.element), value: a.text }], a)
   },
   async run(a, ctx) {
@@ -2990,7 +2985,7 @@ const macScroll = defineTool<{ app?: string; element?: number; x?: number; y?: n
   group: 'mac',
   description: 'Desplaza por páginas una lista, documento o página de una app en segundo plano, sobre un elemento [N] o un punto de la captura.',
   parameters: obj({ app: appParam, element: elementParam, x: num('X en píxeles de la captura'), y: num('Y en píxeles'), direction: str('Dirección', { enum: ['up', 'down', 'left', 'right'] }), pages: num('Páginas (por defecto 1)') }, ['direction']),
-  describe: (a) => ({ tool: 'mac_scroll', category: 'mac', tier: 0, title: sayx('computer.desplazarEnV', { v: a.app ?? 'la app al frente' }), details: {}, app: a.app }),
+  describe: (a) => ({ tool: 'mac_scroll', category: 'mac', tier: 0, title: sayx('computer.desplazarEnV', { v: a.app ?? sayx('steps.laAppAlFrente') }), details: {}, app: a.app }),
   async run(a, ctx) {
     return runSteps(ctx, a.app, [{ action: 'scroll', element: a.element, x: a.x, y: a.y, direction: a.direction, pages: a.pages }])
   },
@@ -3073,7 +3068,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
   group: 'mac',
   description:
     'Pausa la Mac y avisa; aún no entrega teclado remoto. Tu persona puede actuar allí o pulsar «Usar desde aquí» y luego «Teclado» en su iPhone. Espera «Listo, sigue». ' +
-    'En «Pregúntame antes», para contraseñas, códigos, permisos del sistema, CAPTCHAs o lo que solo ella debe hacer. En modo automático con motivo codigo, captcha, huella o persona (si pidió intervenir), una vez. También cuando Faro se negó a escribir un secreto que solo ella puede escribir.',
+    'En modo cuidadoso, para contraseñas, códigos, permisos del sistema, CAPTCHAs o lo que solo ella debe hacer. En modo autónomo, con motivo codigo, captcha, huella o persona (si pidió intervenir), una vez. También cuando Faro se negó a escribir un secreto que solo ella puede escribir.',
   parameters: obj({ reason: str('Qué necesitas que haga, en una frase'), motivo: HANDOFF_MOTIVO }, ['reason']),
   describe: (a, ctx) => {
     checkHandoff(ctx, a.motivo)

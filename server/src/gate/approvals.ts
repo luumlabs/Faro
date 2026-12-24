@@ -148,7 +148,7 @@ export interface RuleInput {
 }
 
 /** Exactly what a phone signs to create a rule: every field that changes what the rule allows, plus a one-time nonce. */
-/** What a phone signs with Face ID to turn automatic mode on (one-time nonce, like rules). */
+/** What a phone signs with Face ID to turn Autonomous on (one-time nonce, like rules). */
 export function autonomyMessage(nonce: string, mode: string) {
   return `faro-autonomy:v1:${nonce}:${mode}`
 }

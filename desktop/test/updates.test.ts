@@ -727,7 +727,7 @@ describe('stageUpdate', () => {
 
 // ── Paths ────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('the release zip is downloaded where no box can write, the terminal’s in «Automático» included', async (t) => {
+test('the release zip is downloaded where no box can write, the terminal’s in Autonomous included', async (t) => {
   // In the shared temporary folder a boxed process could swap the zip between its hash and the unzip.
   const { SANDBOX_EXEC, sandboxProfile } = await import('../../server/src/tools/seatbelt.ts')
   if (!existsSync(SANDBOX_EXEC)) return t.skip('no sandbox-exec on this Mac')
@@ -1047,7 +1047,7 @@ describe('install helper', () => {
   })
 
   test('a link put where its files go (the failure note, the log, the pid file) is replaced, never written through', async () => {
-    // The data folder is writable from the terminal's box in «Automático»; the helper runs outside every box.
+    // The data folder is writable from the terminal's box in Autonomous; the helper runs outside every box.
     const p = setup('links')
     const names = ['failed', 'log', 'pid']
     const victims = names.map((n) => {
@@ -1212,7 +1212,7 @@ describe('going back', () => {
 })
 
 test('install.json is believed only when the folders it names are the running app’s own', () => {
-  // The data folder is writable from the terminal’s box in «Automático»: a forged journal must not get the main
+  // The data folder is writable from the terminal’s box in Autonomous: a forged journal must not get the main
   // process (outside every box) to delete a folder of its choosing, nor put another app in Faro’s place.
   const target = '/Users/p/Applications/Faro.app'
   const own = siblings(target)

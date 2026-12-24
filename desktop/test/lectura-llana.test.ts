@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 /*
  * Faro's own files in the data folder are read as plain files only. Something boxed that may write there (the
- * terminal in «Automático») can put a pipe where one of them goes; a plain read of a pipe blocks the main process
+ * terminal in Autonomous) can put a pipe where one of them goes; a plain read of a pipe blocks the main process
  * for good, before it has a window, a server or a tailnet node. Each read runs in a child with a time limit, so a
  * regression ends in red and does not hang the suite.
  */

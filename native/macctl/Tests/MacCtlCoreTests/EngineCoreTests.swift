@@ -15,7 +15,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertTrue(DenyList.standard(env: "com.example.secret").isDenied("com.apple.Passwords"))
     }
 
-    /// «Automático»: terminals and script runners open; secrets, password apps and Faro stay closed whatever is passed.
+    /// Autonomous: terminals and script runners open; secrets, password apps and Faro stay closed whatever is passed.
     func testAllowRunnersOpensOnlyTheRunners() {
         let d = DenyList.standard(env: "com.faro.*,com.github.Electron", allowRunners: true)
         for b in ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.apple.ScriptEditor2", "com.apple.Automator"] {

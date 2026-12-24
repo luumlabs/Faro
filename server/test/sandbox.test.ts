@@ -89,7 +89,7 @@ test('the folder with the release signing key is closed like the other protected
   writeFileSync(join(home, 'Library/Application Support/Otra/nota.txt'), 'se puede leer')
   const policies: [string, SandboxPolicy][] = [
     ['terminal in a box', { workDir: work, dataDir, home, network: 'none' }],
-    ['terminal in automatic mode', { workDir: work, dataDir, home, network: 'none', scope: 'home' }],
+    ['terminal in Autonomous', { workDir: work, dataDir, home, network: 'none', scope: 'home' }],
     ['local connector', { workDir: work, dataDir, home, network: 'local', keychain: true, confineWrites: false }],
   ]
   try {
@@ -146,7 +146,7 @@ test('a third-party connector cannot read her tools\' token files nor the copies
       const r = await run(sh(`cat "${join(home, rel)}"`), connector)
       assert.notEqual(r.code, 0, `connector reads ${rel}`)
       assert.doesNotMatch(r.out, new RegExp(text), rel)
-      // Her own terminal works with them, in a box and in automatic mode.
+      // Her own terminal works with them, in a box and in Autonomous.
       for (const policy of [terminal, terminalAuto]) assert.match((await run(sh(`cat "${join(home, rel)}"`), policy)).out, new RegExp(text), `terminal ${policy.scope ?? 'box'} reads ${rel}`)
     }
     const upload = await run(sh(`cat "${copy}"`), connector)
@@ -188,7 +188,7 @@ test('profile: the clipboard service is closed for a third-party connector (and 
   assert.ok(sandboxProfile({ workDir: work, dataDir, home, network: 'local', inner, thirdParty: true }).includes(deny), 'third-party connector')
   assert.ok(sandboxProfile({ workDir: work, dataDir, home, network: 'internet', clipboard: false }).includes(deny), 'a plugin, which asks for it')
   for (const policy of [{ workDir: work, dataDir, home, network: 'internet' as const }, { workDir: work, dataDir, home, network: 'local' as const, inner, confineWrites: false, keychain: true }, { workDir: work, dataDir, home, network: 'internet' as const, scope: 'home' as const }]) {
-    assert.ok(!sandboxProfile(policy).includes('pasteboard'), 'her terminal (box and automatic mode) and Faro\'s own connectors keep the clipboard')
+    assert.ok(!sandboxProfile(policy).includes('pasteboard'), 'her terminal (box and Autonomous) and Faro\'s own connectors keep the clipboard')
   }
   cleanup()
 })
@@ -209,7 +209,7 @@ test('sandboxed command: pasteboard lookup is denied to third-party boxes withou
     assert.equal(await paste({ workDir: work, dataDir, home, network: 'local', inner, scope: 'box' }), 0, 'a connector box without the rule still works (control)')
     assert.notEqual(await paste({ workDir: work, dataDir, home, network: 'local', inner, thirdParty: true }), 0, 'a third-party connector')
     assert.notEqual(await paste({ workDir: work, dataDir, home, network: 'internet', clipboard: false }), 0, 'a box that asks for it')
-    assert.equal(await paste({ workDir: work, dataDir, home, network: 'internet', scope: 'home' }), 0, 'the terminal in automatic mode')
+    assert.equal(await paste({ workDir: work, dataDir, home, network: 'internet', scope: 'home' }), 0, 'the terminal in Autonomous')
   } finally {
     cleanup()
   }
@@ -298,7 +298,7 @@ test('shell_run: runs in the agent folder, inside the box, without network by de
   process.env.FARO_WORK_DIR = join(root, 'Trabajo')
   const { shellTools } = await import('../src/tools/mac.ts')
   const shell = shellTools[0]!
-  // «Pregúntame antes»: this is its box (the agent's folder only, no local network). «Automático» has the whole home.
+  // Careful: this is its box (the agent's folder only, no local network). Autonomous has the whole home.
   const db = { setting: (k: string, d: unknown) => (k === 'autonomy' ? 'ask' : d) }
   const ctx = { app: { options: { dataDir }, db }, agent: { id: 'agt_caja' }, signal: new AbortController().signal } as any
   const target = await listen()

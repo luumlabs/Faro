@@ -774,7 +774,7 @@ test('a no said out loud stops that step, and not the rest of what she asked for
   assert.deepEqual(f.mac.done.map((s) => s.element), [13], read(f.requests[3]!))
 })
 
-test('in «Automático» it answers beside her without long thought; a level she chose is hers, and any other chat thinks as always', async (t) => {
+test('in Autonomous it answers beside her without long thought; a level she chose is hers, and any other chat thinks as always', async (t) => {
   const f = await panelFixture(t)
   t.mock.method(f.app.providers, 'models', async () => [{ id: 'fake', tools: true, vision: false, reasoningLevels: ['off', 'low', 'high'], reasoningDefault: 'high' }])
   const beside = async (reasoning: 'auto' | 'off' | 'high') => {

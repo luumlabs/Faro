@@ -210,7 +210,7 @@ function handle(line) {
   if (/llaves|keychain/i.test(args.app ?? '')) return fail('denied', 'protected')
   if (FARO_FRONT && !args.app && ['state', 'describe', 'act'].includes(cmd)) return fail('denied', 'refusing to read: Faro (com.faro.desktop) is protected (secrets, Faro itself, or a terminal)')
   if (/^faro$/i.test(args.app ?? '')) return fail('denied', 'refusing to read: Faro (com.faro.desktop) is protected (secrets, Faro itself, or a terminal)')
-  // The built-in list closes the terminals unless Faro opened them (MACCTL_ALLOW_RUNNERS=1, «Automático»).
+  // The built-in list closes the terminals unless Faro opened them (MACCTL_ALLOW_RUNNERS=1, Autonomous).
   if (/^terminal$/i.test(args.app ?? '') && !ENV.runners) return fail('denied', 'refusing to read: Terminal (com.apple.Terminal) is protected (secrets, Faro itself, or a terminal)')
   if (NO_AX && ['state', 'describe', 'act'].includes(cmd)) return fail('no_accessibility', 'macOS checks Accessibility for Faro (com.faro.desktop), the app that started macctl')
   switch (cmd) {
@@ -325,7 +325,7 @@ function handle(line) {
         const until = Date.now() + 400
         while (Date.now() < until) {}
       }
-      // A password field takes only a step Faro marked secret, and only when started in «Automático».
+      // A password field takes only a step Faro marked secret, and only when started in Autonomous.
       const typed = steps.find((s) => ELEMENTS[s.element]?.secure && ['type', 'set_value', 'paste'].includes(s.action) && !(ENV.secure && s.secret === true))
       if (typed) return fail('secure_field', 'that is a password field: only the person types there (hand her the control)', { step: steps.indexOf(typed), done: [] })
       // A secret pinned to a page is written only on a password field that is on a page of that origin now

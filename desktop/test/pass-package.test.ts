@@ -118,7 +118,7 @@ test('wrong identity/version and a shared writable cache are rejected before loa
   assert.deepEqual(readdirSync(passWorkingRoot(f.profile)), [])
 })
 
-test('the working copy sits where no box can write, the terminal’s in «Automático» included; the old place was open to it', async t => {
+test('the working copy sits where no box can write, the terminal’s in Autonomous included; the old place was open to it', async t => {
   // Chromium reads the copy's files each time a page of Pass loads: code a box could add there would run inside Pass.
   const { SANDBOX_EXEC, sandboxProfile } = await import('../../server/src/tools/seatbelt.ts')
   if (!existsSync(SANDBOX_EXEC)) return t.skip('no sandbox-exec on this Mac')

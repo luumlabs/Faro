@@ -953,7 +953,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── Rules ──
   on('GET', '/api/rules', () => app.policy.rules())
   // A phone signs a new rule together with a one-time nonce, so a captured signature cannot be replayed.
-  // Automatic mode: agents act without asking except for money. Turning it on is as strong as an allow-everything
+  // Autonomous: Faro acts without asking except for money. Turning it on is as strong as an allow-everything
   // rule, so it needs Touch ID on the Mac or a Face ID signature from a paired phone; turning it off never does.
   on('POST', '/api/autonomy', ({ body, who }) => {
     const mode = body.mode === 'auto' ? 'auto' : body.mode === 'ask' ? 'ask' : null

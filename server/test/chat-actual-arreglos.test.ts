@@ -62,12 +62,12 @@ test('on a password manager only a whole e-mail or a whole web address stays rea
 
 test('the terminal refuses to read passwords from the Keychain before asking her', () => {
   const shell = shellTools[0]
-  // «Pregúntame antes»: its box closes Faro's whole data folder (in «Automático» only the Keychain, faro.db, secrets.enc, tailscale/ and backups/).
+  // Careful: its box closes Faro's whole data folder (in Autonomous only the Keychain, faro.db, secrets.enc, tailscale/ and backups/).
   const ctx: any = { agent: { id: 'agt_1' }, app: { db: { setting: (k: string, d: unknown) => (k === 'autonomy' ? 'ask' : d) } } }
   assert.throws(() => shell.describe!({ command: 'security find-generic-password -s actual -w' } as any, ctx), /cifradas dentro de Faro/)
   assert.throws(() => shell.describe!({ command: 'security dump-keychain' } as any, ctx), /browser_handoff/)
   // Faro's data and the Keychain are closed to the box: refused at once (never a useless question), however the
-  // path is written; an ordinary command is tier 2, which automatic mode never asks about.
+  // path is written; an ordinary command is tier 2, which Autonomous never asks about.
   assert.throws(() => shell.describe!({ command: 'ls ~/Library/Application\\ Support/Faro' } as any, ctx), /no se lo pido/)
   assert.throws(() => shell.describe!({ command: 'ls -la "$HOME/Library/Application Support/Faro/"' } as any, ctx), /no se lo pido/)
   assert.throws(() => shell.describe!({ command: 'echo x; security list-keychains' } as any, ctx), /no se lo pido/)

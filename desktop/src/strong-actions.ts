@@ -1,6 +1,6 @@
 /*
  * What happens between her click and the server for the actions that need proof she is at this Mac (approving,
- * «Siempre», «Automático», removing rules, «Borrar todo»). The server takes `x-faro-strong` as proof of that, so the
+ * «Siempre», Autonomous, removing rules, «Borrar todo»). The server takes `x-faro-strong` as proof of that, so the
  * only thing that makes it true is here: the confirmation (Touch ID or her Mac password) resolves first, and only
  * then does the strong token go. main.ts gives it the real confirmation and the server; test/strong-actions.test.ts
  * gives it pretend ones and checks the order.

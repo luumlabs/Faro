@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * Money in automatic mode, second round: the backstop knows the final buttons Spanish checkouts really use; the card
+ * Money in Autonomous, second round: the backstop knows the final buttons Spanish checkouts really use; the card
  * and the ledger say what the page charges even when the model honestly declared «pagar»; and a «sí» carried over a
  * page change never covers a different amount. A real App, a scripted model and a fake browser whose pages read like
  * the real ones.
@@ -477,7 +477,7 @@ test('Enter on the pay button with her authorization is that authorization’s l
 
 test('on the Mac, the accessibility «Press» on a buy button is a purchase, as a click is', async () => {
   const mac = (paso: string) => ({ tool: 'mac_press', category: 'mac_sensitive' as const, tier: 2 as const, title: 'Enviar', details: { App: 'Safari', Paso: paso }, app: 'com.apple.Safari', effect: 'enviar' as const })
-  for (const paso of ['Press en «Comprar ya»', 'AXPress en «Comprar ya»', 'Pulsar «Comprar ya»']) {
+  for (const paso of ['Press en «Comprar ya»', 'AXPress en «Comprar ya»', 'Pulsar «Comprar ya»', 'Press “Buy now”', 'Double-click “Buy now”', 'AXPress on “Buy now”']) {
     const r = await guardScreenStep({} as any, { name: 'mac_press', group: 'mac' }, {}, mac(paso))
     assert.equal(r.category, 'payments', paso)
     assert.equal(r.tier, 3, paso)

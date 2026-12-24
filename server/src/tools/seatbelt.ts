@@ -27,7 +27,7 @@ import { guardLaunch } from './app-launch.ts'
  * confinement, the secrets, then the few exceptions Faro itself grants inside them (a plugin's own folder).
  * It cannot tell apart remote addresses other than this Mac, so it does not keep a box off the local network.
  *
- * The agents' terminal in automatic mode (the person's choice: «tu Mac entera») uses a wider scope, `home`: it reads
+ * The agents' terminal in Autonomous (the person's choice: «tu Mac entera») uses a wider scope, `home`: it reads
  * and writes anywhere in her home folder, Faro's data folder included, and only what
  * would corrupt Faro or pop a macOS password dialog stays closed (faroClosed: faro.db*, secrets.enc, the Tailscale
  * state, the backups, the Keychain files and the Keychain service); Faro's runtimes are read and run, never changed.
@@ -142,7 +142,7 @@ export interface SandboxPolicy {
    */
   launchApps?: boolean
   /**
-   * 'box' (default): the profile above. 'home' (the agents' terminal in automatic mode): reads and writes anywhere in
+   * 'box' (default): the profile above. 'home' (the agents' terminal in Autonomous): reads and writes anywhere in
    * the home folder (and the temporary folders, Homebrew's), with only faroClosed() closed; `protect` adds to it.
    */
   scope?: 'box' | 'home'
@@ -331,7 +331,7 @@ function faroDataDirs(dataDir: string, home: string): string[] {
   return [...new Set(all.filter((p): p is string => !!p).map(realPath))]
 }
 
-/** What the agents' terminal never reaches, even in automatic mode (the `home` scope). */
+/** What the agents' terminal never reaches, even in Autonomous (the `home` scope). */
 export interface FaroClosed {
   /** Whole folders: the Tailscale state, the backups, the Keychain files. */
   dirs: string[]
@@ -344,7 +344,7 @@ export interface FaroClosed {
 }
 
 /**
- * Closed in automatic mode: only what would corrupt Faro (its database, its secrets, its Tailscale identity, its
+ * Closed in Autonomous: only what would corrupt Faro (its database, its secrets, its Tailscale identity, its
  * backups, the models it runs: what a swapped dictation model «hears» is sent as her message, the files a page just
  * handed over, which the server reads from there, the key that signs its updates) or pop a macOS password dialog (the
  * Keychain). Its runtimes are only closed to writes: Faro's own connectors run them with the Keychain and open writes,
@@ -481,7 +481,7 @@ export function sandboxProfile(policy: SandboxPolicy): string {
 }
 
 /**
- * The `home` scope (automatic mode): writes anywhere in the home folder, the temporary folders and Homebrew's; reads
+ * The `home` scope (Autonomous): writes anywhere in the home folder, the temporary folders and Homebrew's; reads
  * anywhere; only faroClosed() (and `protect`) closed, both ways. The tail (Keychain service, apps, signals, network)
  * is the same as the box's.
  */
@@ -668,7 +668,7 @@ export function workRoots(home = homedir()): string[] {
 /**
  * Checked at start (main.ts): this base's work root may not lie inside another base's (FARO_WORK_DIR set to
  * ~/Faro/Trabajo/servidor). That root is closed to this base, so Faro's own folder would be in a closed one, which the
- * box refuses to open (assertOwnWork): outside «Automático», every command of its terminal would be refused.
+ * box refuses to open (assertOwnWork): outside Autonomous, every command of its terminal would be refused.
  */
 export function assertWorkRootApart(home = homedir()): void {
   const own = workRoot()

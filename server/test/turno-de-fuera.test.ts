@@ -268,7 +268,7 @@ test('a step she is asked about keeps how its turn was born, so approving it lat
   const { app, agent } = setup()
   app.db.setSetting('autonomy', 'ask')
   const c = app.conversations.create(agent.id)
-  // «Pregúntame antes»: remembering something in a turn that holds a document is asked about first.
+  // Careful: remembering something in a turn that holds a document is asked about first.
   await turn(app, c.id, 'guárdate esto', [{ name: 'memory_remember', args: { content: 'Su factura de noviembre son 1.250 EUR' } }], [document(app)])
   const asked = new QueueStore(app.db).openSteps()
   assert.equal(asked.length, 1)

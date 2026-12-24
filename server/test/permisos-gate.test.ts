@@ -14,7 +14,7 @@ import { Runtime } from '../src/agents/runtime.ts'
 
 /*
  * The permission system as the owner specified it (docs: Automático asks only about money and Faro's secrets;
- * Pregúntame asks before sending, deleting, buying, using accounts; her rules win over the mode and «Nunca» always
+ * Careful asks before sending, deleting, buying, using accounts; her rules win over the mode and «Nunca» always
  * wins), and approvals in conversations that never block the agent but run exactly what she approved, in order.
  */
 
@@ -131,7 +131,7 @@ test('verified Proton reads and organization keep their tier, and money is never
   assert.equal(mcpTier({ readOnly: false }, false), 2)
   assert.equal(mcpTier({ readOnly: false, destructive: false, openWorld: false }, true), 3)
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes»: sending and deleting ask there (in «Automático» only money does).
+  db.setSetting('autonomy', 'ask') // Careful: sending and deleting ask there (in Autonomous only money does).
   const policy = new Policy(db)
   const tool = (name: string, flags: Record<string, boolean>, serverId = 'mcp_proton') => ({ server: 'Proton', serverId, name, qualified: `mcp__proton__${name}`, description: name, inputSchema: { type: 'object', properties: {} }, validateInput: () => ({ valid: true }), binding: name, verified: serverId === 'mcp_proton', bundledProton: serverId === 'mcp_proton', readOnly: false, destructive: true, openWorld: true, ...flags })
   const app: any = {
@@ -167,7 +167,7 @@ test('verified Proton reads and organization keep their tier, and money is never
 
 test('«Siempre» and «Hoy» are refused for money without amount and site and for the terminal; the scope is honest', async () => {
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes» until the test moves to «Automático» below.
+  db.setSetting('autonomy', 'ask') // Careful until the test moves to Autonomous below.
   db.insert('agents', { id: 'agt_1', name: 'Faro', glyph: 'x', color: '#000', provider: 'p', model: 'm', notes: '', created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
   const policy = new Policy(db)
   const approvals = new Approvals(db, policy)

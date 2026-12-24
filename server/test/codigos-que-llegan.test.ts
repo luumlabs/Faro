@@ -28,7 +28,7 @@ import type { Tool } from '../src/tools/types.ts'
  * puede revisar los mensajes en el Mac y demás; o que yo se lo ponga debajo de la burbuja de la tarjeta de auth, o en
  * el chat».
  *
- *  - Permission: her switch (off by default), her own words in her chat (never what Faro read), or her «Automático».
+ *  - Permission: her switch (off by default), her own words in her chat (never what Faro read), or her Autonomous.
  *  - Faro reads it: the newest code of that site or app in her Mensajes or her mail, straight into the code field; the
  *    model hears only where it came from.
  *  - She gives it: in a box under the card, or in the chat while a code is waited for (her bubble, masked); it goes
@@ -326,12 +326,12 @@ test('with her refusal or a mere description in the chat, browser_code reads not
   }
 })
 
-test('may Faro read her codes: her switch (off by default), her own words in this chat (last one wins), or «Automático»; never what it read', () => {
+test('may Faro read her codes: her switch (off by default), her own words in this chat (last one wins), or Autonomous; never what it read', () => {
   const ask = world('ask')
   const auto = world('auto')
   try {
-    assert.equal(codesAllowed(ask.app, ask.ctx.conversationId), undefined, 'off by default in «Pregúntame antes»')
-    assert.equal(codesAllowed(auto.app, auto.ctx.conversationId), 'auto', '«Automático» already let Faro type the ones it read')
+    assert.equal(codesAllowed(ask.app, ask.ctx.conversationId), undefined, 'off by default in Careful')
+    assert.equal(codesAllowed(auto.app, auto.ctx.conversationId), 'auto', 'Autonomous already let Faro type the ones it read')
     assert.equal(codesAllowed({ ...auto.app, host: 'server' }, auto.ctx.conversationId), undefined)
     assert.equal(codesAllowed({ ...auto.app, realMac: false }, auto.ctx.conversationId), undefined)
     // Words that did not come from her (a note, an agent, a watch) give nothing.

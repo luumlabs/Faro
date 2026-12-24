@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 
 /*
  * Writing Faro's own files in the data folder from the main process, which runs outside every box. Something boxed
- * that may write in that folder (the terminal in «Automático» may) can put a link, a pipe or a device where one of
+ * that may write in that folder (the terminal in Autonomous may) can put a link, a pipe or a device where one of
  * these files goes; the main process must never write through it to what it points to (faro.db, secrets.enc, her
  * Keychain), nor hang on a pipe. A whole file is written beside the name and renamed over it, which replaces the
  * link itself; an append opens only a plain file, never through a link. No Electron here: the tests use it as is.

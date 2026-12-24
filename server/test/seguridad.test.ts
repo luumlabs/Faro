@@ -69,7 +69,7 @@ test('network guard: the socket connects only to an address the guard checked (D
 
 test('gate: after untrusted content, an "always" for Mail or Messages no longer sends silently; money and site-bound secrets still apply', () => {
   const { db, cleanup } = fresh()
-  db.setSetting('autonomy', 'ask') // «Pregúntame antes»: sending asks there, so an "always" rule matters (in «Automático» only money asks).
+  db.setSetting('autonomy', 'ask') // Careful: sending asks there, so an "always" rule matters (in Autonomous only money asks).
   const policy = new Policy(db)
   const approvals = new Approvals(db, policy)
   const send: Action = { tool: 'mail_send', category: 'messages', tier: 2, title: 'Enviar correo a mamá', details: {}, app: 'Mail', recipient: 'mama@example.com' }
@@ -207,7 +207,7 @@ test('sign-in: with no saved account nothing is asked — the agent is told to h
   const bridge = { call: async (op: string) => (op === 'location' ? { url: 'https://accounts.google.com/v3/signin/identifier' } : {}) }
   const none = { loginsFor: () => [] }
   const login = tool('browser_fill_login')
-  // «Pregúntame antes»: there she can be handed the window to sign in herself (in «Automático» the agent is sent to the Cofre).
+  // Careful: there she can be handed the window to sign in herself (in Autonomous the agent is sent to the Cofre).
   const ask = { setting: (k: string, d: unknown) => (k === 'autonomy' ? 'ask' : d) }
   await assert.rejects(async () => login.describe({ username_ref: 'e1', password_ref: 'e2' }, ctxWith({ app: { bridge, vault: none, db: ask } })), /browser_handoff/)
   // With an account saved, the card says whose account it signs in with.
