@@ -141,15 +141,22 @@ test('what she can put right is said at once, and all that fails together in one
   assert.deepEqual(notices().slice(1).map((n) => n.title), ['Ya puedo mirar otra vez «Vuelo a Lisboa» y «Precio de la bici»'])
 })
 
-test('a watch that finds something new at every look says that it cannot tell what is news', async (t) => {
+test('a watch that finds something new at every look goes on waking its run, less and less often, and she is told nothing', async (t) => {
   const { app, watch, go, notices } = setup(t)
   watch('Vuelo a Lisboa')
-  app.runTaskNow = (_task, news) => news?.taken?.()
+  let woke = 0
+  app.runTaskNow = (_task, news) => {
+    woke++
+    news?.taken?.()
+  }
   await go(HOUR)
   let n = 0
   looker.look = async () => ({ ok: true, out: `Lisboa, visto por ${++n} personas` })
   await go(2 * HOUR)
-  assert.deepEqual(notices().map((x) => x.body), ['Cambia cada vez que lo miro y no distingo lo nuevo. Te digo cuando pueda otra vez.'])
+  const early = woke
+  await go(10 * HOUR)
+  assert.deepEqual([early, woke - early], [9, 10], 'at its pace at first; then once an hour')
+  assert.deepEqual(notices(), [])
 })
 
 test('a watch Faro set for itself stays in its health board', async (t) => {

@@ -6,5 +6,4 @@ export default {
   sinTerminal: '{agent} no tiene la terminal',
   reglaTerminal: 'una regla tuya no deja usar la terminal',
   demasiadasLineas: 'da {lines} resultados y solo puedo comparar {max}: hay que acotarla',
-  cambiaSola: 'cambia cada vez que lo miro y no distingo lo nuevo',
 }

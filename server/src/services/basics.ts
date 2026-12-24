@@ -545,6 +545,10 @@ export function newsTaken(state: WatchState): WatchState {
 
 /** How often a watch may look, and how often at least. */
 export const WATCH_MINUTES = { min: 5, max: 1440, usual: 10 } as const
+/** How many times a day one watch may wake the agent. */
+export const WATCH_FIRES_A_DAY = 24
+/** Something new at more looks in a row than these is a look that changes by itself (a count that moves, an hour). */
+export const WATCH_STREAK = 6
 
 /** What a watch remembers between looks. */
 export interface TaskNews {
@@ -568,7 +572,7 @@ export interface WatchState {
   /** How many times it woke the agent on `day` (her local date). */
   day?: string
   fired?: number
-  /** How many looks in a row found something new (a look that changes by itself stops waking it). */
+  /** How many looks in a row found something new (see nextRun). */
   streak?: number
   /** The lines that woke it and whose run is not done yet: found again, they are the same news, not more. */
   pending?: string[]
@@ -627,8 +631,11 @@ export function isHers(t: Pick<Task, 'createdBy' | 'own'> | undefined): boolean 
   return !!t && (t.createdBy === 'user' || !t.own)
 }
 
-/** Next run strictly after `from`. Days use ISO numbering: 1 = Monday … 7 = Sunday. */
-export function nextRun(schedule: Schedule, from = new Date()): Date | null {
+/**
+ * Next run strictly after `from`. Days use ISO numbering: 1 = Monday … 7 = Sunday. `streak`: how many looks in a row of
+ * a watch found something new; one that always does looks less and less often, down to as often as it may wake its run.
+ */
+export function nextRun(schedule: Schedule, from = new Date(), streak = 0): Date | null {
   if (schedule.type === 'once') {
     const at = new Date(schedule.at)
     return Number.isNaN(at.getTime()) ? null : at
@@ -637,7 +644,8 @@ export function nextRun(schedule: Schedule, from = new Date()): Date | null {
   // A watch's «next run» is its next look.
   if (schedule.type === 'watch') {
     if (typeof schedule.command !== 'string' || !schedule.command.trim() || !Number.isFinite(schedule.minutes)) return null
-    return new Date(from.getTime() + Math.min(WATCH_MINUTES.max, Math.max(WATCH_MINUTES.min, schedule.minutes)) * 60_000)
+    const least = Math.min(1440 / WATCH_FIRES_A_DAY, WATCH_MINUTES.min * 2 ** Math.max(0, streak - WATCH_STREAK))
+    return new Date(from.getTime() + Math.min(WATCH_MINUTES.max, Math.max(least, schedule.minutes)) * 60_000)
   }
   // "25:99" used to roll over into another hour; a time that does not exist cannot be scheduled.
   if (schedule.type !== 'daily' || typeof schedule.time !== 'string' || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(schedule.time)) return null
@@ -932,7 +940,7 @@ export class Tasks {
   /** Marks a run and schedules the next one (one-off tasks are disabled). */
   ran(taskId: string, result: string, conversationId: string, outcome: TaskOutcome = taskOutcome(result)) {
     const task = this.get(taskId)
-    let next = task.schedule.type === 'once' ? null : nextRun(task.schedule)
+    let next = task.schedule.type === 'once' ? null : nextRun(task.schedule, undefined, task.watch?.streak)
     // She flew west as it ran (zone.ts followZone): the hour still to come there is the one it has just run for.
     const after = task.schedule.type === 'daily' && next && nextRun(task.schedule, next)
     if (after && after.toISOString() === task.nextRunAt) next = after

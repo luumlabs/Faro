@@ -17,6 +17,7 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { looker, lookOnce, agendaTick, WATCH_STREAK } = await import('../src/services/agenda.ts')
 const { health } = await import('../src/services/health.ts')
+const { looked } = await import('../src/services/sources.ts')
 const { taskView } = await import('../src/services/basics.ts')
 const { backgroundConversation, backgroundRun } = await import('../src/services/pass.ts')
 const { notePresence, ownWork, planCheck, runDueChecks } = await import('../src/services/vigia.ts')
@@ -128,29 +129,22 @@ test('watch: updating watch command resets its stale cursor; re-enabling with nu
   assert.ok(app.tasks.get(w.id).nextRunAt, 'update({ enabled: true }) must repair null next_run_at even if already enabled')
 })
 
-test('watch: a broken slow watch (>=4h) changing on every consecutive look across midnight still trips WATCH_STREAK noisy, while a quiet look resets streak', async (t) => {
+test('watch: one that looks twice a day and brings something new each time wakes its run each time', async (t) => {
   const { app, inbox, createWatch } = setup(t)
-  const w = createWatch(240, 'echo broken-every-4h')
+  const w = createWatch(720, 'echo stars')
   const woke: TaskNews[] = []
   app.runTaskNow = (_task, news) => {
     if (news) woke.push(news)
   }
-  // 4 looks on day 1, then crosses midnight into day 2 without any quiet look: must hit noisy on look WATCH_STREAK + 1.
-  for (let i = 1; i <= WATCH_STREAK; i++) {
-    const cur = app.tasks.get(w.id)
-    if (i === 5 && cur.watch?.day) {
-      app.tasks.looked(w.id, { ...cur.watch, day: '2026-01-01' }, new Date())
-    }
-    inbox.lines = [`timestamp-${i}`]
-    assert.equal(await lookOnce(app, app.tasks.get(w.id)), 'woke', `look ${i} should wake`)
+  // As an earlier version left it: silent, and she was told that it could not look.
+  app.tasks.looked(w.id, { seen: [], day: '2026-01-01', fired: 0, streak: 12 }, new Date())
+  looked(app.db, `watch:${w.id}`, { ok: false, why: 'it changes every time I look', sure: true })
+  for (let i = 1; i <= WATCH_STREAK * 2; i++) {
+    inbox.lines = [`project | ${100 + i} stars`]
+    assert.equal(await lookOnce(app, app.tasks.get(w.id)), 'woke', `look ${i}`)
     woke.at(-1)!.taken!()
+    assert.equal(Math.round((Date.parse(app.tasks.get(w.id).nextRunAt!) - Date.now()) / 60_000), 720)
   }
-  inbox.lines = [`timestamp-${WATCH_STREAK + 1}`]
-  assert.equal(await lookOnce(app, app.tasks.get(w.id)), 'noisy', 'broken 4h watch across midnight must trip noisy')
-  assert.ok(health(app.db).failing().find((p) => p.id === `watch:${w.id}`), 'noisy watch must degrade health')
-  // A real quiet look resets streak to 0 and recovers health.
-  assert.equal(await lookOnce(app, app.tasks.get(w.id)), 'nothing')
-  assert.equal(app.tasks.get(w.id).watch?.streak, 0)
   assert.equal(health(app.db).failing().find((p) => p.id === `watch:${w.id}`), undefined)
 })
 

@@ -405,7 +405,7 @@ test('what it lists may grow well past what it showed when it was set up; past w
   assert.equal(woke.length, 2)
 })
 
-test('it wakes the agent a limited number of times a day, and a look that changes by itself stops waking it and says so', async (t) => {
+test('it wakes the agent a limited number of times a day, and a look that changes by itself is taken less and less often, never silent', async (t) => {
   const { app, inbox, woke, setUp, task } = fresh(t)
   await setUp()
   const trouble = () => health(app.db).failing().find((p) => p.id === `watch:${task().id}`)
@@ -419,24 +419,25 @@ test('it wakes the agent a limited number of times a day, and a look that change
   assert.deepEqual(woke.at(-1)!.news.lines, ['msg_4 | Marco | One more'])
   woke.at(-1)!.news.taken!()
   assert.equal(task().watch!.fired, 1, 'a new day')
-  // Something new at every look, look after look: not news. It stops waking, what it shows counts as seen, and she is told.
+  // Something new at every look, look after look: it goes on waking its run, which says what matters.
+  const waits = () => Math.round((Date.parse(task().nextRunAt!) - Date.now()) / 60_000)
   let n = 0
-  inbox.answer = () => ({ ok: true, out: `msg_9 | Marco | hace ${++n} min` })
-  const before = woke.length
-  for (let i = 0; i < WATCH_STREAK - 1; i++) {
+  inbox.answer = () => ({ ok: true, out: `project | ${100 + ++n} stars` })
+  const apart: number[] = []
+  while (task().watch!.streak! < WATCH_STREAK + 6) {
     assert.equal(await lookOnce(app, task()), 'woke')
+    apart.push(waits())
     woke.at(-1)!.news.taken!()
+    app.tasks.ran(task().id, 'Nada que contar.', app.conversations.create(task().agentId, 'task', task().title).id)
+    assert.equal(waits(), apart.at(-1), 'its run ends, and the next look is as far')
   }
-  assert.equal(await lookOnce(app, task()), 'noisy')
-  assert.equal(woke.length, before + WATCH_STREAK - 1)
-  assert.deepEqual([trouble()!.label, trouble()!.detail], ['Vigilancia «Correo de Marco»', 'No consigo mirar lo que vigila: cambia cada vez que lo miro y no distingo lo nuevo'])
-  // Quiet again: its trouble is over, and real news wakes it as before.
-  inbox.answer = undefined
-  await lookOnce(app, task())
-  assert.equal(await lookOnce(app, task()), 'nothing')
+  assert.deepEqual(apart, [10, 10, 10, 10, 10, 10, 20, 40, 60, 60, 60])
+  assert.deepEqual(woke.at(-1)!.news.lines, [`project | ${100 + n} stars`])
   assert.equal(trouble(), undefined)
-  inbox.lines = ['msg_5 | Marco | Real news', ...inbox.lines]
-  assert.equal(await lookOnce(app, task()), 'woke')
+  // Nothing new at one look: it looks as often as before.
+  inbox.answer = () => ({ ok: true, out: `project | ${100 + n} stars` })
+  assert.equal(await lookOnce(app, task()), 'nothing')
+  assert.equal(waits(), 10)
 })
 
 test('a look that keeps failing, or that the terminal’s own switches forbid, is said on the health board in Faro’s words, and cleared when it works or the watch is gone', async (t) => {
