@@ -11,6 +11,7 @@ import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
 import { answerFile, publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
 import { inViewRoom } from './in-view.ts'
+import { askedLately } from './asking.ts'
 import { clockLine, doneElsewhere, workingBeside, type Working } from './at-work.ts'
 import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.ts'
 import type { StoredFile } from '../services/attachments.ts'
@@ -2013,7 +2014,8 @@ export class Runtime {
       beside: opts.depth === 0 && !opts.pass && !opts.incognito && !conversation.incognito ? this.workingBeside(conversationId, agent.id, { tainted: conversation.tainted || !!opts.tainted }, conversation.kind !== 'chat') || undefined : undefined,
       // In her chats: the questions still open there and the checks this agent planned (services/vigia.ts).
       // And what Faro did when she asked here to forget something delicate (forgetAsked above).
-      proactive: conversation.kind === 'chat' && opts.depth === 0 ? [...(forgot?.note ?? []), ...turnNotes(app, conversationId, agent.id), ...own.lines] : undefined,
+      // And whether it has been asking her more than it should (agents/asking.ts).
+      proactive: conversation.kind === 'chat' && opts.depth === 0 ? [...(forgot?.note ?? []), ...turnNotes(app, conversationId, agent.id), ...own.lines, ...[hers ? askedLately(app, agent.id) : undefined].filter((l) => l !== undefined)] : undefined,
       // When the Mac cannot be used now (Accessibility missing), one line, so no step is lost asking for it (CB-A1).
       // Beside her, the window she has in front.
       macNote: [macContextLine(app, agent), front].filter(Boolean).join('\n'),

@@ -566,7 +566,7 @@ export class Policy {
     // belong here. The server decides whether the operation can run.
     if (mode === 'auto') return [
       '# Modo autónomo',
-      'Completa el encargo sin volver a pedir permiso por chat. Faro gestiona la autorización del pago. Si falta acceso, sigue con lo disponible e indica qué quedó pendiente.',
+      'Lo que te pidió ya tiene su sí, también enviarlo o publicarlo: complétalo sin volver a pedir permiso por chat y cuéntale cómo quedó. Lo que falte, averígualo o elige tú lo más sensato, y di en media frase qué elegiste. Pregunta solo lo que nadie más sabe y costaría deshacer. Faro gestiona la autorización del pago. Si falta acceso, sigue con lo disponible e indica qué quedó pendiente.',
       this.host === 'server' ? 'Entorno: escritorio de trabajo de la base.' : 'Entorno: apps de la Mac, navegador y terminal de Faro.',
       ...own,
     ].join('\n')

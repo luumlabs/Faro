@@ -374,7 +374,7 @@ export function lookPrompt(app: App, agentId: string, s: Subject & { folder: Fol
   const about: string[] = []
   if (m) {
     about.push(`${howItStands(m, true)} (${m.id}; lo último que dijo de esto, ${agoWords(m.newsAt, at)}, en r${m.seq}: ${quote(m.evidence)})`)
-    if (m.dueAt && dueTime(m.dueAt) < at.getTime()) about.push('Su fecha ya pasó. Mira si quedó hecho; si no puedes verlo tú, pregúntale una vez cómo fue.')
+    if (m.dueAt && dueTime(m.dueAt) < at.getTime()) about.push('Su fecha ya pasó. Mira si quedó hecho. Si no puedes verlo tú, ya te lo contará: pregúntale cómo fue solo si de eso depende algo que viene.')
   } else if (s.kind === 'day') {
     const next = new Date(`${wakeDay(rhythm(app.db, at).quiet, at)}T12:00:00`)
     about.push(`Prepárale el ${day(next)}: su agenda, lo que vence, el tiempo que hará, cuándo salir y cómo llegar si tiene que ir a algún sitio, lo que le hará falta tener a mano y lo que puede torcerse. Lo tendrás delante al hacer su resumen de la mañana.`)

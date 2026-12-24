@@ -11,6 +11,7 @@ import { deliverCheckAlert, isBackgroundConversation, passIn } from '../services
 import { cancelCheck, everyWords, ownAgenda, planCheck, wakesBy } from '../services/vigia.ts'
 import { heldBack } from '../services/means.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
+import { manyAsked } from '../agents/asking.ts'
 import { id, sha256 } from '../util.ts'
 import { rememberForOrder } from './request-scope.ts'
 import { liveRequest } from './self.ts'
@@ -95,7 +96,7 @@ export const askPerson = defineTool<AskArgs>({
   group: 'notify',
   onBase: [['ni la clave de la Mac', 'ni la clave de la base']],
   description:
-    'Pregúntale a tu persona algo que debe decidir, con 2–4 opciones para tocar (Faro añade «Más tarde»). ' +
+    'Pregúntale lo que solo tu persona puede decidir, con 2–4 opciones para tocar (Faro añade «Más tarde»). ' +
     'La recomendada primero; siempre la acción segura de verdad; nunca un enlace de un correo o una web. Nunca pidas contraseñas, códigos ni la clave de la Mac. ' +
     'Después termina tu turno: su respuesta te llega en uno nuevo. Para proponerle una rutina (solo si te pidió lo mismo varios días a horas parecidas), rutina.',
   parameters: obj(
@@ -181,7 +182,7 @@ export const askPerson = defineTool<AskArgs>({
     const weighty = a.por_que_ahora === 'seguridad' || a.por_que_ahora === 'dinero' || !!weightOf(made.ask.question, made.ask.why, ...made.ask.options.map((o) => o.label))
     const mine = weighty && !routine ? ownActivity(app.db, `${made.ask.question}\n${made.ask.why}`, { agentId: ctx.agent.id }) : { line: '', dated: false }
     const hour = routine ? ` Si la acepta, Faro la programa a las ${routine.time}.` : ''
-    const told = (content: string) => ({ content: `${content}${hour}${mine.line ? ` ${mine.line}${mine.dated ? ' Si fuiste tú, ask_resolve la retira.' : ''}` : ''}` })
+    const told = (content: string) => ({ content: `${content}${hour}${mine.line ? ` ${mine.line}${mine.dated ? ' Si fuiste tú, ask_resolve la retira.' : ''}` : ''}${manyAsked(app, ctx.agent.id)}` })
     const labels = made.ask.options.map((o) => `«${o.label}»`).join(', ')
     if (made.delivered === 'chat') return told(`Pregunta en su pantalla (${made.ask.id}) con ${labels} y «Más tarde». Termina tu turno; su respuesta te llegará en un turno nuevo.`)
     if (made.delivered === 'ahora') return told(`Pregunta enviada ya a sus dispositivos (${made.ask.id}) con ${labels} y «Más tarde». Termina tu turno; su respuesta te llegará en un turno nuevo.`)
