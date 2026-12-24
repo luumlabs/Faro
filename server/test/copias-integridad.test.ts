@@ -15,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
-const { Db } = await import('../src/db.ts')
+const { Db, MIGRATIONS } = await import('../src/db.ts')
 const { Backups, assertHealthy, isTransientWrite, listBackups, snapshotSync, sweepLeftovers } = await import('../src/services/backups.ts')
 
 const dirs: string[] = []
@@ -457,6 +457,23 @@ test('a damaged page of what came after the copy, or with no copy at all, costs 
     assert.equal(readdirSync(db.recovered!.damagedAt).includes('.sin-copia'), !copied)
     db.close()
   }
+})
+
+test('a damaged page of a base that 0.3.x left costs the rows of that page, and the base is brought to the present all the same', () => {
+  const dir = tmp()
+  const raw = new DatabaseSync(join(dir, 'faro.db'))
+  raw.exec(['CREATE TABLE schema_version (version INTEGER NOT NULL)', 'INSERT INTO schema_version VALUES (53)', ...MIGRATIONS.slice(0, 53)].join(';\n'))
+  const before: InstanceType<typeof Db> = Object.assign(Object.create(Db.prototype), { raw, depth: 0 })
+  addWords(before)
+  damageInside(before, dir, 'messages', true, 'last')
+  const db = new Db(dir)
+  const n = (sql: string) => Number(db.get<{ n: number }>(sql)!.n)
+  assert.deepEqual(db.recovered?.partly, ['messages'])
+  assert.ok(n('SELECT COUNT(*) AS n FROM messages') > 800)
+  assert.equal(n('SELECT COUNT(*) AS n FROM memories'), 900)
+  assert.equal(n('SELECT version AS n FROM schema_version'), MIGRATIONS.length)
+  sound(db)
+  db.close()
 })
 
 test('a conversation whose own row cannot be read has its messages back; one in use until the end goes, as an incognito chat does', async () => {

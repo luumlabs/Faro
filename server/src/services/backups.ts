@@ -333,6 +333,8 @@ function remake(damaged: string, copy: string | undefined, to: string): string[]
     const partly: string[] = []
     for (const { name, sql } of made.filter((m) => m.type === 'table' && !ofIndexes.has(m.name))) {
       db.exec(sql)
+      // A base of 0.3.x has one table without row numbers: what a search had half read, which the migrations then drop.
+      if (/WITHOUT ROWID\s*$/i.test(sql)) continue
       if (!fill(db, name, old, good)) partly.push(name)
     }
     // A number that was given is not given again.
