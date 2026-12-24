@@ -303,6 +303,9 @@ test('a purchase authorization cannot be borrowed by another routine, room, edit
     assert.equal(covered(other.conversationId!, other.id), false)
     assert.equal(covered(other.conversationId!, task.id), false)
     assert.equal(covered(task.originConversationId!, task.id), false)
+    // How its end is told may change: it is still her errand.
+    e.app.db.update('tasks', task.id, { notify_on_completion: 0 })
+    assert.equal(covered(task.conversationId!, task.id), true)
     e.app.tasks.update(task.id, { instructions: 'Otra compra' })
     assert.equal(covered(task.conversationId!, task.id), false)
   } finally {

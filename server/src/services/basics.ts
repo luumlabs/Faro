@@ -2,7 +2,7 @@ import { retryDelay, taskOutcome, type TaskOutcome } from './task-outcome.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Db } from '../db.ts'
 import { ERASE } from './erase.ts'
-import { createConversation } from '../agents/conversations.ts'
+import { createConversation, type ConversationService } from '../agents/conversations.ts'
 import type { RoutineResume } from '../agents/runtime.ts'
 import { bus } from '../bus.ts'
 import { source } from './sources.ts'
@@ -699,11 +699,14 @@ function toTask(r: any): Task {
 
 export class Tasks {
   private db: Db
+  private conversations?: ConversationService
   /** A routine was deleted: it leaves the copies of faro.db too, where it is still enabled (app.ts). */
   afterDelete?: (id: string) => void
 
-  constructor(db: Db) {
+  /** `conversations`: where a chat is told that a task goes on elsewhere (leaveChat). */
+  constructor(db: Db, conversations?: ConversationService) {
     this.db = db
+    this.conversations = conversations
     // Repair live bindings before a device asks for the agenda or a reminder target. Historical one-offs
     // retain their original results. A paused task gets the same check when it is enabled again.
     const shared = db.all<{ id: string }>(`
@@ -796,9 +799,35 @@ export class Tasks {
       this.db.update('tasks', task.id, {
         conversation_id: room.id, origin_conversation_id: task.originConversationId ?? (source ? task.conversationId : null),
         bank, tainted: Number(tainted), incognito: Number(incognito),
+        ...(source && !incognito && this.leaveChat(task, room.id) ? { notify_on_completion: 1 } : {}),
       })
       return room.id
     })
+  }
+
+  /**
+   * A task that answered in the chat where it ran (Faro 0.3.x) goes on in its own room: its last answers go with it, each
+   * after its order, so that its next run and she have them there, and the chat is told where. False if it had said nothing.
+   * One that Faro set up by itself has no link to it: nothing of hers opens that room (agents/sheet.ts HERS).
+   */
+  private leaveChat(task: Task, room: string): boolean {
+    const runs = this.db.all<{ asked: number; said: number }>(`
+      SELECT o.seq AS asked, a.seq AS said FROM messages o JOIN messages a ON a.seq = (
+        SELECT MIN(seq) FROM messages WHERE conversation_id = o.conversation_id AND seq > o.seq
+          AND (role = 'user' AND (hidden = 0 OR source = 'heartbeat') OR role = 'assistant' AND tool_calls IS NULL AND content <> ''))
+      WHERE o.conversation_id = ? AND o.source = 'heartbeat' AND (instr(o.content, ?) = 1 OR instr(o.content, ?) > 0) AND a.source = 'agent' AND a.hidden = 0
+      ORDER BY o.seq DESC LIMIT 5`, task.conversationId, `[Tarea programada «${task.title}»]`, task.instructions)
+    if (!runs.length) return false
+    let last = 0
+    for (const seq of runs.reverse().flatMap((r) => [r.asked, r.said])) {
+      const { role, content, source, hidden, created_at } = this.db.get('SELECT * FROM messages WHERE seq = ?', seq)!
+      last = Number(this.db.insert('messages', { id: id('msg'), conversation_id: room, role, content, source, hidden, created_at }).lastInsertRowid)
+    }
+    this.db.update('conversations', room, { seen_seq: last })
+    const place = say('basics.suConversacion')
+    const content = say('basics.tareaAparte', { title: task.title, place: task.own ? place : `[${place}](faro:r${last})` })
+    this.conversations?.add(task.conversationId!, { role: 'assistant', content, source: 'note' })
+    return true
   }
 
   update(taskId: string, patch: { title?: string; instructions?: string; schedule?: Schedule; enabled?: boolean; reminder?: boolean }) {

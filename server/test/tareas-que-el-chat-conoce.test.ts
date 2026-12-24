@@ -328,6 +328,50 @@ test('tasks that ran in the chat they were asked in get a room each, once, and t
   assert.equal(tasks.executionConversation('one'), one!.conversationId)
 })
 
+test('a routine that answered in its chat goes on apart: that chat says where, once, and its last answers go with it', async () => {
+  const { Tasks } = await import('../src/services/basics.ts')
+  const { momentAt } = await import('../src/agents/sheet.ts')
+  const { app, agent, c, launch, told } = setup()
+  const hush = app.conversations.create(agent.id, 'chat', '', true)
+  // As 0.3.x kept a routine and its runs: in the chat itself, each order out of her sight.
+  const kept = (title: string, chat = c.id, own = false, enabled = 1) => {
+    const task = app.tasks.create({ agentId: agent.id, originConversationId: chat, title, own, instructions: `Haz lo de «${title}»`, schedule: { type: 'daily', time: '08:00' }, notifyOnCompletion: false })
+    app.db.update('tasks', task.id, { conversation_id: chat, enabled })
+    return task.id
+  }
+  const ran = (title: string, answer: string, hidden = false, chat = c.id) => {
+    app.conversations.add(chat, { role: 'user', content: `[Tarea programada «${title}»]\nHaz lo de «${title}»\n\nHazla ahora.`, source: 'heartbeat', hidden: true })
+    app.conversations.add(chat, { role: 'assistant', content: answer, source: 'agent', hidden })
+  }
+  const lines = (id: string) => app.conversations.messages(id).map((m) => m.content)
+  const [word, quiet, mine, paused] = [kept('Palabra del día'), kept('Mirar el correo'), kept('Repaso', c.id, true), kept('Frase de la semana', c.id, false, 0)]
+  kept('Diario', hush.id)
+  ran('Palabra del día', 'Hoy: brisk.')
+  ran('Mirar el correo', 'Nada nuevo', true)
+  app.conversations.add(c.id, { role: 'user', content: '¿Qué tal?', source: 'mac' })
+  app.conversations.add(c.id, { role: 'assistant', content: 'Muy bien.', source: 'agent' })
+  for (const [title, answer] of [['Palabra del día', 'Hoy: gleam.'], ['Repaso', 'Todo en orden.'], ['Frase de la semana', 'Poco a poco se va lejos.']] as const) ran(title, answer)
+  ran('Diario', 'Un secreto.', false, hush.id)
+  const before = lines(c.id).length
+  for (const _start of [1, 2]) new Tasks(app.db, app.conversations)
+  const said = lines(c.id).slice(before)
+  assert.equal(said.length, 2)
+  assert.equal(said[1], '«Repaso» sigue ahora en su propia conversación. Te aviso cuando tenga algo que contarte.')
+  const ref = /^«Palabra del día» sigue ahora en \[su propia conversación\]\(faro:(r\d+)\)\./.exec(said[0]!)![1]!
+  const room = app.tasks.get(word!).conversationId!
+  assert.equal(momentAt(app.db, ref)!.conversationId, room)
+  assert.deepEqual(lines(room), ['Hoy: brisk.', 'Hoy: gleam.'])
+  assert.deepEqual([word, quiet, mine, paused].map((id) => app.tasks.get(id!).notifyOnCompletion), [true, false, true, false])
+  assert.deepEqual(lines(hush.id), ['Un secreto.'])
+  script = () => ({ text: 'Hoy: dusk.' })
+  await launch(word!)
+  assert.match(told(requests.at(-1)!), /brisk[^]*gleam/)
+  assert.deepEqual(app.notifications.list().filter((n) => n.kind === 'reply').map((n) => [n.conversationId, n.body]), [[room, 'Hoy: dusk.']])
+  // A paused one, when she takes it up again.
+  app.tasks.update(paused!, { enabled: true })
+  assert.match(lines(c.id).at(-1)!, /^«Frase de la semana» sigue ahora/)
+})
+
 test('ownWork: nothing to tell says nothing; a check that found something is told, one that found nothing is not', () => {
   const e = setup()
   assert.deepEqual(ownWork(e.app, e.c.id, e.agent.id), { lines: [], tainted: false, bank: 0 })

@@ -479,8 +479,8 @@ export class Policy {
    * The server must have recorded that exact schedule and task id on the human request. */
   private scheduledPurchase(order: NonNullable<RuleConditions['purchase']>, agentId: string, room: string, routineId?: string): boolean {
     if (!order.requestId || !order.conversationId) return false
-    const row = this.db.get<{ id: string; schedule: string; instructions: string; notify_on_completion: number; meta: string }>(
-      `SELECT t.id, t.schedule, t.instructions, t.notify_on_completion, m.meta
+    const row = this.db.get<{ id: string; schedule: string; instructions: string; meta: string }>(
+      `SELECT t.id, t.schedule, t.instructions, m.meta
        FROM tasks t JOIN conversations r ON r.id = t.conversation_id AND r.agent_id = t.agent_id
        JOIN messages m ON m.conversation_id = t.origin_conversation_id
        WHERE t.conversation_id = ? AND t.agent_id = ? AND t.origin_conversation_id = ?
@@ -491,7 +491,8 @@ export class Policy {
     const receipts = parseJson<{ taskScheduleReceipts?: Record<string, string> }>(row.meta, {})?.taskScheduleReceipts
     if (!receipts) return false
     const schedule = parseJson<unknown>(row.schedule, null)
-    const matches = (text: string) => receipts[scheduleReceipt(agentId, schedule, text, !!row.notify_on_completion)] === row.id
+    // How its end is told is no part of the errand: it changes when the task leaves the chat it ran in (basics.ts leaveChat).
+    const matches = (text: string) => [true, false].some((notify) => receipts[scheduleReceipt(agentId, schedule, text, notify)] === row.id)
     const suffix = '\n\n' + MATERIAL_CHANGE
     return matches(row.instructions) || (row.instructions.endsWith(suffix) && matches(row.instructions.slice(0, -suffix.length)))
   }

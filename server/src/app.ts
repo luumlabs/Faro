@@ -206,7 +206,7 @@ export class App {
     this.preferences = new Preferences(this.db)
     this.approvals = new Approvals(this.db, this.policy)
     this.notifications = new Notifications(this.db)
-    this.tasks = new Tasks(this.db)
+    this.tasks = new Tasks(this.db, this.conversations)
     this.activity = new ActivityLog(this.db)
     // Before any queue recovery or notification delivery, retire old credential solicitations in place.
     repairCredentialAsks(this)
