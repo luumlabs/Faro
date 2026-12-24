@@ -53,14 +53,20 @@ function screen(app: App) {
   return observation?.locked === false && observation.ageMs < ttlMs ? 'ready' : 'waiting'
 }
 
-/** Whether the panel can work at all: this Mac's own app, unlocked, and nobody has taken the Mac over. */
+/** Whether the panel can open at all: this Mac's own app, unlocked, and nobody has taken the Mac over. */
 export function assertScreen(app: App) {
-  if (app.host !== 'app' || !app.realMac || app.runtime.isClosing() || app.runtime.isPaused() || screen(app) === 'private') throw unavailable()
+  if (app.host !== 'app' || !app.realMac || app.runtime.isClosing() || screen(app) === 'private') throw unavailable()
+}
+
+/** On hold it says so, and neither sees nor hears. */
+function assertAwake(app: App) {
+  assertScreen(app)
+  if (app.runtime.isPaused()) throw unavailable()
 }
 
 /** The microphone of this Mac is heard only while somebody is known to be in front of it. */
 export function assertMicrophoneInput(app: App) {
-  assertScreen(app)
+  assertAwake(app)
   if (screen(app) !== 'ready') throw unavailable()
 }
 
@@ -74,7 +80,7 @@ export function companionPowerChanged(app: App) {
 
 /** The agent's model as the next request will use it, and whether the picture is still for it. */
 function recipient(app: App) {
-  assertScreen(app)
+  assertAwake(app)
   const agent = app.agents.main()
   if (!agent || !agent.tools.includes('mac') || app.db.setting<string[]>('capabilities.disabled', []).includes('mac')) throw unavailable()
   return { provider: agent.provider, model: agent.model, setup: app.providers.setup(agent.provider) }

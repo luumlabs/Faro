@@ -116,7 +116,7 @@ export function openPanel(app: App, body: Record<string, unknown> = {}) {
   panels.set(app, panel)
   panelOpened(app, panel)
   watch(app, panel)
-  panel.look = look(app, panel)
+  if (!app.runtime.isPaused()) panel.look = look(app, panel)
   void app.memory.warm().catch(() => undefined)
   return state(app, panel)
 }
@@ -147,8 +147,8 @@ export function listenPanel(app: App, body: Record<string, unknown>) {
   const panel = panelOf(app)
   if (!newer(panel, body.n)) return { ok: false }
   panel.speaking = body.on === true ? performance.now() + SPEAKING_MS : 0
-  if (body.on === true) {
-    panel.her = performance.now()
+  if (body.on === true) panel.her = performance.now()
+  if (body.on === true && !app.runtime.isPaused()) {
     if (!fresh(panel)) panel.look = look(app, panel)
     void prime(app, panel).catch((e) => log.info('warming the model for the panel failed:', e?.message ?? e))
   }
