@@ -32,6 +32,8 @@ interface Host {
   /** Puts the panel's page in its window, and brings it back if it dies. */
   load(window: BrowserWindow): void
   menus(): void
+  /** It is no longer on her screen, and whether she closed it herself. */
+  left(byHer: boolean): void
   save(key: string): void
   sight: { get(): Sight; set(sight: Sight): void }
   still(): boolean
@@ -118,7 +120,7 @@ export class CompanionWindow {
     this.pressed = twice ? -Infinity : now
     if (twice) return this.show(true)
     if (!this.talk) return this.show()
-    if (!this.talk.hearing.done()) void this.close()
+    if (!this.talk.hearing.done()) void this.close('hers')
   }
 
   // ── Opening and closing ──
@@ -201,8 +203,8 @@ export class CompanionWindow {
     this.host.menus()
   }
 
-  /** It goes, and what Faro was doing goes on. `now`: without drawing itself away. */
-  async close(now = false) {
+  /** It goes, and what Faro was doing goes on. `hers`: she closed it herself. `now`: without drawing itself away. */
+  async close(how?: 'hers' | 'now') {
     const { talk } = this
     if (!talk) return
     this.talk = undefined
@@ -216,13 +218,14 @@ export class CompanionWindow {
     if (window) {
       window.setIgnoreMouseEvents(true)
       this.solid = false
-      if (now) window.hide()
+      if (how === 'now') window.hide()
       else {
         this.giveBack()
         this.leaving = setTimeout(() => this.hide(), LEAVING_MS)
       }
     }
     this.host.menus()
+    this.host.left(how === 'hers')
     await talk.close()
   }
 
@@ -234,7 +237,7 @@ export class CompanionWindow {
   /** Esc twice, or its button. With nothing to stop nor to hush, it is the panel that goes. */
   private async stop() {
     const { talk } = this, telling = talk?.telling
-    if (await talk?.stop() === false && !telling && this.talk === talk) await this.close()
+    if (await talk?.stop() === false && !telling && this.talk === talk) await this.close('hers')
   }
 
   /** The native watcher reads only Esc, twice in a second and in any app. The end of its input ends it, even after a crash. */
@@ -358,7 +361,7 @@ export class CompanionWindow {
         return
       case 'look': return talk.eyes.look(data === true)
       case 'stop': return this.stop()
-      case 'close': return void this.close()
+      case 'close': return void this.close(data === true ? 'hers' : undefined)
       case 'settings': return this.host.settings(data)
       case 'grab': return void (this.held = { pointer: screen.getCursorScreenPoint(), at: this.at })
       case 'drop': return this.held && this.drop()

@@ -378,7 +378,7 @@ export function Companion() {
   const shown = glass?.kind === 'answer' || glass?.kind === 'hers' ? glass.text : glass?.kind === 'say' ? glass.say : ''
   const stir = `${glass?.kind} ${shown} ${mic} ${pointing} ${id}`
   const dims = useLater(stays && stays - DIMS_MS, stir), goes = useLater(stays, stir)
-  useEffect(() => { if (goes) void command('close') }, [goes])
+  useEffect(() => { if (goes) void command('close', false) }, [goes])
   const enough = useLater(before && !busy && !pointing && glass?.kind === 'answer' ? readsFor(glass.text) : undefined, stir)
   useEffect(() => { if (enough) setAnswered(latest?.id) }, [enough])
 
@@ -409,7 +409,7 @@ export function Companion() {
           {works || speaking
             ? <Control art="stop" label={t('companion.stopTitle')} onClick={() => void command('stop')} />
             : <Control art="pencil" label={t('companion.writeTitle')} onClick={() => void command('write')} />}
-          <Control art="close" label={t('companion.closeTitle')} onClick={() => void command('close')} />
+          <Control art="close" label={t('companion.closeTitle')} onClick={() => void command('close', true)} />
         </div>
       </header>
       <Sheet empty={!glass && !fielded}>

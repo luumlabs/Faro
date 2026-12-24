@@ -58,7 +58,8 @@ export interface PanelCommands {
   choosing: [boolean, void]
   look: [boolean, void]
   stop: [undefined, void]
-  close: [undefined, void]
+  /** `true`: she closes it herself. Otherwise it goes because nothing has happened on it for long. */
+  close: [boolean, void]
   /** It has finished drawing itself away. */
   gone: [undefined, void]
   settings: ['microphone' | 'accessibility' | 'screen', void]

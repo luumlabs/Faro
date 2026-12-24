@@ -106,6 +106,8 @@ async function setup() {
   }
   const commands: { name: string; arg?: unknown }[] = []
   const win = { focused: false }
+  /** The panel over her screen, and the chat it is on. */
+  const beside: { chat?: string } = {}
   let idle: number | Error = 0
   const powerMonitor = Object.assign(new EventEmitter(), { getSystemIdleTime: () => {
     if (idle instanceof Error) throw idle
@@ -122,6 +124,7 @@ async function setup() {
       token: () => ADMIN,
       window: () => ({ isDestroyed: () => false, isFocused: () => win.focused, isVisible: () => win.focused, isMinimized: () => false }) as any,
       pageReady: () => win.focused,
+      panel: () => beside.chat,
       attentionChanged,
       settingsChanged,
       updateAsked,
@@ -143,7 +146,7 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true })
   }
   open.push(cleanup)
-  return { app, agent, dir, call, asDevice, make, win, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
+  return { app, agent, dir, call, asDevice, make, win, beside, commands, powerMonitor, activityReports, answers, onAnswer, dropLine: () => line?.terminate(), failNextActivity: () => { failActivity = true }, setIdle: (s: number | Error) => (idle = s), cleanup }
 }
 
 /** Waits until the Mac's socket to the server is open and the server has taken its first report: «she is at the Mac» (instead of a fixed settle time). */
@@ -254,6 +257,49 @@ test('«Borrar todo»: every notification Faro showed leaves Notification Center
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'notices-shown.json'), 'utf8')), [])
   assert.ok(ask.id)
   mac.stop()
+})
+
+test('what the panel over her screen went with by itself is told then, and what she closed it on is not', async () => {
+  FakeNotification.shown = []
+  const { app, agent, make, beside } = await setup()
+  app.db.setSetting('autonomy', 'ask')
+  let heard = 0
+  const mac = make(() => heard++)
+  mac.start()
+  await connectedTo(app)
+  const chat = app.conversations.current(agent.id).id
+  const told = () => FakeNotification.shown.map((n) => n.options.title)
+  const send = (title: string) => app.notifications.send({ agentId: agent.id, conversationId: chat, title, body: 'b' })
+  /** Each comes with that chat on the panel. */
+  const comes = async (what: () => unknown) => {
+    beside.chat = chat
+    const before = heard
+    what()
+    await waitFor(() => heard > before)
+  }
+  const goes = (byHer: boolean) => { beside.chat = undefined; mac.panelLeft(byHer) }
+  const asks = () => app.approvals.ask({ agentId: agent.id, conversationId: chat, action: { tool: 'mail_send', category: 'messages', tier: 2, title: 'Enviar correo', details: { Para: 'Ana' } }, tainted: false })
+  await comes(asks)
+  await comes(() => send('El informe está listo'))
+  const elsewhere = send('Leído en el iPhone')
+  await comes(() => app.notifications.markRead([elsewhere.id]))
+  assert.deepEqual(told(), [])
+  goes(false)
+  assert.deepEqual(told(), ['Faro necesita tu permiso', 'El informe está listo'])
+
+  await comes(() => send('Ya está ordenada'))
+  goes(true)
+  await waitFor(() => !!app.db.get("SELECT 1 FROM notice_deliveries d JOIN notifications n ON n.id = d.notice WHERE d.device = 'mac' AND n.title = 'Ya está ordenada'"))
+  // Faro closes with the panel open: what it had there is what rang meanwhile when it starts again.
+  await comes(() => send('Terminé la lista'))
+  mac.stop()
+  goes(false)
+  assert.equal(told().length, 2)
+  const again = make()
+  again.start()
+  await waitFor(() => told().length > 2)
+  assert.deepEqual(told().slice(2), ['Terminé la lista'])
+  again.stop()
 })
 
 test('a question: «Más tarde» from the notification, without opening Faro; then it leaves', async () => {

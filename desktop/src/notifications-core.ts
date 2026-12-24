@@ -55,12 +55,12 @@ export function lookingAt(ctx: PageContext | undefined, n: Pick<Notice, 'agentId
   return ctx.view.kind === 'agent' && ctx.view.id === n.agentId && (!n.conversationId || ctx.chats.length === 0)
 }
 
-/** system: a macOS notification · page: Faro's window is in front and its page shows its own banner · none. */
-export type Decision = 'system' | 'page' | 'none'
+/** system: a macOS notification · page: Faro's window is in front and its page shows its own banner · panel: it is on the panel over her screen, while that stays · none. */
+export type Decision = 'system' | 'page' | 'panel' | 'none'
 export function decide(n: Pick<Notice, 'alert' | 'read' | 'seen' | 'kind' | 'agentId' | 'conversationId'>, w: { focused: boolean; visible: boolean; pageReady: boolean; context?: PageContext; panel?: string }, now = Date.now()): Decision {
   if (!n.alert || n.read || n.seen) return 'none'
   // She has that chat on the panel over her screen, which shows what it needs of her.
-  if (w.panel && n.conversationId === w.panel) return 'none'
+  if (w.panel && n.conversationId === w.panel) return 'panel'
   if (w.focused && w.pageReady) return 'page'
   if (w.visible && w.pageReady && lookingAt(w.context, n, now)) return 'none'
   return 'system'

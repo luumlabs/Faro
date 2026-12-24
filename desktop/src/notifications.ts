@@ -93,6 +93,8 @@ export class MacNotices {
   /** Delivered notifications by id, kept referenced so a click still reaches its handler. */
   private delivered = new Map<string, ElectronNotification>()
   private shown: Shown[] = []
+  /** What she has on the panel over her screen, and how each is told if the panel goes and she had not closed it. */
+  private beside = new Map<string, () => void>()
   private context?: PageContext
   private ws?: WebSocket
   private stopped = false
@@ -301,6 +303,7 @@ export class MacNotices {
 
   private onNotice(n: Notice) {
     const verdict = decide(n, this.windowState())
+    if (verdict === 'panel') return void this.beside.set(n.id, () => this.onNotice(n))
     // Shown here or by the page, or she is reading that conversation: handled on this Mac, never caught up later.
     if (verdict === 'none' && n.alert && !n.read) void this.claim([n.id], true)
     if (verdict !== 'system') return
@@ -313,11 +316,21 @@ export class MacNotices {
   private onApproval(a: any) {
     if (typeof a?.id !== 'string' || a.status !== 'pending') return
     const notice = { alert: true, read: false, seen: false, kind: 'approval', agentId: a.agentId ?? null, conversationId: a.conversationId ?? null }
-    const verdict = decide(notice, this.windowState())
+    const verdict = decide(notice, this.windowState()), id = `apr:${a.id}`
+    if (verdict === 'panel') return void this.beside.set(id, () => this.onApproval(a))
     if (verdict !== 'system') return
-    const id = `apr:${a.id}`
     this.post(id, approvalContent(a, this.agents.get(a.agentId) ?? 'Faro', this.d.proof()), { approvalId: a.id, target: { kind: 'today' } })
     void this.claim([id], true)
+  }
+
+  /** The panel has left her screen. What she closed it on, she has seen; gone by itself, it is told like anything else. */
+  panelLeft(byHer: boolean) {
+    const beside = [...this.beside]
+    this.beside.clear()
+    // Closing Faro, it is what rang meanwhile when it starts again.
+    if (this.stopped || !beside.length) return
+    if (byHer) void this.claim(beside.map(([id]) => id), true)
+    else for (const [, tell] of beside) tell()
   }
 
   /** The server records what this Mac showed (so the app does not announce it again, nor does a restart). */
@@ -341,7 +354,7 @@ export class MacNotices {
     const w = this.windowState()
     if ((w.focused && w.pageReady) || !unseen.length) this.clear(['faro-catch-up'])
     if (w.focused && w.pageReady) return // the page catches up with its own banner
-    const fresh = unseen.filter((n) => !this.delivered.has(n.id))
+    const fresh = unseen.filter((n) => !this.delivered.has(n.id) && !this.beside.has(n.id))
     if (!fresh.length) return
     const mine = new Set(await this.claim(fresh.map((n) => n.id)))
     const plan = catchUp(fresh.filter((n) => mine.has(n.id)))
@@ -488,6 +501,7 @@ export class MacNotices {
     const ids = [...new Set([...this.delivered.keys(), ...this.shown.map((s) => s.id), 'faro-catch-up'])]
     for (let i = 0; i < ids.length; i += 200) this.clear(ids.slice(i, i + 200))
     this.shown = []
+    this.beside.clear()
     this.write('notices-shown.json', '[]')
   }
 
@@ -501,6 +515,7 @@ export class MacNotices {
       this.write('notices-shown.json', JSON.stringify(kept))
     }
     for (const id of list) {
+      this.beside.delete(id)
       this.delivered.get(id)?.close()
       this.delivered.delete(id)
     }

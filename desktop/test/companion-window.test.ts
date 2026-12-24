@@ -52,6 +52,8 @@ function panel(t: TestContext, options: { running?: boolean } = {}) {
     esc: [] as (EventEmitter & { stdout: EventEmitter; stdin: any; ended?: boolean })[],
     running: options.running ?? false,
     refuse: undefined as Error | undefined,
+    /** How each opening ended: whether she closed it herself. */
+    left: [] as boolean[],
     pass(ms: number) { now += ms; t.mock.timers.tick(ms) },
     async settle() { for (let i = 0; i < 12; i++) await new Promise<void>(done => setImmediate(done)) },
     events: () => f.window.sent.splice(0),
@@ -83,12 +85,12 @@ function panel(t: TestContext, options: { running?: boolean } = {}) {
       f.bodies[name] = body
       return { id: 'cnv_demo', running: f.running, ...(name === 'say' && { sent: true }), ...(name === 'stop' && { stopped: f.running }) }
     },
-    load() {}, menus() {}, save() {}, still: () => false, review() {}, settings() {},
+    load() {}, menus() {}, save() {}, still: () => false, review() {}, settings() {}, left: byHer => f.left.push(byHer),
     sight: { get: () => ({ on: false }), set() {} },
   })
   companion.register()
   companion.prepare()
-  t.after(() => companion.close(true))
+  t.after(() => companion.close('now'))
   return { f, companion }
 }
 
@@ -179,7 +181,7 @@ test('a watcher of Esc that dies is started again while the panel is open', asyn
   f.esc[0]!.emit('exit', 1)
   f.pass(1000)
   assert.equal(f.esc.length, 2)
-  void companion.close(true)
+  void companion.close('now')
   f.esc[1]!.emit('exit', 0)
   f.pass(5000)
   assert.equal(f.esc.length, 2)
@@ -205,10 +207,27 @@ test('only what is drawn stops the pointer, and she can put the panel somewhere 
   f.pointer = { x: 1000, y: 800 }
   f.pass(50)
   assert.ok(f.window.through)
-  void companion.close(true)
+  void companion.close('now')
   f.pass(1000)
   f.key()
   assert.deepEqual([f.window.bounds.x, f.window.bounds.y], [100, 224], 'where she left it')
+})
+
+test('it says whether she closed it herself: by the key, its button or Esc, and not by going by itself, a lock or a crash', async t => {
+  const { f, companion } = panel(t)
+  const ways: [boolean, () => unknown][] = [
+    [true, f.key], [true, () => companion.command('close', true)], [true, () => f.esc.at(-1)!.stdout.emit('data', 'stop\n')],
+    [false, () => companion.command('close', false)], [false, () => companion.close('now')], [false, () => { f.window.gone = true; f.window.emit('closed') }],
+  ]
+  for (const [byHer, way] of ways) {
+    f.pass(900)
+    f.key()
+    await f.settle()
+    f.pass(900)
+    way()
+    await f.settle()
+    assert.deepEqual(f.left.splice(0), [byHer])
+  }
 })
 
 test('it steps off what the light is on, and goes back when the light has gone', async t => {

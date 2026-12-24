@@ -822,6 +822,7 @@ const companion = process.platform !== 'darwin' || process.mas ? undefined : new
     })
   },
   menus: () => { if (!quitting) { buildMenu(); refreshTray() } },
+  left: (byHer) => notices.panelLeft(byHer),
   save: (key) => { try { writeFileReplacing(screenKeyFile(), key) } catch {} },
   sight: {
     get: () => {
@@ -1416,7 +1417,7 @@ if (primary) {
     void Promise.allSettled([
       browser ? Promise.resolve(browser.stop()).catch((e) => quitLog(`browser stop failed: ${String(e)}`)) : Promise.resolve(),
       Promise.resolve(tailnet.stop()).catch((e) => quitLog(`tailnet stop failed: ${String(e)}`)),
-      Promise.resolve(companion?.close(true)).then(() => server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
+      Promise.resolve(companion?.close('now')).then(() => server.stop()).catch((e) => quitLog(`server stop failed: ${String(e)}`)),
     ]).finally(() => {
       serverStopped = true
       app.quit()
@@ -1466,7 +1467,7 @@ if (primary) {
     const took: string[] = []
     const mark = (what: string) => took.push(`${what} ${Date.now() - began} ms`)
     // Logging out, restarting or shutting down: macOS says so before it asks the apps to quit (stay-running.ts).
-    const stopMedia = () => { dictation?.close(); quick?.hide(); void companion?.close(true) }
+    const stopMedia = () => { dictation?.close(); quick?.hide(); void companion?.close('now') }
     powerMonitor.on('lock-screen', stopMedia)
     powerMonitor.on('suspend', stopMedia)
     powerMonitor.on('shutdown', () => quitIntent.poweringOff())
