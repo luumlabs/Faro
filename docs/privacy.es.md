@@ -19,6 +19,8 @@ ordenador y quién lo recibe.
   máximo de 30 días. El iPhone y el iPad protegen las credenciales de emparejamiento en el Llavero. Android cifra el registro de
   emparejamiento con una clave de Android Keystore. Su app le dice a la base en qué zona horaria va su reloj, para que Faro siga
   tu día cuando viajas. No dice dónde estás.
+- **Tus horas.** Para aprender cuándo duermes, la base apunta cuándo usas Faro o su Mac, y nunca lo que haces ahí. Guarda los
+  últimos 30 días, con la zona horaria en la que estabas.
 - **Los chats efímeros** se borran al empezar otro chat, al reiniciar Faro o tras 12 horas sin uso. Lo que dejas a medio escribir
   en ellos no se guarda. Si usas un modelo en la nube, su servicio sí los recibe.
 - **Copias.** Faro guarda en la base unas pocas copias recientes de sus datos. Time Machine y otros programas de copias guardan las

@@ -2,6 +2,7 @@ import type { Db } from '../db.ts'
 import { ALONE_DAILY_USD } from './budget.ts'
 import { meansOf } from './means.ts'
 import { localDay } from '../util.ts'
+import { offset } from '../mac-clock.ts'
 
 /*
  * The person's rhythm, learned locally from her presence: every time she uses Faro (the app comes to the front, a
@@ -12,7 +13,8 @@ import { localDay } from '../util.ts'
  *
  * What it learns is applied only within bounds (each edge at most 2 h from 23:00–07:30, at most 9 h long): an
  * evening without Faro must not silence her mornings. Until there are enough nights, 23:00–07:30. Hours she set by
- * hand (rhythm.quiet) are honoured as stored.
+ * hand (rhythm.quiet) are honoured as stored. Each night is read by the clock she lived it by: her hours go with her on
+ * a trip, and come back with her.
  *
  * Everything here is plain functions of the database and a clock, so the tests can pass any time they like.
  */
@@ -89,12 +91,31 @@ export function lastPresence(db: Db, before = new Date(Date.now() + 1), opts: { 
 
 // ── Learning ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Is there a local 04:00 strictly between a and b? A gap that covers it is a night, not an afternoon away. */
+/** A clock she has lived by, from that moment until the next one's. */
+interface Clock {
+  since: string
+  zone: string
+}
+
+/** Those of the last month, oldest first. Until 0.4.2 only the moment of the last change was kept: nobody knows by which one she lived before. */
+const clocksOf = (db: Db, zone = Intl.DateTimeFormat().resolvedOptions().timeZone): Clock[] =>
+  db.setting<Clock[] | null>('rhythm.clocks', null) ?? [{ since: db.setting<string>('rhythm.zoneChangedAt', ''), zone }]
+
+/** She goes on by another clock (services/zone.ts). */
+export function changeClock(db: Db, from: string, to: string, at: Date) {
+  const clocks = [...clocksOf(db, from), { since: at.toISOString(), zone: to }]
+  const oldest = new Date(at.getTime() - PRESENCE_KEEP_DAYS * 86_400_000).toISOString()
+  // Two devices in two zones, used in turns, would add to it all day.
+  db.setSetting('rhythm.clocks', clocks.filter((_, i) => (clocks[i + 1]?.since ?? oldest) >= oldest).slice(-200))
+}
+
+/** What that clock showed (without a zone, this process's), in the UTC fields of a date. */
+const shownAt = (at: Date, zone?: string) => new Date(at.getTime() + (zone ? offset(zone, at) : at.getTimezoneOffset() * -60_000))
+
+/** Was there a 04:00 between the two? A gap that covers it is a night, not an afternoon away. */
 function spansNight(a: Date, b: Date): boolean {
-  const four = new Date(a)
-  four.setHours(4, 0, 0, 0)
-  if (four <= a) four.setDate(four.getDate() + 1)
-  return four < b
+  const night = (d: Date) => Math.floor((d.getTime() - 4 * 3_600_000) / 86_400_000)
+  return night(a) < night(b)
 }
 
 const median = (xs: number[]) => {
@@ -107,19 +128,23 @@ const median = (xs: number[]) => {
  * Her quiet hours from her heartbeats: every gap of ≥ 5 h across 04:00 is a night; it ended when she woke (the
  * first activity after it) and began with her last activity before it. The medians, rounded to a quarter hour
  * (the start down, so it is never later than she usually goes quiet), kept between 5 and 12 hours long.
- * Null until MIN_NIGHTS nights are seen.
+ * Null until MIN_NIGHTS nights are seen. `clocks`: those she lived by; the night she changed from one to another says
+ * nothing of the rest.
  */
-export function learnRhythm(times: Date[]): (QuietHours & { nights: number }) | null {
+export function learnRhythm(times: Date[], clocks: Clock[] = []): (QuietHours & { nights: number }) | null {
   const sorted = [...times].sort((a, b) => a.getTime() - b.getTime())
+  const zoneAt = (d: Date) => clocks.findLast((c) => c.since <= d.toISOString())?.zone
+  const minutes = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes()
   const wakes: number[] = []
   const sleeps: number[] = []
   for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1]!
-    const b = sorted[i]!
-    if (b.getTime() - a.getTime() < NIGHT_GAP_MS || !spansNight(a, b)) continue
-    wakes.push(minutesOf(b))
+    const [last, first] = [sorted[i - 1]!, sorted[i]!]
+    if (first.getTime() - last.getTime() < NIGHT_GAP_MS || zoneAt(last) !== zoneAt(first)) continue
+    const [a, b] = [shownAt(last, zoneAt(last)), shownAt(first, zoneAt(first))]
+    if (!spansNight(a, b)) continue
+    wakes.push(minutes(b))
     // Going quiet after midnight is the same night: 00:30 counts as 24:30.
-    const s = minutesOf(a)
+    const s = minutes(a)
     sleeps.push(s < 12 * 60 ? s + 1440 : s)
   }
   if (wakes.length < MIN_NIGHTS) return null
@@ -161,18 +186,18 @@ export function boundRhythm(q: QuietHours): QuietHours {
   return { start: fromMinutes(s), end: fromMinutes(e) }
 }
 
-const learnedCache = new WeakMap<Db, { at: number; zone: string; since: string; value: (QuietHours & { nights: number }) | null }>()
+const learnedCache = new WeakMap<Db, { at: number; zone: string; value: (QuietHours & { nights: number }) | null }>()
 
 /** What the last WINDOW_DAYS say (cached for ten minutes; a new heartbeat clears it). */
 export function learnedRhythm(db: Db, at = new Date()): (QuietHours & { nights: number }) | null {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const changed = db.setting<string>('rhythm.zoneChangedAt', '')
-  const since = [new Date(at.getTime() - WINDOW_DAYS * 86_400_000).toISOString(), changed].sort().at(-1)!
   const cached = learnedCache.get(db)
-  if (cached && cached.zone === zone && cached.since === changed && Math.abs(at.getTime() - cached.at) < 10 * 60_000) return cached.value
+  if (cached && cached.zone === zone && Math.abs(at.getTime() - cached.at) < 10 * 60_000) return cached.value
+  const clocks = clocksOf(db)
+  const since = [new Date(at.getTime() - WINDOW_DAYS * 86_400_000).toISOString(), clocks[0]!.since].sort().at(-1)!
   const times = db.all<{ at: string }>('SELECT at FROM presence WHERE at >= ? AND at <= ? ORDER BY at', since, at.toISOString()).map((r) => new Date(r.at))
-  const value = learnRhythm(times)
-  learnedCache.set(db, { at: at.getTime(), zone, since: changed, value })
+  const value = learnRhythm(times, clocks)
+  learnedCache.set(db, { at: at.getTime(), zone, value })
   return value
 }
 

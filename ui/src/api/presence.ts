@@ -19,6 +19,8 @@ const zone = (reason: 'foreground' | 'active') =>
   platform === 'mobile' || (platform === 'desktop' && reason === 'active') ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
 
 let last = 0
+/** The last one that said a zone: a window that keeps coming to the front does not put off her hour. */
+let lastZone = 0
 let sending = false
 
 /**
@@ -26,33 +28,31 @@ let sending = false
  * is using it. (The server also ignores beats under 4 min apart from the same device.)
  */
 export function beat(reason: 'foreground' | 'active', min = EVERY_MS) {
-  if (!hasClient() || sending || Date.now() - last < min) return
+  const here = zone(reason)
+  if (!hasClient() || sending || Date.now() - (here ? lastZone : last) < min) return
   // A link still coming back reads its state and the chat on screen first: the `ready` that ends the return beats
   // then (onPresenceReady, after store.ts whenSynced).
   const s = getState()
   if (s.conn !== 'online' || s.syncing) return
   sending = true
   const at = new Date().toISOString()
+  const done = () => {
+    last = Date.now()
+    if (here) lastZone = last
+    sending = false
+  }
   // → { ok, quiet, wake }. `wake`: this beat was her waking up; what waited all night arrives as its own notice.
   void api()
-    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason, zone: zone(reason) })
-    .then(() => {
-      last = Date.now()
-    })
+    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason, zone: here })
     // An older server has no presence: try again only after the usual wait.
-    .catch(() => {
-      last = Date.now()
-    })
-    .finally(() => {
-      sending = false
-    })
+    .then(done, done)
 }
 
 const visible = () => typeof document !== 'undefined' && document.visibilityState === 'visible'
 
 /**
  * Starts listening; returns the stop. Coming to the front always beats (a short guard against double events);
- * using the app (a tap, a key, a scroll) beats once the 5 minutes have passed.
+ * using the app (a tap, a key, a scroll) beats once the 5 minutes have passed, or at once if her hour has not been said.
  */
 export function startPresence(): () => void {
   const front = () => visible() && beat('foreground', 10_000)

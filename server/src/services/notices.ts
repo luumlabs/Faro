@@ -411,7 +411,8 @@ function occurrences(task: Task, from: Date, until: Date): Date[] {
     return at && at > from && at <= until ? [at] : []
   }
   const out: Date[] = []
-  let cursor = new Date(from.getTime() - 60_000)
+  // Not before its own next time: what already rang today is for tomorrow, in the zone she has flown to as well.
+  let cursor = new Date(Math.max(from.getTime(), Date.parse(task.nextRunAt ?? '') || 0) - 60_000)
   while (out.length < 8) {
     const next = nextRun(task.schedule, cursor)
     if (!next || next > until) break

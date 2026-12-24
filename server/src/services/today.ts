@@ -25,11 +25,8 @@ import { herWord } from '../../../shared/her-words.ts'
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-function startOfDay(d = new Date()): Date {
-  const s = new Date(d)
-  s.setHours(0, 0, 0, 0)
-  return s
-}
+/** The midnight that day begins with, or the one `ahead` days from it. */
+const startOfDay = (d = new Date(), ahead = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + ahead)
 
 /** What the morning-brief routine is told to do. */
 export const MORNING_BRIEF = `Prepara el resumen de la mañana de tu persona. Esto reemplaza cualquier formato anterior del resumen.
@@ -203,9 +200,8 @@ const moment = (iso: string) => {
   return { d: dateOnly ? new Date(iso) : fromMacClock(iso), dateOnly }
 }
 
-/** Lines "2026-11-02T09:00:00 | Comprar pan". Older ones collapse into a single "N recordatorios vencidos". */
-export function parseReminders(text: string, today = new Date()): AgendaItem[] {
-  const start = startOfDay(today).getTime()
+/** Lines "2026-11-02T09:00:00 | Comprar pan". */
+function reminderRows(text: string) {
   const rows: { d: Date; title: string; dateOnly: boolean }[] = []
   for (const line of text.split('\n')) {
     const [iso = '', title = ''] = line.split(' | ').map((s) => s.trim())
@@ -213,9 +209,19 @@ export function parseReminders(text: string, today = new Date()): AgendaItem[] {
     const { d, dateOnly } = moment(iso)
     if (!Number.isNaN(d.getTime())) rows.push({ d, title, dateOnly })
   }
-  const overdue = rows.filter((r) => r.d.getTime() < start)
+  return rows
+}
+
+/**
+ * Those of today. Older ones collapse into a single "N recordatorios vencidos". West of the Mac, tomorrow has begun on
+ * its clock while today goes on here: one with only a date is of its own day, and waits for it.
+ */
+export function parseReminders(text: string, today = new Date()): AgendaItem[] {
+  const [start, tomorrow] = [startOfDay(today), startOfDay(today, 1)]
+  const rows = reminderRows(text)
+  const overdue = rows.filter((r) => r.d < start)
   const items: AgendaItem[] = rows
-    .filter((r) => r.d.getTime() >= start)
+    .filter((r) => r.d >= start && r.d < tomorrow)
     .map((r) => ({ kind: 'reminder', title: r.title, at: r.dateOnly ? null : r.d.toISOString(), allDay: r.dateOnly || undefined }))
   if (overdue.length) items.unshift({ kind: 'reminder', title: overdue.length === 1 ? overdue[0]!.title : plural(overdue.length, 'recordatorio vencido', 'recordatorios vencidos'), at: null, overdue: true })
   return items
@@ -223,25 +229,16 @@ export function parseReminders(text: string, today = new Date()): AgendaItem[] {
 
 /** Reminders of the days after today, each with its own date (a date-only one sits at that day's midnight). */
 export function comingReminders(text: string, today = new Date()): AgendaItem[] {
-  const tomorrow = startOfDay(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const items: AgendaItem[] = []
-  for (const line of text.split('\n')) {
-    const [iso = '', title = ''] = line.split(' | ').map((s) => s.trim())
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !title) continue
-    const { d, dateOnly } = moment(iso)
-    if (!(d.getTime() >= tomorrow.getTime())) continue
-    items.push({ kind: 'reminder', title, at: d.toISOString(), allDay: dateOnly || undefined })
-  }
-  return items
+  const tomorrow = startOfDay(today, 1)
+  return reminderRows(text)
+    .filter((r) => r.d >= tomorrow)
+    .map((r) => ({ kind: 'reminder', title: r.title, at: r.d.toISOString(), allDay: r.dateOnly || undefined }))
 }
 
 /** Open reminders due by the end of today, or of the day `ahead` days from now. */
 const remindersScript = (ahead = 0) => {
-  const last = startOfDay(new Date())
-  last.setDate(last.getDate() + Math.max(0, Math.round(ahead)) + 1)
   // Her last minute of that day, as this Mac's clock shows it. The day is set after a safe first of the month.
-  const [y, m, d, h, min] = onMacClock(new Date(last.getTime() - 60_000))
+  const [y, m, d, h, min] = onMacClock(new Date(startOfDay(new Date(), ahead + 1).getTime() - 60_000))
   return `set endD to current date
 set day of endD to 1
 set year of endD to ${y}
@@ -663,10 +660,7 @@ const sortKey = (i: AgendaItem) => (i.overdue ? -2 : i.at ? Date.parse(i.at) : -
  * for a day and stay out. Days with nothing are not listed.
  */
 export async function comingView(app: App, opts: { now?: Date; reminders?: Agenda } = {}): Promise<{ days: { date: string; items: AgendaItem[] }[]; pending: boolean }> {
-  const from = startOfDay(opts.now)
-  from.setDate(from.getDate() + 1)
-  const to = new Date(from)
-  to.setDate(to.getDate() + COMING_DAYS)
+  const [from, to] = [startOfDay(opts.now, 1), startOfDay(opts.now, 1 + COMING_DAYS)]
   const calendarOn = !app.db.setting<string[]>('capabilities.disabled', []).includes('apps')
   const consent = app.db.setting<boolean>('reminders.consent', false)
   const live = calendarOn && consent && app.realMac ? await (opts.reminders ?? coming).read() : { value: undefined, pending: false }
@@ -717,10 +711,8 @@ function isAppointment(t: { schedule: { type: string } }) {
 }
 
 export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
-  const start = startOfDay()
   // Today and tomorrow: at night Hoy's arc looks at the day to come (the client keeps each to its day).
-  const end = new Date(start)
-  end.setDate(end.getDate() + 2)
+  const [start, end] = [startOfDay(), startOfDay(new Date(), 2)]
   const tasks = app.tasks.live().map((t) => taskView(app.db, t))
   const calendarOn = !app.db.setting<string[]>('capabilities.disabled', []).includes('apps')
   // Reading Calendar starts macOS's permission prompt: only after the person said yes (first run or Hoy).

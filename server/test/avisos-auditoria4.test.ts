@@ -115,21 +115,34 @@ test('an approval on a phone\'s lock screen names the workspace desktop on a Far
   }
 })
 
-test('travel discards old-zone learning immediately and manual hours survive', t => {
+test('the hours learned go with her on a trip and come back with her: each night is read by the clock she lived it by', t => {
   const { app } = fixture(t)
   const saved = process.env.TZ
   t.after(() => { if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved; resetZone() })
   process.env.TZ = 'Europe/Madrid'; resetZone()
-  const now = new Date()
+  const now = new Date('2026-12-10T12:00:00Z')
   for (let i = 8; i >= 1; i--) {
     const evening = new Date(now); evening.setDate(evening.getDate() - i); evening.setHours(22, 30, 0, 0)
     const morning = new Date(evening); morning.setDate(morning.getDate() + 1); morning.setHours(7, 0, 0, 0)
     recordPresence(app.db, 'fake', evening); recordPresence(app.db, 'fake', morning)
   }
-  assert.ok(learnedRhythm(app.db, now))
+  const hers = { start: '22:30', end: '07:00', nights: 8 }
+  assert.deepEqual(learnedRhythm(app.db, now), hers)
   followZone(app.db, app.tasks, () => '/zoneinfo/Europe/Madrid')
-  followZone(app.db, app.tasks, () => '/zoneinfo/America/New_York')
-  assert.equal(learnedRhythm(app.db), null)
+  followZone(app.db, app.tasks, () => '/zoneinfo/America/New_York', now)
+  assert.deepEqual(learnedRhythm(app.db, now), hers)
+  // There she goes to bed later, and the nights there count by the clock there.
+  const later = (days: number, hour: number) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d }
+  for (let i = 1; i <= 10; i++) for (const hour of [1, 9, 15, 20]) recordPresence(app.db, 'fake', later(i, hour))
+  assert.deepEqual(learnedRhythm(app.db, later(10, 21)), { start: '01:00', end: '09:00', nights: 18 })
+  // The night she flies back counts by neither.
+  followZone(app.db, app.tasks, () => '/zoneinfo/Europe/Madrid', later(11, 3))
+  recordPresence(app.db, 'fake', later(11, 10))
+  assert.deepEqual(learnedRhythm(app.db, later(11, 12)), { start: '01:00', end: '09:00', nights: 18 })
+  // A base from before 0.4.2 only says when she last changed it: what is older was by nobody knows which clock.
+  app.db.run("DELETE FROM settings WHERE key = 'rhythm.clocks'")
+  app.db.setSetting('rhythm.zoneChangedAt', later(11, 9).toISOString())
+  assert.equal(learnedRhythm(app.db, later(11, 13)), null)
   app.db.setSetting('rhythm.quiet', { start: '22:10', end: '08:10' })
   assert.equal(rhythm(app.db).wakeTypical, '08:10')
 })

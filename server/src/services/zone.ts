@@ -5,6 +5,7 @@ import type { Tasks } from './basics.ts'
 import { log } from '../util.ts'
 import { offset, setMacZone } from '../mac-clock.ts'
 import { parseRepeat } from './vigia.ts'
+import { changeClock } from './rhythm.ts'
 
 /*
  * Living by the hour where she is. Node reads the zone once, at startup: a Mac that travels (or whose zone the person
@@ -95,7 +96,7 @@ export function followZone(db: Db, tasks: Tasks, read?: () => string, at = new D
   if (from === zone) return null
   db.setSetting(ZONE_SETTING, zone)
   if (!from) return null
-  db.setSetting('rhythm.zoneChangedAt', new Date().toISOString())
+  changeClock(db, from, zone, at)
   process.env.TZ = zone
   log.info(`time zone changed: ${from} → ${zone}`)
   // An instant written down in the old zone: the one at which the clock shows the same here.

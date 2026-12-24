@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Db } from '../src/db.ts'
 import { Tasks } from '../src/services/basics.ts'
 import { followZone, noteZone, resetZone, systemZone } from '../src/services/zone.ts'
-import { comingReminders } from '../src/services/today.ts'
+import { comingReminders, parseReminders } from '../src/services/today.ts'
 import { reminderArgv } from '../src/tools/mac.ts'
 import { fromMacClock, macZone, onMacClock, setMacZone } from '../src/mac-clock.ts'
 import { childEnv, localNow, macEnv } from '../src/util.ts'
@@ -234,6 +234,9 @@ test('while she is away the Mac’s own apps go on by the Mac’s clock: a remin
   process.env.TZ = 'America/New_York'
   setMacZone('Europe/Madrid')
   assert.equal(new Date(comingReminders('2026-12-26T00:00:00 | Renta', new Date('2026-12-24T12:00:00Z'))[0]!.at!).getDate(), 26)
+  // By the end of her 24th the Mac has begun its 25th: what is for that day is not for today.
+  const day = parseReminders('2026-12-24T00:00:00 | Basura\n2026-12-25T00:00:00 | Renta\n2026-12-25T02:00:00 | Llamar', new Date('2026-12-24T15:00:00Z'))
+  assert.deepEqual(day.map((r) => [r.title, r.at && new Date(r.at).getHours()]), [['Basura', null], ['Llamar', 20]])
   setMacZone(undefined)
   assert.deepEqual(reminderArgv({ title: 'Llamar', due: '2026-12-25T09:00:00' }).slice(3), ['2026', '12', '25', '9', '0'])
   assert.match(localNow(), /\(America\/New_York\)$/)

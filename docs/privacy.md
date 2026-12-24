@@ -19,6 +19,8 @@ computer, and who receives it.
   30 days. iPhone and iPad protect pairing credentials in the Keychain. Android encrypts the pairing record with a key held by
   Android Keystore. Its app tells the base which time zone its clock is in, so that Faro follows your day when you travel. It
   does not say where you are.
+- **Your hours.** To learn when you sleep, the base notes when you use Faro or its Mac, and never what you do there. It keeps
+  the last 30 days, with the time zone you were in.
 - **Ephemeral chats** are erased when you start another chat, when Faro restarts or after 12 hours without use. Their unfinished
   messages are not kept. If you use a model in the cloud, its service does receive them.
 - **Copies.** Faro keeps a few recent copies of its data on the base. Time Machine and other backup programs keep their own, and

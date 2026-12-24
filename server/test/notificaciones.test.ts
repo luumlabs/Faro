@@ -251,6 +251,22 @@ test('the iPhone schedules the brief and reminders for itself; untrusted titles 
   cleanup()
 })
 
+test('a reminder that already rang today is not given to the iPhone for today again: flying west, its hour comes round twice', () => {
+  const { app, agent, cleanup } = setup()
+  const from = new Date()
+  from.setHours(6, 0, 0, 0)
+  const pill = app.tasks.create({ agentId: agent.id, reminder: true, title: 'La pastilla', instructions: 'Recuérdasela', schedule: { type: 'daily', time: '09:00' } })
+  const rings = () => upcomingNotices(app, from).filter((u) => u.kind === 'reminder').map((u) => new Date(u.at).getDate())
+  assert.equal(rings()[0], from.getDate())
+  // At nine it rang where she took off; it is six where she lands, and the base keeps it for tomorrow (services/zone.ts).
+  const next = new Date(from)
+  next.setDate(next.getDate() + 1)
+  next.setHours(9)
+  app.db.update('tasks', pill.id, { next_run_at: next.toISOString() })
+  assert.equal(rings()[0], next.getDate())
+  cleanup()
+})
+
 test('a routine stored the way task_schedule stores it is no reminder for the iPhone unless explicitly marked as one', () => {
   const { app, agent, cleanup } = setup()
   const from = new Date()
