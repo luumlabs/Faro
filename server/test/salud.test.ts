@@ -472,6 +472,38 @@ test('what is read when someone looks: an agent\'s provider without a key, the M
   }
 })
 
+test('a provider she has left does not stay as broken: gone from Faro at once, unused for a week by itself; the one in use stays', async (t) => {
+  withHealthySearch(t)
+  healthProbes.macAccess = async () => ({ available: false, accessibility: false, screenRecording: false, responsible: { name: '' } })
+  const dataDir = tempDir()
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
+  const failed = (label: string, last: string, since = last) => ({ state: 'error', failures: 4, label: { key: 'health.partProvider', params: { label } }, detail: { key: 'health.providerLimit', params: { label } }, fix: { key: 'health.providerQuotaFix', params: { label } }, since, at: last })
+  const before = new Db(dataDir)
+  before.setSetting('health.parts', {
+    'provider:gone': failed('Gone', daysAgo(1)),
+    'provider:groq': failed('Groq', daysAgo(8)),
+    'provider:venice': failed('Venice.ai', daysAgo(6), daysAgo(20)),
+    'provider:fake-salud': failed('Fake Salud', daysAgo(30)),
+  })
+  before.setSetting('health.aside', { 'provider:gone': daysAgo(1), 'provider:groq': daysAgo(8) })
+  before.close()
+
+  const app = new App({ dataDir })
+  try {
+    const main = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-salud', model: 'm', reasoning: 'off' } as any)
+    app.agents.update(main.id, { provider: 'fake-salud', model: 'm' } as any)
+    const providers = async () => (await healthView(app)).failing.map((p) => p.id).filter((id) => id.startsWith('provider:')).sort()
+    // Venice failed for weeks and was last tried six days ago; what Faro thinks with is said for as long as it fails.
+    assert.deepEqual(await providers(), ['provider:fake-salud', 'provider:venice'])
+    assert.equal(app.db.setting('health.aside', null), null, 'and what she had put aside of them goes with them')
+    // She tries it again some day: what it answers then is news.
+    health(app.db).fail('provider:groq', { label: { key: 'health.partProvider', params: { label: 'Groq' } }, detail: { key: 'health.providerAuth', params: { label: 'Groq' } }, fix: { key: 'health.providerAuthFix', params: { label: 'Groq' } } })
+    assert.deepEqual(await providers(), ['provider:fake-salud', 'provider:groq', 'provider:venice'])
+  } finally {
+    await app.stop().catch(() => undefined)
+  }
+})
+
 test('the protection for the locked screen: a refusal is on the board with its fix, in her language, and leaves with the protection', async () => {
   const app = new App({ dataDir: tempDir() })
   healthProbes.macAccess = async () => ({ available: true, accessibility: true, screenRecording: true, responsible: { name: 'Faro' } })

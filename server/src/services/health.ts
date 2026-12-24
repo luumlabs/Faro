@@ -28,7 +28,8 @@ import { log, now, oneEach } from '../util.ts'
  *     does not mean to pay for now), and stays in Ajustes and in what Faro knows of itself. Once the part works
  *     again that is forgotten: if it breaks another day, it is said again.
  *   - One writer per part. Who writes what:
- *       provider:<id>        every model call                      providers/service.ts (metered)
+ *       provider:<id>        every model call                      providers/service.ts (metered); one she has left
+ *                            leaves the board in a week            refreshHealth, here
  *       provider-setup:<id>  an agent's provider is connected      refreshHealth, here
  *       model-tools          her model uses no tools               refreshHealth, here
  *       model-pace           a model of hers reads much slower     refreshHealth, here
@@ -495,6 +496,8 @@ export const healthProbes: { macAccess: () => Promise<MacAccess>; protectedInsta
 }
 
 const MAC_RECHECK_MS = 60_000
+/** For how long the last failure of a provider nobody uses now still says how it is: as long as a plan's longest limit. */
+const PROVIDER_KNOWN_MS = 7 * 86_400_000
 
 function probeProviders(app: App, board: HealthBoard) {
   const known = new Map(app.providers.list().map((p) => [p.id, p]))
@@ -510,6 +513,15 @@ function probeProviders(app: App, board: HealthBoard) {
     else board.degraded(part, { label: providerLabel(p), detail: { key: 'health.providerNotConnected', params }, fix: { key: 'health.providerNotConnectedFix', params } })
   }
   for (const id of board.ids()) if (id.startsWith('provider-setup:') && !users.has(id.slice('provider-setup:'.length))) board.forget(id)
+  // Every call writes how its provider is (service.ts); here only what no longer says anything leaves the board: one this
+  // Faro does not have any more, and the old failure of one she has left.
+  const old = new Date(Date.now() - PROVIDER_KNOWN_MS).toISOString()
+  for (const part of board.ids()) {
+    if (!part.startsWith('provider:')) continue
+    const id = part.slice('provider:'.length)
+    const failed = board.trouble(part)
+    if (!known.has(id) || (failed && failed.at < old && !users.has(id))) board.forget(part)
+  }
 }
 
 /** The model she chose talks and nothing else: said for as long as it is the one in use. */
