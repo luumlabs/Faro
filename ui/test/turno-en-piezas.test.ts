@@ -35,7 +35,7 @@ test('what it does after having shown something is another piece, under it; its 
   assert.deepEqual(told(view), [['web_search show_chart', 1], ['browser_open browser_click show_image', 1]])
   assert.deepEqual(view.pieces.map((p) => p.reading.notes.map((n) => n.text)), [[], ['Y ahora el ferri.']], 'each with what was said in it')
   assert.deepEqual(view.pieces.map((p) => p.reading.answer), ['', 'Está casi listo.'])
-  assert.deepEqual(view.pieces.map((p) => [!!p.goesOn, p.after ?? '']), [[true, ''], [false, turn[3]!.createdAt]])
+  assert.deepEqual(view.pieces.map((p) => [!!p.goesOn, !!p.after]), [[true, false], [false, true]])
   assert.deepEqual([view.visuals.length, view.reading.answer], [2, 'Está casi listo.'], 'and the whole of it as it always was')
 })
 
@@ -46,6 +46,20 @@ test('to show one thing after another, to answer or to take a note is not to go 
   const view = read(alone)
   assert.deepEqual(told(view), [['show_chart', 1]])
   assert.equal(view.pieces[0]!.reading.answer, 'La mejor es la del puerto, porque se llega andando.', 'the answer may have come with it')
+})
+
+test('what it does after having answered her in the middle of its work goes under that answer', () => {
+  const answered = () => said('Sí, para las nueve.', { source: 'during-work' })
+  const start = [...did({ browser_snapshot: {} }), answered()]
+  const view = read([...start, ...did({ browser_click: {} }, 'Ahora el menú.'), said('Pedida.')])
+  assert.deepEqual(told(view), [['browser_snapshot', 0], ['browser_click', 0]])
+  assert.deepEqual(view.pieces.map((p) => p.plain.map((m) => m.content)), [['Sí, para las nueve.'], []])
+  assert.deepEqual(view.pieces.map((p) => p.reading.notes.map((n) => n.text)), [[], ['Ahora el menú.']])
+  assert.equal(view.reading.answer, 'Pedida.')
+  // At work it goes on there as soon as it has answered; with nothing left to do, nothing is left there.
+  assert.deepEqual([read(start, { live: true }).pieces.length, read(start).pieces.length, read([...start, said('Pedida.')]).pieces.length], [2, 1, 1])
+  // The pictures it made before that and after it are two albums, each in its place.
+  assert.deepEqual(told(read([...did({ generate_image: made('img_a') }), answered(), ...did({ generate_image: made('img_b') })])), [['generate_image', 1], ['generate_image', 1]])
 })
 
 test('at work, what comes after the last thing shown is a piece before there is anything in it, once all that came with it is there', () => {

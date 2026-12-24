@@ -674,6 +674,14 @@
   }
 }
 
+/* Under what it has just answered her in the middle of its work, before its next step. If nothing was left to do, the
+   turn is over at once, and a line would have come and gone for nothing. */
+.prose + .work[data-next] {
+  animation: appear var(--calm) var(--ease) both;
+  /* A wait, not a motion: it is kept where motion is reduced. */
+  animation-delay: 0.9s !important;
+}
+
 /* All it did was show something, and that is already in sight: the sentence folds, and its gap in the turn with it. */
 .work[data-over] {
   animation: work-over var(--calm) var(--ease) both;

@@ -117,6 +117,17 @@ test('Faro\'s answer says which message it is, so words she selects in it can sa
   assert.equal((exports.Prose({ text: 'Hola.' }) as El).props['data-message'], undefined)
 })
 
+test('what it answered in the middle of the work can be pointed to as well, once it is kept', () => {
+  const answered = { id: 'msg_w', source: 'during-work', content: 'Sí, ya está enviado.' }
+  const news = { id: 'msg_n', source: 'reminder', content: 'Son las diez.' }
+  const named = (saved: unknown[]) => {
+    const { tree, Prose } = stretchBlock({ ...quiet, saved, plain: [answered, news], reading: { answer: '', answerIds: [], notes: [] }, visuals: [] })
+    return tree.filter((x) => x.el.type === Prose).map((x) => x.el.props.messageId)
+  }
+  assert.deepEqual(named([answered, news]), ['msg_w', undefined])
+  assert.deepEqual(named([news]), [undefined, undefined], 'until it is kept there is no message of the base to name')
+})
+
 // ── The light's blend, what retires, the reader's width ───────────────────────────────────────────────────────────
 
 /** The declarations of the first rule with exactly this selector (nested in an @media or not). */

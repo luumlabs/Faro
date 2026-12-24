@@ -215,8 +215,8 @@ export const WorkLine = memo(function WorkLine({
   const since = useStore((s) => (live ? s.runStarts[conversationId] : undefined))
   const storedProgress = useStore((s) => (live || isLast ? s.taskProgress?.[conversationId] : undefined))
   // The progress of a task is of the steps that made it: a piece without any says nothing of it, whichever turn left it
-  // there. While the first one is at work its step may be known before its call reaches this screen.
-  const progress = (live && !view.after) || view.messages.some((m) => m.toolCalls?.length) ? storedProgress : undefined
+  // there. While the first one is at work, with no answer yet, its step may be known before its call reaches this screen.
+  const progress = (live && !view.after && !view.reading.answer) || view.messages.some((m) => m.toolCalls?.length) ? storedProgress : undefined
   // Streaming answer text does not change any saved step. Keys reflect only the draft's actual tool names and
   // interleaved notes, so a long turn's arguments are not parsed again on every animation frame.
   const toolsKey = (view.inFlight?.toolCalls ?? []).map((c) => c.name).join('\0')
@@ -364,7 +364,7 @@ export const WorkLine = memo(function WorkLine({
       : pv.lastVerified || pv.pending.length > 0 || (!hasSteps && (pv.goal || pv.done.length > 0))
   )
   return (
-    <div className="work" data-activity-state={state} data-over={plain ? '' : undefined}>
+    <div className="work" data-activity-state={state} data-over={plain ? '' : undefined} data-next={live && view.after && !rows.length ? '' : undefined}>
       <Said text={visible} />
       {(working || !!line.text || canOpen) && (canOpen ? (
         <button type="button" className="work-line" data-work-toggle="" onClick={toggle} aria-expanded={shown} aria-controls={id} inert={plain}>

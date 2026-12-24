@@ -220,7 +220,7 @@ const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved
       <WorkLine conversationId={conversationId} view={piece} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} read={draft?.read} readAt={draft?.readAt} names={names} place={over} />
       {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
       {piece.plain.map((m) => (
-        <Prose key={m.id} of={m.id} text={m.content} writing={m === piece.inFlight} className="said his" />
+        <Prose key={m.id} of={m.id} text={m.content} writing={m === piece.inFlight} className="said his" messageId={m.source === 'during-work' && piece.saved.includes(m) ? m.id : undefined} />
       ))}
       {piece.visuals.map((m) => (
         <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} conversationId={m.conversationId} visual={m.visual} place={m === newest ? setOver : undefined} />

@@ -180,7 +180,8 @@ test('what it answers her in the middle of its work is drawn whole from its firs
   // One key and one place all along: nothing of it comes and goes.
   const frames = [read('Sí,', []), read(words, []), read(words, ['browser_wait']), readStretch(turn(kept).stretches[0]!, 'c', { live: true })]
   assert.deepEqual(frames.map((v) => v.plain.map((m) => `${m.id} ${m.content}`)), [['msg_a Sí,'], [`msg_a ${words}`], [`msg_a ${words}`], [`msg_a ${words}`]])
-  assert.deepEqual(frames.map((v) => v.pieces.at(-1)!.plain.length), [1, 1, 1, 1])
+  assert.deepEqual(frames.map((v) => v.pieces.map((p) => p.plain.length)), [[1], [1], [1, 0], [1, 0]], 'the step it goes on with is under it')
+  assert.deepEqual(frames.map((v) => v.pieces.map((p) => p.messages.some((m) => m.toolCalls?.length))), [[false], [false], [false, true], [false, true]])
   assert.ok(frames.every((v) => !v.reading.answer && !v.reading.notes.length), 'neither the answer of the work nor a remark for its line')
   assert.equal(frames[2]!.messages.at(-1)!.toolCalls![0]!.name, 'browser_wait', 'the line still says what it goes on with')
   // Only what the base says is her answer: a remark on the way to a step waits as always.

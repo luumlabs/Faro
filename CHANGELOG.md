@@ -12,7 +12,8 @@ format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privac
 - **One voice.** If you wrote while Faro worked, a separate reply answered you: it could read the talk, but not what Faro
   had done. Asked “did you send it?”, it could say no when it had. Now the one doing the work answers you, with every step
   it has taken in front of it, and then goes on.
-- **You read its whole answer.** It stays in the chat as Faro wrote it, instead of cut to one line above the next step.
+- **You read its whole answer.** It stays in the chat as Faro wrote it, instead of cut to one line above the next step,
+  and what Faro does next goes under it.
 - **It answers before it waits.** Faro does not begin a wait with a message of yours unanswered, and your words end a wait
   on a page too. What you ask along the way does not leave the work half done.
 - **A notice if you have gone.** If you wrote as it worked and put the phone away, what it answers comes to you then, and
@@ -38,7 +39,7 @@ nueva. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no ca
   no lo que Faro había hecho. A «¿lo mandaste?» podía decirte que no, y sí lo había mandado. Ahora te contesta quien hace el
   trabajo, con cada paso que ha dado delante, y luego sigue.
 - **Lees su respuesta entera.** Se queda en el chat como Faro la escribió, en vez de cortada en una línea sobre el paso
-  siguiente.
+  siguiente, y lo que hace después va debajo.
 - **Contesta antes de esperar.** Faro no empieza una espera con un mensaje tuyo sin contestar, y tus palabras acaban también
   la espera en una página. Lo que preguntas por el camino no deja el trabajo a medias.
 - **Un aviso si te has ido.** Si escribiste mientras trabajaba y guardaste el móvil, lo que te contesta te llega entonces, y

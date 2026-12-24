@@ -214,9 +214,9 @@ export function draftMessage(conversationId: string, draft: DraftLike, after: nu
 }
 
 /**
- * Some of Faro's work, and what it showed of it. When it goes on after having shown something, that is another piece,
- * under it: what Faro says and does now is always at the end of the page, where she is looking, and the turn reads
- * afterwards in the order in which it was done.
+ * Some of Faro's work, and what it showed of it. When it goes on after having shown something, or after having answered
+ * her in the middle of it, that is another piece, under it: what Faro says and does now is always at the end of the
+ * page, where she is looking, and the turn reads afterwards in the order in which it was done.
  */
 export interface Piece {
   /** Stable while only the draft's words change. */
@@ -236,8 +236,8 @@ export interface Piece {
   pictures: NonNullable<Message['images']>
   /** She stopped it. */
   stopped: boolean
-  /** When what stands over it was shown, if it is not the first of its stretch. */
-  after?: string
+  /** Another of its stretch stands over it. */
+  after?: boolean
   /** Faro had begun before it: what it thinks about there is what comes next, not what she has written. */
   later?: boolean
   /** Faro went on in another one, under it. */
@@ -434,9 +434,10 @@ function photoGroups(visuals: Message[]): Shown[] {
 const works = (m: Message) => m.source === 'stop' || !!m.toolCalls?.some((c) => !NOTE_TOOLS.has(c.name) && !c.name.startsWith('show_'))
 
 /**
- * Where a stretch is divided in pieces: after each thing shown, with the other steps of its reply, when Faro went on
- * working. While it is at work what comes after the last thing shown is a piece already, before there is anything in it:
- * it says that Faro is thinking. A picture of its own window divides nothing, since it is there that it goes on.
+ * Where a stretch is divided in pieces: after each thing shown, with the other steps of its reply, and after what it
+ * answered her in the middle, when Faro went on working. While it is at work what comes after the last of them is a
+ * piece already, before there is anything in it: it says that Faro is thinking. A picture of its own window divides
+ * nothing, since it is there that it goes on.
  */
 function divide(saved: Message[], live: boolean, loose: (m: Message) => readonly unknown[]): Message[][] {
   const at = new Map(saved.map((m, i) => [m, i]))
@@ -445,7 +446,9 @@ function divide(saved: Message[], live: boolean, loose: (m: Message) => readonly
   // Pictures that came by themselves are one album, until something else is shown.
   let album: (typeof spans)[number] | undefined
   saved.forEach((m, i) => {
-    if (m.visual != null) album = undefined
+    const answered = m.source === 'during-work'
+    if (answered) spans.push({ from: i, to: i })
+    if (answered || m.visual != null) album = undefined
     else if (!loose(m).length) return
     else if (album) album.to = i
     else spans.push((album = { from: i, to: i }))
@@ -491,13 +494,25 @@ function piecesOf(stretch: Stretch, live: boolean): Piece[] {
       visuals: photoGroups(saved.filter((m) => m.visual != null)).map((g) => g.drawn),
       pictures: saved.flatMap(loose),
       stopped: saved.some((m) => m.source === 'stop'),
-      after: parts[i - 1]?.at(-1)?.createdAt,
+      after: i > 0 || undefined,
       later: i > 0 || (!!stretch.mark && stretch.mark.source !== 'retry'),
       goesOn: i < parts.length - 1 || undefined,
     }
   })
   divided.set(stretch, { live, pieces })
   return pieces
+}
+
+/**
+ * What it is answering her in the middle of its work, in flight, where it will be once it is kept: at the end of its
+ * piece, and the step that it goes on with, if there is one behind the words, in the next.
+ */
+function answering(open: Piece, inFlight: Message, reading: Reading): Piece[] {
+  const words = inFlight.toolCalls ? { ...inFlight, toolCalls: undefined } : inFlight
+  const answer = { ...open, plain: [...open.plain, words], messages: [...open.saved, words], reading: { ...reading, answer: words.content } }
+  if (!inFlight.toolCalls) return [{ ...answer, inFlight }]
+  const step = { ...inFlight, content: '' }
+  return [{ ...answer, goesOn: true }, { saved: [], inFlight: step, messages: [step], reading: { answer: '', answerIds: [], notes: [] }, plain: [], visuals: [], pictures: [], stopped: false, after: true, later: true }]
 }
 
 /**
@@ -520,20 +535,21 @@ export function readStretch(stretch: Stretch, conversationId: string, { live = f
   const shown = passing ? { ...inFlight!, content: stepped ? wholeSentence(inFlight!.content) : '' } : inFlight
   const messages = shown ? [...saved, shown] : saved
   const reading = readTurn(messages, { live, onTheWay: passing ? inFlight!.id : undefined })
-  const pieces = piecesOf(stretch, live)
-  const before = pieces.slice(0, -1)
-  const last = toHer ? { ...pieces.at(-1)!, plain: [...pieces.at(-1)!.plain, inFlight!] } : pieces.at(-1)!
+  const kept = piecesOf(stretch, live)
+  const before = kept.slice(0, -1), last = kept.at(-1)!
   const told = new Set(before.flatMap((p) => p.reading.notes.map((n) => n.id)))
+  const now = { ...reading, notes: reading.notes.filter((n) => !told.has(n.id)) }
+  const pieces = [...before, ...(toHer ? answering(last, inFlight!, now) : [{ ...last, inFlight, messages: shown ? [...last.saved, shown] : last.saved, reading: now }])]
   return {
     saved,
     inFlight,
     messages,
     reading,
     writing: !!inFlight && reading.answerIds.includes(inFlight.id),
-    plain: [...before, last].flatMap((p) => p.plain),
+    plain: pieces.flatMap((p) => p.plain),
     visuals: pieces.flatMap((p) => p.visuals),
     pictures: pieces.flatMap((p) => p.pictures),
     stopped: pieces.some((p) => p.stopped),
-    pieces: [...before, { ...last, inFlight, messages: shown ? [...last.saved, shown] : last.saved, reading: { ...reading, notes: reading.notes.filter((n) => !told.has(n.id)) } }],
+    pieces,
   }
 }
