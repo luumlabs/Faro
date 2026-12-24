@@ -115,7 +115,8 @@ test('what has just arrived draws itself in once: zoomed in and back out, it is 
 })
 
 test('touching the legend to leave one series alone keeps what she picked; a tap anywhere else lets it go', async (t) => {
-  const host = await mount(t, createElement(Plot as never, { chart: both, locale: 'es', width: 640 }))
+  // Inside its figure, as the chat draws it (chat/Visual.tsx): what is touched there keeps what is picked.
+  const host = await mount(t, createElement('figure', { 'data-ex-scope': '' }, createElement(Plot as never, { chart: both, locale: 'es', width: 640 })))
   const surface = surfaceOf(host)
   surface.focus()
   key(surface, 'ArrowRight')
