@@ -138,6 +138,20 @@ test('a review takes with it what Faro set for itself for a little later; what s
   assert.match(model.passes[1]!.told[0]!, /^\[Revisión[^]*Qué mirar: Si ya se venden las entradas/)
 })
 
+test('with a slow model it rests after each review and each look of its own as long as that took, up to twenty minutes', async (t) => {
+  const { app, agent, go } = await setup(t, 'fake-ojeada-gratis')
+  inHand(app, agent, 'Reforma del baño', 'faltan dos presupuestos')
+  const works = async () => (t.mock.timers.tick(45 * MINUTE), 'NADA')
+  Object.assign(model, { pass: works, look: works })
+  await go(6 * HOUR)
+  const runs = app.db.all<{ kind: string; started_at: string; ended_at: string }>('SELECT kind, started_at, ended_at FROM background_runs ORDER BY started_at')
+  assert.ok(runs.filter((r) => r.kind === 'vigia').length >= 2 && runs.some((r) => r.kind === 'look'), runs.map((r) => r.kind).join(' '))
+  runs.forEach((r, i) => {
+    const before = runs[i - 1]
+    if (before) assert.ok(Date.parse(r.started_at) - Date.parse(before.ended_at) >= Math.min(20 * MINUTE, Date.parse(before.ended_at) - Date.parse(before.started_at)), `${r.kind} ${r.started_at}`)
+  })
+})
+
 /** From now on each look of its own takes three minutes a step, and goes on until it is told that its steps are ending. */
 function longLooks(app: InstanceType<typeof App>, agent: { id: string }, reviewIn: number) {
   inHand(app, agent, 'Reforma del baño', 'faltan dos presupuestos')

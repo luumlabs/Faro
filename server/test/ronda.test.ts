@@ -366,11 +366,16 @@ test('how often: one of hers rests as long as it worked, within the part of the 
   const ten = new Date(2026, 11, 28, 10, 0)
   assert.equal(gap(f.app, f.agent, ten), MIN)
   // From the start of one look to the start of the next: what it took, and as long again; never more than twenty minutes.
-  const lasted = (from: Date, minutes: number) => f.app.db.insert('background_runs', { id: `bgr_${minutes}`, kind: 'look', agent_id: f.agent.id, started_at: from.toISOString(), ended_at: new Date(from.getTime() + minutes * MIN).toISOString(), status: 'quiet' })
+  const lasted = (from: Date, minutes: number, kind = 'look') => {
+    if (kind === 'look') f.app.db.setSetting('round.lastAt', from.toISOString())
+    f.app.db.insert('background_runs', { id: `bgr_${minutes}`, kind, agent_id: f.agent.id, started_at: from.toISOString(), ended_at: new Date(from.getTime() + minutes * MIN).toISOString(), status: 'quiet' })
+  }
   lasted(new Date(2026, 11, 28, 8, 0), 5)
   assert.equal(gap(f.app, f.agent, ten), 10 * MIN)
   lasted(new Date(2026, 11, 28, 8, 30), 45)
   assert.equal(gap(f.app, f.agent, ten), 65 * MIN)
+  lasted(new Date(2026, 11, 28, 9, 40), 10, 'vigia')
+  assert.equal(gap(f.app, f.agent, ten), 90 * MIN, 'and it rests from a review as from a look')
   f.app.db.run('DELETE FROM background_runs')
   await f.app.providers.configure('fake-pago', { apiKey: 'clave-inventada', enabled: true })
   const paid = f.app.agents.update(f.agent.id, { provider: 'fake-pago', model: 'm' })

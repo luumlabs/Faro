@@ -17,7 +17,7 @@ import { backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, quotedWo
 import { hersFirst } from './pass-tools.ts'
 import { DID, reactions } from './reactions.ts'
 import { looksIn } from './run-looks.ts'
-import { isQuiet, lastAt, nextAt, proactivityMode, rhythm, vigiaConfig, wakeDay, type QuietHours } from './rhythm.ts'
+import { isQuiet, lastAt, nextAt, proactivityMode, restsUntil, rhythm, vigiaConfig, wakeDay, type QuietHours } from './rhythm.ts'
 
 /*
  * The round. Whoever looks after somebody's things does not wait to be asked: they take them up one by one, see how
@@ -141,23 +141,14 @@ export const waiting = (app: App, agentId: string, at = new Date()): Subject[] =
 
 // ── When there is room ──
 
-/** How long the last thing it did by itself took. */
-function took(app: App, agentId: string): number {
-  const last = app.db.get<{ started_at: string; ended_at: string }>("SELECT started_at, ended_at FROM background_runs WHERE agent_id = ? AND kind IN ('look', 'horizon') AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 1", agentId)
-  return last ? Math.max(0, Date.parse(last.ended_at) - Date.parse(last.started_at)) : 0
-}
-
 /**
- * How long there is from one look to the next. With a model of hers it takes a breath as long as the last look, so that a
- * slow machine is not kept at full all day; on her plan, which has a limit nobody tells, they are spread along the day;
+ * How long there is from one look to the next. With a model of hers it only rests from what it last did by itself, a
+ * review included (services/rhythm.ts); on her plan, which has a limit nobody tells, they are spread along the day;
  * and when it is paid by use, within the part of the day's money that has already come round, so that what comes in,
  * what was planned and the morning summary always find theirs. Undefined: not now.
  */
 export function gap(app: App, agent: Agent, at = new Date()): number | undefined {
-  if (ownModel(agent)) {
-    const last = took(app, agent.id)
-    return last + Math.min(20 * MIN, Math.max(MIN, last))
-  }
+  if (ownModel(agent)) return Math.max(MIN, restsUntil(app.db, at) - (Date.parse(app.db.setting(LAST, '')) || 0))
   const mode = usageMode(agent.provider, agent.model)
   if (mode !== 'api') {
     if (app.providers.backgroundUseBlocked(agent.provider)) return undefined

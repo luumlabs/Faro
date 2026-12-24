@@ -315,11 +315,19 @@ export function vigiaConfig(db: Db): VigiaConfig {
   return { enabled: db.setting<boolean>('vigia.enabled', true) !== false, everyHours: Math.min(12, Math.max(1, hours)) }
 }
 
+/** Until when Faro rests from what it last did by itself: as long as that took (when it was a minute or more), up to twenty, so that a slow machine is not kept at full all day. */
+export function restsUntil(db: Db, at: Date): number {
+  const last = db.get<{ started_at: string; ended_at: string }>("SELECT started_at, ended_at FROM background_runs WHERE kind IN ('vigia', 'check', 'look', 'horizon') AND ended_at <= ? ORDER BY started_at DESC LIMIT 1", at.toISOString())
+  const ended = Date.parse(last?.ended_at ?? '')
+  const took = ended - Date.parse(last?.started_at ?? '')
+  return took >= 60_000 ? ended + Math.min(20 * 60_000, took) : 0
+}
+
 /**
  * When the vigía reviews again: so many hours after it last did, whether that took a full pass (or the brief:
- * `vigia.lastRunAt`) or less (`vigia.lastAttemptAt`: a glance was enough, or its pass was cut short); not before
- * `vigia.retryAt` when its model failed. A date written while the clock was ahead counts for nothing: the reviews
- * would wait for that day to come.
+ * `vigia.lastRunAt`) or less (`vigia.lastAttemptAt`: a glance was enough, or its pass was cut short), once it has
+ * rested; not before `vigia.retryAt` when its model failed. A date written while the clock was ahead counts for
+ * nothing: the reviews would wait for that day to come.
  */
 export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
   const every = cfg.everyHours * 3_600_000
@@ -330,7 +338,7 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
   const lastPass = stored('vigia.lastRunAt')
   const last = Math.max(lastPass, stored('vigia.lastAttemptAt'))
   const retryAt = stored('vigia.retryAt', every)
-  return { due: last ? last + every : stored('vigia.firstDueAt', every) || null, retryAt: retryAt > last ? retryAt : 0, last, lastPass }
+  return { due: last ? Math.max(last + every, restsUntil(db, at)) : stored('vigia.firstDueAt', every) || null, retryAt: retryAt > last ? retryAt : 0, last, lastPass }
 }
 
 // ── API: GET /api/rhythm ─────────────────────────────────────────────────────────────────────────────────
