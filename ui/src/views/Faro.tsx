@@ -289,7 +289,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   /**
    * What is known of where she goes is on screen at once (the row she tapped, or the one her list had when it was last
    * read) with whatever of it was read before, never a blank page first; it is read again behind, and what was missing
-   * goes in as it lands. With no conversation named, the agent's current one: for her main agent, «Faro».
+   * goes in as it lands. With no conversation named, the current one: «Faro».
    */
   const open = useCallback(async (toAgent: string, named?: string, how: Going = {}) => {
     const ahead = how.shown ?? sheetShownLast(toAgent)?.list.find((c) => (named ? c.id === named : c.main)) ?? null
@@ -422,7 +422,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     return () => window.removeEventListener('faro:back', onBack)
   }, [])
 
-  // On opening: what a notice or the Mac's menu asked for, else where she was, else the main agent's conversation.
+  // On opening: what a notice or the Mac's menu asked for, else where she was, else Faro's own conversation.
   useEffect(() => {
     const requested = () => {
       const r = takeRequest()
@@ -890,13 +890,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   // What the thread draws of it: never her words, only whether they can go as she wrote them.
   const loginView = useMemo(() => login && { key: login.key, prefill: login.prefill, requestId: login.requestId, asWritten: !!login.held, saved: login.saved }, [login])
 
-  // Its name at the top: her main agent's conversations by their own name («Faro», «TikTok»); another agent's after
-  // the agent's («Ana · Viaje»). An ephemeral one says so; a new one, until Faro names it, says it is new.
+  // Its name at the top: its own («Faro», «TikTok»). An ephemeral one says so; a new one, until Faro names it, says it is new.
   const agentName = agent?.name ?? 'Faro'
-  const ownName = conversation ? nameOf(conversation, agentName) : ''
-  const byName = agent?.role === 'main' || !conversation
-  const title = byName ? ownName || agentName : agentName
-  const after = byName ? '' : ownName
+  const title = (conversation && nameOf(conversation, agentName)) || agentName
   const back = trail.at(-1)
   const backTo = back && (back.conversation.id === id ? t('chat.dondeEstabas') : nameOf(back.conversation, agents.find((a) => a.id === back.agentId)?.name ?? agentName))
   return (
@@ -910,10 +906,9 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                 (ui/TopSlots.tsx): the thread starts right under it. The model has its one place, by the field she
                 writes in (chat/ThinkWith.tsx). */}
             <TopSlot where="context" shown={selected}>
-              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
+              <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
                 <span className="who-brand" aria-hidden="true"><PlaceArt place="faro" /></span>
                 <b>{title}</b>
-                {after && <span className="who-title">· {after}</span>}
                 <Icon name="down" size={14} />
               </button>
             </TopSlot>

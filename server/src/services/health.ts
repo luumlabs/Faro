@@ -362,7 +362,7 @@ export function noteReflection(db: Db, ok: boolean) {
  * Nothing can embed her memories now (memory/embeddings.ts resolveEmbedder, through providers/embed-pause.ts), so Faro
  * searches them by words. What she is told, one notice at a time:
  *   - `failed`: the Mac's model she turned on could not be made ready, and why;
- *   - `paused`: her main agent's provider refused (no credit, or it will not take the key) and is paused; with `offer`
+ *   - `paused`: the provider Faro thinks with refused (no credit, or it will not take the key) and is paused; with `offer`
  *     its fix also says that her Mac can do it;
  *   - `offer` alone: none of her models can, and her Mac can with a free local model of that `size`, which keeps
  *     everything on the Mac: said once, calmly (she can put it aside), with where to turn it on.

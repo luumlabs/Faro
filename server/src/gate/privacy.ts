@@ -322,7 +322,7 @@ export const KEPT_TABLES: Record<string, string> = {
   meta: 'the install id',
   settings: 'her settings (the ones that say something about her go: ERASED_SETTINGS)',
   providers: 'which model providers are connected (keys live in the Keychain)',
-  agents: 'the team itself (notebooks and sensitive topics are emptied)',
+  agents: 'Faro itself (its notebook and its sensitive topics are emptied)',
   vault_items: 'the Cofre: accounts and cards she saved',
   vault_login_methods: 'how each saved Cofre account signs in; email-code accounts have no password',
   vault_grants: 'which agent may use each item of the Cofre',

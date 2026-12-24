@@ -48,9 +48,8 @@ export function recallDecisions(app: App, o: { agentId: string; conversationId: 
     const later = app.db.all<{ id: string; seq: number; conversation_id: string; content: string; created_at: string }>(`SELECT m.id,m.seq,m.conversation_id,m.content,m.created_at FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.agent_id=? AND c.incognito=0 AND c.kind='chat' AND m.role='user' AND m.hidden=0 AND m.source IN ('mac','iphone','desktop','web') AND m.created_at>? ORDER BY m.seq DESC LIMIT 80`, o.agentId, decision.at).find(m => {
       const words = terms(m.content)
       const relevant = words.filter(w => topic.has(w)).length >= Math.min(2, topic.size)
-      const category = sensitiveCategory(m.content)
       const floor = Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', m.conversation_id)?.skill_blocked_seq ?? 0)
-      return m.seq > floor && relevant && !detectStoredSecret(m.content) && authenticationSafeWindow(app.db, m.conversation_id, [{ ...m, role: 'user' }])[0]!.content === m.content && !app.memory.tombstoned(m.content, { saidAt: m.created_at, snapshot: tombstones }) && app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: m.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)
+      return m.seq > floor && relevant && !detectStoredSecret(m.content) && authenticationSafeWindow(app.db, m.conversation_id, [{ ...m, role: 'user' }])[0]!.content === m.content && !app.memory.tombstoned(m.content, { saidAt: m.created_at, snapshot: tombstones }) && app.memory.mayKnowSensitive({ sensitive: !!sensitiveCategory(m.content) }, o.clean)
     })
     found.push({ askId: row.id, conversationId: row.conversation_id, at: decision.at, questionContext: row.question.slice(0, 500), answer: answer.slice(0, 1000), ...(later ? { laterHuman: { seq: later.seq, conversationId: later.conversation_id, at: later.created_at, text: later.content.slice(0, 1000) } } : {}) })
     if (found.length === (o.limit ?? 6)) break

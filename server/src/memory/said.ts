@@ -281,8 +281,8 @@ export async function embedSaid(app: Pick<App, 'db' | 'providers'>, embedder: Em
   const settled = new Date(Date.now() - SETTLED_MS).toISOString()
   const since = embedder.onDevice ? '' : new Date(Date.now() - REMOTE_DAYS * 86_400_000).toISOString()
   const anchors = (where: string, order: string, from: number) =>
-    db.all<{ seq: number; conversation_id: string; agent_id: string }>(
-      `SELECT m.seq, m.conversation_id, c.agent_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    db.all<{ seq: number; conversation_id: string }>(
+      `SELECT m.seq, m.conversation_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
        WHERE m.${HERS.replaceAll(' AND ', ' AND m.')} AND ${where} AND m.created_at >= ? AND m.created_at < ? AND c.kind = 'chat' AND c.incognito = 0 AND c.bank = 0 AND c.id NOT LIKE 'cmp\\_%' ESCAPE '\\'
        ORDER BY m.seq ${order} LIMIT ?`,
       from,

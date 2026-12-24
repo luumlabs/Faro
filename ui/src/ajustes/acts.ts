@@ -228,7 +228,7 @@ export async function thinkWithFirst(provider: string) {
   await thinkWith(provider, model)
 }
 
-/** Se borra su llave (o se cierra su sesión). No cambia con qué piensa nadie: si era el del agente principal, se queda sin modelo hasta que ella elija otro. */
+/** Its key is deleted (or its session closed). What Faro thinks with does not change by itself: if it was this one, Faro has no model until she picks another. */
 export async function disconnectProvider(id: string) {
   putProvider(await api().put<Provider>(`/api/providers/${id}`, { apiKey: null }))
 }

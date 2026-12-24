@@ -67,7 +67,7 @@ for (const change of ['revoke', 'expire', 'remove', 'sites'] as const) {
       v.passReader = async () => { started(); return new Promise<string>((resolve) => { finish = resolve }) }
       const pending = v.secret(item.id, 'Entrar en bank.example', 'agt_1')
       await reading
-      if (change === 'revoke') v.forgetAgent('agt_1')
+      if (change === 'revoke') revoke(db, item.id, 'agt_1')
       if (change === 'expire') expire(db, item.id, Date.now() - 1000)
       if (change === 'remove') await v.remove(item.id)
       if (change === 'sites') v.setMetadata(item.id, { sites: 'other.example' })
@@ -110,7 +110,7 @@ test('un agente sin permiso deja de recibir la contraseña; los demás la conser
     assert.deepEqual(v.loginsFor('mail.example', 'agt_1'), [])
     assert.deepEqual(v.loginsFor('mail.example', 'agt_2').map((i) => i.id), [item.id])
 
-    v.forgetAgent('agt_2')
+    revoke(db, item.id, 'agt_2')
     assert.deepEqual(v.get(item.id).agents, [])
     assert.deepEqual(v.loginsFor('mail.example', 'agt_2'), [])
   } finally {

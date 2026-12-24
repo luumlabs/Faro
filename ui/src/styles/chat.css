@@ -89,22 +89,12 @@
 .who:active {
   transform: scale(0.97);
 }
-/* The agent's name is the person's to choose, and as long as they like: when there is no room it is cut with «…» too,
-   but only once the session's title has been cut down to nothing (the title's shrink weight is what makes it go first:
-   a short name must not lose even a fraction of a pixel, or it would show «…» for it). */
+/* A conversation's name may be as long as she likes: with no room it is cut with «…». */
 .who b {
   min-width: 0;
   overflow: hidden;
   font: 500 0.9375rem/1.2 var(--serif);
   color: var(--ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.who-title {
-  flex-shrink: 100000;
-  min-width: 0;
-  max-width: 18rem;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

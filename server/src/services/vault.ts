@@ -18,9 +18,9 @@ import type { VaultAuthMethod } from '../../../shared/vault-create.ts'
  * (share and item id) in the Keychain and asks pass-cli for the password at fill time, with Faro's read-only
  * agent token and the approved action as PROTON_PASS_AGENT_REASON (Pass logs it). Domain checks are the same.
  *
- * Each item says which agents may use it («Quién puede usarla», table vault_grants): a login is offered to an agent
- * only if it is allowed, a card only pays for an agent allowed to use it (payments still always ask). Saved without
- * saying who, it goes to the main agent. Deleting an agent takes its grants with it; the items stay.
+ * Each item keeps who may use it (table vault_grants): a login is offered, and a card pays, only with that leave
+ * (payments still always ask). What is saved is Faro's to use; an item that an older version kept for another agent
+ * alone stays in the Cofre, and the page says that nobody uses it.
  */
 
 /** Where a Pass-linked login's password lives. */
@@ -59,7 +59,7 @@ export interface VaultItem {
   createdAt: string
   /** When it stops being offered on its own (`services/vault.ts`, setTtl); null never expires. */
   expiresAt: string | null
-  /** The agents that may use it, main agent first. */
+  /** Who may use it, Faro first. */
   agents: string[]
 }
 
@@ -163,7 +163,7 @@ export class Vault {
     this.secrets = secrets
   }
 
-  /** Who may use each item: agents still on the team only, the main agent first. */
+  /** Who may use each item, Faro first; an agent that is archived no longer counts. */
   private grants(itemId?: string): Map<string, string[]> {
     const rows = this.db.all<{ item_id: string; agent_id: string }>(
       `SELECT g.item_id, g.agent_id FROM vault_grants g JOIN agents a ON a.id = g.agent_id AND a.archived = 0
@@ -186,11 +186,11 @@ export class Vault {
     return toItem(r, this.grants(itemId).get(itemId))
   }
 
-  /** The agents an item is saved for: those named that are on the team, or the main agent when nobody is named. */
+  /** Who an item is saved for: those named that exist, or Faro when nobody is named. */
   private allowed(agents: unknown): string[] {
-    const team = this.db.all<{ id: string; role: string }>('SELECT id, role FROM agents WHERE archived = 0')
-    if (!Array.isArray(agents)) return team.filter((a) => a.role === 'main').map((a) => a.id)
-    const ids = new Set(team.map((a) => a.id))
+    const present = this.db.all<{ id: string; role: string }>('SELECT id, role FROM agents WHERE archived = 0')
+    if (!Array.isArray(agents)) return present.filter((a) => a.role === 'main').map((a) => a.id)
+    const ids = new Set(present.map((a) => a.id))
     return [...new Set(agents.filter((a): a is string => typeof a === 'string' && ids.has(a)))]
   }
 
@@ -207,17 +207,6 @@ export class Vault {
   usableBy(agentId: string): VaultItem[] {
     // Expired ones stay on the profile; `expiresAt` tells the UI which those are.
     return this.list().filter((i) => i.agents.includes(agentId))
-  }
-
-  /** What only this agent may use: the person decides whether it goes with the agent. */
-  onlyFor(agentId: string): VaultItem[] {
-    return this.list().filter((i) => i.agents.length === 1 && i.agents[0] === agentId)
-  }
-
-  /** The agent left the team: its grants go; the items stay (unless the person removes them herself). */
-  forgetAgent(agentId: string) {
-    const n = Number(this.db.run('DELETE FROM vault_grants WHERE agent_id = ?', agentId).changes)
-    if (n) this.changed()
   }
 
   /** The «Sitio» she wrote: web addresses or app names, separated by commas (services/sites.ts). */

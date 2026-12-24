@@ -294,8 +294,8 @@ export function cloudProviders<P extends ProviderLike>(providers: P[]): P[] {
 }
 
 /**
- * La palabra que acompaña a un proveedor en la lista. «en uso» solo si de verdad se puede pensar con él: el del
- * agente principal que ya no está conectado dice «sin conectar», no «en uso».
+ * The word beside a provider in the list. «en uso» only when Faro can really think with it: the one it was thinking
+ * with and is no longer connected says «sin conectar», not «en uso».
  */
 export function providerState(p: ProviderLike, mainProvider: string | undefined): { word: string; on: boolean; inUse: boolean } {
   const on = isOn(p)
@@ -505,7 +505,7 @@ export interface VaultItem {
   authMethod?: 'password' | 'email_code'
   brand: string | null
   last4: string | null
-  /** Quién puede usarla (el servidor se la da al agente principal si al guardarla no se dice otra cosa). */
+  /** Who may use it: Faro, unless an older version kept it for an agent that is no longer there. */
   agents?: string[]
   /** Si se le puso una fecha en la interfaz de antes: pasada esa fecha, el servidor ya no la ofrece. */
   expiresAt?: string | null

@@ -1,4 +1,4 @@
 export default {
   dimeComoTeLlamo: 'Dime cómo te llamo',
-  aunNoTengoAgentePrincipal: 'Aún no tengo agente principal',
+  meEstoyPreparando: 'Me estoy preparando todavía: espera un momento y vuelve a intentarlo.',
 }

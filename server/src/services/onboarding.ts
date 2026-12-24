@@ -125,7 +125,7 @@ function seesWeather(app: App, agent: Agent): boolean {
  */
 export async function firstLook(app: App, opts: { calendar: boolean; look?: () => Promise<DayLook> }): Promise<{ conversationId: string; permission: DayLook['permission']; events: number }> {
   const main = app.agents.main()
-  if (!main) throw new UserError(say('onboarding.aunNoTengoAgentePrincipal'), 409)
+  if (!main) throw new UserError(say('onboarding.meEstoyPreparando'), 409)
   const conversation = app.conversations.current(main.id)
   const earlier = app.conversations.messages(conversation.id, { includeHidden: true }).some((m) => m.source === FIRST_LOOK_SOURCE)
   // Once is enough: a second first run (Faro restarted halfway) must not greet twice.

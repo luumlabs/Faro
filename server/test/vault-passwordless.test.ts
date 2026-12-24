@@ -46,7 +46,7 @@ test('email-code accounts store no secret and retain exact sites, grants, expiry
   assert.equal(f.reads.length, 0)
   const expire = (at: string | null) => f.db.run('UPDATE vault_items SET expires_at = ? WHERE id = ?', at, item.id)
   expire(new Date(Date.now() - 1000).toISOString()); assert.deepEqual(f.vault.loginsFor('shop.example', 'a'), [])
-  expire(null); f.vault.forgetAgent('a'); assert.deepEqual(f.vault.loginsFor('shop.example', 'a'), [])
+  expire(null); f.db.run("DELETE FROM vault_grants WHERE agent_id = 'a'"); assert.deepEqual(f.vault.loginsFor('shop.example', 'a'), [])
   await f.vault.remove(item.id); assert.equal(f.db.all('SELECT * FROM vault_login_methods').length, 0)
 })
 
@@ -166,7 +166,7 @@ test('a saved receipt never resumes after revocation, account removal or a newer
     const f = fixture(t), request = f.prepare()
     f.app.runtime.resume = () => false
     const result = await saveVaultCreate(f.app, request.id, { token: request.token, fields }, desktop)
-    if (mode === 'revoke') f.vault.forgetAgent('a')
+    if (mode === 'revoke') f.db.run("DELETE FROM vault_grants WHERE agent_id = 'a'")
     if (mode === 'remove') await f.vault.remove(result.itemId)
     if (mode === 'human') f.human('Do not continue with that account.')
     if (mode === 'retire') f.db.run('UPDATE agents SET archived = 1 WHERE id = ?', 'a')

@@ -258,7 +258,6 @@ export class MacNotices {
         void this.reportActivity(true)
         return
       case 'agent.updated':
-      case 'agent.deleted':
         void this.loadAgents()
         return
       case 'notification':

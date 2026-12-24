@@ -83,10 +83,8 @@ export function credentialInstructions(ctx: ToolContext, current: Message, real:
     if (id === ctx.conversationId) currentRevoked = cancelledAt >= 0
     const forgotten = (m: Message) => m.seq <= floor || !!ctx.app.memory?.tombstoned(m.content, { saidAt: m.createdAt })
     const secret = (m: Message) => !!detectSecret(m.content) || isVaultSecretText(m.content, KEY_SHAPE, { gate: false })
-    const readable = (m: Message) => {
-      const category = sensitiveCategory(m.content)
-      return !forgotten(m) && !secret(m) && (m.id === current.id || ctx.app.memory?.mayKnowTalk?.(ctx.agent.id, { agentId:currentChat.agentId, conversationId:id, sensitive:!!category, sensitiveCategory:category ?? null }, !ctx.tainted) !== false)
-    }
+    const readable = (m: Message) =>
+      !forgotten(m) && !secret(m) && (m.id === current.id || ctx.app.memory?.mayKnowSensitive?.({ sensitive: !!sensitiveCategory(m.content) }, !ctx.tainted) !== false)
     const available = humans.slice(cancelledAt + 1).filter(m => m.seq <= current.seq && readable(m))
     const matches = available.filter(m => refersToCredentialLocation(m.content, real, requested))
     // A later refusal in another chat remains effective even when it contains no positive source candidate.

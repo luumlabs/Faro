@@ -1151,7 +1151,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   })
   on('POST', '/api/vault/create-requests/:id/cancel', ({ params, body, who }) => cancelVaultCreate(app, params.id!, body, who))
   // A password or a card saved from a phone is something Faro can then use: the proof (the signature covers a hash
-  // of the body, never the secret), and from a phone it is saved for the main agent only, whatever the body names.
+  // of the body, never the secret), and from a phone it is saved for Faro alone, whatever the body names.
   on('POST', '/api/vault/logins', async ({ body, who, prove }) => {
     prove()
     return app.vault.addLogin(who.kind === 'desktop' ? body : { ...body, agents: undefined })

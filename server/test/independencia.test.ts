@@ -155,7 +155,7 @@ test('cards: an agent pays only with a card it may use, and losing it stops the 
   const r = await tool('payment_authorize').run({ merchant: 'Tienda', amount: 12, currency: 'EUR', description: 'Libro' }, c)
   const auth = /id (pay_\w+)/.exec(r.content)![1]!
   // The agent loses the card before it is filled: nothing reaches the page.
-  app.vault.forgetAgent(compras.id)
+  app.db.run('DELETE FROM vault_grants WHERE agent_id = ?', compras.id)
   await assert.rejects(tool('browser_fill_card').run({ authorization: auth, number_ref: 'e9' }, c), /Ya no puedes pagar/)
   assert.ok(!desktop.sent.some((m) => m.op === 'fill' && m.params.kind === 'card'))
   cleanup()

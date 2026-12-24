@@ -314,10 +314,7 @@ export function baseGroups(app: Pick<App, 'host' | 'realHome'>): Set<string> {
 export function toolsFor(app: App, agent: Agent): Tool[] {
   const disabled = new Set(app.db.setting<string[]>('capabilities.disabled', []))
   const groups = new Set(agent.tools.filter((g) => !disabled.has(g)))
-  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app)].filter((t) => groups.has(t.group) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t))
-    // Setting Proton up (installing on her Mac, her mailbox's password) is the main agent's;
-    // and so is connecting a model provider.
-    && !((t.name === 'proton_connect' || t.name === 'provider_connect') && agent.role !== 'main'))
+  const available = [...STATIC, ...pluginTools(app), ...mcpTools(app)].filter((t) => groups.has(t.group) && baseHas(app, t) && !(app.realMac === false && onTheMac(t)) && !(app.realHome === false && inTheHome(t)))
   if (groups.has('visuals') && groups.has('plugins') && app.db.setting<string[]>('plugins.enabled', []).includes('productos')) {
     const search = available.findIndex(t => t.name === 'web_search')
     if (search !== -1) available[search] = productSearch()

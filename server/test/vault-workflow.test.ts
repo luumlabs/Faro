@@ -51,7 +51,7 @@ test('saved account completes username-only then password without guessing or re
   const result=await tool.run(next,{...e.ctx,action:approved})
   assert.equal(e.reads(),1);assert.equal(e.calls.filter(c=>c.op==='fill').at(-1).args.value,'FAKE-private-42')
   assert.doesNotMatch(result.content,/FAKE-private/)
-  e.vault.forgetAgent('a');await assert.rejects(tool.run(next,{...e.ctx,action:approved}));assert.equal(e.reads(),1)
+  e.db.run("DELETE FROM vault_grants WHERE agent_id = 'a'");await assert.rejects(tool.run(next,{...e.ctx,action:approved}));assert.equal(e.reads(),1)
 })
 
 test('account lookup exposes only granted identities, never passwords', async t => {
@@ -77,7 +77,7 @@ test('file import is private, idempotent and can be used immediately', async t =
   assert.equal(JSON.parse(result.content).username,'a@example.test');assert.equal(e.vault.list().length,1)
   await e.importFile(path);assert.equal(e.vault.list().length,1);assert.equal(e.model.length,1)
   assert.doesNotMatch(JSON.stringify(e.db.all('SELECT * FROM settings'))+result.content+JSON.stringify(e.model),/FAKE-private/)
-  e.vault.forgetAgent('a')
+  e.db.run("DELETE FROM vault_grants WHERE agent_id = 'a'")
   await assert.rejects(e.importFile(path),/retiró|acceso/)
 })
 
@@ -155,7 +155,7 @@ test('concurrent imports across conversations create one account and cannot revi
   const action=await vaultImportFile.describe({path:b},ctx)
   await Promise.all([e.importFile(a),vaultImportFile.run({path:b},{...ctx,action})])
   assert.equal(e.vault.list().length,1)
-  e.vault.forgetAgent('a');appendFileSync(a,'\n')
+  e.db.run("DELETE FROM vault_grants WHERE agent_id = 'a'");appendFileSync(a,'\n')
   await assert.rejects(e.importFile(a),/retiró|acceso/)
   e.say(`Importa ${a}`);await assert.rejects(e.importFile(a),/no tiene acceso/)
   assert.equal(e.vault.list().length,1)
@@ -341,7 +341,7 @@ test('resuming account access excludes sensitive history from the provider under
   e.say(`Importa ${path} para continuar el curso`)
   const current=e.app.conversations.create('a');e.ctx.conversationId=current.id;e.ctx.tainted=true
   const human=e.app.conversations.add(current.id,{role:'user',source:'iphone',content:'Retoma mi curso de la sesión anterior'});e.ctx.humanMessageId=human.id
-  e.app.memory={tombstoned:()=>false,mayKnowTalk:(_agent:string,said:any,clean:boolean)=>!said.sensitive||clean}
+  e.app.memory={tombstoned:()=>false,mayKnowSensitive:(said:any,clean:boolean)=>!said.sensitive||clean}
   await e.importFile(path)
   assert.equal(e.vault.list().length,1);assert.doesNotMatch(JSON.stringify(e.model),/diabetes|insulina|dato médico|FAKE-private/)
 })

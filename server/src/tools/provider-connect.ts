@@ -21,12 +21,11 @@ import { defineTool, obj, type Tool, type ToolContext, type ToolResult } from '.
  *    Faro's browser read the key and what her yes changes; under it, a card with «Conectar» and «No». Only that button
  *    saves the key, through the form's own route and proof: no message of hers and no call of the model does.
  *
- * Only on her own message in a live chat with the main agent, only the catalog's providers that take a key, and always
+ * Only on her own message in a live chat, only the catalog's providers that take a key, and always
  * at their own address; and a key is only offered for a provider she named herself in that conversation. Which model
  * to think with, dictation and voice are settings (faro_configure).
  */
 
-const NOT_MAIN = 'Conectar un proveedor es cosa del agente principal de tu persona. Dile que se lo pida a él en su chat.'
 const NOT_LIVE = 'Un proveedor solo se conecta cuando tu persona te lo pide en un chat contigo: no en tareas programadas, pasadas de fondo ni continuaciones sin un mensaje suyo detrás.'
 
 const blocked = (content: string, next: ToolResult['next'] = 'report'): ToolResult => ({ content, outcome: 'blocked', effect: 'none', next })
@@ -88,7 +87,6 @@ export const providerConnect = defineTool<{ proveedor: string; llave?: string }>
   async run(a, ctx) {
     const p = keyProvider(a.proveedor)
     if (!p) return blocked(`Desde el chat se conectan los proveedores que usan una llave: ${keyProviders().map((x) => x.id).join(', ')}. Entrar con una cuenta (ChatGPT) o usar un modelo de su ${ctx.app.host === 'server' ? 'base' : 'Mac'} se hace en Ajustes › Con qué piensa.`, 'fix_request')
-    if (ctx.agent.role !== 'main') return blocked(NOT_MAIN)
     if (!liveRequest(ctx)) return blocked(NOT_LIVE)
     const key = typeof a.llave === 'string' ? a.llave.trim() : ''
     if (key) return offer(ctx, p, key)

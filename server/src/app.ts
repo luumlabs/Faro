@@ -564,7 +564,7 @@ export class App {
     this.conversations.ensureMain(agent.id)
     // Without a model this is a fresh install: the Mac's first run greets by name with its "first look" turn.
     if (configured) this.introduce(agent)
-    log.info(`created main agent on ${choice.provider}/${choice.model}`)
+    log.info(`created Faro on ${choice.provider}/${choice.model}`)
   }
 
   /**
@@ -585,7 +585,7 @@ export class App {
   }
 
   /**
-   * Daily morning brief as a routine of the main agent (on by default, editable in Ajustes). «wake»: it runs when she
+   * Daily morning brief as a routine of Faro's (on by default, editable in Ajustes). «wake»: it runs when she
    * wakes up (services/vigia.ts) and its clock is only the net, her usual waking time + 30 min; «fixed»: at `time`.
    * Without a mode the current one stays, unless a different time is given (she picked one: fixed).
    */

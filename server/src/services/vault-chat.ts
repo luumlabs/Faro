@@ -15,7 +15,6 @@ async function saveOnce(app: App, conversationId: string, fields: VaultChatField
   const key = requestId ? `vault.chat.receipt:${conversationId}:${requestId}` : undefined
   const previous = key ? app.db.setting<{ itemId: string } | null>(key, null) : null
   if (previous) return { vaultSaved: true, itemId: previous.itemId }
-  // A credential intentionally given in this agent's chat belongs to that agent, not every member of the team.
   let item
   try { item = await app.vault.addLogin({ ...fields, domain: fields.domain, username: fields.username.trim(), password: fields.password, agents: [conversation.agentId] }) }
   catch { throw new UserError(say('vault.chatNoSeGuardo')) }

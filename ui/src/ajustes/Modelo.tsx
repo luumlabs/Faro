@@ -46,7 +46,7 @@ import { Significado } from './Significado.tsx'
  * piensa. Debajo, las dos maneras de pensar, cada una con su frase: en tu Mac (los modelos que tiene encendidos, a la
  * vista y sin abrir nada) y en la nube (los servicios conectados primero; los demás, tras «Conectar otro servicio»).
  * Uno sin conectar pide su llave en un campo privado, o se entra con una cuenta en el navegador (el plan de ChatGPT,
- * OpenRouter); uno conectado enseña sus modelos, se elige el que usa el agente principal y se puede desconectar.
+ * OpenRouter); uno conectado enseña sus modelos, se elige con cuál piensa Faro y se puede desconectar.
  * Conectar no cambia nada por sí solo: el modelo se elige después. Luego, la búsqueda por significado en la Mac
  * (ajustes/Significado.tsx) y lo que lleva gastado este mes con su tope.
  */

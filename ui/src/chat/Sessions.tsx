@@ -51,7 +51,7 @@ export interface Conversation {
   matchAt?: string
   /** Structured progress persisted on the conversation. */
   taskProgress?: TaskProgress
-  /** Her main agent's permanent conversation («Faro»): first in her list, where Faro speaks unprompted. */
+  /** The permanent conversation («Faro»): first in her list, where Faro speaks unprompted. */
   main?: boolean
   /** Something was said in it that she has not seen on any of her devices (chat/seen.ts). */
   news?: boolean

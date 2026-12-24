@@ -1727,11 +1727,6 @@ export class MemoryService {
       .map(toMemory).filter(safeStoredMemory)
   }
 
-  /** Whether something said in a conversation may be told: the same rule as a memory learned there (services/credential-sources.ts). */
-  mayKnowTalk(_agentId: string, said: { agentId: string; conversationId: string; sensitive: boolean; sensitiveCategory: SensitiveTopic | null }, clean: boolean): boolean {
-    return this.mayKnowSensitive(said, clean)
-  }
-
   // ── People and places ──
 
   categoryOverrides(): Record<string, MemoryCategory> {
