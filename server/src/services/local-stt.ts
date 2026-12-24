@@ -182,6 +182,7 @@ export class LocalStt {
       ? () => runtime && localSandboxAvailable(false)
       : () => runtime
     this.timeoutMs = opts.timeoutMs ?? RUN_MS
+    if (this.present()) this.lead()
   }
 
   private present(): boolean {
@@ -230,7 +231,10 @@ export class LocalStt {
       this.error = undefined
       this.publish(true)
       void this.download(job)
-        .then(done, (e) => {
+        .then(() => {
+          this.lead()
+          done?.()
+        }, (e) => {
           // Whatever went wrong, nothing half-downloaded stays; cancelled is not an error.
           if (!job.abort.signal.aborted) {
             this.error = e instanceof UserError ? e.message : say('media.dictadoLocalDescarga')
@@ -330,7 +334,7 @@ export class LocalStt {
     return true
   }
 
-  /** The worker's --lead, once this Mac has said it: about a second the first time, and nobody waits for it. */
+  /** The worker's --lead, once this Mac has said it: about a second, as soon as the model is here, and nobody waits for it. */
   private lead(): string[] {
     if (!this.speak || this.model.id !== 'parakeet') return []
     const file = join(this.dir, 'lead.wav')

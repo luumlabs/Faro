@@ -163,7 +163,7 @@ function base(speak: (voice: string, text: string, file: string) => Promise<void
   return { dir, take: async () => (await stt.transcribe(Buffer.from('RIFF take'))).text }
 }
 
-test('the sentence is said once, whatever language Faro is in, and the take that asks for it does not wait', boxed, async () => {
+test('the sentence is said once, as soon as the model is there and whatever language Faro is in, and no take waits for it', boxed, async () => {
   // Her Mac was in English and she dictated in Spanish.
   setLanguage('en')
   const said: string[][] = []
@@ -173,9 +173,9 @@ test('the sentence is said once, whatever language Faro is in, and the take that
     await speaking.promise
     writeFileSync(file, 'a sound')
   })
+  assert.deepEqual(said, [['Mónica', 'A ver, quiero que hagas esto.', join(dir, 'lead.wav.part')]])
   assert.equal(await take(), 'none')
   assert.equal(await take(), 'none', 'still being said')
-  assert.deepEqual(said, [['Mónica', 'A ver, quiero que hagas esto.', join(dir, 'lead.wav.part')]])
   speaking.resolve()
   while (!existsSync(join(dir, 'lead.wav'))) await new Promise((r) => setTimeout(r, 5))
   assert.equal(await take(), join(dir, 'lead.wav'))
@@ -192,10 +192,26 @@ test('a Mac without that voice dictates as before, leaves nothing behind and can
     writeFileSync(file, 'half a s')
     throw new Error('no such voice')
   })
+  assert.equal(tries, 1)
   assert.equal(await take(), 'none')
   assert.equal(await take(), 'none')
-  assert.equal(tries, 2)
+  assert.equal(tries, 3)
   assert.deepEqual(readdirSync(dir), ['tokens.txt'])
+})
+
+test('a model that has just been installed has its sentence before anybody dictates', async () => {
+  const data = folder()
+  const said: string[] = []
+  const files = [{ name: 'tokens.txt', bytes: 2, sha256: createHash('sha256').update('ok').digest('hex'), url: 'https://invalid.test/model' }]
+  const stt = new LocalStt(data, {
+    model: 'parakeet', files, supported: true, fetch: async () => Object.defineProperty(new Response('ok'), 'url', { value: files[0]!.url }),
+    speak: async (_voice, _text, file) => { said.push(file); writeFileSync(file, 'a sound') },
+  })
+  assert.deepEqual(said, [], 'nothing is said for a model that is not here')
+  const lead = join(data, 'models', 'parakeet', 'lead.wav')
+  await new Promise<void>((resolve) => stt.install(resolve))
+  assert.deepEqual(said, [lead + '.part'])
+  while (!existsSync(lead)) await new Promise((r) => setTimeout(r, 5))
 })
 
 test('the other model, which knows no Spanish, has none', boxed, async () => {
