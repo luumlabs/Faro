@@ -17,6 +17,7 @@ import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { bankCarried } from '../services/bank-context.ts'
+import { ownModel } from '../services/means.ts'
 import { outboundLeak } from '../gate/privacy.ts'
 import { log, UserError } from '../util.ts'
 
@@ -404,9 +405,9 @@ export class TurnHelpers {
     const run = async () => {
       try {
         const material = await this.gather(job, AbortSignal.any([stopped, late]))
-        // Only the writing takes a place with the model, and its time starts there.
+        // Only the writing takes a place with the model, and its time starts there: one of hers goes at her computer's pace.
         await ctx.app.readings.read(ctx.agent.id, stopped, () => {
-          late = AbortSignal.timeout(timeout)
+          late = AbortSignal.timeout(ownModel(ctx.agent) ? 15 * 60_000 : timeout)
           return this.summarize(job, AbortSignal.any([stopped, late]), material)
         })
       } catch (error) {

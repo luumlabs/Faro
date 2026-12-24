@@ -122,6 +122,7 @@ for (const setting of ['xhigh', 'off', 'auto'] as const) {
     await app.providers.configure('local', { baseUrl: endpoint, enabled: true })
     t.mock.method(local, 'models', async () => [{ id: model, localEngine: 'splash' }])
     t.mock.method(webTools.find(tool => tool.name === 'web_search')!, 'run', async () => ({ content: 'Sin fuentes', researchSources: [] }))
+    const times = t.mock.method(AbortSignal, 'timeout', AbortSignal.timeout)
     const requests: ChatRequest[] = []
     let started = false
     t.mock.method(local, 'chat', async function* (req: ChatRequest) {
@@ -137,6 +138,7 @@ for (const setting of ['xhigh', 'off', 'auto'] as const) {
     assert.deepEqual(requests.map(r => r.reasoning), [setting === 'auto' ? 'low' : setting])
     assert(requests.every(r => r.agentId === agent.id && r.splashPriority === 'normal'))
     assert.equal(requests[0]?.maxTokens, setting === 'off' ? 900 : 8192)
+    assert(times.mock.calls.some(call => call.arguments[0] === 15 * 60_000), 'it writes at the pace of her computer')
   })
 }
 
