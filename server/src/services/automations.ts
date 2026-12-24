@@ -234,12 +234,6 @@ export function habitNote(app: Pick<App, 'db' | 'tasks'>, conversationId: string
   return `Lo que acaba de pedirte te lo ha pedido ${c.days.length} días, hacia las ${c.typical}${c.weekdaysOnly ? ', siempre entre semana' : ''}, y nada lo mira aún por ella.`
 }
 
-/** The routine Faro could propose now, if any: guardrails already applied. */
-export function proposable(app: Pick<App, 'db' | 'tasks'>, at = new Date()): RoutineCandidate | null {
-  if (recentProposal(app.db, at)) return null
-  return repeatedRequests(app.db, at).find((c) => !proposedBefore(app.db, c.signature) && !alreadyScheduled(app, c)) ?? null
-}
-
 /** The routine her request at `lastAt` just completed (it is the latest of ≥ 3 days), if Faro may propose it. */
 export function proposableFor(app: Pick<App, 'db' | 'tasks'>, lastAt: string, at = new Date()): RoutineCandidate | null {
   if (recentProposal(app.db, at)) return null

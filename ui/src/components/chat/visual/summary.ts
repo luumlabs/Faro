@@ -7,7 +7,7 @@ import { finite, histogram, list } from './plot.ts'
 import type { Chart, ValueFormat } from './types.ts'
 
 /*
- * The sentence a screen reader says for a chart (diseno-visuales.md §4.1), instead of only «Gráfica: título»: what it
+ * The sentence a screen reader says for a chart, instead of only «Gráfica: título»: what it
  * is about and what stands out. «Gasto por mes: 6 categorías. Lo más alto, 1.240 € en agosto; lo más bajo, 610 € en
  * julio.» Numbers in the visual's language, words in hers. Pure; every word comes out as text.
  */

@@ -30,11 +30,11 @@ import { TrayContext } from './Tray.tsx'
 import '../styles/articulos.css'
 
 /*
- * Faro's reader (docs/visual/diseno-articulos.md §1.5): an article she opens from a card, read here, in Faro's letter.
+ * Faro's reader: an article she opens from a card, read here, in Faro's letter.
  *
  *  - Where it stands: a panel beside the chat on a wide window (from 1180 px: the Mac at its usual 1240, an iPad
  *    lying down), where she can read and write at once; a sheet from below on the phone; a centred sheet in between.
- *    Over a layer (a deck seen large, a picture), always a sheet above it (critica.md §2.4): a panel would be behind.
+ *    Over a layer (a deck seen large, a picture), always a sheet above it: a panel would be behind.
  *  - What it draws comes from the Mac (GET /api/reader/:messageId/:ref: only a card Faro showed in this conversation;
  *    or …/source/:messageId?u=…: only a page a step of the turn read or found, by that step), read with care
  *    (components/chat/reader.ts) and drawn as text: <strong>, <em>, and <a> only to a whole http(s) address; its

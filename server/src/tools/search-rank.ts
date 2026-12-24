@@ -1,6 +1,5 @@
 import { extractRedditPostId } from '../../../shared/reddit-comment.ts'
 import { SHARED_HOSTING } from '../../../shared/shared-hosting.ts'
-import { reciprocalRankFusion } from '../memory/graph-rank.ts'
 import { siteOf } from './provenance.ts'
 import { questionCoverage, plainWords } from './search-passage.ts'
 
@@ -71,6 +70,21 @@ const aboutNow = (phrasing: string, now: number) => plainWords(phrasing).some(wo
 
 /** Of the addresses of one document: https, and then the shortest, which is the one without additions. */
 const better = (a: string, b: string) => a.startsWith('https:') === b.startsWith('https:') ? b.length < a.length : b.startsWith('https:')
+
+/** Several lists, best first, made into one score for each (reciprocal rank fusion): no measure of one is compared with another's. */
+function reciprocalRankFusion(lists: readonly (readonly string[])[], k = 60): Map<string, number> {
+  const scores = new Map<string, number>()
+  for (const list of lists) {
+    const seen = new Set<string>()
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i]!
+      if (seen.has(id)) continue
+      seen.add(id)
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (k + i + 1))
+    }
+  }
+  return scores
+}
 
 /**
  * Orders what several lists found, best first, without a model. A document gains from being in more lists and higher

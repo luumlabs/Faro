@@ -127,13 +127,11 @@ test('a turn that read outside content rings a few times an hour and within the 
   assert.ok(rang(app).every((x) => x.urgency === 'normal'), 'no word of a model makes it break through a Focus')
 })
 
-test('a clean turn about a password in her vault is a normal notice: urgency is never read from words, and the old parameter does not set it', async (t) => {
+test('a clean turn about a password in her vault is a normal notice: urgency is never read from words', async (t) => {
   const { app, pass } = setup(t)
   const r = await notify(pass(), { title: 'Guardé la contraseña de la biblioteca en tu Cofre', body: 'Ya puedes entrar con el Cofre cuando quieras.', por_que_ahora: 'Me lo pediste ayer y ya está hecho', asunto: 'biblioteca-cofre' })
   assert.match(r.content, /^Aviso enviado/)
   assert.equal(app.notifications.list()[0]!.urgency, 'normal')
-  await notify(pass(), { title: 'Otro aviso', asunto: 'otro', nivel: undefined, urgency: 'high' })
-  assert.ok(app.notifications.list().every((x) => x.urgency !== 'high'))
 })
 
 test('only a night emergency that checks out is high urgency: it breaks through the hour, the day’s count and a Focus', async (t) => {

@@ -11,7 +11,7 @@ import { ReaderShown, useReader } from './Reader.tsx'
 import '../styles/senalado.css'
 
 /*
- * The tray (docs/visual/diseno-articulos.md §1.4): a strip of raised paper just over the field, as wide as it, with two
+ * The tray: a strip of raised paper just over the field, as wide as it, with two
  * faces of the same piece:
  *
  *  - what she picked (cards): Preguntar · Comparar · Resumir, and the cross that lets them go;

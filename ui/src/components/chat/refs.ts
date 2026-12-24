@@ -2,7 +2,7 @@ import { articleDates, type ArticleDates } from '../../../../shared/article-date
 import { REFS, type RefOut, type StoredRef } from '../../../../shared/articles.ts'
 
 /*
- * What she points to (docs/visual/diseno-articulos.md §1.4–§1.7): cards she picked, words she selected in an answer
+ * What she points to: cards she picked, words she selected in an answer
  * of Faro's or in the reader. The part that is arithmetic, pure and tested in ui/test/senalado-app.test.ts.
  *
  * What leaves with her message is only ids and her own selection (`out`, shared/articles.ts RefOut): the Mac resolves

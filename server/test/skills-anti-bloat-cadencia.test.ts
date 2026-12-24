@@ -169,10 +169,6 @@ test('soft cap ~8 KB, byte measurement, rule duplication lint and deterministic 
     origin: 'review',
     sensitiveCategory: null,
   })
-  const statsBefore = (curatorMod as any).libraryMetrics(app, agent.id)
-  assert.equal(statsBefore.overSoftCapCount, 1)
-  assert.equal(statsBefore.unusedCount, 1)
-
   const compRes = (curatorMod as any).compactAgentSkills(app, agent)
   assert.equal(compRes.compacted, 1)
   assert.ok(compRes.savedBytes > 5_000)

@@ -3,7 +3,7 @@ import type { OutsideArticle, ReaderBlock, ReaderView, Run } from '../../../../s
 import { isImageId } from './visual/read.ts'
 
 /*
- * Faro's reader (chat/Reader.tsx; docs/visual/diseno-articulos.md §1.5), the part that is arithmetic: what of the
+ * Faro's reader (chat/Reader.tsx), the part that is arithmetic: what of the
  * Mac's answer is drawn, where the sentence Faro quoted is lit, the letter's sizes and the pinch, the passage the web
  * opens on, how much is left to read and where the reader stands on each screen. Pure, tested in ui/test/lector.test.ts.
  *

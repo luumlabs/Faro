@@ -5,7 +5,7 @@ import { finite, type Upright } from '../../components/chat/visual/plot.ts'
 import { t } from '../../i18n/index.ts'
 
 /*
- * La regla (diseno-visuales.md §1.6, «Acercar»; critica.md §3.2): under a zoomed chart, a strip of 18 px with the
+ * La regla: under a zoomed chart, a strip of 18 px with the
  * whole series in faint ink and the part in view as a stroke of light, its two ends in ink. Dragged, it moves what is
  * in view; touched beside the light, it goes there; with the keys it moves one category, a whole view (Page Up,
  * Page Down) or to an end (Home, End). On the iPhone it is, with the double tap, how a finger moves a zoomed chart.

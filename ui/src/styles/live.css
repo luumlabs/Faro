@@ -584,7 +584,7 @@
   animation: none;
 }
 
-/* ── Franja discreta de control retenido (C2: navegador o Mac en sus manos) ── */
+/* ── Franja discreta de control retenido (navegador o Mac en sus manos) ── */
 .handoff-bar {
   position: relative;
   width: min(100%, var(--measure));

@@ -14,7 +14,7 @@ import { useReader } from './Reader.tsx'
 import '../styles/senalado.css'
 
 /*
- * What she points to, as chips (docs/visual/diseno-articulos.md §1.7): in the field while she writes (each with its
+ * What she points to, as chips: in the field while she writes (each with its
  * drawn cross), and under her words in her bubble once sent. A card shows the site's drawn mark (when the house has
  * one) and its title; words she selected show themselves in Faro's letter, and words of Faro's own answer carry the
  * small lighthouse in front: they are Faro's, not hers. Everything here is text.

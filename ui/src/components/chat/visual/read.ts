@@ -38,7 +38,7 @@ export function typeset<T>(v: T, sentence = false): T {
   return Object.fromEntries(Object.entries(v).map(([key, of]) => [key, typeset(of, SENTENCES.has(key))])) as T
 }
 
-/** A question slide's state, as the server adds it when the messages are listed (contract §4.2). */
+/** A question slide's state, as the server adds it when the messages are listed. */
 export interface ChoiceState {
   status: 'open' | 'answered' | 'expired' | 'withdrawn'
   later: boolean
@@ -133,7 +133,7 @@ const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/
 /** The earliest date a page can say it was published, and how far ahead of this clock (two days: time zones). */
 
 /**
- * What the Mac read of a card's page (diseno-articulos.md §2.2), each in its exact shape: a number in the visual from
+ * What the Mac read of a card's page, each in its exact shape: a number in the visual from
  * 0 to 63, a date between 1990 and two days from now, whole minutes from 1 to 120, a language tag, a direction, lines
  * within their limits. Whatever does not fit is left out: the card is then shown as one saved before.
  */

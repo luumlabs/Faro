@@ -260,7 +260,7 @@ export function composerFace({ running, hasContent, voice, phone }: { running: b
 }
 
 /**
- * What dictation leaves in the field (D2): added after what she had written, with one space, never sent and never
+ * What dictation leaves in the field: added after what she had written, with one space, never sent and never
  * replacing it. Nothing heard leaves the field as it was (null).
  */
 export function withDictation(prev: string, said: string): string | null {

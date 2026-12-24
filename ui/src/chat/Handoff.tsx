@@ -392,7 +392,7 @@ function MacTurn({ conversationId, reason, code }: { conversationId: string; rea
   )
 }
 
-/** Human-readable description of an active Browser or Mac hold (C2). */
+/** Human-readable description of an active Browser or Mac hold. */
 export function handoffLabel(h: ActiveHandoff): string {
   if (h.surface === 'browser') {
     const site = h.site ? visible(siteLabel(h.site, 44)) : ''
@@ -405,7 +405,7 @@ export function handoffLabel(h: ActiveHandoff): string {
 }
 
 /**
- * Discreet actionable strip shown when Browser or Mac control is still held (C2).
+ * Discreet actionable strip shown when Browser or Mac control is still held.
  * Renders nothing when no control is held (except a brief ink-and-watercolour confirmation right after returning).
  * Always submits the `controlId` bound to the rendered `ActiveHandoff` so server-side fencing guards against races (409).
  */

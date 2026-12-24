@@ -9,8 +9,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { Db } = await import('../src/db.ts')
-const { MemoryService, detectSecret, isTrivial } = await import('../src/memory/memory.ts')
-const { chunkTranscript, planReflection, quotedFrom, speaker } = await import('../src/memory/reflect.ts')
+const { MemoryService, detectSecret, isTrivial, quotedFrom } = await import('../src/memory/memory.ts')
+const { chunkTranscript, planReflection, speaker } = await import('../src/memory/reflect.ts')
 const { freezeMemory } = await import('../src/memory/snapshot.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 

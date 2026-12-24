@@ -2,7 +2,7 @@ import { directHuman } from '../services/payment-trust.ts'
 import { isOnDevice, staysOnMac } from '../services/side-providers.ts'
 import type { ToolContext } from './types.ts'
 
-export type WebSearchScope = 'private' | 'agent-reach' | 'public-indexes' | 'connected'
+export type WebSearchScope = 'private' | 'agent-reach'
 
 /** The runtime identifies an attended chat. Model arguments cannot open a private or background search to more indexes. */
 export function ordinarySearchChat(ctx: ToolContext): boolean {

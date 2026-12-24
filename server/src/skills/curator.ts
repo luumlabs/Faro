@@ -54,50 +54,6 @@ export function overgrown(app: App, s: Skill): boolean {
   return Math.max(size, bytes) > LONG_SKILL || (s.baseSize > 0 && size > s.baseSize * (1 + GROWN) && size - s.baseSize > 600)
 }
 
-export interface LibraryMetrics {
-  liveCount: number
-  totalBytes: number
-  avgBytes: number
-  maxBytes: number
-  overSoftCapCount: number
-  unusedCount: number
-  duplicateSkillsCount: number
-}
-
-/** Returns size, soft-cap, duplication, and 0-use metrics for an agent's live skill library. */
-export function libraryMetrics(app: App, agentId: string): LibraryMetrics {
-  const live = app.skills.store.list(agentId)
-  if (!live.length) {
-    return { liveCount: 0, totalBytes: 0, avgBytes: 0, maxBytes: 0, overSoftCapCount: 0, unusedCount: 0, duplicateSkillsCount: 0 }
-  }
-  let totalBytes = 0
-  let maxBytes = 0
-  let overSoftCapCount = 0
-  let unusedCount = 0
-  let duplicateSkillsCount = 0
-  for (const s of live) {
-    const b = byteSizeOf(app, s)
-    totalBytes += b
-    if (b > maxBytes) maxBytes = b
-    if (b > SKILL_SOFT_CAP || sizeOf(app, s) > SKILL_SOFT_CAP) overSoftCapCount++
-    if (s.useCount === 0) unusedCount++
-    let body = s.content
-    try {
-      body = parseSkill(s.content).body
-    } catch {}
-    if (duplicateRules(body).length > 0) duplicateSkillsCount++
-  }
-  return {
-    liveCount: live.length,
-    totalBytes,
-    avgBytes: Math.round(totalBytes / live.length),
-    maxBytes,
-    overSoftCapCount,
-    unusedCount,
-    duplicateSkillsCount,
-  }
-}
-
 export interface CompactionSummary {
   compacted: number
   savedBytes: number

@@ -8,7 +8,7 @@ import type { QuadrantLayout } from './quadrant.ts'
 import type { TreeLayout } from './tree.ts'
 
 /*
- * Where the light can fall in each chart of the chat (diseno-visuales.md §2.8, critica.md §5.1): the kit's `Hits`
+ * Where the light can fall in each chart of the chat: the kit's `Hits`
  * (components/explore/hits.ts) built from the same layout the plot is drawn from (layout.ts), so the light lands on
  * the bar that is drawn, never on what the page measures. Pure: no DOM, no React; every lookup is arithmetic.
  *

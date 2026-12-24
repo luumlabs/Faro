@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { PickedCard } from '../components/chat/refs.ts'
 
 /*
- * The cards she has picked in the conversation on screen (docs/visual/diseno-articulos.md §1.3): from one visual or
+ * The cards she has picked in the conversation on screen: from one visual or
  * from several, at most eight. Kept in memory only, never stored: changing conversation lets them go
  * (views/Faro.tsx). The cards read it to draw their ring, the tray (chat/Tray.tsx) to say how many and what to do.
  */

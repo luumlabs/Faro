@@ -1,6 +1,6 @@
 /*
  * Las piezas nuevas del chat (chat/Facts.tsx, chat/Weather.tsx, chat/Route.tsx): la ficha de algo, el tiempo de unos
- * días y un trayecto en paradas, en el arte de Faro (docs/visual/arte-de-faro.md). Papel, aguada y tinta: casi sin
+ * días y un trayecto en paradas, en el arte de Faro. Papel, aguada y tinta: casi sin
  * cajas (una línea de pelo, una pincelada o aire separan las cosas), la serif para lo que dice Faro y la sans para
  * los datos, cifras tabulares, y los dibujos pequeños a mano (art/skies.ts, art/ways.ts, art/blot.ts), sin filtros.
  * Cada pieza mira su propio ancho (`pn`), así que se ve igual de bien en el chat, en media columna de un tablero o

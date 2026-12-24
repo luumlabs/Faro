@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 /*
  * How much of the window a chart seen large has to itself: its height, less the title above it and the paper round it
- * (diseno-visuales.md §1.7). Only a chart that sizes itself to the view asks (a gauge: a dial of a fifth of a column's
+ *. Only a chart that sizes itself to the view asks (a gauge: a dial of a fifth of a column's
  * width would leave the lower half of the window blank); anywhere else there is no such room and it is undefined.
  */
 

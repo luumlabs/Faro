@@ -1231,7 +1231,7 @@ button.work-line:focus-visible,
 }
 /*
  * The title of every piece, whatever it draws (a chart, a calendar, a plan, a table, the weather, a gallery): words
- * Faro wrote, so in its serif (arte-de-faro.md §4), one size and weight for all of them, under the board's own title.
+ * Faro wrote, so in its serif, one size and weight for all of them, under the board's own title.
  */
 .vis-chart-title {
   font: var(--t-piece);

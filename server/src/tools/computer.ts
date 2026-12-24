@@ -777,7 +777,7 @@ const ASKED_WINDOW_MS = 12 * 3_600_000
 type PermissionCode = 'no_accessibility' | 'no_screen_recording'
 let askedAt: Record<PermissionCode, number> = { no_accessibility: 0, no_screen_recording: 0 }
 let announcedAt = 0
-/** Where the last request is kept, so a restart of Faro does not ask her again (docs/auditoria-ui/05 A1). */
+/** Where the last request is kept, so a restart of Faro does not ask her again. */
 const ASKED_KEY = 'mac.accessAskedAt'
 let askedLoaded = false
 
@@ -3008,7 +3008,7 @@ const macMenu = defineTool<{ app: string; path: string; efecto?: Effect; para_qu
 })
 
 /**
- * One step of mac_actions, every field declared (docs/auditoria-ui/05 M8): a model that sees what a step takes
+ * One step of mac_actions, every field declared: a model that sees what a step takes
  * fills it right the first time. Flat properties, which every provider accepts.
  */
 export const MAC_STEP_SCHEMA = {

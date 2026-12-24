@@ -232,7 +232,6 @@ export interface TriageInput {
   subject?: string
   nivel?: unknown
   porQueAhora?: unknown
-  urgency?: unknown
   origin: Origin
   at?: Date
   /** She asked for it: her chat, or a reminder, routine or «avísame si…» of hers (not one Faro set on its own). */
@@ -252,11 +251,11 @@ export interface TriageInput {
 /**
  * The one place that decides whether something is told to her now («ahora»), later («resumen»: her inbox and the next
  * digest, or ringing by itself when what holds it passes) or never («silencio»: only the Bitácora). It writes nothing,
- * so it can be asked before preparing anything. `urgency` is the old parameter: high meant «ahora».
+ * so it can be asked before preparing anything.
  */
 export function triage(db: Db, input: TriageInput): Triage {
   const at = input.at ?? new Date()
-  const asked = input.nivel === 'silencio' || input.nivel === 'resumen' || input.nivel === 'ahora' ? input.nivel : input.urgency === 'high' ? 'ahora' : 'resumen'
+  const asked = input.nivel === 'silencio' || input.nivel === 'resumen' || input.nivel === 'ahora' ? input.nivel : 'resumen'
   if (asked !== 'ahora') return { nivel: asked, why: null, held: null, asked: null }
   const why = reasonOf(input.porQueAhora)
   // What she asked for rings at its hour, whatever the hour — unrestricted when clean or a deterministic alarm.
@@ -352,7 +351,6 @@ export function deliverNotice(
     body: string
     nivel?: unknown
     porQueAhora?: unknown
-    urgency?: unknown
     asunto?: unknown
     origin: Origin
     tainted?: boolean
@@ -374,7 +372,7 @@ export function deliverNotice(
   const at = input.at ?? new Date()
   const deterministic = input.deterministic ?? input.agentId === null
   const thread = attentionThread(app.db, input.conversationId, input.asunto, input.title, input.body)
-  const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, urgency: input.urgency, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId, thread })
+  const t = triage(app.db, { subject: [input.asunto, input.title, input.body].join(' '), nivel: input.nivel, porQueAhora: input.porQueAhora, origin: input.origin, at, hers: input.hers, tainted: input.tainted, deterministic, conversationId: input.conversationId, thread })
   if (t.nivel === 'silencio') {
     // «Lo que vi y no te conté»: only the Bitácora.
     app.activity.add(input.agentId, 'quiet', say('attention.viLockscreentextYNoTeLoConte', { lockScreenText: lockScreenText(input.title, 80) }), { body: input.body.slice(0, 500), conversationId: input.conversationId, thread })

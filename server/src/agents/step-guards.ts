@@ -133,7 +133,7 @@ const BUY: RegExp[] = [
  */
 const BOOK: RegExp[] = [/^(reservar|reserve|book)( it)? (ya|ahora|now)\b/, /^(completar|finalizar) (la |tu |mi )?reserva\b/, /^complete (your |my |the )?booking\b/]
 /**
- * What a submit button on a checkout does when its label names one of these verbs (H1, general rule): with a total
+ * What a submit button on a checkout does when its label names one of these verbs: with a total
  * and a saved card on the page, it is money whatever else the label says («Continuar con la compra», «Pide ya»).
  */
 const SPEND_VERB = /\b(comprar|compra ya|pagar|paga|reservar|pedir|pide|contratar|alquilar|donar|finalizar|buy|pay|purchase|book|rent|donate|order now)\b/

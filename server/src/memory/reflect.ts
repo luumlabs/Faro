@@ -3,16 +3,13 @@ import type { Agent } from '../agents/agents.ts'
 import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
 import type { ChatRequest, Usage } from '../providers/types.ts'
 import { bus } from '../bus.ts'
-import { localNow, log, now, truncate } from '../util.ts'
+import { jsonObjectIn, localNow, log, now, truncate } from '../util.ts'
 import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Memory, type RememberInput } from './memory.ts'
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
 import { MATTER_RULES, MATTER_SHAPE, mattersSection, planMatters } from './matters.ts'
 import { gist, normalize, sentencesOf } from './roots.ts'
 import { decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
 import { teaches } from '../skills/signals.ts'
-
-export { quotedFrom }
-
 import { memoryText } from './view.ts'
 import { memoryClaimKey, organizedProfile } from './organization.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
@@ -125,19 +122,6 @@ ${MATTER_RULES}
 Responde SOLO con un objeto JSON con esta forma exacta:
 {"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],${MATTER_SHAPE},"used_memories":[],"agent_notes":[]}`
 
-/** Models sometimes wrap JSON in prose or code fences; take the outermost object. */
-export function parseJsonLoose(text: string): any {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end < start) throw new InvalidAnswer('La respuesta de memoria no trajo JSON')
-  try {
-    return JSON.parse(text.slice(start, end + 1))
-  } catch (e: any) {
-    throw new InvalidAnswer(`JSON inválido: ${e.message}`)
-  }
-}
-
-class InvalidAnswer extends Error {}
 class OverBudget extends Error {}
 
 const CHUNK_CHARS = 12_000
@@ -682,7 +666,7 @@ export class Reflection {
       if (chunk?.messages.some(herWord)) {
         const hands = this.hands(agent.id, conversation, chunk, app.tasks.list().filter((t) => t.enabled && !t.incognito).map((t) => t.title))
         try {
-          const out = parseJsonLoose(await this.complete(agent, `${HANDS_PROMPT}\n\n${languageLine()}`, [`Fecha actual: ${localNow()}`, hands.section, `## Conversación\n${chunk.text}`, 'Devuelve el JSON.'].filter(Boolean).join('\n\n'), true, { capped: true, judges: true, privately: !!bankCarried(app.db, id) }))
+          const out: any = jsonObjectIn(await this.complete(agent, `${HANDS_PROMPT}\n\n${languageLine()}`, [`Fecha actual: ${localNow()}`, hands.section, `## Conversación\n${chunk.text}`, 'Devuelve el JSON.'].filter(Boolean).join('\n\n'), true, { capped: true, judges: true, privately: !!bankCarried(app.db, id) }))
           if (!this.stillValid(generation, id)) return
           hands.keep(out?.matters)
         } catch (e: any) {
@@ -776,7 +760,7 @@ export class Reflection {
         .join('\n\n')
       let out: any
       try {
-        out = parseJsonLoose(await this.complete(agent, `${REFLECT_PROMPT}\n\n${languageLine()}`, user, true, { capped: true, judges: true, privately: !!chatBank }))
+        out = jsonObjectIn(await this.complete(agent, `${REFLECT_PROMPT}\n\n${languageLine()}`, user, true, { capped: true, judges: true, privately: !!chatBank }))
       } catch (e: any) {
         if (!this.stillValid(generation, conversationId)) return
         if (e instanceof OverBudget) return log.info(`reflection of ${conversationId} waits: ${e.message}`)
@@ -918,7 +902,7 @@ export class Reflection {
     noteReflection(this.app.db, false)
     const row = this.app.db.get<{ reflect_failures: number }>('SELECT reflect_failures FROM conversations WHERE id = ?', conversation.id)
     const failures = (row?.reflect_failures ?? 0) + 1
-    if (e instanceof InvalidAnswer && failures >= MAX_FAILURES) {
+    if (e instanceof SyntaxError && failures >= MAX_FAILURES) {
       log.warn(`reflection gave up on ${conversation.id} seq ${chunk.fromSeq}–${chunk.toSeq} after ${failures} invalid answers`)
       this.app.db.run('UPDATE conversations SET reflect_failures = 0, reflect_retry_at = NULL WHERE id = ?', conversation.id)
       this.app.conversations.update(conversation.id, { reflectedUntil: chunk.toSeq })

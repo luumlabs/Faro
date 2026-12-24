@@ -602,7 +602,7 @@ function stepWords(list: unknown[], say: Record<string, StepWord>): string | und
 }
 
 /**
- * What the agent did, in its own voice (D6): the step tables are written in the third person («Leyó kitco.com»);
+ * What the agent did, in its own voice: the step tables are written in the third person («Leyó kitco.com»);
  * done, the agent speaks for itself («Leí kitco.com»), the same in the line, the summary, the sheet and the Bitácora.
  */
 const I_DID: Record<string, string> = {

@@ -191,7 +191,6 @@ test('triage: «ahora» is the agent’s call, for a reason in its own words; qu
   assert.equal(A.triage(db, { nivel: 'silencio', origin: 'chat' }).nivel, 'silencio')
   assert.deepEqual(A.triage(db, { nivel: 'ahora', origin: 'background' }), { nivel: 'ahora', why: null, held: null, asked: null }, 'without a reason too')
   assert.deepEqual(A.triage(db, { nivel: 'ahora', porQueAhora: 'porque sí', origin: 'background' }), { nivel: 'ahora', why: 'porque sí', held: null, asked: null })
-  assert.equal(A.triage(db, { urgency: 'high', origin: 'chat' }).nivel, 'ahora', 'the old «high» is «ahora»')
   quietNow(app, true)
   // Faro's own initiative waits (and keeps its reason, to ring later or go to the digest), whatever its reason says…
   for (const why of ['Laura espera tu respuesta', 'El cargo de hoy no cuadra']) {
@@ -940,7 +939,7 @@ test('routines Faro proposes: only after ≥ 3 days at a similar hour, one a wee
   assert.equal(candidate.days.length, 3)
   assert.equal(candidate.time, '07:45', 'ready a little before she asks')
   assert.ok(['onza', 'oro', 'precio'].every((w) => candidate.signature.split(' ').includes(w)))
-  assert.deepEqual(Auto.proposable(app)?.signature, candidate.signature)
+  assert.deepEqual(Auto.proposableFor(app, candidate.lastAt)?.signature, candidate.signature)
 
   const r = await ask({ titulo: 'Precio del oro', instrucciones: 'Busca el precio de la onza de oro y díselo' })
   assert.match(r.content, /próximo resumen/)
@@ -948,7 +947,7 @@ test('routines Faro proposes: only after ≥ 3 days at a similar hour, one a wee
   const [open] = A.listAsks(app.db, 'open')
   assert.equal(open!.routine, true)
   assert.deepEqual(open!.options.map((o) => o.label), ['Sí, cada mañana', 'Solo laborables', 'Mejor no'], 'her card shows the agent’s own buttons')
-  assert.equal(Auto.proposable(app), null, 'one a week')
+  assert.equal(Auto.proposableFor(app, candidate.lastAt), null, 'one a week')
   await assert.rejects(ask({ titulo: 'Precio del oro', instrucciones: 'Busca el precio de la onza de oro' }), /esta semana/)
   A.answerAsk(app, open!.id, { option: open!.options.find((o) => o.label === 'Mejor no')!.id })
   assert.match(resumed.at(-1)!.text, /no vuelvas a proponérselo/)
@@ -956,7 +955,7 @@ test('routines Faro proposes: only after ≥ 3 days at a similar hour, one a wee
   assert.equal(app.tasks.list().length, 0)
   // A week later, still no: a «No» is final.
   app.db.run('UPDATE automation_proposals SET created_at = ?', daysAgo(8, 9).toISOString())
-  assert.equal(Auto.proposable(app), null)
+  assert.equal(Auto.proposableFor(app, candidate.lastAt), null)
   await assert.rejects(ask({ titulo: 'Precio del oro', instrucciones: 'Busca el precio de la onza de oro' }), /Ya te dijo que no/)
 
   // Another routine, accepted: Faro schedules it at once, as hers.

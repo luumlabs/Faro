@@ -1,5 +1,5 @@
 /*
- * The numbers of a chart as a table she can order and copy (diseno-visuales.md §1.10): what `show_table` promises the
+ * The numbers of a chart as a table she can order and copy: what `show_table` promises the
  * model, kept. Pure: the order of the rows for a column, and the table as tab-separated text with its numbers raw.
  */
 

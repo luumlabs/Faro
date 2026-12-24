@@ -380,7 +380,7 @@ const briefPublish = defineTool<BriefArgs>({
   },
 })
 
-const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por_que_ahora?: string; asunto?: string; hecho?: string; vigente_hasta?: string; urgency?: 'low' | 'normal' | 'high' }>({
+const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por_que_ahora?: string; asunto?: string; hecho?: string; vigente_hasta?: string }>({
   name: 'notify_user',
   group: 'notify',
   onBase: [['en la Mac y el iPhone', 'en la base y el móvil']],
@@ -397,7 +397,6 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
       asunto: str('Clave estable del asunto ("alerta-google"): reemplaza al aviso anterior sin leer, o va a la tarjeta de su pregunta abierta'),
       hecho: str('Id estable del hecho, no una frase ("cita:evt_123:cambio-hora")'),
       vigente_hasta: str('Si tiene plazo: hasta cuándo sirve (ISO 8601 con zona); después, si seguía retenido, ya no suena'),
-      urgency: str('Obsoleto: usa nivel', { enum: ['low', 'normal', 'high'] }),
     },
     ['title', 'body'],
   ),
@@ -446,7 +445,6 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
       body: a.body,
       nivel: a.nivel,
       porQueAhora: a.por_que_ahora,
-      urgency: a.urgency,
       asunto: a.asunto,
       fact: hecho ? `fact:${ctx.agent.id}:${hecho}` : undefined,
       origin,

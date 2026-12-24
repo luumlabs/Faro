@@ -13,7 +13,7 @@ import { flattenTree } from './tree.ts'
 import type { CalendarChart, Chart, DiagramChart, FlowChart, HeatmapChart, QuadrantChart, ScatterChart, TreeChart, ValueFormat } from './types.ts'
 
 /*
- * What the ficha of a chat chart says, and the sentence the live region speaks (diseno-visuales.md §1.2, §1.6, §2.8):
+ * What the ficha of a chat chart says, and the sentence the live region speaks:
  * one category, the difference between two picked, or a stretch. Pure, from the chart the server validated and the
  * state the kit keeps (components/explore/state.ts); figures in the visual's language, words in hers, every one of
  * them a text node where it is drawn. A chart does not know what is good: a difference is never ok or warn.

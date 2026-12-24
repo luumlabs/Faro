@@ -3,8 +3,7 @@ import type { Agent } from '../agents/agents.ts'
 import type { Conversation, Message } from '../agents/conversations.ts'
 import { maxCost } from '../providers/prices.ts'
 import { detectSecret, normalize } from '../memory/memory.ts'
-import { parseJsonLoose } from '../memory/reflect.ts'
-import { log, shorten } from '../util.ts'
+import { jsonObjectIn, log, shorten } from '../util.ts'
 import { contactCheck, credentialIn, lineTopic, scanInjection } from './guard.ts'
 import { herWord, readsOutside } from './signals.ts'
 
@@ -148,7 +147,7 @@ export async function observe(app: App, agent: Agent, conversation: Conversation
   }
   let parsed: any
   try {
-    parsed = parseJsonLoose(text)
+    parsed = jsonObjectIn(text)
   } catch {
     drop('json')
     return out

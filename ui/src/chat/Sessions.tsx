@@ -49,7 +49,7 @@ export interface Conversation {
   match?: string
   matchId?: string
   matchAt?: string
-  /** Structured progress persisted on the conversation (C3). */
+  /** Structured progress persisted on the conversation. */
   taskProgress?: TaskProgress
   /** Her main agent's permanent conversation («Faro»): first in her list, where Faro speaks unprompted. */
   main?: boolean
