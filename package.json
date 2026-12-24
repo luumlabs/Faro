@@ -16,10 +16,11 @@
     "dev:desktop": "npm run dev -w desktop",
     "build": "npm run build -w server && npm run build -w ui && npm run build -w desktop",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w ui && npm run typecheck -w desktop && npm run check:film",
-    "check:film": "tsc --noEmit -p scripts/film && node --check scripts/film/demo/model.mjs && node --check scripts/film/shots/capture.mjs",
+    "check:film": "tsc --noEmit -p scripts/film && node --check scripts/film/demo/model.mjs && node --check scripts/film/shots/capture.mjs && tsc --noEmit -p scripts/demo",
     "test": "npm test -w server && npm test -w ui && npm test -w desktop",
     "check": "bash scripts/check-all.sh",
     "app": "npm run build -w ui && npm run start -w desktop",
+    "demo": "node scripts/demo/run.ts",
     "research": "node server/dist/faro-research.js",
     "i18n:check": "node scripts/i18n-scan.mjs"
   },
