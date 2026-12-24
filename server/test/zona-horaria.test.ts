@@ -208,6 +208,21 @@ test('on the day of the trip each daily thing comes once: owed at once where its
   assert.deepEqual(trip('America/New_York', 'Europe/Madrid', '2026-12-24T14:00:00.000Z', '2026-12-24T07:00:00.000Z'), Array(2).fill('2026-12-24T08:00:00.000Z'))
   // To Los Angeles, at seven there: it already rang at nine in New York, so the next one is tomorrow’s.
   assert.deepEqual(trip('America/New_York', 'America/Los_Angeles', '2026-12-25T14:00:00.000Z', '2026-12-24T15:00:00.000Z'), Array(2).fill('2026-12-25T17:00:00.000Z'))
+  // The laptop with Faro was shut at nine in Madrid, and is opened at six in New York: at nine there.
+  const opened = '2026-12-24T11:00:00.000Z'
+  const lid = () => trip('Europe/Madrid', 'America/New_York', '2026-12-24T08:00:00.000Z', opened)[0]
+  assert.equal(lid(), '2026-12-24T14:00:00.000Z')
+  // Under way as the clock moves, it was that day’s, also once it ends.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(opened) })
+  const conversation = tasks.executionConversation(pill.id)
+  db.insert('run_queue', { id: 'rq', conversation_id: conversation, kind: 'scheduled', routine_id: pill.id, state: 'running', created_at: opened })
+  assert.equal(lid(), '2026-12-25T14:00:00.000Z')
+  tasks.ran(pill.id, 'Hecho', conversation)
+  assert.equal(tasks.get(pill.id).nextRunAt, '2026-12-25T14:00:00.000Z')
+  // Run by hand before its hour, it still comes at its hour.
+  db.update('tasks', pill.id, { next_run_at: '2026-12-24T14:00:00.000Z' })
+  tasks.ran(pill.id, 'Hecho', conversation)
+  assert.equal(tasks.get(pill.id).nextRunAt, '2026-12-24T14:00:00.000Z')
 })
 
 test('while she is away the Mac’s own apps go on by the Mac’s clock: a reminder rings, and is read, at the hour she said', (t) => {

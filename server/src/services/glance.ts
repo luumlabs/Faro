@@ -1,4 +1,3 @@
-import { calendarDraftBounds } from '../../../shared/calendar-model.ts'
 import type { CalendarRecord } from '../../../shared/calendar.ts'
 import type { App } from '../app.ts'
 import { quote } from '../memory/told.ts'
@@ -57,7 +56,8 @@ const kept = new WeakMap<App, { at: number; judged: News['judged'] }>()
 export const newsDue = (app: App, at: Date): boolean => Math.abs(at.getTime() - (kept.get(app)?.at ?? 0)) >= EVERY_MS
 
 const appointment = (r: CalendarRecord, at: Date): Line => {
-  const when = momentWords(calendarDraftBounds(r.draft).start, at, r.draft.allDay)
+  const { start, allDay } = r.draft
+  const when = momentWords(new Date(allDay ? `${start}T00:00:00` : start), at, allDay)
   return { id: `calendar:${r.id}@${r.revision}`, text: r.deleted ? `Calendario · ya no está lo que tenía ${when}` : `Calendario · ${quote(r.draft.title)}, ${when}` }
 }
 

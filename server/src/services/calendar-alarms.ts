@@ -1,5 +1,5 @@
 import type { App } from '../app.ts'
-import { hourWords, momentWords, parseJson } from '../util.ts'
+import { hourWords, momentWords, parseJson, timeZone } from '../util.ts'
 import { deliverNotice } from './attention.ts'
 import { lockScreenText } from './basics.ts'
 import { say } from '../i18n/index.ts'
@@ -61,6 +61,7 @@ function alarmed(app: App, from: number, to: number): CalendarRecord[] {
 export function calendarAlarms(app: App, from: number, until: number): CalendarAlarm[] {
   const out: CalendarAlarm[] = []
   const wake = rhythm(app.db).wakeTypical
+  const zone = timeZone()
   // All-day dates are indexed as midnight UTC, while their alarm is a civil waking time. West of UTC,
   // that wake can still be ahead after the indexed date ended; east of UTC it can precede its date.
   // Read an extra civil day at both ends, then filter
@@ -70,15 +71,18 @@ export function calendarAlarms(app: App, from: number, until: number): CalendarA
   for (const record of alarmed(app, civilFrom, civilUntil)) {
     const minutes = record.draft.reminderMinutes as number
     for (const e of recordEvents(record, new Date(civilFrom).toISOString(), new Date(civilUntil).toISOString())) {
-      const { start, end } = e.allDay ? calendarDraftBounds({ ...record.draft, start: e.start, end: e.end }) : { start: Date.parse(e.start), end: Date.parse(e.end) }
+      // All day is that date where she is, whatever the clock it was written by.
+      const days = { ...record.draft, start: e.start, end: e.end }
+      const { start, end } = e.allDay ? calendarDraftBounds({ ...days, timeZone: zone }) : { start: Date.parse(e.start), end: Date.parse(e.end) }
       if (!Number.isFinite(start)) continue
-      const anchor = e.allDay ? calendarCivilTime(e.start, wake, record.draft.timeZone) : start
+      const anchor = e.allDay ? calendarCivilTime(e.start, wake, zone) : start
       const at = anchor - minutes * 60_000
       if (!Number.isFinite(at)) continue
       if (at < from || at > until) continue
       out.push({
         key: `calendar:${record.id}:${e.occurrence}:${at}`,
-        ...(e.allDay ? { dayKey: `calendar:${record.id}:${e.occurrence}:day:${start}:${minutes}` } : {}),
+        // Its own clock names it, so that it rings once also when she flies that day.
+        ...(e.allDay ? { dayKey: `calendar:${record.id}:${e.occurrence}:day:${calendarDraftBounds(days).start}:${minutes}` } : {}),
         at,
         start,
         allDay: e.allDay,

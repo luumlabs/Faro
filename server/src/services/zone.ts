@@ -1,7 +1,7 @@
 import { readlinkSync } from 'node:fs'
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
-import type { Tasks } from './basics.ts'
+import { nextRun, type Tasks } from './basics.ts'
 import { log } from '../util.ts'
 import { offset, setMacZone } from '../mac-clock.ts'
 import { parseRepeat } from './vigia.ts'
@@ -104,10 +104,13 @@ export function followZone(db: Db, tasks: Tasks, read?: () => string, at = new D
   const here = (iso: string) => new Date(there.format(new Date(iso)).replace(' ', 'T'))
   const next = (iso: string) => new Date(Math.max(here(iso).getTime(), at.getTime())).toISOString()
   let moved = 0
+  const running = new Set(db.all<{ id: string }>("SELECT routine_id AS id FROM run_queue WHERE kind = 'scheduled'").map((r) => r.id))
   for (const task of tasks.list()) {
-    // Only a routine still waiting: one that is due keeps its moment.
-    if (!task.enabled || task.schedule.type !== 'daily' || !task.nextRunAt || Date.parse(task.nextRunAt) <= at.getTime()) continue
-    db.update('tasks', task.id, { next_run_at: next(task.nextRunAt) })
+    if (!task.enabled || task.schedule.type !== 'daily' || !task.nextRunAt) continue
+    const then = next(task.nextRunAt)
+    // The hour one under way is running for may still be to come here: its next is the one after.
+    const ran = running.has(task.id) && Date.parse(task.nextRunAt) <= at.getTime()
+    db.update('tasks', task.id, { next_run_at: (ran && nextRun(task.schedule, new Date(then))?.toISOString()) || then })
     moved++
   }
   if (moved) bus.publish({ type: 'task.updated' })

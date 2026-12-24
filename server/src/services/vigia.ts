@@ -9,7 +9,7 @@ import { createAsk, expireAsks, noteReply, openAsksNote, ownWhy, pendingDigest, 
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
 import { canLook, heldBack, meansOf, readyToLook, savesBattery } from './means.ts'
-import { reviewSchedule, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
+import { dayThen, reviewSchedule, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { lookAtMail, mailFound, mailNote, mailRead, readsMail } from './mail-pulse.ts'
 import { GLANCE_RULE, glanceText, judge, lookForNews, newsDue, newsNotes, newsRead, overdue, postpone, readGlance, unjudged, waiting, type News } from './glance.ts'
 import { connectorLooks, looksIn, noteLooks, lookAtConnectors, unseenNote } from './run-looks.ts'
@@ -1439,7 +1439,7 @@ export function isWakeBrief(app: Pick<App, 'db'>, task: Pick<Task, 'id'>): boole
   return task.id === app.db.setting<string | null>('morningBrief.taskId', null) && briefMode(app.db) === 'wake'
 }
 
-const ranOn = (task: Task, at: Date) => !!task.lastRunAt && localDay(new Date(task.lastRunAt)) === localDay(at)
+const ranOn = (app: Pick<App, 'db'>, task: Task, at: Date) => !!task.lastRunAt && dayThen(app.db, new Date(task.lastRunAt)) === localDay(at)
 
 /** Its next run is tomorrow's: what already ran today does not run again today. */
 function pushToTomorrow(app: Pick<App, 'db'>, task: Task, at: Date) {
@@ -1457,7 +1457,7 @@ export function syncBriefTime(app: Pick<App, 'db' | 'tasks'>, at = new Date()) {
   const net = rhythm(app.db, at).netAt
   if (task.schedule.time === net) return
   app.tasks.update(task.id, { schedule: { type: 'daily', time: net } })
-  if (ranOn(task, at)) pushToTomorrow(app, app.tasks.get(task.id), at)
+  if (ranOn(app, task, at)) pushToTomorrow(app, app.tasks.get(task.id), at)
 }
 
 /** What runWakeBrief returns when a pause cut the brief before it acted: the wake stays owed (deliverWake). */
@@ -1664,7 +1664,7 @@ async function deliverWake(app: App, at: Date, day: string, before: string): Pro
   // One under way is today's (a restart cut it between two rounds and it goes on: agents/runtime.ts recover), not one
   // to run again from the start.
   // Her summary is all looking: with a model that cannot, the digest goes without it.
-  if (!retrying && task?.enabled && briefMode(app.db) === 'wake' && !ranOn(task, at) && app.runningSince(task.id) === undefined && canLook(app, app.agents.main())) {
+  if (!retrying && task?.enabled && briefMode(app.db) === 'wake' && !ranOn(app, task, at) && app.runningSince(task.id) === undefined && canLook(app, app.agents.main())) {
     const ran = await runWakeBrief(app, task, at)
     // A quit cut it (an update relaunch, most often): the wake stays owed, brief and digest, for the next start.
     if (app.runtime.isClosing()) return null

@@ -111,6 +111,10 @@ export function changeClock(db: Db, from: string, to: string, at: Date) {
 
 /** What that clock showed (without a zone, this process's), in the UTC fields of a date. */
 const shownAt = (at: Date, zone?: string) => new Date(at.getTime() + (zone ? offset(zone, at) : at.getTimezoneOffset() * -60_000))
+const zoneAt = (clocks: Clock[], at: Date) => clocks.findLast((c) => c.since <= at.toISOString())?.zone
+
+/** The day it was for her at that moment, by the clock she lived by then. */
+export const dayThen = (db: Db, at: Date) => shownAt(at, zoneAt(clocksOf(db), at)).toISOString().slice(0, 10)
 
 /** Was there a 04:00 between the two? A gap that covers it is a night, not an afternoon away. */
 function spansNight(a: Date, b: Date): boolean {
@@ -133,14 +137,14 @@ const median = (xs: number[]) => {
  */
 export function learnRhythm(times: Date[], clocks: Clock[] = []): (QuietHours & { nights: number }) | null {
   const sorted = [...times].sort((a, b) => a.getTime() - b.getTime())
-  const zoneAt = (d: Date) => clocks.findLast((c) => c.since <= d.toISOString())?.zone
   const minutes = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes()
   const wakes: number[] = []
   const sleeps: number[] = []
   for (let i = 1; i < sorted.length; i++) {
     const [last, first] = [sorted[i - 1]!, sorted[i]!]
-    if (first.getTime() - last.getTime() < NIGHT_GAP_MS || zoneAt(last) !== zoneAt(first)) continue
-    const [a, b] = [shownAt(last, zoneAt(last)), shownAt(first, zoneAt(first))]
+    const zone = zoneAt(clocks, first)
+    if (first.getTime() - last.getTime() < NIGHT_GAP_MS || zoneAt(clocks, last) !== zone) continue
+    const [a, b] = [shownAt(last, zone), shownAt(first, zone)]
     if (!spansNight(a, b)) continue
     wakes.push(minutes(b))
     // Going quiet after midnight is the same night: 00:30 counts as 24:30.

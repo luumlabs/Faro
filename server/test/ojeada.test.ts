@@ -16,6 +16,8 @@ const { isUp, markWoke, passesToday, reviewSchedule, rhythmView } = await import
 const { deliverNotice } = await import('../src/services/attention.ts')
 const { reacted } = await import('../src/services/reactions.ts')
 const { looked, source } = await import('../src/services/sources.ts')
+const { followZone, noteZone, resetZone } = await import('../src/services/zone.ts')
+const { setMacZone } = await import('../src/mac-clock.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { AppleDenied, runner, SCRIPTS } = await import('../src/tools/apple.ts')
@@ -290,6 +292,33 @@ test('up before her quiet hours end, her day has begun', async (t) => {
   assert.equal(isUp(app.db, new Date(2027, 1, 11, 14)), false)
 })
 
+test('landing the day after she had her last summary, she has that day’s', async (t) => {
+  const saved = process.env.TZ
+  process.env.TZ = 'America/Los_Angeles'
+  resetZone()
+  t.after(() => {
+    if (saved === undefined) delete process.env.TZ
+    else process.env.TZ = saved
+    setMacZone(undefined)
+    resetZone()
+  })
+  const { app } = await setup(t)
+  const home = () => '/var/db/timezone/zoneinfo/America/Los_Angeles'
+  followZone(app.db, app.tasks, home)
+  app.setMorningBrief(true)
+  /** She opens Faro there; how many summaries she has had. */
+  const opens = async (zone: string, at: string) => {
+    t.mock.timers.setTime(Date.parse(at))
+    if (noteZone(app.db, zone, new Date(), home)) followZone(app.db, app.tasks, home)
+    await notePresence(app, { device: 'iphone' }).delivery
+    return model.passes.filter((p) => p.told.at(-1)!.startsWith('[Tarea programada «Resumen de la mañana»]')).length
+  }
+  assert.equal(await opens('America/Los_Angeles', '2027-02-11T16:00:00Z'), 1)
+  // It was one in the morning of the 12th in Tokyo by then; she lands there that afternoon.
+  assert.equal(await opens('Asia/Tokyo', '2027-02-12T07:30:00Z'), 2)
+  assert.equal(await opens('Asia/Tokyo', '2027-02-12T10:30:00Z'), 2, 'once a day')
+})
+
 test('Mail closed for a while does not have the same mail judged again', async (t) => {
   const { go, mail, inbox } = await setup(t)
   model.glance = (said) => ({ luego: pick(said, /fotos/i) })
@@ -388,11 +417,13 @@ test('what changed in her calendar for the days ahead is news: added, moved or g
   await go(10 * MINUTE)
   assert.equal(model.glances.length, 0, 'what was there is no news')
   model.glance = (said) => ({ ahora: pick(said, /Dentista/) })
-  events = [event('Dentista', 11, 12), event('Revisión del coche', 27, 9)]
+  // All day is its date, whatever the zone it was written in.
+  const keys = { id: 'Entrega del piso', occurrence: '2027-02-15T00:00:00.000Z', version: '1', calendarId: 'c', title: 'Entrega del piso', start: '2027-02-15', end: '2027-02-16', allDay: true, timeZone: 'Europe/Madrid', location: '', notes: '', reminderMinutes: null }
+  events = [event('Dentista', 11, 12), event('Revisión del coche', 27, 9), keys]
   await read()
   await go(5 * MINUTE)
   assert.equal(model.passes.length, 1)
-  assert.deepEqual(handed(), ['Calendario · ya no está lo que tenía mañana a las 09:00', '→ Calendario · «Dentista», mañana a las 12:00', 'Calendario · ya no está lo que tenía el viernes a las 19:00'])
+  assert.deepEqual(handed(), ['Calendario · ya no está lo que tenía mañana a las 09:00', '→ Calendario · «Dentista», mañana a las 12:00', 'Calendario · ya no está lo que tenía el viernes a las 19:00', 'Calendario · «Entrega del piso», el lunes'])
   await go(HOUR, 5 * MINUTE)
   assert.deepEqual([model.passes.length, model.glances.length], [1, 1], 'gone through, it is new no more')
   app.db.setSetting('capabilities.disabled', ['apps'])

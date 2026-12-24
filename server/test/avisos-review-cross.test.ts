@@ -7,22 +7,26 @@ import { randomUUID } from 'node:crypto'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
-const { calendarAlarms, fireCalendarAlarms } = await import('../src/services/calendar-alarms.ts')
+const { alarmBody, calendarAlarms, fireCalendarAlarms } = await import('../src/services/calendar-alarms.ts')
 const { calendarCivilTime } = await import('../../shared/calendar-model.ts')
 const { upcomingNotices } = await import('../src/services/notices.ts')
 const { PushService } = await import('../src/services/push.ts')
 const { exportData } = await import('../src/gate/privacy.ts')
 
-function fixture(t: any) {
+/** `zone`: where she is. */
+function fixture(t: any, zone = process.env.TZ) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-avisos-review-'))
+  const saved = process.env.TZ
+  const live = (tz?: string) => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz }
+  live(zone)
   let app = new App({ dataDir: dir, realMac: false })
-  t.after(async () => { if (app.db.raw.isOpen) await app.stop(); rmSync(dir, { recursive: true, force: true }) })
+  t.after(async () => { live(saved); if (app.db.raw.isOpen) await app.stop(); rmSync(dir, { recursive: true, force: true }) })
   return { get app() { return app }, async reopen() { await app.stop(); app = new App({ dataDir: dir, realMac: false }); return app } }
 }
 const draft = (day: string, zone: string) => ({ title: 'Synthetic appointment', start: day, end: new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10), timeZone: zone, allDay: true, calendarId: 'faro', location: '', notes: '', repeat: 'none', reminderMinutes: 0 })
 
-test('review: DST missing and repeated waking clocks resolve once, in the event zone', t => {
-  const { app } = fixture(t)
+test('review: DST missing and repeated waking clocks resolve once', t => {
+  const { app } = fixture(t, 'America/New_York')
   assert.equal(calendarCivilTime('2030-03-10', '02:30', 'America/New_York'), Date.parse('2030-03-10T07:00:00Z'))
   assert.equal(calendarCivilTime('2030-11-03', '01:30', 'America/New_York'), Date.parse('2030-11-03T05:30:00Z'))
   app.db.setSetting('rhythm.quiet', { start: '22:00', end: '01:30' })
@@ -32,7 +36,7 @@ test('review: DST missing and repeated waking clocks resolve once, in the event 
 })
 
 test('review: a late wake west of UTC remains upcoming after the UTC date ended', t => {
-  const { app } = fixture(t)
+  const { app } = fixture(t, 'Pacific/Honolulu')
   app.db.setSetting('rhythm.quiet', { start: '05:00', end: '16:00' })
   internalCalendar(app).create(draft('2030-06-01', 'Pacific/Honolulu'), randomUUID())
   const from = Date.parse('2030-06-02T01:00:00Z') // June 1 at 15:00 in Honolulu
@@ -43,8 +47,20 @@ test('review: a late wake west of UTC remains upcoming after the UTC date ended'
   assert.equal(calendarAlarms(app, alarms[0]!.at + 1, alarms[0]!.at + 3600000).length, 0, 'a broader read does not reoffer an elapsed alarm')
 })
 
+test('an all-day event is of its date where she is, whatever clock it was written by, and rings once though she flies that day', t => {
+  const { app } = fixture(t, 'America/New_York')
+  app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
+  internalCalendar(app).create(draft('2030-12-26', 'Europe/Madrid'), randomUUID())
+  const wakes = Date.parse('2030-12-26T12:30:00Z') // 07:30 in New York
+  const alarms = calendarAlarms(app, wakes - 86400000, wakes + 86400000)
+  assert.deepEqual(alarms.map(a => [a.at, alarmBody(a, a.at)]), [[wakes, 'Es hoy, todo el día.']])
+  assert.equal(fireCalendarAlarms(app, wakes + 1000), 1)
+  process.env.TZ = 'America/Los_Angeles'
+  assert.equal(fireCalendarAlarms(app, Date.parse('2030-12-26T15:30:01Z')), 0, 'its morning comes again there')
+})
+
 test('review: the longest early reminder east of UTC is read before its indexed date', t => {
-  const { app } = fixture(t)
+  const { app } = fixture(t, 'Pacific/Kiritimati')
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
   internalCalendar(app).create({ ...draft('2030-06-09', 'Pacific/Kiritimati'), reminderMinutes: 10080 }, randomUUID())
   const at = Date.parse('2030-06-01T17:30:00Z')

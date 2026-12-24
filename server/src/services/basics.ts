@@ -932,7 +932,10 @@ export class Tasks {
   /** Marks a run and schedules the next one (one-off tasks are disabled). */
   ran(taskId: string, result: string, conversationId: string, outcome: TaskOutcome = taskOutcome(result)) {
     const task = this.get(taskId)
-    const next = task.schedule.type === 'once' ? null : nextRun(task.schedule)
+    let next = task.schedule.type === 'once' ? null : nextRun(task.schedule)
+    // She flew west as it ran (zone.ts followZone): the hour still to come there is the one it has just run for.
+    const after = task.schedule.type === 'daily' && next && nextRun(task.schedule, next)
+    if (after && after.toISOString() === task.nextRunAt) next = after
     // A run never switches a routine back on: if a forget or a pause turned it off while it ran, it stays off.
     const on = task.enabled
     this.db.update('tasks', taskId, {
