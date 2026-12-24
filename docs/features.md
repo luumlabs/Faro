@@ -128,8 +128,9 @@ for one purchase with a maximum. [How your limits work](security-model.md)
 - **Helpers.** Faro can split a large request among helpers that search, read and draft at the same time. Tap a name to
   see what that helper has checked. Helpers never touch your apps. Only Faro does.
 - **Write while it works.** “Only look at direct trains.” In the middle of a search or of work in an app, Faro reads
-  your message at its next step and changes course, or answers and goes on. At other times the message waits its turn,
-  unless you tap *Read now*.
+  your message at its next step. It changes course, or answers with all it has done so far in front of it, and goes on.
+  If you have put the phone away, a notice brings you that answer. At other times the message waits its turn, unless you
+  tap *Read now*.
 - **Long jobs** go on by themselves until they are done. The chat shows what Faro is doing, what is done and what is
   left. What you said about how to do it stays in view, however long it takes.
 - **After a restart** the job goes on where it was. If it was cut in the middle of a send, a delete or a payment, or if

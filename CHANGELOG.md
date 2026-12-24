@@ -5,9 +5,18 @@ in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/bu
 
 ## [0.4.6] - 2026-12-24 · Mac early access
 
-For long work with a model on your own computer: fewer waits in the middle of an answer, and shorter ones. Your data keeps
-the format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privacy.md)
+What Faro answers you while it works is now always what it has really done. And with a model on your own computer, long
+work has fewer waits in the middle of an answer, and shorter ones. The iPhone and iPad app is new too. Your data keeps the
+format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privacy.md)
 
+- **One voice.** If you wrote while Faro worked, a separate reply answered you: it could read the talk, but not what Faro
+  had done. Asked “did you send it?”, it could say no when it had. Now the one doing the work answers you, with every step
+  it has taken in front of it, and then goes on.
+- **You read its whole answer.** It stays in the chat as Faro wrote it, instead of cut to one line above the next step.
+- **It answers before it waits.** Faro does not begin a wait with a message of yours unanswered, and your words end a wait
+  on a page too. What you ask along the way does not leave the work half done.
+- **A notice if you have gone.** If you wrote as it worked and put the phone away, what it answers comes to you then, and
+  not only when the work ends.
 - **Comparing pages no longer makes it start over.** As Faro went from page to page, it took out of the conversation the
   list of what could be pressed on the ones it had left. A model on your own computer then had to read nearly all of it
   again before it went on, up to a minute and a half. Now that goes only when the conversation is about to be read again
@@ -17,13 +26,23 @@ the format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/pr
 - **Many screenshots leave together.** Once a conversation held more pictures than fit in a request, each new one pushed
   out another, and your model read it all again at every step. Now the oldest leave in one go, and the rest stay.
 
-With the sizes of five weeks of real conversations, the first two cut that waiting by about half.
+With the sizes of five weeks of real conversations, what changes about pages and summaries cuts that waiting by about half.
 
 ### En español · 0.4.6 · 2026-12-24
 
-Para el trabajo largo con un modelo en tu propio ordenador: menos esperas a mitad de una respuesta, y más cortas. Tus
-datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
+Lo que Faro te contesta mientras trabaja es ahora siempre lo que ha hecho de verdad. Y con un modelo en tu propio
+ordenador, el trabajo largo tiene menos esperas a mitad de una respuesta, y más cortas. La app de iPhone y iPad también es
+nueva. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
 
+- **Una sola voz.** Si escribías mientras Faro trabajaba, te contestaba una respuesta aparte, que leía la conversación pero
+  no lo que Faro había hecho. A «¿lo mandaste?» podía decirte que no, y sí lo había mandado. Ahora te contesta quien hace el
+  trabajo, con cada paso que ha dado delante, y luego sigue.
+- **Lees su respuesta entera.** Se queda en el chat como Faro la escribió, en vez de cortada en una línea sobre el paso
+  siguiente.
+- **Contesta antes de esperar.** Faro no empieza una espera con un mensaje tuyo sin contestar, y tus palabras acaban también
+  la espera en una página. Lo que preguntas por el camino no deja el trabajo a medias.
+- **Un aviso si te has ido.** Si escribiste mientras trabajaba y guardaste el móvil, lo que te contesta te llega entonces, y
+  no solo cuando acaba el trabajo.
 - **Comparar páginas ya no le hace volver a empezar.** Según pasaba de una página a otra, Faro quitaba de la conversación
   la lista de lo que se podía pulsar en las que dejaba. Un modelo en tu propio ordenador tenía entonces que volver a
   leerla casi entera antes de seguir, hasta un minuto y medio. Ahora eso solo se quita cuando la conversación se va a leer
@@ -34,7 +53,7 @@ datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Priv
   nueva echaba a otra, y tu modelo lo leía todo de nuevo en cada paso. Ahora las más antiguas salen de una vez, y el resto
   se queda.
 
-Con los tamaños de cinco semanas de conversaciones reales, las dos primeras dejan esa espera más o menos en la mitad.
+Con los tamaños de cinco semanas de conversaciones reales, lo de las páginas y lo del resumen dejan esa espera más o menos en la mitad.
 
 ## [0.4.5] - 2026-12-24 · Mac early access
 

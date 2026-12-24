@@ -130,8 +130,9 @@ máximo. [Cómo se aplican tus límites](security-model.es.md)
 - **Ayudantes.** Faro puede repartir un encargo grande entre ayudantes que buscan, leen y redactan a la vez. Toca el
   nombre de uno para ver qué ha revisado. Los ayudantes no tocan tus apps. Eso solo lo hace Faro.
 - **Escribe mientras trabaja.** «Mira solo trenes directos». En mitad de una búsqueda o de un trabajo en una app, Faro
-  lee tu mensaje en su siguiente paso y cambia de rumbo, o te contesta y sigue. En otros momentos el mensaje espera su
-  turno, salvo que toques *Leer ahora*.
+  lee tu mensaje en su siguiente paso. Cambia de rumbo, o te contesta con todo lo que lleva hecho delante, y sigue. Si
+  has guardado el móvil, te llega un aviso con lo que te contestó. En otros momentos el mensaje espera su turno, salvo
+  que toques *Leer ahora*.
 - **Los encargos largos** siguen solos hasta el final. El chat muestra qué está haciendo Faro, qué está hecho y qué
   falta. Lo que dijiste sobre cómo hacerlo sigue a la vista, por mucho que dure.
 - **Tras un reinicio**, el encargo sigue donde iba. Si se cortó en mitad de un envío, un borrado o un pago, o si han
