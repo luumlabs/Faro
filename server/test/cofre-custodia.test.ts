@@ -8,9 +8,9 @@ import { Vault } from '../src/services/vault.ts'
 import { setLanguage } from '../src/i18n/index.ts'
 
 /*
- * Custodia de credenciales: una contraseña guardada deja de ofrecerse sola cuando caduca o cuando un agente ya no
- * tiene permiso, y las de Proton Pass se guardan como referencia sin copiar el valor. Un elemento caducado se
- * comporta como revocado, no como un error genérico.
+ * The custody of credentials: a kept password is no longer offered once it expires or once an agent may not use it
+ * any more, and Proton Pass's are kept as a reference, without copying the value. An expired entry behaves as a
+ * revoked one and says that it expired, instead of failing with a generic error.
  */
 
 setLanguage('es')
@@ -236,13 +236,13 @@ test('los avisos de custodia dicen que no se la deja usar o que caducó, y nunca
     const ctx: any = { agent: { id: 'agt_1' }, app: { vault: v } }
     const match = (domain: string) => (d: string) => siteCovers(d, domain) || siteNear(d, domain)
 
-    // Nunca fue de agt_1: no se dice «revocada», que no se sabe, sino lo que hay.
+    // It was never agt_1's: it does not say «revocada», which is not known, but what there is.
     const revoked = await v.addLogin({ domain: 'padre.example', username: 'ana', password: 'x', agents: ['agt_2'] })
     assert.match(custodyNote(ctx, match('login.padre.example')), /no te la deja usar/i)
     assert.doesNotMatch(custodyNote(ctx, match('login.padre.example')), /revocada/i)
     assert.match(custodyNote(ctx, match('login.padre.example')), /padre\.example/, 'nombra el sitio guardado')
 
-    // Caducada del mismo dominio: manda la caducidad, no la revocación.
+    // An expired one of the same domain: the expiry wins, not the revocation.
     const stale = await v.addLogin({ domain: 'shop.example', username: 'ana', password: 'x', agents: ['agt_1'] })
     expire(db, stale.id, Date.now() - 60_000)
     const note = custodyNote(ctx, match('shop.example'))
@@ -250,12 +250,12 @@ test('los avisos de custodia dicen que no se la deja usar o que caducó, y nunca
     assert.match(note, new RegExp(stale.id === revoked.id ? 'x' : 'shop\\.example|«'))
     assert.ok(note.startsWith(' '), 'viene espaciada para concatenar')
 
-    // Una tarjeta caducada se explica.
+    // An expired card is explained.
     const card = await v.addCard({ number: '4242424242424242', expMonth: '12', expYear: '2030', cvc: '123', name: 'ANA', agents: ['agt_1'] })
     expire(db, card.id, Date.now() - 60_000)
     assert.match(cardNote(ctx), /caducó/i)
 
-    // Sin nada que decir, cadena vacía (no inventa nota).
+    // With nothing to say, an empty string (it makes up no note).
     assert.equal(custodyNote(ctx, match('nada.example')), '')
   } finally {
     cleanup()
@@ -286,7 +286,7 @@ test('el mensaje de browser_fill_login trae una sola nota de custodia, también 
           },
         },
       )
-    // Sin `currentUrl` real se usa el `describe` del puente: el dominio sale de ahí.
+    // Without a real `currentUrl` the bridge's `describe` is used: the domain comes from there.
     for (const lang of ['es', 'en'] as const) {
       setLanguage(lang)
       const message = await call().then(() => '', (e: any) => String(e.message))

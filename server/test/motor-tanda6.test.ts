@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/* Frente «motor», sexta tanda: lo que ella decidió tras la segunda auditoría (una imagen que el proveedor rechaza, recuperar la base de una copia). */
+/* The engine: a request the provider refuses for its pictures or its size, and a database recovered from a copy. */
 
 process.env.FARO_SECRETS = 'file'
 

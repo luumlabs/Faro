@@ -33,8 +33,8 @@ import {
 } from '../src/api/notices/rules.ts'
 
 /*
- * Avisos (src/api/notices/rules.ts): quién dice un aviso (la línea de la ventana, la Mac, la pantalla de bloqueo del
- * iPhone), con qué palabras, a cuál de los dos lugares lleva tocarlo y cuándo cuenta como visto.
+ * Notices (src/api/notices/rules.ts): who says one (the window's line, the Mac, the iPhone's lock screen), in what
+ * words, where touching it leads (one of the two places, or Ajustes) and when it counts as seen.
  */
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')

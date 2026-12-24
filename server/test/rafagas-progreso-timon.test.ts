@@ -119,7 +119,7 @@ function assertPaired(messages: { role: string; toolCalls?: { id: string }[]; to
   }
 }
 
-// ── Coalescing de ráfagas ───────────────────────────────────────────────────────────────────────────────────
+// ── Bursts taken as one ─────────────────────────────────────────────────────────────────────────────────────
 
 test('burst when idle: rapid succession of messages coalesces into one coherent pass without double reply', async (t) => {
   const { app, agent } = setup(200)
@@ -253,7 +253,7 @@ test('burst recovery across restart: multiple queued person rows recover into on
   }
 })
 
-// ── Timón en vivo (takeIn entre herramientas y antes de tandas pesadas) ────────────────────────────────────
+// ── Steering while it works (takeIn between tools and before heavy batches) ────────────────────────────────
 
 test('live steering between tool calls: steps that change something wait in the batch and her message is injected cleanly', async () => {
   const { app, agent } = setup(0)
@@ -383,7 +383,7 @@ test('tainted boundaries and ceiling: mid-batch takeIn with attachment marks tur
   }
 })
 
-// ── TaskProgress persistente (compactación, reinicios, UI events/state, privacidad) ────────────────────────
+// ── TaskProgress that lasts (compaction, restarts, UI events and state, privacy) ───────────────────────────
 
 test('TaskProgress: tracks done/pending/lastVerified/currentStep, emits UI events & state, survives compaction and restarts', async () => {
   const { app, agent } = setup(0)

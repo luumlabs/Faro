@@ -4,7 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/* Frente «motor», segunda tanda: el arranque, el olvido, el techo de pasos y los pasos que no salen de Faro. */
+/*
+ * The engine: starting up, stopping and pausing, what she writes meanwhile, forgetting, the ceiling of steps, and the
+ * steps that do not leave Faro.
+ */
 
 process.env.FARO_SECRETS = 'file'
 

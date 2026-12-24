@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { until } from './support/wait.ts'
 
-/* Frente «motor», tercera auditoría: los turnos, lo que ella pidió y decidió, y lo que un corte deja atrás. */
+/* The engine: turns, what she asked for and decided, and what a cut leaves behind. */
 
 process.env.FARO_SECRETS = 'file'
 

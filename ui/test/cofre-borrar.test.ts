@@ -11,8 +11,9 @@ import es from '../src/i18n/es/index.ts'
 import en from '../src/i18n/en/index.ts'
 
 /*
- * Borrar fichas del Cofre desde el chat (16 nov), por este lado: la tarjeta trae entero lo que se borraría (nunca un
- * secreto), «Borrar esta» es un botón de la tarjeta y va firmado desde el iPhone como «Aplicar». Valores inventados.
+ * Deleting entries of the Cofre from the chat, on this side: the card brings whole what would be deleted (never a
+ * secret), and «Borrar esta» is a button of the card that goes signed from the iPhone, like «Aplicar». Made-up
+ * values.
  */
 
 const TOKEN = '12345678-1234-1234-1234-123456789abc'

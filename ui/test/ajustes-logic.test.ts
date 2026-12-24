@@ -37,8 +37,8 @@ test('the Linux sign-in button opens the current base enrollment page only while
 })
 
 /*
- * Lo que Ajustes dice, antes de dibujarlo (en español, el idioma de origen): una regla como frase, cuándo quitarla
- * pide la prueba fuerte, la red privada y las actualizaciones en una línea, lo que se ve del Cofre.
+ * What Ajustes says, before it is drawn (in Spanish, the source language): a rule as a sentence, when removing it
+ * asks for the strong proof, the private network and the updates in one line, what is seen of the Cofre.
  */
 
 const rule = (r: Partial<Rule>): Rule => ({ id: 'rul_1', agentId: null, category: '*', tool: '*', conditions: {}, effect: 'allow', expiresAt: null, ...r })

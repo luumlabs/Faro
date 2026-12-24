@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-/* El aviso que se pide en una cita del calendario de Faro (reminderMinutes) suena de verdad: en la Mac y en la lista del iPhone. */
+/*
+ * The reminder asked for on an appointment of Faro's calendar (reminderMinutes) really rings: on the Mac, and in the
+ * iPhone's list.
+ */
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
@@ -24,12 +27,12 @@ test('una cita de Faro con aviso suena una vez a su hora, y el iPhone la tiene p
     const cal = internalCalendar(app)
     cal.create(draft(start, 30), randomUUID())
     cal.create({ ...draft(start, null), title: 'Sin aviso' }, randomUUID())
-    // El iPhone la tiene programada con Faro cerrado, a su hora.
+    // The iPhone has it scheduled, in case Faro is closed: a minute after its hour, so that the Mac's own goes first.
     const planned = upcomingNotices(app, new Date(t0)).filter((u) => u.title === 'Dentista')
     assert.equal(planned.length, 1)
     assert.equal(Date.parse(planned[0]!.at), +start - 30 * 60_000 + 60_000)
     assert.equal(upcomingNotices(app, new Date(t0)).some((u) => u.title === 'Sin aviso'), false)
-    // Antes de su hora no suena; a su hora, una vez; con el pulso repetido, no se repite.
+    // Before its hour it does not ring; at its hour, once; when the beat comes round again, it does not repeat.
     assert.equal(fireCalendarAlarms(app, t0), 0)
     const ring = +start - 30 * 60_000 + 1000
     assert.equal(fireCalendarAlarms(app, ring), 1)
@@ -38,7 +41,7 @@ test('una cita de Faro con aviso suena una vez a su hora, y el iPhone la tiene p
     assert.equal(app.notifications.list().filter((n) => n.title === 'Dentista').length, 1)
     const n = app.notifications.list().find((x) => x.title === 'Dentista')!
     assert.equal(n.alert, true)
-    // Pasada la hora de la cita, ya no suena.
+    // Once the appointment is over, it no longer rings.
     assert.equal(fireCalendarAlarms(app, +start + 3_600_000), 0)
   } finally {
     app.db.close()

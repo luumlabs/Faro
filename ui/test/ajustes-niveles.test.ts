@@ -31,15 +31,16 @@ import {
 import { ago, currency, dayMonth, money } from '../src/fmt.ts'
 
 /*
- * Lo que dicen los tres niveles de Ajustes antes de dibujarlo (en español, el idioma de origen): el estado de cada
- * proveedor y lo que pasa al desconectarlo, el tope que ella escribe (nunca un NaN, nunca un número adivinado), y las
- * frases del Cofre (dónde sirve algo, cuándo se usó y para qué) y de las sesiones abiertas.
+ * What Ajustes says of the model, of what is spent and of the Cofre, before it is drawn (in Spanish, the source
+ * language): how each provider stands and what happens on disconnecting it, the cap she types (never a NaN, never a
+ * guessed number), and the sentences of the Cofre (where a thing works, when it was used and what for) and of the
+ * open sessions.
  */
 
 const provider = (p: Partial<ProviderLike> & { id: string }): ProviderLike => ({ label: p.id, auth: 'api-key', experimental: false, configured: false, enabled: false, ...p })
 const on = (id: string, more: Partial<ProviderLike> = {}) => provider({ id, configured: true, enabled: true, ...more })
 
-// ── Con qué pienso ──
+// ── «Modelo de IA» ──
 
 test('a provider says «en uso» only when Faro can really think with it', () => {
   assert.deepEqual(providerState(on('deepseek'), 'deepseek'), { word: 'en uso', on: true, inUse: true })
@@ -107,7 +108,7 @@ test('the ChatGPT session in a sentence, and the one thing to do', () => {
   assert.equal(chatgptWords({ ...s, signedIn: true, planUsage: true, email: 'ana‮@example.com' }, true).line, 'Entraste como ana␣@example.com.', 'an address with a hidden mark shows the mark')
 })
 
-// ── Lo que gasto ──
+// ── «Lo que gasto» ──
 
 const ES = { group: '.', decimal: ',' }
 const EN = { group: ',', decimal: '.' }
@@ -199,7 +200,7 @@ test('a daily cap set in the old interface still stops Faro: it is said and can 
   assert.deepEqual(otherCaps(budget({ dailyUsd: 2 })), [{ key: 'day', words: `Además, como mucho ${money(2)} al día.`, clear: { dailyUsd: null } }])
 })
 
-// ── Contraseñas y tarjetas ──
+// ── «Contraseñas y tarjetas» ──
 
 const login = (v: Partial<VaultItem> = {}): VaultItem => ({ id: 'vlt_1', kind: 'login', label: 'Amazon', domains: ['amazon.es'], username: 'ana@example.com', brand: null, last4: null, ...v })
 const card = (v: Partial<VaultItem> = {}): VaultItem => ({ id: 'vlt_2', kind: 'card', label: 'Visa', domains: [], username: null, brand: 'Visa', last4: '4242', ...v })
@@ -280,7 +281,7 @@ test('what a page or an agent wrote is one clipped line with nothing hidden in i
   assert.ok(long.length < 200 && !long.includes('‮') && !long.includes('\n'))
 })
 
-// ── Sesiones abiertas ──
+// ── «Sesiones abiertas» ──
 
 test('open sessions: only the sites it is signed in to, by name', () => {
   const sites = [
@@ -292,7 +293,7 @@ test('open sessions: only the sites it is signed in to, by name', () => {
   assert.deepEqual(signedInSites({ connected: false, sites: [] }), [])
 })
 
-// ── Tu iPhone ──
+// ── «Dispositivos móviles» ──
 
 test('the private network offers signing out only when there is a session', () => {
   assert.equal(tailnetHasSession({ state: 'running' }), true)

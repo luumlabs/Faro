@@ -343,7 +343,7 @@ test('lo que Faro cuenta de sí misma sin nivel propio (una rutina que falló, u
   app.notifications.send({ agentId: agent.id, title: 'Falta iniciar sesión', body: 'Notion', kind: 'connector' })
   app.notifications.send({ agentId: agent.id, title: 'Algo urgente', body: 'x', urgency: 'high' })
   assert.deepEqual(levels(), { 'No pude hacer «Correo»': 'passive', 'Falta iniciar sesión': 'passive', 'Algo urgente': 'timeSensitive' })
-  // De día suenan como siempre.
+  // By day they ring as ever.
   app.notifications.markRead('all')
   app.db.setSetting('rhythm.quiet', { start: fromNow(5), end: fromNow(7) })
   app.notifications.send({ agentId: agent.id, title: 'No pude hacer «Agenda»', body: 'x' })

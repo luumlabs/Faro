@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import { localNotifications } from '../src/api/notices/local.ts'
 
 /*
- * El permiso de avisos del iPhone: leerlo no puede quedarse esperando. Un plugin de Capacitor responde a cualquier
- * propiedad, también a `then`, así que una promesa resuelta con el plugin se quedaba esperando un `then()` nativo que
- * no existe: el iPhone nunca leía su permiso, no ofrecía «Avísame», no se lo decía a la Mac y no registraba su token.
+ * The iPhone's permission for notices: reading it must not be left waiting. A Capacitor plugin answers to any
+ * property, `then` among them, so a promise resolved with the plugin itself waits for a native `then()` that does not
+ * exist: the iPhone would never read its permission, offer «Avísame», tell the Mac or register its token.
  */
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')

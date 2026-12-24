@@ -71,13 +71,13 @@ test('una actualización desde GitHub en macOS tiene aviso propio y lleva a Ajus
     tap: { target: { kind: 'settings', level: 'mac' } },
   })
 
-  // Una versión que ya falló antes o una ejecución de desarrollo no molestan solas.
+  // A version that has failed before, or a development run, does not bother her by itself.
   assert.equal(updateNotice({ ...offer, failedBefore: { version: '0.2.0', reason: 'start' } }), null)
   assert.equal(updateNotice({ ...offer, blocked: 'dev' }), null)
-  // Si está en un volumen de solo lectura o translocada, avisa sin prometer instalar sola.
+  // On a read-only volume, or translocated, it tells her without promising to install by itself.
   assert.equal(updateNotice({ ...offer, blocked: 'readOnly' })?.body, 'Hay una versión nueva (0.2.0), pero esta copia no puede instalarla sola.')
 
-  // Tras actualizar y reiniciar, confirma una vez la versión instalada.
+  // After updating and restarting, it confirms the installed version once.
   const installed = updateNotice({ status: 'current', current: { version: '0.2.0', build: 5 }, updatedFrom: '0.1.0' })
   assert.deepEqual(installed, {
     key: 'mac-installed:0.2.0+5',
@@ -118,13 +118,13 @@ test('watchMacUpdates anuncia cada versión nueva una sola vez, calla si Esta Ma
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(announced.length, 0)
 
-  // Llega 0.2.0 desde GitHub: se anuncia una vez.
+  // 0.2.0 arrives from GitHub: it is announced once.
   const v2: UpdateState = { status: 'available', current, available: { version: '0.2.0', build: 2 } }
   push(v2)
   assert.equal(announced.length, 1)
   assert.equal(announced[0]?.body, 'La versión 0.2.0 está lista para actualizar.')
 
-  // Repeticiones del mismo estado o volver a montar no repiten el aviso.
+  // The same state again, or mounting again, does not repeat the notice.
   push(v2)
   assert.equal(announced.length, 1)
   stop()
@@ -133,7 +133,7 @@ test('watchMacUpdates anuncia cada versión nueva una sola vez, calla si Esta Ma
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(announced.length, 1)
 
-  // Si ella misma está mirando Ajustes › Esta Mac cuando sale 0.3.0, se da por vista sin doblar aviso arriba.
+  // If she is looking at Ajustes › Esta Mac when 0.3.0 comes out, it counts as seen: no notice at the top as well.
   viewing = true
   push({ status: 'available', current, available: { version: '0.3.0', build: 3 } })
   assert.equal(announced.length, 1)
@@ -141,7 +141,7 @@ test('watchMacUpdates anuncia cada versión nueva una sola vez, calla si Esta Ma
   push({ status: 'available', current, available: { version: '0.3.0', build: 3 } })
   assert.equal(announced.length, 1)
 
-  // Si llega 0.4.0 en segundo plano sin permiso del sistema (allow = false), queda pendiente hasta volver al frente.
+  // If 0.4.0 arrives in the background without the system's permission (allow = false), it waits for her to come back.
   allow = false
   const v4: UpdateState = { status: 'available', current, available: { version: '0.4.0', build: 4 } }
   push(v4)
@@ -157,27 +157,27 @@ test('la portada de Ajustes, el menú de macOS y el toque del aviso llevan direc
   const current = { version: '0.1.0', build: 1 }
   const offer: UpdateState = { status: 'available', current, available: { version: '0.2.0', build: 2 } }
 
-  // En la primera hoja de Ajustes, «Esta Mac» anuncia la versión disponible.
+  // On the first page of Ajustes, «Esta Mac» announces the version there is.
   assert.equal(macEntryWords(false, null), 'Permisos, arranque y actualizaciones')
   assert.equal(macEntryWords(false, offer), 'Hay una versión nueva: 0.2.0.')
   assert.equal(macEntryWords(true, offer), 'Falta darme acceso')
   assert.deepEqual(updateWords(offer), { line: 'Hay una versión nueva: 0.2.0.', action: 'install' })
 
-  // El destino del aviso conserva el nivel «mac» sin aceptar secciones viejas o arbitrarias.
+  // The notice's target keeps the level «mac», and takes no old or arbitrary section.
   assert.deepEqual(readTarget({ kind: 'settings', level: 'mac' }), { kind: 'settings', level: 'mac' })
   assert.deepEqual(readTarget({ kind: 'settings', section: 'connections' }), { kind: 'settings' })
   assert.deepEqual(readTap({ target: { kind: 'settings', level: 'mac' } }), { target: { kind: 'settings', level: 'mac' } })
 
-  // El menú «Buscar actualizaciones…» y el icono de la barra abren «Esta Mac».
+  // The menu's «Buscar actualizaciones…» and the menu-bar icon open «Esta Mac».
   assert.match(read('../../desktop/src/main.ts'), /function openUpdates\(check: boolean\) \{\n  toMain\('go', 'settings:mac'\)/)
   assert.match(read('../src/api/shell.ts'), /arg === 'settings:mac'\) openSettings\('mac'\)/)
 
-  // App.tsx admite el nivel 'mac' y permite saltar a él aunque Ajustes ya estuviera abierto.
+  // App.tsx takes the level 'mac', and it can be jumped to with Ajustes already open.
   const app = read('../src/App.tsx')
   assert.match(app, /level === 'mac'/)
   assert.match(app, /<Ajustes start=\{settingsStart\} jump=\{settingsJump\}/)
 
-  // Ajustes › Esta Mac conecta actualizar y volver a la versión anterior con faroDesktop.updates.
+  // Ajustes › Esta Mac ties updating, and going back to the version before, to faroDesktop.updates.
   const ajustes = read('../src/views/Ajustes.tsx')
   assert.match(ajustes, /useMacUpdate\(true\)/)
   assert.match(ajustes, /updates!\.install\(\)/)

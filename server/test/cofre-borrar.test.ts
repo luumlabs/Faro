@@ -13,10 +13,9 @@ import { verifiedAskDecision } from '../src/services/ask-decisions.ts'
 import { readVaultEditReview, vaultApplies } from '../../shared/vault-edit-review.ts'
 
 /*
- * Borrar fichas del Cofre desde el chat (16 nov): Faro no podía, el modelo se inventó un parámetro «borrar» y luego le
- * dijo que no podía. Ahora su orden escrita, o una propuesta con los ids, enseña una tarjeta con las fichas exactas
- * (nombre, cuenta, sitios; nunca un secreto) y solo su botón las borra, con su secreto y sus permisos. Si varias
- * encajan, la tarjeta le pide que elija: nunca adivina. Todo con valores inventados.
+ * Deleting entries of the Cofre from the chat: her written order, or a proposal with the ids, shows a card with the
+ * exact entries (name, account, sites; never a secret), and only its button deletes them, with their secret and their
+ * grants. If several match, the card asks her to pick one: it never guesses. All the values are made up.
  */
 
 const desktop = { kind: 'desktop', strong: false } as const

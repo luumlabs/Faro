@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/* Frente «motor», cuarta tanda: lo que un cierre o una pausa deja encendido, lo que se pierde al pausar, lo que se cuenta sin haberse hecho, lo que «borrar» deja en disco y la búsqueda de sesiones. */
+/*
+ * The engine: a routine switched off while it runs, what is lost on pausing, what is told without having been done,
+ * what deleting and forgetting leave on disk, and the copies of the database when there is no room.
+ */
 
 process.env.FARO_SECRETS = 'file'
 
@@ -79,7 +82,8 @@ test('rutinas: lo que se apaga mientras corre no se vuelve a encender al termina
   const paused = make('Otra', { type: 'interval', minutes: 60 })
   const live = make('Viva', { type: 'interval', minutes: 60 })
   const once = make('Única', { type: 'once', at: new Date(Date.now() + 3_600_000).toISOString() })
-  // Mientras corren: un olvido (scrubMemory) y la pausa del despertar apagan dos de ellas.
+  // While they run: a forget (scrubMemory) and, as she wakes, the pause of routines nobody looks at switch two of
+  // them off.
   app.db.run('UPDATE tasks SET enabled = 0, next_run_at = NULL WHERE id = ?', forgotten.id)
   app.tasks.update(paused.id, { enabled: false })
   for (const t of [forgotten, paused, live, once]) app.tasks.ran(t.id, 'hecho', chat.id)
@@ -136,7 +140,7 @@ test('Hoy: una llamada de conector rechazada antes de enviarse no se cuenta como
   const acts = () => app.db.all<{ title: string }>("SELECT title FROM activity WHERE kind = 'action'").length
   await (app.runtime as any).execute({ id: 'c1', name: tool.name, arguments: '{}' }, [tool], ctx)
   assert.equal(acts(), 0, 'rechazada antes de enviar: nada que contar como hecho')
-  // Lo que sí salió se sigue anotando.
+  // What did go out is still written down.
   result = { content: 'Hecho' }
   await (app.runtime as any).execute({ id: 'c2', name: tool.name, arguments: '{}' }, [tool], ctx)
   assert.equal(acts(), 1)
@@ -153,7 +157,7 @@ test('Borrar todo: las tarjetas de enlace guardadas se borran, y una descarga a 
   eraseData(app.db, app.options.dataDir)
   assert.deepEqual(existsSync(dir) ? readdirSyncSafe(dir) : [], [], 'eraseData vacía previews/')
 
-  // Una descarga que empezó antes de borrar y termina después no deja nada.
+  // A download that began before the erase and ends after it leaves nothing.
   let release!: () => void
   const slow = new Promise<void>((r) => (release = r))
   const html = Buffer.from('<title>Clínica de deudas</title>')
@@ -173,7 +177,7 @@ test('Borrar o olvidar: el texto no queda en faro.db ni en el registro WAL', asy
   const m = app.memory.remember({ content: `Toma levotiroxina ${marker}`, source: 'user' })
   const chat2 = app.conversations.create(faro.id)
   app.conversations.add(chat2.id, { role: 'user', content: `Mi hipotiroidismo ${marker}`, source: 'mac' })
-  // Ya en faro.db (un punto de control antiguo), y luego se olvida.
+  // Already in faro.db (an old checkpoint), and then forgotten.
   app.db.raw.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   const file = join(app.options.dataDir, 'faro.db')
   assert.ok(readFileSync(file).includes(marker), 'prueba: el texto estaba en el archivo')
@@ -195,7 +199,7 @@ test('copias: sin sitio para copiar no empieza (ni llena el disco), lo dice una 
   assert.equal(existsSync(dir) ? readdirSyncSafe(dir).length : 0, 0, 'ni siquiera un temporal')
   free = 10 * 1e9
   assert.ok(await app.backups.backup(), 'con sitio, copia')
-  // Con un chat de incógnito dentro de la base, la copia lo deja fuera (aquí sí hace falta sitio para el VACUUM).
+  // With an incognito chat in the database, the copy leaves it out (here the VACUUM does need room).
   const inc = app.conversations.create(app.agents.main()!.id)
   app.conversations.update(inc.id, { incognito: true })
   app.conversations.add(inc.id, { role: 'user', content: 'Texto de incógnito', source: 'mac' })

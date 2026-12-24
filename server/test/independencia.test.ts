@@ -100,7 +100,7 @@ function http(app: InstanceType<typeof App>) {
   return { call, close: () => server.close() }
 }
 
-// ── Sus contraseñas ──
+// ── Its passwords and cards ──
 
 test('a password saved for one agent is not offered to another: it is told to hand over, nobody is asked', async () => {
   const { app, compras, inv, desktop, ctx, cleanup } = setup()
@@ -161,7 +161,7 @@ test('cards: an agent pays only with a card it may use, and losing it stops the 
   cleanup()
 })
 
-// ── Su propio navegador ──
+// ── Its own browser ──
 
 test('each agent browses in its own profile; the old shared one is the main agent\'s', async () => {
   const { app, faro, compras, inv, desktop, ctx, cleanup } = setup()

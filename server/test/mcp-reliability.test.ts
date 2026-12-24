@@ -496,10 +496,10 @@ test('un conector que falló al conectar se reintenta solo, también cuando se l
   source.catalog = () => ({ tools: [advertised('probe')] })
   await until(() => app.mcp.servers()[0]!.state === 'ready')
   assert.equal(app.mcp.tools().length, 1)
-  // Se cae la conexión: vuelve a intentarlo solo.
+  // The connection drops: it tries again by itself.
   await (app.mcp as any).connections.get(id).client.close()
   await until(() => app.mcp.servers()[0]!.state === 'ready')
-  // Esperando su inicio de sesión: no se toca.
+  // Waiting for her to sign in: it is left alone.
   ;(app.mcp as any).authUrls.set(id, 'https://example.invalid/auth')
   await (app.mcp as any).connections.get(id).client.close()
   await delay(150)

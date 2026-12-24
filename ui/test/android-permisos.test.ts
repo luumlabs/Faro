@@ -5,9 +5,9 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
 /*
- * El dictado en Android pide el micrófono a través del WebView de Capacitor (BridgeWebChromeClient), que solo lo
- * concede si Android le da todos los permisos que pide para esa captura. Un permiso que la app no declara en su
- * manifiesto vuelve siempre como denegado: cada uno de los que Capacitor pide tiene que estar declarado.
+ * Dictation on Android asks for the microphone through Capacitor's WebView (BridgeWebChromeClient), which only grants
+ * it if Android gives it every permission it asks for that capture. A permission the app does not declare in its
+ * manifest always comes back denied: each one Capacitor asks for has to be declared.
  */
 
 const require = createRequire(import.meta.url)

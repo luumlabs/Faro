@@ -26,7 +26,7 @@ test('lo que cuesta una imagen o una voz queda en el registro de gasto y cuenta 
   const now = () => budget.reserve({ provider: 'p', providerLabel: 'P', model: 'm', purpose: 'chat', price, estimateUsd: 0.2 })
   assert.throws(now, BudgetError, 'el tope diario ya cuenta la imagen')
   assert.equal(budget.status().today.spentUsd.toFixed(2), '0.90')
-  // Registrar nunca rechaza ni falla por valores raros.
+  // Recording never refuses nor fails on odd values: it leaves them out.
   budget.record({ provider: 'x', model: 'y', purpose: 'voice', costUsd: NaN })
   budget.record({ provider: 'x', model: 'y', purpose: 'voice', costUsd: -1 })
   assert.equal(budget.status().today.calls, 1)

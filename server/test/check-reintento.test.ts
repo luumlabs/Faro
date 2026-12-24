@@ -4,7 +4,10 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/* Un fallo pasajero de la pasada de una comprobación (la red que aún no volvió, un proveedor caído) no la cierra para siempre. */
+/*
+ * A passing failure of a check's pass (a network not back yet, a provider that is down) does not close the check for
+ * good.
+ */
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
@@ -35,7 +38,7 @@ test('una pasada fallida deja la comprobación en espera de otro intento y solo 
   queued.at(-1).fail(new Error('fetch failed'))
   await settle()
   assert.equal(row().status, 'pending', 'no la cierra a la primera')
-  // Con su espera aún sin cumplir, no se vuelve a lanzar en cada latido.
+  // While its wait is not over, it is not started again at every beat.
   assert.equal(V.runDueChecks(app, new Date(t0 + 60_000)), 0)
   for (let n = 2; n <= V.CHECK_TRIES; n++) {
     assert.equal(V.runDueChecks(app, new Date(t0 + n * 3_600_000)), 1, `intento ${n}`)

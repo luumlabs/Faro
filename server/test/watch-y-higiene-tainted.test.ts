@@ -99,7 +99,7 @@ function setup(t: { after: (fn: () => void) => void }) {
   return { app, main, chat, inbox, createWatch }
 }
 
-// ── Track 1: Watches silenciosos, fallos y duplicados ────────────────────────────────────────────────────
+// ── 1) Watches: silent, failing and duplicated ───────────────────────────────────────────────────────────
 
 test('watch: an enabled watch whose next_run_at became NULL is repaired by agendaTick and looks instead of staying silent forever', async (t) => {
   const { app, inbox, createWatch } = setup(t)
@@ -271,7 +271,7 @@ test('watch: a watch run cut by pause before acting resets next_run_at to now so
   assert.ok(Date.parse(app.tasks.get(w.id).nextRunAt!) <= Date.now() + 2000, 'watch cut by pause before acting must be due right away on resume, not 6 hours later')
 })
 
-// ── Track 2: Higiene de tainted / plan_check / procedencia en chats largos ───────────────────────────────
+// ── 2) Taint, plan_check and provenance in long chats ────────────────────────────────────────────────────
 
 test('provenance: explicit user URLs in a long tainted chat (short path, autocapitalized, www/slash, http->https) open as person while exfiltration stays 100% blocked', (t) => {
   const { app, main, chat } = setup(t)

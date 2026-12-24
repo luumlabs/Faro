@@ -16,11 +16,12 @@ import {
 import { clock, dayMonth } from '../src/fmt.ts'
 
 /*
- * Lo que ella concedió, antes de dibujarlo (en español, el idioma de origen): cada cosa como una frase de Faro, qué
- * se enseña y qué no, y a qué ruta va cada «Quitar». Nada vivo se esconde; nada caducado o quitado se afirma.
+ * What she granted, before it is drawn (in Spanish, the source language): each thing as a sentence of Faro's, what is
+ * shown and what is not, and which route each «Quitar» goes to. Nothing live is hidden; nothing expired or removed is
+ * claimed.
  */
 
-const NOW = new Date(2026, 10, 10, 12, 0) // martes
+const NOW = new Date(2026, 10, 10, 12, 0) // a Tuesday
 const at = (h: number, m = 0) => clock(new Date(2024, 0, 1, h, m))
 
 test('a moment and a schedule, in words', () => {

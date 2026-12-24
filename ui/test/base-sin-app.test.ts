@@ -10,15 +10,17 @@ import { t, type Key } from '../src/i18n/index.ts'
 import { html, load } from './support/render.ts'
 
 /*
- * Una base Faro Server (la terminal de la Mac, Debian, Docker) no tiene navegador ni Mac que manejar. La app lo sabe
- * por el servidor (/api/state › host), y Ajustes no enseña lo que allí no existe: en el Cofre, las sesiones del
- * navegador y los códigos que se escriben en páginas y apps; en Conexiones, el calendario de la Mac. Los componentes
- * de verdad, dibujados aquí; el estado, leído por el almacén de verdad de un servidor inventado.
+ * A base run by Faro Server (the Mac's terminal, Debian, Docker) is not the Mac app: it has neither the app's browser
+ * nor a Mac to drive. The app knows it from the server (/api/state › host), and Ajustes does not show what does not
+ * exist there: in the Cofre, the browser's sessions and the codes typed into pages and apps; in Conexiones, the Mac's
+ * calendar. What it does show speaks of the base, not of the Mac. The real components, drawn here; the state, read by
+ * the real store from a made-up server.
  */
 
 /**
- * Lo que la app sabe de la base que la sirve, en los componentes: quién la lleva, y nada más que pedir. `on`: dónde se
- * abre la página (la web, un teléfono, la ventana Base Faro o la app de la Mac); `state`: lo demás que una pantalla lee.
+ * What the app knows, in its components, of the base that serves it: who runs it, and nothing more to ask. `on`:
+ * where the page is opened (the web, a phone, the Base Faro window or the Mac app); `state`: what else a screen
+ * reads.
  */
 const stands = (host: 'app' | 'server', on: 'web' | 'mobile' | 'linux' | 'desktop' = 'web', state: Record<string, unknown> = {}, testBase = false) => ({
   'api/platform.ts': `
@@ -45,7 +47,7 @@ const stands = (host: 'app' | 'server', on: 'web' | 'mobile' | 'linux' | 'deskto
   `,
 })
 
-/** Una pantalla de Ajustes como la recibe primero la página, en una base que lleva `host`. */
+/** A screen of Ajustes as the page first gets it, on a base run by `host`. */
 async function draw(file: string, name: string, host: 'app' | 'server', on?: Parameters<typeof stands>[1], state?: Record<string, unknown>, props: Record<string, unknown> = {}) {
   const module = await load<Record<string, () => unknown>>(file, {
     ...stands(host, on, state),
@@ -150,7 +152,7 @@ test('on a Faro Server base Ajustes shows no browser sessions, no codes and no M
   }
 })
 
-/** Que el HTML diga lo de la base y no lo de la Mac (o al revés): `[mac, base]` por cada texto. */
+/** The HTML says the base's words and not the Mac's (or the other way round): `[mac, base]` for each text. */
 function names(page: string, host: 'app' | 'server', pairs: (readonly [string, string])[], what: string) {
   for (const [mac, base] of pairs) {
     const [said, not] = host === 'server' ? [base, mac] : [mac, base]
@@ -207,7 +209,7 @@ test('on a Faro Server base the screens say «tu base» (or «este equipo» at t
   }
 })
 
-// ── El almacén de verdad: lo que dice /api/state ──────────────────────────────────────────────────────────────────
+// ── The real store: what /api/state says ──────────────────────────────────────────────────────────────────────────
 
 interface Store {
   attachClient(c: unknown): void
@@ -216,7 +218,7 @@ interface Store {
   getState(): { host: string }
 }
 
-/** Una página mínima en node: lo que el almacén toca al cargarse y al leer el estado. */
+/** The least page in node: what the store touches as it loads and as it reads the state. */
 function page() {
   const kept = new Map<string, string>()
   const storage = {
@@ -255,7 +257,7 @@ async function store(): Promise<Store> {
   return module.exports
 }
 
-/** Un servidor inventado: su estado, con o sin quién lo lleva. */
+/** A made-up server: its state, with or without who runs it. */
 const client = (state: Record<string, unknown>) => ({
   onUnauthorized: undefined as unknown,
   get: async (path: string) => (path === '/api/state' ? { agents: [], approvals: [], running: [], ...state } : null),

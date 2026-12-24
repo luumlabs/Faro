@@ -6,7 +6,10 @@ import type { Tool, ToolContext } from '../src/tools/types.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/* Los plugins que trae Faro se actualizan si ella no los tocó, conservando data/; uno editado o borrado se respeta. */
+/*
+ * The plugins that come with Faro are updated if she has not touched them, keeping data/; one she edited or deleted
+ * is respected.
+ */
 
 process.env.FARO_SECRETS = 'file'
 const { Db } = await import('../src/db.ts')

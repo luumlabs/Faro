@@ -19,9 +19,9 @@ import {
 } from '../src/ajustes/mac.ts'
 
 /*
- * La Mac en «Estado», antes de dibujarla (en español): lo que falta con lo único que lo arregla, lo que pasa de
- * verdad con la pantalla bloqueada, el paso que toca de la protección, y los ajustes que solo ella puede volver a
- * subir. Nada se afirma mientras no se sabe.
+ * The Mac in Ajustes › Esta Mac, before it is drawn (in Spanish, the source language): what is missing with the one
+ * thing that fixes it, what really happens with the screen locked, the step of the protection that is next, and the
+ * settings only she can raise again. Nothing is claimed while it is not known.
  */
 
 const access = (a: Partial<MacAccess> = {}): MacAccess => ({ accessibility: false, screenRecording: false, ...a })
