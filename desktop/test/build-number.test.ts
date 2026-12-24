@@ -119,7 +119,7 @@ test('neither script reads a build number from desktop/package.json any more, an
   assert.match(readFileSync(join(ROOT, 'mobile', 'scripts', 'build-ios-push.sh'), 'utf8'), /scripts\/build-number\.sh/)
 })
 
-test('release-mac.sh --bump keeps the desktop version and its workspace lock in sync; the version it already has leaves nothing to commit', () => {
+test('release-mac.sh --bump gives the app, the server and their lock entries the same version; the one they already have leaves nothing to commit', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-bump-'))
   const git = (...args: string[]) => {
     const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' })
@@ -129,10 +129,12 @@ test('release-mac.sh --bump keeps the desktop version and its workspace lock in 
   try {
     mkdirSync(join(dir, 'desktop', 'scripts'), { recursive: true })
     copyFileSync(join(ROOT, 'desktop', 'scripts', 'release-mac.sh'), join(dir, 'desktop', 'scripts', 'release-mac.sh'))
-    const lock = { lockfileVersion: 3, packages: { desktop: { version: '0.2.0' }, mobile: { version: '0.1.0' } } }
+    const lock = { lockfileVersion: 3, packages: { desktop: { version: '0.2.0' }, mobile: { version: '0.1.0' }, server: { name: 'faro-server', version: '0.1.5' } } }
     writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(lock, null, 2) + '\n')
     const pkg = { name: 'faro-desktop', version: '0.2.0', faro: { updates: { repos: ['example/faro'], repo: 'example/faro', publicKey: 'KEY' } } }
     writeFileSync(join(dir, 'desktop', 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
+    mkdirSync(join(dir, 'server'))
+    writeFileSync(join(dir, 'server', 'package.json'), '{\n  "name": "faro-server",\n  "version": "0.1.5"\n}\n')
     git('init', '-q', '-b', 'main')
     git('config', 'user.name', 'Marta')
     git('config', 'user.email', 'marta@example.com')
@@ -147,13 +149,14 @@ test('release-mac.sh --bump keeps the desktop version and its workspace lock in 
     assert.equal(written.faro.build, undefined, 'no build number is written to the source')
     assert.deepEqual(written.faro.updates, pkg.faro.updates)
     assert.equal(git('log', '-1', '--format=%s'), 'Faro 0.3.0: la versión que se publica')
-    lock.packages.desktop.version = '0.3.0'
+    lock.packages.desktop.version = lock.packages.server.version = '0.3.0'
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')), lock)
-    assert.equal(git('show', '--name-only', '--format=', 'HEAD'), 'desktop/package.json\npackage-lock.json')
+    assert.equal(readFileSync(join(dir, 'server', 'package.json'), 'utf8'), '{\n  "name": "faro-server",\n  "version": "0.3.0"\n}\n')
+    assert.equal(git('show', '--name-only', '--format=', 'HEAD'), 'desktop/package.json\npackage-lock.json\nserver/package.json')
 
     const again = bump('0.3.0')
     assert.equal(again.status, 0, again.stderr)
-    assert.match(again.stdout, /ya es la 0\.3\.0: no hay nada que subir/)
+    assert.match(again.stdout, /ya son la 0\.3\.0: no hay nada que subir/)
     assert.equal(git('rev-list', '--count', 'HEAD'), '2', 'no commit for a version that is already there')
 
     writeFileSync(join(dir, 'stray.txt'), 'x\n')

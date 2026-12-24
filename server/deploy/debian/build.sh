@@ -4,7 +4,7 @@ runtime=${1:?pass the Node executable}
 license=${2:?pass its distribution license}
 kind=${3:?pass development or release}
 root=/package
-version=$(node -p "require('/packaging/package.json').version")-19
+version=$(node -p "require('/packaging/package.json').version")-1
 if [ -n "${FARO_DEB_CANDIDATE:-}" ]; then
   printf '%s\n' "$FARO_DEB_CANDIDATE" | grep -Eq '^[1-9][0-9]*\.[1-9][0-9]*$' || {
     echo "Expected a numeric workflow run and attempt for FARO_DEB_CANDIDATE." >&2

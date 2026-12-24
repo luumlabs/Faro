@@ -2,14 +2,15 @@
 # Publishes Faro for Mac as a GitHub Release; installed copies find it and update themselves (desktop/src/updater.ts).
 #
 #   desktop/scripts/release-mac.sh --init-key                         once: create the release key, embed its public half
-#   desktop/scripts/release-mac.sh 0.2.0 --bump                       first: version 0.2.0 in desktop/package.json, committed
+#   desktop/scripts/release-mac.sh 0.2.0 --bump                       first: version 0.2.0 in the app's and the server's package.json, committed
 #   desktop/scripts/release-mac.sh 0.2.0 --notes-file notas.md        build, sign and publish v0.2.0
 #   desktop/scripts/release-mac.sh 0.2.0 --notes "Arreglos." --dry-run   skip GitHub upload only
 #   desktop/scripts/release-mac.sh 0.2.0 --check-release              also check GitHub, the update key and signing tools
 #   desktop/scripts/release-mac.sh 0.2.0 --check-source               only the source checks below, nothing built
 #
 # What is published is built from the public source it is tagged at (NOTICE.md: each release is tagged v<version>):
-# --bump commits the desktop version and its workspace lock entry. Push that commit before publishing.
+# --bump commits the version of the app and of the server (Faro Server says it on Linux) with their lock entries.
+# Push that commit before publishing.
 # The build number is the UTC minute of the build, YYMMDDHHMM (scripts/build-number.sh), shared with iOS.
 # A release requires a clean tree identical to the commit that will be tagged on GitHub.
 # Installed npm packages must match package-lock.json and Go modules must match go.sum (scripts/lockfile-check.mjs,
@@ -139,22 +140,22 @@ if (( BUMP )); then
   [[ -z "$changes" ]] || { head -20 <<< "$changes" >&2; echo "✗ Hay cambios sin commit: --bump hace un commit solo con la versión." >&2; exit 1; }
   node --input-type=commonjs - "$VERSION" <<'NODE'
 const fs = require('node:fs')
-const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
-const lock = JSON.parse(fs.readFileSync('../package-lock.json', 'utf8'))
-const desktop = lock.packages?.desktop
-if (!desktop || (desktop.name && desktop.name !== pkg.name)) throw new Error('Falta el paquete de escritorio en package-lock.json')
-for (const [file, data, entry] of [['package.json', pkg, pkg], ['../package-lock.json', lock, desktop]]) {
-  if (entry.version !== process.argv[2]) {
-    entry.version = process.argv[2]
-    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
-  }
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+const files = { '../package-lock.json': read('../package-lock.json') }
+for (const workspace of ['desktop', 'server']) {
+  const pkg = files[`../${workspace}/package.json`] = read(`../${workspace}/package.json`)
+  const entry = files['../package-lock.json'].packages?.[workspace]
+  if (!entry || (entry.name && entry.name !== pkg.name)) throw new Error(`Falta ${workspace} en package-lock.json`)
+  pkg.version = entry.version = process.argv[2]
 }
+for (const [file, data] of Object.entries(files)) fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
 NODE
-  if git -C "$ROOT" diff --quiet -- desktop/package.json package-lock.json; then
-    echo "✓ desktop/package.json ya es la $VERSION: no hay nada que subir."
+  bumped=(desktop/package.json server/package.json package-lock.json)
+  if git -C "$ROOT" diff --quiet -- $bumped; then
+    echo "✓ La app y el servidor ya son la $VERSION: no hay nada que subir."
   else
-    git -C "$ROOT" commit -q -m "Faro $VERSION: la versión que se publica" -- desktop/package.json package-lock.json
-    echo "✓ desktop/package.json y package-lock.json: $VERSION, en el commit $(git -C "$ROOT" rev-parse --short HEAD)."
+    git -C "$ROOT" commit -q -m "Faro $VERSION: la versión que se publica" -- $bumped
+    echo "✓ $bumped: $VERSION, en el commit $(git -C "$ROOT" rev-parse --short HEAD)."
   fi
   echo "  Sube la fuente pública a $REPO y ejecuta desktop/scripts/release-mac.sh $VERSION --public-commit <commit>."
   exit 0

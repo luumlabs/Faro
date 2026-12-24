@@ -20,6 +20,11 @@ const choose = (list: { que: string; por_que?: string; from: RegExp; cada_dias?:
 }
 const watched = (f: Faro) => f.app.folders.all(f.agent.id, 'watch').filter((w) => w.status === 'on').map((w) => w.title).sort()
 const named = (f: Faro, title: string) => f.app.folders.all(f.agent.id, 'watch').find((w) => w.title === title)!
+/** Whatever time it is where this runs, it is her day: at night the round has tomorrow to go over first. */
+const awake = (f: Faro) => {
+  const at = (h: number) => `${String((new Date().getHours() + h) % 24).padStart(2, '0')}:00`
+  f.app.db.setSetting('rhythm.quiet', { start: at(10), end: at(14) })
+}
 
 test('once a day it thinks what else of her life is worth watching: each from something of hers, and it goes when that is forgotten', async (t) => {
   const f = await boot(t)
@@ -42,6 +47,7 @@ test('once a day it thinks what else of her life is worth watching: each from so
 
 test('what only has to be known in time is looked at once, on its day; what the look says of the next one is what counts', async (t) => {
   const f = await boot(t)
+  awake(f)
   remember(f, 'Quiere hacer el curso de vela de la primavera')
   remember(f, 'Quiere ver a su prima cuando venga de Chile')
   const day = new Date(Date.now() + 12 * DAY)
@@ -103,6 +109,7 @@ test('it is told what she asked and it had not looked at', async (t) => {
 
 test('when: twice a day with a model of hers; with one that is counted, as her night begins, or a day later at any hour; from the round, when nothing presses; an answer that cannot be read changes nothing', async (t) => {
   const f = await boot(t)
+  awake(f)
   const now = new Date()
   const later = (h: number) => new Date(now.getTime() + h * HOUR)
   assert.equal(horizonDue(f.app, f.agent, now), true, 'the first time')

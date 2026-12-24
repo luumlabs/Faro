@@ -356,7 +356,8 @@ test('a turn keeps its connector when the service announces the same list again 
   script.steps = 4
   source.result = async () => {
     if (calls.length === 1) { const { binding } = app.mcp.tools()[0]!; await notify(); await delay(80); assert.equal(app.mcp.tools()[0]!.binding, binding) }
-    if (calls.length === 2) setTimeout(() => void (app.mcp as any).connections.get(app.mcp.servers()[0]!.id).client.close(), 5)
+    // It drops while the model thinks of its next step: a call cut in the middle is another matter.
+    if (calls.length === 2) script.onRequest = async () => { script.onRequest = undefined; await (app.mcp as any).connections.get(app.mcp.servers()[0]!.id).client.close() }
     return { content: [{ type: 'text', text: 'fixture receipt' }] }
   }
   const chat = app.conversations.create(agent.id)

@@ -275,7 +275,7 @@ export class ServerProcess {
     const env = serverEnv(process.env, app.isPackaged, {
       FARO_DATA_DIR: paths.data(),
       FARO_PORT: String(this.port),
-      // What Ajustes shows, so faro_status says the same release (server/package.json is never bumped).
+      // What Ajustes shows, so faro_status says the same release.
       FARO_APP_VERSION: app.getVersion(),
       FARO_TOKENS_VIA_IPC: '1',
       // The MAS server inherits App Sandbox. IPC alone does not imply access to the host.
