@@ -2,104 +2,77 @@
 
 # Cómo funciona
 
+El modelo propone, la puerta decide y el Cofre rellena lo que el modelo no debe ver. Hay un solo Faro, con un solo bucle y
+sus herramientas, en un servidor que funciona en un ordenador tuyo.
+
 ```mermaid
 flowchart LR
-  subgraph phone["iPhone, iPad o Android"]
-    ios["Faro para iPhone, iPad y Android<br/>la misma interfaz, envoltura de Capacitor"]
-    enclave["Llave de aprobación<br/>Secure Enclave y Face ID,<br/>o Android Keystore"]
-  end
+  phone["iPhone, iPad o Android<br/>llave de aprobación en el Secure Enclave<br/>o en Android Keystore"]
+  window["Ventana, panel rápido<br/>y Faro en pantalla"]
+  server["Servidor de Faro<br/>Node, solo 127.0.0.1"]
+  db[("SQLite<br/>chats, memoria")]
+  model["Tu modelo<br/>en casa o en la nube"]
+  gate{"Puerta"}
+  vault["Cofre<br/>cifrado, clave en el Llavero"]
+  browser["Navegador propio de Faro"]
+  apps["Las apps de tu Mac"]
+  box["Caja de seguridad<br/>terminal, plugins, MCP local"]
 
-  subgraph tunnel["Túnel privado, tu tailnet"]
-    tsnet["faro-tsnet<br/>nodo de Tailscale integrado"]
-  end
-
-  subgraph mac["Tu Mac, con la app de la Mac"]
-    subgraph app["Faro.app, Electron"]
-      ui["Ventana, barra de menús, panel rápido<br/>Bitácora y Faro"]
-      browser["Navegador propio de Faro<br/>Chromium propio, cookies propias"]
-      vault["Cofre<br/>cifrado, clave en el Llavero"]
-    end
-    server["Servidor de Faro, Node<br/>solo 127.0.0.1"]
-    gate["Puerta de permisos<br/>niveles, reglas, aprobaciones"]
-    db[("SQLite<br/>memoria, chats, rutinas")]
-    macctl["macctl y Cua Driver<br/>tus apps, por accesibilidad"]
-    box["Caja de seguridad<br/>terminal, plugins, MCP local"]
-  end
-
-  subgraph other["O Faro Server: Debian, un contenedor o la terminal de una Mac"]
-    fserver["El mismo servidor, Node<br/>secretos cifrados con un archivo de clave"]
-    basewin["Ventana Base Faro<br/>chat en un escritorio Debian"]
-    desk["Escritorio de trabajo<br/>aislado, o un monitor compartido"]
-  end
-
-  subgraph outside["Fuera"]
-    models["Proveedor del modelo<br/>o un modelo local"]
-    web["Sitios web y servicios conectados"]
-  end
-
-  ios <--> tsnet
-  enclave -.-> ios
-  tsnet <--> server
-  tsnet <--> fserver
-  ui <--> server
-  basewin <--> fserver
-  fserver --> desk
+  phone <-->|"tu tailnet"| server
+  window <--> server
   server <--> db
+  server <--> model
   server --> gate
-  gate --> browser
-  gate --> macctl
-  gate --> box
-  gate --> vault
-  vault -- "rellena el campo" --> browser
-  vault -- "rellena el campo" --> macctl
-  server <--> models
-  fserver <--> models
-  browser --> web
+  gate --> browser & apps & box
+  vault -- "rellena el campo" --> browser & apps
 ```
 
-El modelo propone, la puerta decide y el Cofre rellena lo que el modelo no debe ver. Faro es un solo asistente: un
-solo bucle con herramientas, el mismo servidor en todas las bases.
+## El camino de un mensaje
 
-Faro Server ejecuta ese mismo servidor sin la app de la Mac, en Debian, en un contenedor o desde la terminal de una Mac.
-El navegador propio de Faro y las apps de tu Mac vienen con la app de la Mac; en Faro Server, Faro usa un escritorio de
-trabajo para lo que necesita una pantalla. Sus secretos se cifran con una clave guardada en un archivo, y los pasos que
-necesitan tu prueba se aprueban desde un móvil o una tableta emparejados.
+Desde el móvil escribes «pásame el dentista al jueves».
 
-<details>
-<summary><b>El mapa detallado</b></summary>
+1. **Llega.** El móvil y la base son dos equipos de la misma red privada. `faro-tsnet`, un nodo de Tailscale que vive
+   dentro de Faro, entrega el mensaje a un servidor que solo escucha en `127.0.0.1`. El servidor lo apunta en SQLite antes
+   de hacer nada más.
+2. **Se arma la petición**, de lo que menos cambia a lo que más: quién es Faro, lo que recordaba de ti al empezar el chat,
+   sus herramientas, la conversación y, al final del todo, la hora y los recuerdos que trae este mensaje. Lo que ya se leyó
+   sigue igual, así que un motor en casa empieza antes y un proveedor cobra el precio de lo que tiene en caché.
+3. **El modelo pide una herramienta.** Lo que significa ese paso no lo dice él: lo averigua el servidor, y la puerta lo
+   sopesa. Mirar pasa. Lo que se puede deshacer pasa y queda apuntado. Lo que sale fuera o no tiene vuelta atrás depende de
+   tu modo, de tus reglas y de lo que hayas pedido. El dinero siempre necesita tu sí.
+4. **La herramienta trabaja en su sitio**: el navegador de Faro, las apps de tu Mac por accesibilidad o la caja de
+   seguridad. Si la clínica pide una contraseña, el Cofre la escribe directamente en el campo.
+5. **El resultado vuelve al modelo**, y así otra vuelta tras otra hasta que no queda nada por hacer. Las palabras aparecen
+   en todos tus dispositivos según se escriben.
 
-```
-iPhone, iPad (Capacitor + la misma interfaz) ── TailscaleKit ───────────┐
-  llave en el Secure Enclave, Face ID                                   │
-Android (Capacitor + la misma interfaz) ── túnel en Go ─────────────────┤
-  llave en Android Keystore, biometría                                  ▼
-Mac: Faro.app (Electron)                          faro-tsnet (tsnet: nodo propio, «faro-mac», en tu tailnet)
- ├─ ventana (React; papel y tinta), barra de menús, panel de ⌥Espacio   │  proxy que añade la identidad del dispositivo en el tailnet
- ├─ Touch ID o autenticación del propietario (faro-auth)                ▼
- ├─ secretos: un archivo cifrado, con su clave en el Llavero
- ├─ navegador propio de Faro (Chromium, cookies propias, solo internet público)
- └─ servidor de Faro (Node, 127.0.0.1) ◄────────────────────────────────┘
-     ├─ Faro: un solo bucle con herramientas
-     ├─ proveedores: DeepSeek · Venice · Groq · Anthropic · OpenAI · ChatGPT · Google Gemini · xAI Grok · OpenRouter · Command Code · OpenCode Zen · local
-     ├─ voz: dictado (Groq Whisper, Venice, OpenAI, un servidor local, el reconocimiento de macOS, Parakeet en la Mac o Linux nativo) y voz (Venice, OpenAI, Groq en inglés, un servidor local, las voces de la Mac)
-     ├─ imágenes: Venice, OpenAI o un servidor local
-     ├─ memoria: perfil + recuerdos (FTS5 + embeddings) + reflexión en segundo plano + habilidades
-     ├─ puerta de permisos: niveles de riesgo, reglas, aprobaciones con Face ID / Touch ID
-     ├─ rutinas, revisiones planeadas e iniciativa (nada / te propongo / actúo), horas de silencio
-     ├─ cofre: contraseñas y tarjetas que el modelo nunca ve
-     ├─ macctl (Swift) + Cua Driver: usar las apps de la Mac por accesibilidad
-     ├─ apps de Apple (JXA): Mail, Contactos, Notas, Atajos, Recordatorios, Mensajes (leer, y enviar iMessages)
-     ├─ calendario: el propio de Faro, que importa del de Apple
-     ├─ Proton Mail, a través de Proton Mail Bridge
-     ├─ MCP: cualquier servidor (stdio, HTTP o SSE) y una galería de conectores (YNAB y PocketSmith para tu presupuesto)
-     ├─ plugins: habilidades y herramientas en JavaScript dentro de una caja (Faro puede crearlos)
-     └─ caja de seguridad (Seatbelt): la terminal, los plugins y los servidores MCP locales
+## Lo que hace por su cuenta
 
-Faro Server (Node; en Debian, en un contenedor o desde la terminal de una Mac): el mismo servidor, sin Faro.app
- ├─ su propio nodo en tu tailnet: «faro-linux», o «faro-mac-server» desde la terminal de una Mac
- ├─ secretos: cifrados, con la clave en un archivo (~/.config/faro/server.key)
- ├─ Base Faro (GTK, en un escritorio Debian): chat local, vincular un dispositivo, compartir un monitor
- └─ escritorio de trabajo: un escritorio Linux aislado, o un monitor compartido desde un PC Linux
-```
+Durante tu día, un poco de código, sin ningún modelo, mira tu correo y tu calendario cada cinco minutos. Si hay algo nuevo,
+una pregunta corta al modelo dice si merece un vistazo de verdad.
 
-</details>
+Ese vistazo es un turno como los demás con nadie delante, así que puede leer, contarte o preguntarte, pero no actuar.
+Empieza en una página en blanco. Lo que necesita saber está en una carpeta con las notas que dejó el vistazo anterior, y él
+deja las suyas para el siguiente. Así puede Faro seguir algo durante semanas sin arrastrar semanas de conversación.
+
+El resto del tiempo va tomando lo que tienes entre manos, una cosa detrás de otra, de día y de noche. Antes de que suene
+nada, Faro sopesa si puede esperar en la Bitácora o al resumen de cuando te despiertas.
+
+## El mismo servidor en otro sitio
+
+Faro Server ejecuta ese mismo servidor sin la app de la Mac, en Debian, en un contenedor o desde la terminal de una Mac. No tiene
+ni el navegador de Faro ni las apps de tu Mac: lo que necesita una pantalla se hace en un escritorio de trabajo. Sus secretos se
+cifran con una clave guardada en un archivo, y los pasos que necesitan tu prueba se aprueban desde un móvil o una tableta
+emparejados. [Cómo prepararlo](plataformas.es.md)
+
+## Dónde mirar
+
+| Carpeta | Qué hay dentro |
+| --- | --- |
+| `server/src/agents` | El bucle y la petición al modelo |
+| `server/src/gate` | La puerta, tus reglas y tus aprobaciones |
+| `server/src/memory` | Lo que Faro recuerda, sus carpetas y sus búsquedas |
+| `server/src/providers` | Cada modelo y cómo se usa su caché |
+| `server/src/services` | Lo que hace por su cuenta, los avisos, el Cofre, las conexiones |
+| `server/src/tools` | Todo lo que sabe hacer |
+
+Las demás carpetas, y cómo ponerlo todo en marcha, están en [Compilar desde el código](building.es.md#desarrollar).

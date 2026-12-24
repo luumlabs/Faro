@@ -2,99 +2,143 @@
 
 # Privacidad
 
-- Tu base guarda las conversaciones, la memoria y las rutinas en SQLite y conserva copias locales que rotan. Faro.app usa
-  `~/Library/Application Support/Faro`. Faro Server independiente en macOS usa `~/Library/Application Support/Faro Server/data`.
-  En Linux la ruta predeterminada es `~/.local/share/faro`, o `$XDG_DATA_HOME/faro` si has configurado esa variable.
-  Docker Compose guarda los datos de la base en el volumen `data` y su clave de cifrado en `keys`. El escritorio aislado
-  opcional guarda sus archivos en un volumen propio, `desktop-home`.
-- El servicio HTTP de la base escucha en la interfaz local. Los dispositivos emparejados llegan a él por el túnel privado.
-  El iPhone y el iPad protegen las credenciales de emparejamiento en el Llavero. Android cifra el registro de emparejamiento
-  con una clave de Android Keystore. El cliente también puede guardar localmente lo que estás escribiendo para recuperar
-  el borrador al volver. Conserva hasta 50 borradores durante un máximo de 30 días y excluye los chats de incógnito.
-  En Android, al enviar o borrar un borrador, o cuando vence, Faro lo retira de la aplicación. El registro interno de
-  la base de datos del dispositivo puede conservar durante un tiempo fragmentos de un borrador ordinario. Faro nunca
-  escribe en este almacenamiento los borradores de incógnito.
-- Time Machine, las instantáneas APFS y otros programas de copias pueden conservar versiones anteriores de esa carpeta,
-  incluso un chat de incógnito copiado mientras estaba abierto. Olvidar, terminar un chat de incógnito y *Borrar todo*
-  limpian los datos de trabajo y las copias que gestiona Faro; no pueden borrar las copias que ya guardan esos otros
-  programas. Faro no excluye tus datos de Time Machine. Tú eliges las exclusiones y cuánto guarda tu programa de copias.
-- Luum Labs no opera ningún servicio que reciba tus conversaciones ni usa publicidad, telemetría o analíticas en Faro.
-  La app de iPhone y iPad declara que su editor no rastrea ni recoge datos.
-- Estas funciones contactan con servicios externos cuando las utilizas.
-  - El proveedor de modelo que eliges recibe la petición. Un modelo instalado en tu propia base puede procesarla allí.
-  - Cuando un cliente solicita el consumo a la base (`GET /api/model-usage`), la base puede consultar el saldo
-    con tu clave en OpenRouter (`/key` y, si hace falta, `/credits`) o DeepSeek (`/user/balance`).
-    La consulta no incluye mensajes ni recuerdos. La base guarda la respuesta unos 90 segundos, salvo que
-    el cliente solicite actualizarla. Abrir el chat de Faro no provoca esa consulta.
-  - En un chat ordinario, Faro puede buscar en la web pública, en Reddit y otros foros, o en YouTube. Los términos van a Exa, que encuentra las páginas y los foros, y a DuckDuckGo, que encuentra los hilos de Reddit salvo que Faro lea Reddit con tu cuenta (más abajo). También van las otras formas de preguntar lo mismo que añade el modelo. Las búsquedas de vídeos los envían a YouTube. Esto también se aplica cuando le pides a un modelo local que busque en un chat ordinario.
-    Si Exa llega a su límite o no contesta, la base puede enviar esos términos a Mwmbl y, cuando buscas un producto,
-    a DuckDuckGo. Es igual en un chat, en el trabajo que delegas y en el programado. Con un modelo en tu propio
-    ordenador, lo que Faro busca por su cuenta, fuera de tus chats, sólo llega a DuckDuckGo, y a Reddit si le
-    dijiste que sí (más abajo).
-    Para buscar los hilos de Reddit en una instancia propia en lugar de DuckDuckGo, configura
-    `FARO_REDDIT_BACKUP=searxng` y `SEARXNG_URL` en la base y habilita las respuestas JSON en esa instancia.
-    Guardar una dirección para el comando `/searxng` por sí solo no cambia dónde se buscan.
-    Una búsqueda abre por su cuenta las mejores páginas que encuentra y se las pide directamente al sitio que las publica. Si una página necesita un navegador para mostrarse, o no contesta, el navegador de Faro en la Mac la abre aparte, en un perfil sin tus sesiones que no guarda nada, y sólo lo sabe el sitio que la publica. Una base sin la app de Mac puede enviar la dirección a Jina Reader. Si el sitio la niega, Faro no la pide por otro lado. Los enlaces que pegas y que esa búsqueda no encontró se abren sólo en el sitio de origen. La base conserva una semana los artículos leídos para abrirlos desde la respuesta, salvo en incógnito.
-    Reddit sólo enseña sus hilos a quien ha entrado con su cuenta. Sin la tuya, la base le pide el hilo a Arctic Shift, un archivo público de Reddit, por su número público y sin tus palabras.
-    Si dices que sí, Faro lee Reddit con la sesión que tengas en el navegador de Faro en la Mac. Te lo pregunta una vez, y *Leer Reddit con tu cuenta*, en Ajustes, lo apaga. Entonces Reddit recibe los términos de la búsqueda y los hilos que Faro abre, y los ve como tuyos. Faro sólo lee: allí nunca vota, escribe ni pulsa nada. Abre unas pocas páginas por pregunta, como mucho 90 en una hora, y se detiene cuando Reddit pregunta quién es. Si Reddit no contesta, la búsqueda sigue con DuckDuckGo y Arctic Shift. Al abrir un comentario, Faro dice de cuál de los dos salió. Tu cuenta nunca se usa en incógnito ni con *Buscar en privado*.
-    YouTube recibe el identificador del vídeo cuando Faro consulta su descripción o sus subtítulos públicos.
-    Salvo Reddit con tu sí, estos lectores funcionan sin tus sesiones del navegador ni tus cuentas. La descripción procede de quien publica el vídeo. Los subtítulos, cuando están disponibles, permiten comprobar lo que se dijo.
-    Para mostrar el icono propio de una fuente bajo una respuesta, la base se lo pide al sitio que la publica cuando la fuente aparece en pantalla. Los iconos de seis sitios habituales vienen con Faro y no necesitan petición. Faro no pide iconos en incógnito ni con *Buscar en privado*.
-    En incógnito, los términos de búsqueda sólo llegan a DuckDuckGo. Puedes elegir *Buscar en privado* en Ajustes para aplicar lo mismo a los chats ordinarios. Los sitios de las páginas y los hilos que Faro abre reciben la petición de la página, no tus términos, y nadie más la recibe: ni Exa, ni Mwmbl, ni Jina Reader, ni Arctic Shift. Si configuras SearXNG, `/searxng términos` envía esa búsqueda a tu instancia.
-  - tus recuerdos (para indexarlos) y las búsquedas en la memoria, por Venice u OpenAI **solo cuando ese es el
-    proveedor del propio modelo de Faro** (nunca por otro proveedor que no elegiste para Faro, nunca en los chats de
-    incógnito y nunca cuando usas un modelo en tu Mac o activas *Buscar por significado en esta Mac*);
-  - **Faro en pantalla en la edición de descarga directa para Mac**. El atajo muestra el panel y enciende el micrófono. Sin el panel a la vista, el micrófono está apagado. Parakeet o el reconocimiento de Apple convierten tu voz en palabras en tu Mac, o lo hace tu motor de dictado si no hay ninguno de los dos, y tus palabras llegan a tu modelo como un mensaje. También el texto y los controles de la ventana que tienes delante. Tu modelo puede recibir además imágenes de las ventanas de la pantalla en la que está el panel, o el texto que la Mac lee en ellas: Faro pregunta antes de que cada proveedor las vea por primera vez, y el ojo del panel cierra esa vista. Otras apps y notificaciones pueden quedar visibles. Las páginas con contraseñas, los gestores de contraseñas y las ventanas privadas quedan fuera. Al cerrar el panel terminan el micrófono y la vista, y también al bloquear la Mac. Lo que dices y lo que Faro contesta se queda en una conversación como las demás, también en tus dispositivos vinculados y en tus copias. Lo que Faro vio de tu pantalla no: solo qué ventana era. El proveedor aplica sus propias condiciones de conservación.
-  - **Dictado en directo con Parakeet.** Al iniciar una grabación en un dispositivo vinculado, el audio llega
-    a tu base por la conexión privada en fragmentos pequeños. La base devuelve el texto mientras hablas.
-    Al abrir la app, Faro puede preparar el modelo hasta 30 segundos sin acceder al micrófono. Cada grabación
-    usa un proceso independiente. Solo el texto definitivo que envíes entra en la conversación.
-  - tu voz cuando dictas en el chat habitual, por Groq, Venice u OpenAI si conectaste uno, salvo que el dictado esté en Parakeet
-    (instalarlo lo deja así) o en el reconocimiento de la propia Mac; y el texto que Faro lee en voz alta, por Venice u
-    OpenAI si conectaste uno, salvo que hayas elegido las voces de la Mac, o por Groq si elegiste su voz (solo lee en
-    inglés). Nunca en los chats de incógnito ni cuando Faro usa un modelo en tu Mac: entonces Faro usa el dictado y las
-    voces de la Mac;
-  - la descripción de una imagen que le pides crear a Faro, por Venice u OpenAI (o un servidor local que montes tú);
-  - los sitios y servicios que le pides usar, y los conectores que añades;
-  - Tailscale coordina la conexión privada entre tu iPhone, iPad o dispositivo Android y la base. Si activas los avisos
-    push de Apple, la base envía a Apple el token de avisos del dispositivo, un aviso genérico y un contenido cifrado. El
-    iPhone o el iPad emparejado puede descifrar el aviso para mostrarlo en la pantalla de bloqueo.
-  - las descargas que pides: los modelos de dictado y de búsqueda por significado en la Mac (`bge-m3`) desde Hugging Face, Proton Mail Bridge y, si dices que sí, las
-    herramientas de línea de comandos de Proton Pass y Drive, `uv` para los conectores en Python;
-  - la búsqueda de una versión nueva en GitHub que hace la app instalada, cuya firma se comprueba con una clave que la
-    app lleva dentro.
+Tus chats, tu memoria y tus rutinas viven en tu **base**, el ordenador donde instalaste Faro. Luum Labs no opera ningún servicio
+que reciba tus conversaciones ni usa publicidad, telemetría o analíticas en Faro. Esta página dice qué puede salir de tu
+ordenador y quién lo recibe.
+
+## Lo que se queda contigo
+
+| Tu base | Dónde guarda tus datos |
+| --- | --- |
+| Faro para Mac | `~/Library/Application Support/Faro` |
+| Faro Server en una Mac | `~/Library/Application Support/Faro Server/data` |
+| Linux | `~/.local/share/faro`, o `$XDG_DATA_HOME/faro` si la tienes puesta |
+| Docker | Los volúmenes `data`, `keys` para su clave de cifrado y `desktop-home` para el escritorio opcional |
+
+- **Tu móvil o tu tableta** llega a la base por tu red privada. Puede guardar hasta 50 mensajes a medio escribir, durante un
+  máximo de 30 días. El iPhone y el iPad protegen las credenciales de emparejamiento en el Llavero. Android cifra el registro de
+  emparejamiento con una clave de Android Keystore.
+- **Los chats efímeros** se borran al empezar otro chat, al reiniciar Faro o tras 12 horas sin uso. Lo que dejas a medio escribir
+  en ellos no se guarda. Si usas un modelo en la nube, su servicio sí los recibe.
+- **Copias.** Faro guarda en la base unas pocas copias recientes de sus datos. Time Machine y otros programas de copias guardan las
+  suyas, y esas Faro no puede borrarlas, ni siquiera con *Borrar todo*. En ese programa decides qué copia.
+
+## Quién recibe qué
+
+| Lo que usas | Quién lo recibe | Qué recibe |
+| --- | --- | --- |
+| Un modelo en tu ordenador | Nadie | Nada |
+| Un modelo en la nube | El servicio que elegiste | Tus mensajes y adjuntos, y lo que Faro lee para contestar: recuerdos, archivos, correo, páginas. También cuando trabaja por su cuenta |
+| Búsquedas | Exa, DuckDuckGo y otros | [Las palabras que buscas](#cuando-faro-busca), también con un modelo en tu ordenador |
+| Dictado y lectura en voz alta | Groq, Venice u OpenAI, si conectaste uno | [Tu voz, o el texto](#tu-voz) |
+| Crear una imagen | Venice, OpenAI o un servidor tuyo | Su descripción |
+| El tiempo que hará | Open-Meteo | El nombre de la ciudad |
+| Tus conexiones y los sitios a los que mandas a Faro | Cada uno de ellos | Lo que haga falta para el encargo |
+| Un móvil o una tableta emparejados | Tailscale | Coordina la conexión privada |
+| Los avisos de Apple, si los activas | Apple | El token de avisos del dispositivo, un aviso genérico y un contenido cifrado |
+| Versiones nuevas de la app de la Mac | GitHub | Una consulta cada 6 horas. La app comprueba la firma de lo que descarga |
+| Modelos, programas y conectores que pides instalar | Hugging Face, GitHub, Proton, npm o PyPI | La descarga |
+
+## Cuando Faro busca
+
+- **Exa** recibe tus palabras, y las otras formas de preguntar lo mismo que añade el modelo. Encuentra páginas y foros.
+- **DuckDuckGo** las recibe para encontrar hilos de Reddit, salvo que Faro lea Reddit con tu cuenta.
+- **Mwmbl** las recibe si Exa no contesta. Cuando buscas un producto, también pueden llegar a DuckDuckGo.
+- **YouTube** las recibe cuando buscas vídeos, y ve cuál abre Faro para leer su descripción o sus subtítulos.
+- **Los sitios que Faro abre** reciben una visita de tu base, no tus palabras. Si una página necesita un navegador, el de Faro la
+  abre aparte, sin tus sesiones, y no guarda nada. Una base sin la app de la Mac puede mandar la dirección a Jina Reader. Faro
+  guarda una semana los artículos que lee.
+- **Lo que Faro busca por su cuenta con un modelo en tu ordenador** solo llega a DuckDuckGo, y a Reddit si le dijiste que sí.
+
+**Reddit** solo enseña sus hilos a quien ha entrado con su cuenta. Faro te pregunta una vez si puede leerlos con la sesión que
+tengas en su navegador de la Mac. Si dices que sí, Reddit recibe tus palabras y los hilos que Faro abre, y los ve como tuyos. Faro
+allí solo lee. Nunca vota ni escribe, abre como mucho 90 páginas por hora y se detiene si Reddit pregunta quién es. Puedes apagarlo
+en Ajustes, en *Leer Reddit con tu cuenta*. Sin tu cuenta, o cuando Reddit no contesta, Faro le pide cada hilo por su número a
+Arctic Shift, un archivo público.
+
+**Para buscar en privado**, usa un chat efímero o activa *Buscar en privado* en Ajustes para todos los chats. Entonces tus palabras
+solo llegan a DuckDuckGo, cada página se pide solo a su propio sitio y tu cuenta de Reddit no se usa.
+
+**Si tienes un SearXNG propio**, pon `SEARXNG_URL` en la base. `/searxng palabras` manda esa búsqueda solo a él, y con
+`FARO_REDDIT_BACKUP=searxng` también encuentra los hilos de Reddit en lugar de DuckDuckGo. Tiene que contestar en JSON.
+
+## Tu memoria
+
+Si Faro piensa con Venice u OpenAI, puede buscar en tu memoria por lo que significan las cosas. Para eso, ese mismo servicio recibe
+tus recuerdos, lo que preguntas y tus chats del último año. Nunca recibe los chats efímeros, lo que haya enseñado la conexión con tu
+banco ni lo que contestó un modelo en tu ordenador.
+
+Con cualquier otro modelo, Faro busca por palabras. Activa *Buscar por significado en esta Mac* y un modelo en tu Mac buscará por
+significado, sin que nada salga de ella.
+
+## Tu voz
+
+- **El dictado** usa Parakeet si lo instalas en la base. Si no, usa Groq, Venice u OpenAI cuando has conectado uno, y si no hay
+  ninguno, el reconocimiento de tu Mac. Si quieres otro, díselo a Faro en el chat.
+- **La lectura en voz alta** usa Venice u OpenAI cuando has conectado uno, y si no, las voces de tu Mac. Groq solo lee si lo eliges
+  tú, y solo en inglés.
+- **Con un modelo en tu Mac, o en un chat efímero**, tu voz y el texto se quedan en tu Mac. Hay una excepción: si elegiste tú un
+  servicio en la nube para dictar, se usa ese, aunque nunca en un chat efímero.
+- **Desde el móvil**, tu voz viaja a la base por la red privada. Con Parakeet, las palabras vuelven según hablas.
+
+## Faro en pantalla
+
+Está en la app de Mac que se descarga de GitHub. El atajo muestra el panel y enciende el micrófono. Sin el panel a la vista, está
+apagado.
+
+- **Tu voz** se convierte en palabras en tu Mac, con Parakeet o con el reconocimiento de Apple. Si no está ninguno de los dos, lo
+  hace tu servicio de dictado.
+- **Tu modelo recibe** esas palabras, y el texto y los controles de la ventana que tienes delante.
+- **También puede ver** las ventanas de la pantalla donde está el panel, o el texto que tu Mac lee en ellas. Con un modelo en la
+  nube, Faro te pregunta antes, y vuelve a preguntarte si cambias a otro. El ojo del panel cierra esa vista.
+- **Las páginas con contraseñas, los gestores de contraseñas y las ventanas privadas quedan fuera.** Otras apps y los avisos sí
+  pueden verse.
+- **Cerrar el panel o bloquear la Mac** termina el micrófono y la vista.
+- **Lo que dices y lo que Faro contesta** se queda en un chat como los demás. De tu pantalla, Faro solo guarda qué ventana era.
+
+## Contraseñas y llaves
+
 - Faro Server independiente cifra las credenciales que guarda. En macOS y Linux, la ruta predeterminada de su clave es
   `~/.config/faro/server.key`. Guarda una copia privada de la clave separada de los datos de la base. [Almacenamiento y recuperación del servidor](plataformas.es.md)
 - En la app de escritorio instalada en la Mac, tus llaves de API, contraseñas y tarjetas están en un archivo cifrado cuya clave el Llavero de
   macOS solo entrega a la app firmada de Faro. Mientras desarrollas (`npm run app`) están en un archivo
   `secrets.dev.json` sin cifrar (solo legible por ti) en `~/Library/Application Support/Faro Dev`, separado de la app instalada, con el puerto 47822 por defecto. La app instalada traslada un archivo de secretos de desarrollo que haya quedado en su propia carpeta al almacén cifrado, comprueba la escritura y después elimina el archivo sin cifrar. Para el día a día,
   [compila la app instalable](building.es.md#para-el-día-a-día).
-- *Ajustes › Tus datos* exporta una copia de lo que Faro guarda de ti (tus conversaciones, la memoria, las rutinas, las
-  instrucciones permanentes, la Bitácora, los pagos, lo que aprobaste y los nombres de tu Cofre; nunca una contraseña
-  ni un número de tarjeta), o lo borra. Borrar también vacía las carpetas de datos de los plugins; tus contraseñas y
-  tarjetas, el modelo y tus dispositivos vinculados se quedan.
+
+## Llevarte tus datos, o borrarlos
+
+Las dos cosas están en *Ajustes › Tus datos*. **Exportar** te da una copia de lo que Faro guarda de ti: chats, memoria, rutinas,
+instrucciones permanentes, la Bitácora, los pagos, lo que aprobaste y los nombres de tu Cofre. Nunca incluye una contraseña ni un
+número de tarjeta.
+
+**Borrar todo** elimina todo eso, las copias de la base, los datos de tus plugins y la carpeta de trabajo de Faro, y cierra todas
+las sesiones de su navegador. Tus contraseñas y tarjetas, el modelo y tus dispositivos emparejados se quedan.
 
 ## Acceso con la pantalla bloqueada y desinstalación
 
-*Ajustes › Esta Mac › Usar la Mac con la pantalla bloqueada* es opcional y pide autorización administrativa. Instala
-un servicio raíz, su instalador, una protección y su vigilante en `/Library/Application Support/Faro/LockedUse`, un
-LaunchDaemon y un complemento de autorización. Guarda y amplía la regla `system.login.screensaver`; no cambia el
-inicio de FileVault al arrancar. Quita el acceso protegido desde ese mismo panel antes de borrar Faro.app.
-Tirar la app a la Papelera no retira esos componentes. Si ya borraste la app, ejecuta:
+*Ajustes › Esta Mac › Usar la Mac con la pantalla bloqueada* es opcional y pide autorización de administrador. Instala un servicio,
+su instalador, una protección y un vigilante en `/Library/Application Support/Faro/LockedUse`, un LaunchDaemon y un complemento de
+autorización. Guarda y amplía la regla `system.login.screensaver`. El inicio de FileVault al arrancar no cambia.
+
+Quítalo en ese mismo sitio antes de borrar Faro.app. Si tiras la app a la Papelera, esos componentes siguen en la Mac. Si la app ya
+no está, ejecuta
 
 ```bash
 sudo "/Library/Application Support/Faro/LockedUse/FaroLockInstaller" recover
 ```
 
-Restaura la regla guardada y retira los componentes instalados. Si falla, conserva la instalación y reinstala la
-misma versión firmada de Faro para usar su panel de recuperación. No borres el complemento ni reinicies la base de
-autorización a mano. [Rutas exactas y recuperación](../native/locked-use/README.md#removal-and-recovery).
+Restaura la regla guardada y retira lo instalado. Si da un error, déjalo todo como está y reinstala la misma versión firmada de Faro
+para usar su panel de recuperación. No borres el complemento ni reinicies la base de autorización a mano.
+[Rutas exactas y recuperación](../native/locked-use/README.md#removal-and-recovery)
 
-La carpeta de datos, el elemento **Faro Safe Storage** del Llavero, el ítem de inicio y el supervisor opcional quedan
-aparte de Faro.app. [Cómo quitarlos y qué copias se conservan](../SECURITY.md#uninstalling-faro).
+Tu carpeta de datos, el elemento **Faro Safe Storage** del Llavero, el ítem de inicio y el supervisor opcional están aparte de
+Faro.app. [Cómo quitarlos](../SECURITY.md#uninstalling-faro)
 
-## Escritura local y fuentes web
+## Las ediciones de la App Store
 
-Elige «Usar Faro sin cuenta» en las ediciones de la App Store para iPhone, iPad y Mac. Las notas, el texto que abras, las listas y las conversaciones se mantienen en la memoria del dispositivo. La búsqueda se limita a la nota abierta. En equipos compatibles, Apple Intelligence puede responder usando esa nota y los mensajes recientes de la conversación actual. Estas sesiones no se sincronizan con la base. Al cerrar este espacio se borran, y los archivos originales se conservan.
+**Usar Faro sin cuenta** abre un cuaderno que solo vive en la memoria de ese iPhone, iPad o Mac. Nada de lo que hay en él llega a una
+base, y al cerrarlo se borra. Los archivos que abriste siguen donde estaban. En equipos compatibles, Apple Intelligence puede contestar
+sobre la nota que tienes abierta.
 
-La base de Mac App Store y una base actualizada vinculada con iOS de la App Store comparten la misma política de acceso web en las conversaciones y las tareas. Una búsqueda pública en el chat activo consulta la API de Mwmbl para obtener enlaces. Una búsqueda privada nunca cambia a otro índice. El comando de SearXNG configurado por el usuario permanece independiente. El lector automático omite fuentes restringidas como YouTube, Reddit y Apple. Puedes abrir sus enlaces en tu navegador. Las iniciales que identifican las fuentes se generan localmente.
+Una base de la Mac App Store, o una emparejada con una app de la App Store, busca menos en la web. En un chat contigo delante pide
+enlaces a Mwmbl, y en privado no busca. No lee por su cuenta páginas de YouTube, Reddit ni Apple. Esas las abres tú en tu navegador.

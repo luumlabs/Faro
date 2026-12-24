@@ -2,76 +2,69 @@
 
 # Modelos
 
-Faro piensa con el modelo que tú elijas. Lo eliges la primera vez que abres Faro (si Ollama, LM Studio, oMLX o Splash
-ya están en marcha en la Mac, Faro te lo ofrece). Para conectar otro proveedor, abre *Ajustes › Modelo de IA*.
-Si ya tienes varios modelos conectados, toca el botón del modelo junto al micrófono para elegir uno y ajustar
-cuánto razona, si admite esa opción.
-
-El nivel que elijas también se aplica a respuestas breves, tareas programadas y ayudantes. En *Automático*,
-Faro puede reducir el esfuerzo en pasos cortos. Lo pequeño que hace por dentro, como poner título a un chat o
-resumirlo, no razona. Si cambias a un modelo con otros niveles, el selector muestra el nivel compatible que
-Faro solicita. El modelo decide cuánto razona y si lo comunica.
-
-Faro usa el programa oficial del proveedor para iniciar sesión. Si configuras un tope diario o mensual,
-Faro reserva el coste máximo conocido de cada llamada antes de iniciarla para tener en cuenta las que siguen en curso.
+Faro piensa con el modelo que tú elijas. Lo eliges la primera vez que abres Faro y puedes cambiarlo cuando quieras, en
+*Ajustes › Modelo de IA* o con el botón del modelo que hay junto al micrófono, también a mitad de una conversación.
 
 ## Un modelo en tu ordenador
 
-Faro está pensado antes que nada para esto. No se cuenta ni se limita nada, y el trabajo propio de Faro sigue todo el día.
+Faro está pensado primero para esto. No hay contador, y el trabajo propio de Faro puede seguir todo el día. Si Ollama,
+LM Studio, oMLX, Splash o llama.cpp está en marcha en el ordenador donde vive Faro, Faro lo encuentra solo.
 
 - **Tu chat va primero.** El trabajo propio de Faro cede el paso cuando escribes y sigue cuando has terminado.
-- **Lee mientras escribes.** Lo que el motor tiene que leer antes de poder contestarte lo lee cuando abres el chat o
-  empiezas a escribir, y no cuando ya has enviado el mensaje.
-- **No lee dos veces.** Una conversación larga se aligera de una vez, cada cierto tiempo, y su parte antigua se resume
-  donde el motor todavía la tiene presente. Cuando hay mucho que leer, las palabras «Leyendo la conversación» se van
-  entintando según avanza, con Splash y llama.cpp.
-- **Si su programa está cerrado**, Faro abre Ollama o LM Studio y guarda tu mensaje hasta que conteste.
+- **Lee mientras escribes.** Lo que el motor tiene que leer antes de contestarte lo lee cuando abres el chat o empiezas a
+  escribir, no cuando ya has enviado el mensaje.
+- **No lee dos veces.** Cada cierto tiempo, Faro aligera de una vez una conversación larga y resume su parte antigua
+  mientras el motor todavía la tiene presente. Con Splash y llama.cpp, cuando hay mucho que leer, las palabras «Leyendo la
+  conversación» se van entintando según avanza.
+- **Si su programa está cerrado**, en una Mac Faro abre Ollama o LM Studio y guarda tu mensaje hasta que conteste.
 
 | Motor | Qué hace Faro con él |
 | --- | --- |
-| Ollama | Pide todo el contexto que admitan el modelo y tu ordenador, y mantiene el modelo cargado 30 minutos. |
+| Ollama | Pide todo el contexto que admitan el modelo y la memoria de tu ordenador, hasta 128K, y mantiene el modelo cargado 30 minutos. |
 | LM Studio | Vuelve a cargar un modelo si tiene poco contexto, y luego descarga lo que cargó el propio Faro. |
-| llama.cpp | Toma el contexto, las imágenes y el razonamiento de como lo hayas arrancado, en el puerto 8080 o el 9931. |
-| oMLX | Lo encuentra en el puerto 8000. |
-| Splash | También lo encuentra en el puerto 8000. Splash contesta varias peticiones a la vez, con tu chat por delante. Usa la 1.7.5 o una más nueva: las anteriores pueden dejar mucho rato esperando a lo último de la cola, y Faro tiene que volver a pedirlo. |
+| llama.cpp | Lo encuentra en el puerto 8080 o en el 9931, y toma el contexto, las imágenes y el razonamiento de como lo hayas arrancado. |
+| [oMLX](https://github.com/jundot/omlx) | Lo encuentra en el puerto 8000. |
+| [Splash](https://github.com/incoai/splash) | También lo encuentra en el puerto 8000. Contesta varias peticiones a la vez, con tu chat por delante. Usa la versión 1.7.5 o una más nueva: las anteriores pueden dejar mucho rato esperando a la última de la cola. |
 
-Qwen4-35B-A3B tiene su propia ficha en [oMLX](https://github.com/jundot/omlx) y
-[Splash](https://github.com/incoai/splash): 200K de contexto, imágenes, herramientas, los cuatro niveles de pensamiento
-del modelo enviados como `reasoning_effort` y un tope de salida de 16K compartido por pensamiento y respuesta.
+Faro conoce Qwen4-35B-A3B por su nombre. Si el motor no dice otra cosa, cuenta con 200K de contexto, imágenes,
+herramientas y los cuatro niveles de razonamiento del modelo. Lo que piensa y lo que contesta comparten 16K de salida.
+
+## Un modelo en la nube
+
+Se conecta en *Ajustes › Modelo de IA*.
+
+- **Con una llave**: Anthropic, OpenAI, Google Gemini, DeepSeek, xAI Grok, Groq, Venice.ai, OpenRouter, Command Code y
+  OpenCode Zen (experimental).
+- **Con tu cuenta**: ChatGPT, que usa tu plan, y OpenRouter. También Google Gemini, si tienes un proyecto propio en Google
+  Cloud. Entras en la página del propio servicio, desde el ordenador donde funciona Faro.
+- **Claude** necesita una llave de API para conversar en Faro. Una suscripción de Claude sirve en Claude Code, que se abre
+  por separado.
+
+Si tu modelo se queda sin saldo o llega a su límite, Faro sigue con otro que ya te haya contestado antes, te lo dice en
+una línea y vuelve a probar el tuyo al cabo de una hora. Un chat efímero nunca cambia de servicio por su cuenta.
+
+## Cuánto piensa
+
+Si el modelo permite elegirlo, el botón del modelo también dice cuánto piensa. El nivel que elijas vale en todas partes:
+en los chats, en las tareas programadas y en los ayudantes. Con *Auto*, Faro usa el nivel habitual del modelo. Le pide
+menos en Faro en pantalla, para contestarte rápido, y cuando trabaja sin ti con un modelo en la nube, para gastar menos.
 
 ## OpenRouter
 
-Entra con tu cuenta de OpenRouter o introduce tu propia clave. Al empezar, Faro usa
-[`openrouter/free`](https://openrouter.ai/openrouter/free). OpenRouter elige un modelo gratuito disponible
-para cada solicitud y puede cambiarlo entre mensajes. Si alcanzas los [límites de uso](https://openrouter.ai/docs/api/reference/limits),
-puedes esperar o elegir otro modelo. Elegir uno de pago puede consumir tu saldo de OpenRouter.
+Entra con tu cuenta o pega una llave. Faro empieza con [`openrouter/free`](https://openrouter.ai/openrouter/free), que
+manda cada petición a un modelo gratuito disponible en ese momento, así que el modelo puede cambiar de un mensaje a otro.
+El uso gratuito tiene [límites](https://openrouter.ai/docs/api/reference/limits). Si llegas a ellos, espera o elige otro
+modelo. Uno de pago gasta tu saldo de OpenRouter.
 
 ## Lo que queda
 
-En *Ajustes › Modelo de IA › Lo que gasto* puedes consultar el gasto que registra Faro y editar tu tope mensual.
-Las respuestas sin precio conocido pueden hacer que el total sea incompleto. Para ver el saldo de tu cuenta,
-consulta el panel de tu proveedor. La [guía de privacidad](privacy.es.md) explica cuándo la base consulta ese saldo.
+*Ajustes › Modelo de IA › Lo que gasto* enseña lo que Faro ha gastado este mes y te deja poner un **Tope al mes**. Al
+llegar al tope, Faro deja de usar modelos de pago hasta que lo subas o empiece otro mes. Con un tope puesto, no usa modelos
+cuyo precio no conoce.
 
-## La caché del prompt
+Lo que Faro hace por su cuenta con un modelo de pago se detiene al llegar a 2 $ en un día. Si quieres otra cantidad, díselo en
+el chat.
 
-El prompt se arma para la caché. Primero va lo estable: constitución, personalidad, una copia de la memoria congelada
-por conversación y las herramientas en orden fijo. Después el historial, que solo crece, salvo lo que se aligera de una
-vez cada cierto tiempo. El contexto de cada
-turno (la hora, los recuerdos recuperados) va al final del mensaje nuevo y se guarda con él, para que se repita
-idéntico en los turnos siguientes.
-
-- **DeepSeek**: caché de disco automática por prefijo, aislada con `user_id`. En modo *thinking* con herramientas se
-  devuelve el `reasoning_content` de cada turno (la API lo exige).
-- **Venice**: sin el system prompt de Venice, con `prompt_cache_key` y las capacidades del modelo consultadas antes de
-  enviar herramientas o razonamiento.
-- **Anthropic**: marcas `cache_control` explícitas en las herramientas, el system prompt y el mensaje más nuevo. Duran
-  una hora, para que un chat al que vuelves al rato no se pague entero otra vez; solo la del mensaje más nuevo de los
-  trabajos que nadie espera dura cinco minutos. Los bloques de *thinking* se reenvían con su firma en los bucles de
-  herramientas.
-- **Command Code**: los modelos Claude van por `/messages` con las mismas marcas `cache_control` que Anthropic, que ahí
-  duran cinco minutos; los demás van por `/chat/completions` con un prefijo estable y `prompt_cache_key`.
-- **OpenRouter**: la mayoría de los modelos cachean solos; para Claude y Qwen Faro marca `cache_control`, y
-  `session_id` mantiene a Faro en el mismo proveedor de destino. Los `reasoning_details` se reenvían.
-- **OpenAI**: `prompt_cache_key`. **xAI**: `x-grok-conv-id`, para que Faro vuelva al servidor que guarda su caché.
-  **Gemini**: caché implícita por prefijo. **Groq** y **OpenCode Zen**: un prefijo estable. **Local**: el servidor
-  reutiliza su caché KV mientras el prefijo no cambie.
+Esta es la cuenta que lleva Faro. El saldo que tienes está en la página de tu proveedor. Las conversaciones largas cuestan
+menos de lo que parece, porque Faro las envía
+[en un orden que los proveedores pueden reutilizar](how-it-works.es.md#el-camino-de-un-mensaje).

@@ -2,32 +2,209 @@
 
 # Faro on Linux, servers and mobile devices
 
-Faro needs a base: the computer that keeps your conversations, files, settings, permissions and backups, and does the work. Your phone or tablet pairs with it over your own private Tailscale network. A base can also offer a **workspace desktop**: a graphical session where Faro can work, on the same machine or in an isolated guest, even on a machine without a monitor.
+Faro lives on one computer of yours, its base. Your conversations, files and settings stay there, and that is where it works. Your
+phone or tablet pairs with the base over your own private Tailscale network: the base shows a code, and you scan it or paste it.
 
-| Base | Where Faro acts | What pairs with it |
-| --- | --- | --- |
-| The Mac app | Your Mac: its apps, in the background, and Faro's own browser. | iPhone, iPad and Android |
-| Faro Server from a Mac terminal | A Linux workspace desktop reached over SSH, or a macOS guest in a virtual machine, which is still being tested. | iPhone, iPad and Android |
-| A Debian desktop PC | An isolated Linux desktop, or a monitor you share from the PC. You can also chat in the **Faro Base** window. | iPhone, iPad and Android |
-| A Debian server or a container | An isolated Linux desktop with a virtual display. | iPhone, iPad and Android |
+| Base | Where Faro can work |
+| --- | --- |
+| [The Mac app](../README.md#get-started) | Your Mac’s apps and Faro’s own browser |
+| [A computer with Debian or Ubuntu](#install-faro-server-on-debian) | [A desktop of its own](#a-desktop-for-faro) or [a monitor you share](#share-a-monitor) |
+| [A container](#start-the-base-with-docker-compose) | A desktop of its own |
+| [A Mac without the app](#run-faro-server-from-a-mac-terminal) | A desktop on another computer |
 
-An iPhone, iPad or Android device pairs with any of these bases the same way: the base shows a code, and you scan or paste it in the app. Faro for Android has only been checked on emulators so far: checks on real Android phones are still pending. Windows may come later as a workspace guest.
+## Install Faro Server on Debian
+
+It works on Debian 12, Ubuntu 24.04 and later versions, with or without a monitor. The package brings its own Node and the private tunnel.
+
+1. Download `faro-server` from the [latest release](https://github.com/luumlabs/Faro/releases/latest) and
+   [check the file](security-model.md#verify-a-faro-download). `dpkg --print-architecture` tells you which one is yours, `amd64` or `arm64`.
+2. Open a terminal in the folder where you saved it, with the account that will own Faro. Install it and join the group of its sandbox:
+
+   ```sh
+   sudo apt install ./faro-server_*_"$(dpkg --print-architecture)".deb
+   sudo usermod -aG faro-sandbox "$(id -un)"
+   ```
+
+3. Log out of every session and log back in, so that your account gets the group. If its services keep running while you are away, run
+   `sudo systemctl restart "user@$(id -u).service"` first, which restarts them all.
+4. Start Faro:
+
+   ```sh
+   systemctl --user daemon-reload
+   systemctl --user enable --now faro-server.service
+   faro-server status
+   ```
+
+5. Open in a browser the `authURL` that appears and sign in to Tailscale. When `faro-server status` says `running`, run
+   `faro-server pair` and scan the code with your phone. If the computer has a monitor, you can also do this from
+   [a window](#the-faro-base-window).
+
+Plugins, connectors that run on the base and YouTube videos need that sandbox. Add only the account that runs Faro to the group: whoever
+belongs to it can create the user namespaces that Ubuntu restricts.
+
+### Afterwards
+
+- **Start with the computer**, before anybody logs in: `sudo loginctl enable-linger "$USER"`.
+- **Port 47820 is taken.** Faro stays stopped. Free it, or run `systemctl --user edit faro-server.service` and add
+  `Environment=FARO_PORT=47830` under `[Service]` to use another. Then restart it. If you registered a sign-in address with the old port
+  in some service, change it there too.
+- **Restart it**: `systemctl --user restart faro-server.service`. It also restarts by itself after failing three checks in a row, one a
+  minute. `journalctl --user -u faro-server.service` shows what happened.
+- **Update.** Install the new package, run `systemctl --user daemon-reload` and restart it.
+- **Uninstall.** Run `systemctl --user disable --now faro-server.service` first. Your data stays in your home folder.
+- **Language and region.** With *Settings › You › Language* on *Automatic*, Faro takes them from the system. Restart it if you change them.
+- **Your data and its key.** The data is kept in `$XDG_DATA_HOME/faro` (default `~/.local/share/faro`). The encrypted credential store uses
+  a key in `$XDG_CONFIG_HOME/faro/server.key` (default `~/.config/faro/server.key`). Keep a private backup of the key separately from the
+  data backup. An existing 32-byte key can be supplied through `FARO_SERVER_KEY_FILE`.
+- **Debian 13 on ARM64.** The sandbox does not start with its cloud kernel, `6.12.121+deb13-cloud-arm64`. Faro works, but without what
+  needs the sandbox. It does start with `7.3.4+deb13-cloud-arm64`, from the package `linux-image-cloud-arm64` of
+  [Debian Backports](https://backports.debian.org/Instructions/).
+
+## The Faro Base window
+
+If the computer has a monitor, you can chat on it and pair your devices without a terminal. Download `faro-base-desktop` too, of the same
+version as `faro-server`, and install both:
+
+```sh
+arch=$(dpkg --print-architecture)
+sudo apt install ./faro-server_*_"$arch".deb ./faro-base-desktop_*_"$arch".deb
+```
+
+Join the group and log back in, as [above](#install-faro-server-on-debian), and then:
+
+1. Open **Faro Base** from the applications menu and choose **Start Faro at sign-in**. Faro keeps running when you close the window.
+2. **Open Faro** opens the chat. The first time, you choose the model it thinks with. You do not need Tailscale for this.
+3. To use Faro from your phone, choose **Connect to Tailscale** and sign in with the same account as on the phone. Then choose
+   **Pair a device** and scan the code.
+4. **Remove**, beside the name of a device, takes away its access.
+
+Steps that need to verify that it is you are approved from a paired phone or tablet.
+
+### Share a monitor
+
+In a Wayland session, Faro can work on a monitor of the computer.
+
+1. In **Faro Base**, choose **Share this screen** and allow remote control in the system’s dialog. If you have several monitors, choose
+   one: GNOME asks you in that dialog, and Plasma in a window of Faro.
+2. On your phone, open **Workspace desktop** in a chat. With **Take control** you use the monitor yourself, and with
+   **Give Faro control** Faro uses it in that chat.
+3. To finish, choose **Stop sharing** or close Faro Base. If you change your monitors, share again.
+
+To paste text, Faro uses the clipboard of the computer and replaces what was in it. Tick **Paste into a terminal** if the app pastes with
+Ctrl+Shift+V.
+
+## Start the base with Docker Compose
+
+From the root of the repository:
+
+```sh
+docker compose -f server/deploy/compose.yaml up --build -d
+docker compose -f server/deploy/compose.yaml exec faro faro-server status
+docker compose -f server/deploy/compose.yaml exec faro faro-server pair
+```
+
+`status` shows the link to sign in to Tailscale. Open it before you ask for a code with `pair`.
+
+- **Stop it**: `docker compose -f server/deploy/compose.yaml down`. Your data and the key to its credentials stay in two volumes, apart.
+- **What it cannot do.** Plugins, connectors that run on the base, YouTube videos and dictation on the base itself need the
+  [Debian package](#install-faro-server-on-debian).
+- **Time zone.** It is the one of your computer. If your engine has no `/etc/localtime`, take that mount out of the file and give the zone in
+  `TZ`, for example `Europe/Madrid`.
+- **Language and region.** They come from the terminal where you run Compose. If you change them, run `up -d` again.
+
+### Models on the computer that runs Docker
+
+Faro looks there for Ollama (port 11434), LM Studio (1234), oMLX or Splash (8000) and llama.cpp (8080 or 9931). What it finds appears in
+*Settings › AI model*. With the model server running, this checks that Faro reaches Ollama:
+
+```sh
+docker compose -f server/deploy/compose.yaml exec faro node -e "fetch('http://host.docker.internal:11434/api/tags').then(r => console.log(r.status), e => console.log(e.cause?.code ?? e.message))"
+```
+
+`200` means that it does. For LM Studio, write `1234/v1/models` instead of `11434/api/tags`.
+
+On Linux with Docker Engine, these servers only listen on `127.0.0.1` unless you say otherwise, and the container cannot reach them there.
+Have them listen on the address of Docker’s bridge, often `172.17.0.1`. `ip -4 addr show docker0` tells you yours.
+
+- **LM Studio**: `lms server start --bind 172.17.0.1 --port 1234`.
+- **llama.cpp**: start `llama-server` with `--host 172.17.0.1`.
+- **Ollama**, installed as a service: run `sudo systemctl edit ollama.service`, add the lines below with your address, and then run
+  `sudo systemctl daemon-reload` and `sudo systemctl restart ollama`. From then on, its commands need the address too:
+  `OLLAMA_HOST=http://172.17.0.1:11434 ollama list`.
+
+```ini
+[Unit]
+After=docker.service
+
+[Service]
+Environment="OLLAMA_HOST=172.17.0.1:11434"
+```
+
+Faro connects to them without a key, and so can any other container. If you open the port in your firewall, open it only for Faro’s network.
+
+## A desktop for Faro
+
+A base can have a **workspace desktop**, even without a monitor: a Linux desktop with an editor, a file manager and a terminal. It is
+isolated: it has no network and does not see your files or Faro’s keys. Its own files are kept when you stop it. A base that has one uses it
+instead of a monitor you share.
+
+**If the base is in a container**, start the two together:
+
+```sh
+desktop_compose() { docker compose -f server/deploy/compose.yaml -f server/deploy/compose.desktop.yaml "$@"; }
+desktop_compose up --build -d
+desktop_compose exec faro faro-server status
+desktop_compose exec faro faro-server desktop status
+```
+
+**If you installed the Debian package**, start the desktop with Docker from the root of the repository, with the account that runs Faro:
+
+```sh
+export FARO_DESKTOP_UID="$(id -u)" FARO_DESKTOP_GID="$(id -g)"
+export FARO_DESKTOP_DIR="$HOME/.local/share/faro-desktop"
+install -d -m 700 "$FARO_DESKTOP_DIR" "$FARO_DESKTOP_DIR/control" "$FARO_DESKTOP_DIR/home"
+docker compose -f server/deploy/desktop.host.yaml up --build -d
+systemctl --user edit faro-server.service
+```
+
+Add these lines to the service, and then run `systemctl --user restart faro-server.service` and `faro-server desktop status`:
+
+```ini
+[Service]
+Environment=FARO_DESKTOP_SOCKET=%h/.local/share/faro-desktop/control/control.sock
+```
+
+**To use it**, open **Workspace desktop** in a chat on your phone. **Take control** lets you touch and type, and **Give Faro control** lets
+Faro work in it while you watch. Only one chat at a time has it. If you have control and leave it for 15 minutes, it is free again.
+
+**From a terminal**, `faro-server desktop take` takes control back. A program of yours can use the desktop too:
+
+- `faro-server desktop observe picture.jpg` saves what is on the screen and gives you its `session` and its `frame`.
+- `faro-server desktop act` reads one action in JSON, with that `session`, that `frame`, an `id` you have not used and an `action` such as
+  `{"kind":"open","app":"editor"}`. Observe again after each one.
+- In a container, write `desktop_compose exec -T faro` before them. Without the name of a file, the picture comes in the answer, in `image`.
 
 ## Run Faro Server from a Mac terminal
 
-On Apple silicon, the standalone archive includes Node, SQLite and Faro's private tunnel. To make the archive from a `Faro.app` you built and signed, run `server/deploy/macos/package.sh /path/to/Faro.app Faro-Server-macOS-arm64.tar.gz`. Extract the directory under `~/Applications`. If you leave the executable in Documents, macOS may prevent `launchd` from opening it even if it runs from Terminal.
+It is the base for a Mac with Apple silicon where you do not want the app. It does not use the Mac’s apps or a browser. Make the package from
+a `Faro.app`, downloaded or [built by you](building.md#for-everyday-use):
 
 ```sh
+server/deploy/macos/package.sh /Applications/Faro.app Faro-Server-macOS-arm64.tar.gz
 mkdir -p "$HOME/Applications"
 tar -xzf Faro-Server-macOS-arm64.tar.gz -C "$HOME/Applications"
 "$HOME/Applications/FaroServer/bin/faro-server" serve
 ```
 
-In another terminal, run `"$HOME/Applications/FaroServer/bin/faro-server" status`. Open the Tailscale sign-in link. Once connected, run the same command with `pair` to display the QR. An iPhone, iPad or Android on the same private network can pair. The base advertises as `faro-mac-server` and uses an available local port. It keeps its identity and chats in `~/Library/Application Support/Faro Server/data`, its key in `~/.config/faro/server.key` and working files in `~/Faro Server/Work`. Keep separate private backups of the key and the data. Faro.app can keep using its own base.
+In another terminal, run `"$HOME/Applications/FaroServer/bin/faro-server" status`, open the Tailscale link and sign in. The same command with
+`pair` shows the code.
 
-Faro Server remembers the local port assigned on its first start. If another application occupies it, the base stays available on a temporary port and reclaims its usual port on the next start after it becomes free. If a provider requires a fixed OAuth redirect even during a conflict, you can set a port for this base. For example, run `export FARO_PORT=47830` before `serve` or before generating the launchd file below. The file keeps that port across restarts. Copy the address Faro displays under **Settings › Connections** into the service.
+- **Your data** is in `~/Library/Application Support/Faro Server/data`, its key in `~/.config/faro/server.key` and its work in
+  `~/Faro Server/Work`, apart from those of the app. Keep separate private backups of the key and the data.
+- **The port** is always the one it got the first time. If another app has it, Faro uses a temporary one until it starts again. To choose it
+  yourself, run `export FARO_PORT=47830` before `serve` and before the lines below.
 
-To start Faro at login, stop the foreground process with Ctrl+C first. Run the following commands under the same account you used to pair your phone.
+**To start it when you log in**, stop it with Ctrl+C and run:
 
 ```sh
 cli="$HOME/Applications/FaroServer/bin/faro-server"
@@ -38,23 +215,32 @@ launchctl bootstrap "gui/$(id -u)" "$job"
 "$cli" status
 ```
 
-Unload the service with `launchctl bootout "gui/$(id -u)/com.luumlabs.faro.server"`. To disable it at later logins as well, remove its plist from `~/Library/LaunchAgents`. On a dedicated Mac, `launchd-plist --system` generates a LaunchDaemon that runs as the current account. An administrator can place the package in a stable location accessible at boot, generate the plist from there as the service account, install it as `root:wheel` with mode `0644` in `/Library/LaunchDaemons` and load it with `sudo launchctl bootstrap system /Library/LaunchDaemons/com.luumlabs.faro.server.plist`. Use one service mode per base. [Apple’s launchd services guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+Leave the folder in `~/Applications`: from Documents, macOS may not let it start by itself. To take it out, run
+`launchctl bootout "gui/$(id -u)/com.luumlabs.faro.server"` and remove that file.
 
-On the Linux guest, follow [Add the desktop to the Debian package](#add-the-desktop-to-the-debian-package) through the command that starts `desktop.host.yaml`. This makes the socket available on the guest at `$FARO_DESKTOP_DIR/control/control.sock`. On the Mac, open an SSH tunnel to it. Replace the example host and absolute guest socket path with those for the account running your desktop. Use a new socket name inside a private local directory.
+**To start it before anybody logs in**, on a Mac only for Faro, put the folder where it can be read when the Mac starts and run its
+`launchd-plist --system` with the account that will own Faro. Save the result as `/Library/LaunchDaemons/com.luumlabs.faro.server.plist`, owned by
+`root:wheel` and with mode `0644`, and load it with `sudo launchctl bootstrap system` and that path. Use one of the two ways, not both.
+
+### Give it a Linux desktop
+
+On the Linux computer, start [the desktop](#a-desktop-for-faro) as for the Debian package, down to the line with `desktop.host.yaml`. From
+the Mac, open an SSH tunnel to it, with your own account, path and host:
 
 ```sh
 install -d -m 700 "$HOME/.faro-sockets"
 ssh -N -o ExitOnForwardFailure=yes -L "$HOME/.faro-sockets/linux.sock:/home/user/.local/share/faro-desktop/control/control.sock" my-linux-vm
 ```
 
-In another terminal export `FARO_DESKTOP_SOCKET="$HOME/.faro-sockets/linux.sock"` before `serve` or before generating the plist. Check the session with `faro-server desktop status` using the executable path above. Keep the tunnel running while you use the workspace. The guest receives the actions you authorize through the phone or chat.
+Leave it open. In another terminal, run `export FARO_DESKTOP_SOCKET="$HOME/.faro-sockets/linux.sock"` before `serve` or before
+`launchd-plist`. `faro-server desktop status` tells you if they see each other.
 
-### A macOS workspace in a VM
+### Give it a virtual Mac
 
-This setup is still being tested. On Apple silicon, Faro Server can connect to a **terminal-mac** virtual Mac through a private Unix socket on the host. Set up a dedicated guest using the provider’s first-run flow. Open TerminalMacGuest inside the VM and grant it Screen Recording and Accessibility. Logging out or withdrawing permission stops frame delivery and releases control. The bridge requires Python 3 and the path to the terminal-mac executable. [Guest setup](https://github.com/govijr/terminal-mac#one-time-guest-setup)
+This is still being tested. Prepare a virtual Mac only for Faro with [terminal-mac](https://github.com/govijr/terminal-mac#one-time-guest-setup),
+and inside it allow Screen Recording and Accessibility for TerminalMacGuest. Then, with Python 3 and your own two paths:
 
 ```sh
-# On the host Mac, substitute your two installation paths.
 FARO_RUNTIME="$HOME/Applications/FaroServer"
 VM_CLI="$HOME/.local/bin/terminal-mac"
 install -d -m 700 "$HOME/.faro-sockets"
@@ -63,52 +249,39 @@ python3 "$FARO_RUNTIME/faro-guest/macos_guest.py" --terminal-mac "$VM_CLI" \
   --machine faro --socket "$HOME/.faro-sockets/mac.sock"
 ```
 
-With the bridge running, export `FARO_DESKTOP_SOCKET="$HOME/.faro-sockets/mac.sock"` before launching Faro Server or generating its launchd service. Restart an existing service with the new configuration. On the paired phone, open **Workspace desktop**, take control and use **Find an app** to open Spotlight inside the guest. **Save** sends ⌘S. Hand control back to Faro from the same chat. To close the workspace, stop the bridge and run `terminal-mac stop faro`.
+Leave it running and start Faro with `export FARO_DESKTOP_SOCKET="$HOME/.faro-sockets/mac.sock"`. In **Workspace desktop**, **Find an app** opens
+Spotlight and **Save** presses ⌘S. To finish, stop the bridge and run `terminal-mac stop faro`.
 
-While the guest's permissions are pending, Faro shows a setup message and no image. Seeing the guest, typing in it and handing control over from a paired phone, once the guest has its permissions, are still to be checked. `python3 server/scripts/test-macos-guest.py` runs the protocol tests for handoff, retries and stale frames.
+## Run Faro Server from source
 
-### Check the Mac package
-
-To check the extracted package, run `python3 server/scripts/test-macos-server.py "$HOME/Applications/FaroServer"`. It starts a temporary launchd service, returns a cancelled ChatGPT sign-in to the local port where Faro started it, interrupts the creation of the key, kills the process, and checks that the base recovers its identity, its key and the browser callback.
-
-## Install Faro Server on Debian
-
-Run `dpkg --print-architecture` on the server to see whether it is `amd64` or `arm64`. Download `faro-server` for that architecture from the [latest release](https://github.com/luumlabs/Faro/releases/latest), with `faro-base-desktop` if the PC has a desktop, and [check the files](security-model.md#verify-a-faro-download). You can also [build the packages from source](#build-the-packages-from-source). Open a terminal in a folder that holds only packages of one version. Run these commands as the user who will own the base. Node and the private tunnel are included.
+On Linux, with the version of Node in `.nvmrc` and Go 1.27.3 or later, from the root of the repository:
 
 ```sh
-arch=$(dpkg --print-architecture)
-sudo apt install ./faro-server_*_"$arch".deb
-sudo usermod -aG faro-sandbox "$(id -un)"
+npm ci
+npm run build -w server
+mkdir -p .toolchain
+test -e .toolchain/go || ln -s "$(go env GOROOT)" .toolchain/go
+GOPROXY= native/tsnet/build.sh     # GOPROXY= only the first time, to download its modules
+arch=$(.toolchain/go/bin/go env GOHOSTARCH)
+export FARO_TSNET_BIN="$PWD/native/tsnet/bin/linux-$arch/faro-tsnet"
+node server/dist/faro-server.js serve
 ```
 
-The package enables a group-only system socket. On Ubuntu it creates a private namespace for each sandbox launch. The Faro Server service still runs under your account. Grant the group only to the account that runs Faro. Members can obtain a user namespace with full capabilities inside it on demand, which effectively exempts their accounts from Ubuntu’s restriction on unprivileged user namespaces. Log out of all sessions and log back in so the systemd user manager gets the new group. If lingering keeps the manager running, run `sudo systemctl restart "user@$(id -u).service"` first. This restarts all services for that account. From the new session, start Faro.
+From another terminal, `node server/dist/faro-server.js` takes the same words as the package: `status`, `pair`, `devices` to see what is
+paired, and `revoke <id>` to remove a device. If you already use the development server with plaintext credentials, choose another
+`FARO_DATA_DIR` for this service.
 
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now faro-server.service
-faro-server status
-```
+## Build the packages
 
-On Debian 13 arm64, Faro’s sandbox requires AppArmor to report the connecting client’s security label through `SO_PEERSEC` on a Unix stream socket. With the stock cloud kernel `6.12.121+deb13-cloud-arm64`, the kernel returned `ENOPROTOOPT` even with the account enrolled and all four Faro profiles in enforce mode. The base still runs. Plugins, local stdio connectors and the reader of YouTube videos stay unavailable. Check the base with `faro-server health` and the provider with `sudo journalctl -b -u 'faro-sandbox@*'`. The provider logs `unrecognized sandbox namespace client` if it cannot verify the label.
-
-In an arm64 test VM, booting Debian’s `7.3.4+deb13-cloud-arm64` kernel from `trixie-backports` restored the production sandbox probe with the same Faro package and four enforcing profiles. A local connector could reach its permitted test service, and an account outside the sandbox group was still denied. On that kernel, `sudo cat /sys/kernel/security/apparmor/features/network_v9/af_unix` reported `yes`. If you administer the host, choose the Debian backports kernel package for its hardware and plan a reboot. The VM used `linux-image-cloud-arm64`. [Debian Backports instructions](https://backports.debian.org/Instructions/) · [Debian arm64 cloud kernel](https://packages.debian.org/trixie-backports/linux-image-cloud-arm64)
-
-If the network state is `starting`, run `faro-server status` again once the tunnel has started. Open the `authURL` sign-in link in a browser when prompted. When the network state is `running`, run `faro-server pair` in your terminal and scan the QR code in Faro Mobile. The command also prints a code you can paste into the app. To start the base at boot before anyone logs in, an administrator can run `sudo loginctl enable-linger "$USER"`. After upgrading, run `systemctl --user daemon-reload` and `systemctl --user restart faro-server.service`. Before uninstalling, run `systemctl --user disable --now faro-server.service`. If the base stops answering three checks in a row (one a minute), it restarts by itself. The owner’s data and key live in their home directory.
-
-If the local port (47820 by default) is busy, the service stays stopped. Check `journalctl --user -u faro-server.service` for the port number. Free that port, or run `systemctl --user edit faro-server.service` and add `Environment=FARO_PORT=47830` under `[Service]` to choose another. Run `systemctl --user restart faro-server.service`. If you changed the port, update any registered OAuth redirect that used it.
-
-With **Settings › You › Language › Automatic**, the base uses its Linux environment’s language preferences and, for dates and numbers, the region from the first of `LC_ALL`, `LC_TIME` and `LANG` that is set. Choosing Spanish or English in Faro also sets the language on the paired mobile app. The bundled Compose configuration takes language and region from the environment where you run it. To apply an environment change, restart the Debian user service or run `docker compose up -d` again with your Compose file.
-
-### Build the packages from source
-
-From the repository root on Debian 12 or later with Docker Buildx, this command writes both packages to `server/build/deb`.
+On Debian 12 or later, with Docker Buildx. This leaves the server and the window in `server/build/deb`:
 
 ```sh
 arch=$(dpkg --print-architecture)
 docker buildx build --platform "linux/$arch" --target deb --output type=local,dest=server/build/deb -f server/deploy/Dockerfile .
 ```
 
-Use the `release-deb` target for a package to publish. It builds Node 26.15.0 from verified source for the chosen architecture, tests the SQLite ABI and installs the OpenSSL assembly credits in `/opt/faro/OPENSSL-NOTICE` beside `Node-LICENSE`. The `deb` target produces a development package with the official Node.js binary verified against its release SHA-256 checksum. The two builds have distinct Debian versions. Both install the Debian image converter so chat can read HEIC and HEIF photos from a phone. The accompanying `Node-LICENSE` preserves the original Node license and the notices from bundled JavaScript. Packaging checks that the relocated addresses appear only in the notices.
+The packages that are published are made with `release-deb`. It builds Node 26.15.0 from its source and adds the legal notices of what it
+contains:
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -116,11 +289,15 @@ docker buildx build --platform "linux/$arch" --target release-deb \
   --output type=local,dest=server/build/release -f server/deploy/Dockerfile .
 ```
 
-The first Node build uses three parallel jobs. Set `--build-arg FARO_NODE_JOBS=2` to reduce memory use. To reuse the same runtime across Faro releases, export the `release-node` target with `--output type=local,dest=server/build/runtime-$arch` and supply `--build-context release-node=server/build/runtime-$arch` when building `release-deb`. Packaging checks the architecture, version and notices again.
+- **If it runs out of memory**, add `--build-arg FARO_NODE_JOBS=2`. It uses three jobs if you say nothing.
+- **To build Node only once**, export it with `--target release-node` and `dest=server/build/runtime-$arch`. In the next versions, add
+  `--build-context release-node=server/build/runtime-$arch` to the command above.
+- **To try the Mac package**, run `python3 server/scripts/test-macos-server.py "$HOME/Applications/FaroServer"`.
 
-### Build and verify Debian distribution packages on GitHub
+### On GitHub
 
-An operator can dispatch CI on the branch containing the intended release. This runs the native AMD64 and ARM64 Linux jobs and uses `release-deb` to compile Node from the pinned source. Each job checks available build resources, installs the resulting server and desktop packages, verifies the installed runtime and exercises systemd recovery and the GTK/WebKit chat. A separate job attests all four packages after both architectures pass.
+CI builds, installs and tests the packages on both architectures, and attests where they come from. Run this from the commit you want to
+publish, with your own `BRANCH` and `RUN_ID`:
 
 ```sh
 gh workflow run ci.yml --repo luumlabs/faro --ref BRANCH -f release_debian=true
@@ -141,157 +318,13 @@ for arch in amd64 arm64; do
 done
 ```
 
-If an earlier release published an attested server package, add `-f runtime_tag=vX.Y.Z` to the same command to reuse its Node executable. The job compares the recipe and verifies the SHA-256 digest and attestation from the official workflow on `main` at that source commit. It copies only Node and its two notices. Both architectures still build, install, test and attest new Faro packages for the new commit. A failed check stops the build. Omit `runtime_tag` to compile Node from source.
-
-Run from the checkout at the intended commit and replace `BRANCH` and `RUN_ID` with the branch and workflow run. GitHub retains these downloads for seven days. Publication as a GitHub Release is a separate operator action.
-
-## Pair from the Debian desktop
-
-On a desktop PC, install the **Faro Base** window alongside the server. Run this in the directory containing the packages for this version:
-
-```sh
-sudo apt install ./faro-server_*_"$(dpkg --print-architecture)".deb ./faro-base-desktop_*_"$(dpkg --print-architecture)".deb
-```
-
-Before opening Faro Base for the first time, complete the sandbox group and new-login steps in [Install Faro Server on Debian](#install-faro-server-on-debian).
-
-1. Open **Faro Base** in the applications menu and choose **Start Faro at sign-in**. Your user service keeps the base running when you close the window.
-2. To chat on this PC, choose **Open Faro**. On first use, choose a model for your base. Local chat works before signing in to Tailscale. To connect a mobile device, choose **Connect to Tailscale** and sign in with the account you use on your iPhone, iPad or Android. The window detects when your network is ready.
-3. Choose **Pair a device** and scan the QR from Faro Mobile. You can also copy the code and paste it on your phone. The window hides the QR when it expires or detects a newly paired device.
-4. To withdraw access, choose **Remove** beside the device name and confirm. The chat stays on your PC.
-
-The chat window loads the same interface as the phone, from files installed on the PC, and keeps your draft while its base restarts. Steps that need to verify that it is you are approved from a paired phone or tablet.
-
-The local window runs on X11 and Wayland. On a Wayland desktop, install both Debian packages. On Ubuntu with AppArmor 4, the desktop package includes a profile for `/usr/bin/faro-base`, which WebKit uses to sandbox the chat. After upgrading a running base, finish the current turn and run `systemctl --user daemon-reload` followed by `systemctl --user restart faro-server`.
-
-### Share a monitor from a Linux PC
-
-To share the PC’s monitor, open Faro Base in a Wayland session. On X11, the window hides **Share this screen**. You can still chat and pair devices.
-
-1. Open **Faro Base** on the PC and choose **Share this screen**. Allow remote interaction in the system dialog. On GNOME, choose your monitor there. On Plasma with several monitors, Faro displays a local preview of each one. Choose the screen you want to share. On desktops that offer clipboard access, pasting replaces the contents of the PC clipboard.
-2. On the phone, open **Workspace desktop** in a chat. Choose **Take control** to interact yourself or **Give Faro control** for this chat. Keyboard shortcuts and pasted text go to the application with focus. Select **Paste into a terminal** for Ctrl+Shift+V.
-3. Choose **Stop sharing** on the PC or close Faro Base to end the grant. Start sharing again if you change the monitor configuration. An explicit `FARO_DESKTOP_SOCKET` for an isolated desktop takes precedence. Headless installations can use the dedicated desktop described below.
-
-Faro checks where the pointer really is before it presses a button or scrolls. Pasting needs a desktop portal that offers the clipboard. [RemoteDesktop portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) · [Clipboard portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Clipboard.html)
-
-## Run Faro Server from source
-
-Faro Server can start without a graphical session. On Linux (`amd64` or `arm64`), use the Node version from `.nvmrc` and the Go version from `native/tsnet/go.mod`. The tunnel build looks for Go in `.toolchain/go`. If that directory is missing and Go is on your PATH, run `mkdir -p .toolchain && ln -s "$(go env GOROOT)" .toolchain/go` at the repository root. Run the following commands from the same root.
-
-```sh
-npm ci
-npm run build -w server
-GOPROXY= native/tsnet/build.sh     # the first time: it fetches the Go modules; later builds work offline
-arch=$(.toolchain/go/bin/go env GOHOSTARCH)
-export FARO_TSNET_BIN="$PWD/native/tsnet/bin/linux-$arch/faro-tsnet"
-node server/dist/faro-server.js serve
-```
-
-From a second terminal under the same account, run `node server/dist/faro-server.js status` for the private network state and sign-in link. After connecting, `pair` displays a short-lived code for the phone. Use `devices` to list paired devices and `revoke <id>` to revoke one. These commands use a private Unix socket. The HTTP API listens on loopback.
-
-The data is kept in `$XDG_DATA_HOME/faro` (default `~/.local/share/faro`). The encrypted credential store uses a key in `$XDG_CONFIG_HOME/faro/server.key` (default `~/.config/faro/server.key`). Keep a private backup of the key separately from the data backup. An existing 32-byte key can be supplied through `FARO_SERVER_KEY_FILE`. If you already use the development server with plaintext credentials, choose another `FARO_DATA_DIR` for this service.
-
-### Start the base with Docker Compose
-
-Web and Reddit searches work in the standard Docker image. Reading YouTube videos, plugins and local stdio connectors require the local sandbox available with the Debian package on a compatible host or VM.
-
-From the repository root, build and start the image with Docker Compose on your Linux container engine. Two named volumes keep the service data and the credential key apart.
-
-Compose shares the Linux host’s `/etc/localtime` read-only and passes through `TZ` if set. Quiet hours, daily routines and the start of each day use the host’s time zone. On an engine without that file, omit its bind mount and supply the host’s zone through `TZ`, for example `Europe/Madrid`.
-
-```sh
-docker compose -f server/deploy/compose.yaml up --build -d
-docker compose -f server/deploy/compose.yaml exec faro faro-server status
-docker compose -f server/deploy/compose.yaml exec faro faro-server pair
-```
-
-Use the sign-in link from `status` to connect the private network before requesting a code with `pair`. The health check measures local service availability, including while waiting for sign-in. To stop it and keep both volumes, run `docker compose -f server/deploy/compose.yaml down`.
-
-### Use the models served on the Docker host
-
-In the container, Faro looks for Ollama (port 11434), LM Studio (1234) and oMLX (8000) on the computer that runs the container, at `host.docker.internal`. Compose maps that name to the host with `extra_hosts: host.docker.internal:host-gateway`. The models it finds appear in *Settings › AI model*, and choosing one keeps that address. Run this check with the model server running on the host.
-
-```sh
-docker compose -f server/deploy/compose.yaml exec faro node -e "fetch('http://host.docker.internal:11434/api/tags').then(r => console.log(r.status), e => console.log(e.cause?.code ?? e.message))"
-```
-
-`200` means the base reaches Ollama. For LM Studio, check `1234/v1/models` instead. Docker Desktop resolves `host.docker.internal` to the host by itself. Run the same check after changing the address your model server listens on.
-
-On Linux with Docker Engine, `host-gateway` is the address of Docker’s default bridge, `docker0`, often `172.17.0.1`. If you set `host-gateway-ip` in Docker’s daemon configuration, it is that address instead. Ollama and LM Studio listen only on `127.0.0.1` by default, and the container cannot reach the host’s `127.0.0.1`. Have the server listen on the bridge address instead. Read it with `ip -4 addr show docker0`.
-
-For Ollama installed as a systemd service, run `sudo systemctl edit ollama.service` and add these lines with your bridge address. `After=docker.service` starts Ollama once Docker has created the bridge, so the address exists when Ollama starts listening.
-
-```ini
-[Unit]
-After=docker.service
-
-[Service]
-Environment="OLLAMA_HOST=172.17.0.1:11434"
-```
-
-Then run `sudo systemctl daemon-reload` and `sudo systemctl restart ollama`. Ollama’s commands on the host find the server through the same variable, so run them as `OLLAMA_HOST=http://172.17.0.1:11434 ollama list`. For LM Studio, start its server on the bridge address and on port 1234, where Faro looks for it: `lms server start --bind 172.17.0.1 --port 1234`.
-
-Binding to the bridge limits the interfaces on which the model server listens. Faro’s local discovery connects without an API key. Check which containers and other networks can reach that address. Limit any host firewall allowance to the Faro container network and the model server port.
-
-[Docker: `--add-host` and `host-gateway`](https://docs.docker.com/reference/cli/docker/container/run/#add-host) · [Docker: host gateway address](https://docs.docker.com/reference/cli/dockerd/#configure-host-gateway-ip) · [Docker Desktop: connect to a service on the host](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host) · [Ollama FAQ: `OLLAMA_HOST`](https://docs.ollama.com/faq) · [Ollama: its client reads `OLLAMA_HOST`](https://pkg.go.dev/github.com/ollama/ollama/api#ClientFromEnvironment) · [LM Studio: `lms server start`](https://lmstudio.ai/docs/cli/serve/server-start)
-
-## Use the Linux desktop from a phone or terminal
-
-From the repository root, start both services on a Linux container engine. On a Mac, use an engine that runs Linux containers. The guest includes an editor, a file manager and a terminal. Its home directory, the base conversations and the base keys have separate volumes.
-
-```sh
-desktop_compose() { docker compose -f server/deploy/compose.yaml -f server/deploy/compose.desktop.yaml "$@"; }
-desktop_compose up --build -d
-desktop_compose exec faro faro-server status
-desktop_compose exec faro faro-server desktop status
-```
-
-Sign in to the base’s private network and pair the phone. In a chat, open **Workspace desktop**. **Take control** lets you tap the image and type into the active window. **Give Faro control** lets Faro use the desktop in that chat. You can watch it work and take control back. Other chats see that the desktop is busy. If the phone spends 15 minutes without viewing the desktop or sending input, control returns to the base owner. From the terminal, the owner can also reclaim it with `desktop_compose exec faro faro-server desktop take`.
-
-`desktop observe` takes an optional path to a new file inside the container. With `exec -T` and no path, it sends JSON with the JPEG in its `image` field. Run this on the Docker host with Python 3 to save a new `desktop.jpg` and print the session and frame ID.
-
-```sh
-desktop_compose exec -T faro faro-server desktop observe | python3 -c '
-import base64, json, os, sys
-frame = json.load(sys.stdin)
-picture = base64.b64decode(frame.pop("image"))
-os.umask(0o077)
-with open("desktop.jpg", "xb") as out:
-    out.write(picture)
-print(json.dumps(frame))
-'
-```
-
-To send an input with `desktop act`, pass JSON on stdin containing `session`, `frame`, a unique `id` and an `action` such as `{"kind":"open","app":"editor"}`. Observe again after every input. A control change or guest restart invalidates the previous frame.
-
-Run `desktop_compose down` to stop both services and keep the volumes. The guest uses a virtual display with no published VNC port. Graphical processes run as a dedicated user without network access, and the base receives access to the control socket. Host files and base keys stay outside the guest. Whoever has control in turn, you or Faro, works with the same windows and files in that guest.
-
-### Add the desktop to the Debian package
-
-Use the Linux account that runs the Faro service. From the repository root, run the following commands.
-
-```sh
-export FARO_DESKTOP_UID="$(id -u)" FARO_DESKTOP_GID="$(id -g)"
-export FARO_DESKTOP_DIR="$HOME/.local/share/faro-desktop"
-install -d -m 700 "$FARO_DESKTOP_DIR" "$FARO_DESKTOP_DIR/control" "$FARO_DESKTOP_DIR/home"
-docker compose -f server/deploy/desktop.host.yaml up --build -d
-systemctl --user edit faro-server.service
-```
-
-Add the following service override. Adjust the path if you chose a different directory. Then run `systemctl --user restart faro-server.service` and `faro-server desktop status`.
-
-```ini
-[Service]
-Environment=FARO_DESKTOP_SOCKET=%h/.local/share/faro-desktop/control/control.sock
-```
+GitHub keeps them for seven days. To take Node from a version already published instead of building it, add `-f runtime_tag=vX.Y.Z` to the
+first line. Publishing them in a release is a separate step.
 
 ## Build and verify Faro on Android
 
-Faro for Android is the free GitHub edition, built from this repository. It needs a running Faro base. Keep the base online, open Faro and scan or paste the base’s code. On Linux, run `faro-server status` to sign in to the private network and `faro-server pair` to generate the code. Use the same Tailscale account on both devices.
-
-Emulators have been tested with Faro Server on Debian and macOS. On Android 14, a switch from Wi-Fi through an offline interval to mobile data restored a paired session and delivered the pending message once. Physical Android phones, closed-app notifications and updates signed with the distribution key still need verification.
-
-Build on macOS or x86_64 Linux with the Node version from `.nvmrc`, JDK 21, the Go version from `native/tsnet/go.mod`, Android SDK platform 36, build tools 36.0.0 and NDK 27.3.13750724. Set `JAVA_HOME` and `ANDROID_HOME`. To build and install a debug APK without the release signing key, run these commands from the repository root.
+Faro for Android works on Android 7.0 or later. So far it has only been tried on emulators. [Prepare the tools](mobile-source.md#android), and
+from the root of the repository:
 
 ```sh
 npm ci
@@ -299,11 +332,16 @@ npm run build:android -w mobile -- debug
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK installs as `com.faro.mobile.debug`. The release application ID is `com.faro.mobile`. Release builds include arm64-v8a, armeabi-v7a and x86_64. Android 7.0 (API 24) is the minimum. On Android 7–10, signing an approval requires an enrolled strong biometric. On Android 11 or later, the system can also use the device credential. Android Keystore holds the approval key and encrypts the pairing record.
+Open Faro, sign in to Tailscale with the account of your base, and scan or paste its code. This app is `com.faro.mobile.debug` and lives
+beside the published one, `com.faro.mobile`.
 
-On Android, each question keeps its own buttons when another question arrives with similar choices. Private questions open inside Faro. Immediate notices use the normal notification permission. When the base syncs a reminder without exact-alarm access, Android may adjust its delivery time.
+On Android 7–10, signing an approval requires an enrolled strong biometric. On Android 11 or later, the system can also use the device
+credential. Android Keystore holds the approval key and encrypts the pairing record.
 
-Before signing a new release, increase `faroVersionCode` in `mobile/android/gradle.properties`. The version name comes from `mobile/package.json`. The release script requires all four environment variables `FARO_ANDROID_KEYSTORE`, `FARO_ANDROID_KEY_ALIAS`, `FARO_ANDROID_STORE_PASSWORD` and `FARO_ANDROID_KEY_PASSWORD`. Keep the signing key and its recovery copy private. [Android versioning](https://developer.android.com/studio/publish/versioning) · [App signing](https://developer.android.com/studio/publish/app-signing)
+### Sign a version
+
+Raise `faroVersionCode` in `mobile/android/gradle.properties` and give your key in `FARO_ANDROID_KEYSTORE`, `FARO_ANDROID_KEY_ALIAS`,
+`FARO_ANDROID_STORE_PASSWORD` and `FARO_ANDROID_KEY_PASSWORD`. Then:
 
 ```sh
 npm run build:android -w mobile -- release
@@ -311,24 +349,19 @@ python3 mobile/scripts/package-android.py mobile/android/app/build/outputs/apk/r
   dist/android --previous /path/to/last/Faro-Android.apk
 ```
 
-Use the APK your users already have installed as the reference. For the first release, replace `--previous …` with `--first-certificate SHA256_FINGERPRINT` using the fingerprint from your public distribution certificate. Staging checks the app ID, signature, increasing version code, alignment and all three architectures. It writes the APK, `SHA256SUMS` and bilingual release notes (`RELEASE.md`) into a new directory. The notes explain the base requirement and how to update over the installation that holds the user's keys.
+- `--previous` is the APK that people have installed. For the first version, write `--first-certificate SHA256_FINGERPRINT` instead, with the
+  fingerprint of your certificate.
+- The script checks the signature, the version and the three architectures. It leaves in a new folder the APK, `SHA256SUMS` and `RELEASE.md`,
+  with notes in both languages.
+- Keep the key and a copy of it in private. Without it you cannot update what people have installed.
 
-To rehearse an update, leave all four signing variables unset. From the repository root, build the two unsigned release APKs with Gradle and run the test.
+### Try it with a Linux base
+
+With a debug APK installed and not paired in a disposable emulator, and a test base you reach by SSH:
 
 ```sh
-(
-  set -e
-  npm run build -w ui
-  npm run sync:android -w mobile
-  cd mobile/android
-  apk=app/build/outputs/apk/release/app-release-unsigned.apk
-  ./gradlew :app:assembleRelease -PfaroVersionCode=1
-  cp "$apk" app/build/previous.apk
-  ./gradlew :app:assembleRelease -PfaroVersionCode=2
-  python3 ../scripts/test-android-release.py app/build/previous.apk "$apk"
-)
+python3 mobile/scripts/test-android-linux.py HOST emulator-PORT --ssh-config SSH_CONFIG --check-approval
 ```
 
-The test signs copies with disposable keys. Add `--serial emulator-PORT` to the Python command to check that Android keeps the camera grant and rejects a different signer and a downgrade.
-
-To check pairing on a disposable emulator against a test Linux base, install an unpaired debug APK and run `python3 mobile/scripts/test-android-linux.py HOST emulator-PORT --ssh-config SSH_CONFIG --check-approval`. Supply the emulator-only PIN through `FARO_QA_EMULATOR_PIN`. With `--base-window --restart-base`, the test reads the QR from the Debian window, restarts the server while Android is in Settings, and removes access from the window. Add `--check-notices` to check the system actions for questions and reminders.
+It pairs them and approves a step, with the PIN of the emulator in `FARO_QA_EMULATOR_PIN`. With `--base-window --restart-base` it uses the
+Faro Base window and restarts the server halfway. With `--check-notices` it also tries the buttons of the notices.

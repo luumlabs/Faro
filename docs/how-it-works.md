@@ -2,104 +2,76 @@
 
 # How it works
 
+The model proposes, the gate decides, and the Vault fills in what the model must not see. There is one Faro, with one loop
+and its tools, on a server that runs on a computer of yours.
+
 ```mermaid
 flowchart LR
-  subgraph phone["iPhone, iPad or Android"]
-    ios["Faro for iPhone, iPad and Android<br/>same interface, Capacitor shell"]
-    enclave["Approval key<br/>Secure Enclave and Face ID,<br/>or Android Keystore"]
-  end
+  phone["iPhone, iPad or Android<br/>approval key in the Secure Enclave<br/>or Android Keystore"]
+  window["Window, quick panel<br/>and Faro on Screen"]
+  server["Faro server<br/>Node, 127.0.0.1 only"]
+  db[("SQLite<br/>chats, memory")]
+  model["Your model<br/>at home or in the cloud"]
+  gate{"Gate"}
+  vault["Vault<br/>encrypted, key in the Keychain"]
+  browser["Faro’s own browser"]
+  apps["Your Mac’s apps"]
+  box["Sandbox<br/>terminal, plugins, local MCP"]
 
-  subgraph tunnel["Private tunnel, your tailnet"]
-    tsnet["faro-tsnet<br/>embedded Tailscale node"]
-  end
-
-  subgraph mac["Your Mac, with the Mac app"]
-    subgraph app["Faro.app, Electron"]
-      ui["Window, menu bar, quick panel<br/>Logbook and Faro"]
-      browser["Faro's own browser<br/>own Chromium, own cookies"]
-      vault["Vault<br/>encrypted, key in the Keychain"]
-    end
-    server["Faro server, Node<br/>127.0.0.1 only"]
-    gate["Permission gate<br/>tiers, rules, approvals"]
-    db[("SQLite<br/>memory, chats, routines")]
-    macctl["macctl and Cua Driver<br/>your apps, by accessibility"]
-    box["Sandbox<br/>terminal, plugins, local MCP"]
-  end
-
-  subgraph other["Or Faro Server: Debian, a container or a Mac terminal"]
-    fserver["The same server, Node<br/>secrets encrypted with a key file"]
-    basewin["Faro Base window<br/>chat on a Debian desktop"]
-    desk["Workspace desktop<br/>isolated, or a shared monitor"]
-  end
-
-  subgraph outside["Outside"]
-    models["Model provider<br/>or a local model"]
-    web["Websites and connected services"]
-  end
-
-  ios <--> tsnet
-  enclave -.-> ios
-  tsnet <--> server
-  tsnet <--> fserver
-  ui <--> server
-  basewin <--> fserver
-  fserver --> desk
+  phone <-->|"your tailnet"| server
+  window <--> server
   server <--> db
+  server <--> model
   server --> gate
-  gate --> browser
-  gate --> macctl
-  gate --> box
-  gate --> vault
-  vault -- "fills the field" --> browser
-  vault -- "fills the field" --> macctl
-  server <--> models
-  fserver <--> models
-  browser --> web
+  gate --> browser & apps & box
+  vault -- "fills the field" --> browser & apps
 ```
 
-The model proposes, the gate decides, and the Vault fills in what the model must not see. Faro is one assistant: one
-loop with tools, the same server on every base.
+## The way of one message
 
-Faro Server runs that same server without the Mac app, on Debian, in a container or from a Mac terminal. Faro's own
-browser and your Mac's apps come with the Mac app; on Faro Server, Faro uses a workspace desktop for what needs a
-screen. Its secrets are encrypted with a key kept in a file, and steps that need your proof are approved from a paired
-phone or tablet.
+On the phone you write “move my dentist to Thursday”.
 
-<details>
-<summary><b>The detailed map</b></summary>
+1. **It arrives.** The phone and the base are two machines of the same private network. `faro-tsnet`, a Tailscale node
+   inside Faro, takes the message to a server that listens only on `127.0.0.1`. The server writes it down in SQLite before
+   it does anything else.
+2. **The request is put together** from what changes least to what changes most: who Faro is, what it remembered of you when
+   the chat began, its tools, the chat and, at the very end, the time and the memories this message brings to mind. What was
+   read before stays the same, so an engine at home starts sooner and a provider charges its cached price.
+3. **The model asks for a tool.** It does not get to say what the step means: the server works that out, and the gate weighs
+   it. Looking goes ahead. What can be undone goes ahead and is noted. What goes out or cannot be undone depends on your
+   mode, your rules and what you asked for. Money always needs your yes.
+4. **The tool runs in its own place**: Faro’s browser, your Mac’s apps through accessibility, or the sandbox. If the clinic
+   wants a password, the Vault writes it straight into the field.
+5. **The result goes back to the model**, and round it goes until there is nothing left to do. The words appear on all your
+   devices as they are written.
 
-```
-iPhone, iPad (Capacitor + the same UI) ── TailscaleKit ─────┐
-  Secure Enclave key, Face ID                               │
-Android (Capacitor + the same UI) ── Go tunnel ─────────────┤
-  Android Keystore key, biometrics                          ▼
-Mac: Faro.app (Electron)                          faro-tsnet (tsnet: its own node, "faro-mac", in your tailnet)
- ├─ window (React; paper and ink), menu bar, ⌥Space panel   │  proxy that adds the tailnet identity of the device
- ├─ Touch ID or owner authentication (faro-auth)            ▼
- ├─ secrets: one encrypted file, its key in the Keychain
- ├─ Faro's own browser (Chromium, its own cookies, public internet only)
- └─ Faro server (Node, 127.0.0.1) ◄─────────────────────────┘
-     ├─ Faro: one loop with tools
-     ├─ providers: DeepSeek · Venice · Groq · Anthropic · OpenAI · ChatGPT · Google Gemini · xAI Grok · OpenRouter · Command Code · OpenCode Zen · local
-     ├─ voice: dictation (Groq Whisper, Venice, OpenAI, a local server, on-device macOS, Parakeet on Mac or native Linux) and speech (Venice, OpenAI, Groq in English, a local server, the Mac's voices)
-     ├─ images: Venice, OpenAI or a local server
-     ├─ memory: profile + memories (FTS5 + embeddings) + reflection in the background + skills
-     ├─ permission gate: risk tiers, rules, approvals with Face ID / Touch ID
-     ├─ routines, planned checks and initiative (off / suggest / act), quiet hours
-     ├─ vault: passwords and cards the model never sees
-     ├─ macctl (Swift) + Cua Driver: using the Mac's apps through accessibility
-     ├─ Apple apps (JXA): Mail, Contacts, Notes, Shortcuts, Reminders, Messages (reading, and sending iMessages)
-     ├─ calendar: Faro's own, importing from Apple Calendar
-     ├─ Proton Mail, through Proton Mail Bridge
-     ├─ MCP: any server (stdio, HTTP or SSE) and a gallery of connectors (YNAB and PocketSmith for your budget)
-     ├─ plugins: skills and JavaScript tools in a sandbox (Faro can write them)
-     └─ sandbox (Seatbelt): the terminal, plugins and local MCP servers
+## What it does by itself
 
-Faro Server (Node; on Debian, in a container or from a Mac terminal): the same server, without Faro.app
- ├─ its own node in your tailnet: "faro-linux", or "faro-mac-server" from a Mac terminal
- ├─ secrets: encrypted, the key in a file (~/.config/faro/server.key)
- ├─ Faro Base (GTK, on a Debian desktop): local chat, pairing a device, sharing a monitor
- └─ workspace desktop: an isolated Linux desktop, or a monitor shared from a Linux PC
-```
+While you are awake, some code, with no model, looks at your mail and your calendar every five minutes. If there is something
+new, a short question to the model says whether it deserves a proper look.
 
-</details>
+That look is a turn like the others with nobody in front of it, so it may read, and tell you or ask you, but not act. It
+starts on a clean page. What it needs to know is in a folder, with the notes of the last look, and it leaves its own for the
+next. That is how Faro keeps at something for weeks without dragging weeks of conversation behind it.
+
+The rest of the time it takes up what you have in hand, one thing after another, day and night. Before anything rings, Faro
+weighs whether it can wait for the Logbook or for the summary when you wake up.
+
+## The same server elsewhere
+
+Faro Server runs that same server without the Mac app, on Debian, in a container or from a Mac terminal. It has neither Faro’s
+browser nor your Mac’s apps: what needs a screen happens in a workspace desktop. Its secrets are encrypted with a key kept in a
+file, and steps that need your proof are approved from a paired phone or tablet. [Set it up](plataformas.md)
+
+## Where to look
+
+| Folder | What is in it |
+| --- | --- |
+| `server/src/agents` | The loop and the request to the model |
+| `server/src/gate` | The gate, your rules and your approvals |
+| `server/src/memory` | What Faro remembers, its folders and its searches |
+| `server/src/providers` | Each model, and how its cache is used |
+| `server/src/services` | What it does by itself, notices, the Vault, connections |
+| `server/src/tools` | Everything it can do |
+
+The other folders, and how to run it all, are in [Build from source](building.md#develop).
