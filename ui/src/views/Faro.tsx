@@ -259,6 +259,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   // ── Which conversation ──
 
   const attempt = useRef(0)
+  /** This page's turn to show another conversation: the phone it is for, and whether nothing has taken its place since. */
+  const takeTurn = () => {
+    const mine = ++attempt.current
+    const { clientEpoch, me } = getState()
+    const deviceId = platform === 'mobile' ? chatDevice(me) : undefined
+    return { deviceId, clientEpoch, still: () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me)) }
+  }
   /** What the last opening asked for: «Reintentar» asks for that again, not for the agent's current one. */
   const asked = useRef<{ id?: string; how?: Going }>({})
   /** Where she is now, to come back to it. */
@@ -287,13 +294,11 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   const open = useCallback(async (toAgent: string, named?: string, how: Going = {}) => {
     const ahead = how.shown ?? sheetShownLast(toAgent)?.list.find((c) => (named ? c.id === named : c.main)) ?? null
     const conversationId = named ?? ahead?.id
-    const mine = ++attempt.current
-    const { clientEpoch, connectionEpoch, versions } = getState()
+    const { deviceId, still: stillOpening } = takeTurn()
+    const { connectionEpoch, versions } = getState()
     const asOf = `${versions.conversation ?? 0}:${connectionEpoch}`
-    const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
     const saved = readMobileChat(deviceId)
     const restoring = saved && saved.agentId === toAgent && saved.conversationId === conversationId
-    const stillOpening = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
     const here = !!conversationId && shownId.current === conversationId
     const was = trailNow.current
     const from = how.aside && (!here || how.moment) ? place.current() : undefined
@@ -814,10 +819,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     const list = id ? getState().messages[id] : undefined
     if (!incognito && !inTask && !conversation?.incognito && !conversation?.main && id && list && !list.some((m) => !m.hidden) && !(id in getState().running)) return composer.current?.focus()
     creating.current = true
-    const mine = ++attempt.current
-    const { clientEpoch } = getState()
-    const deviceId = platform === 'mobile' ? chatDevice(getState().me) : undefined
-    const stillCreating = () => mine === attempt.current && getState().clientEpoch === clientEpoch && (!deviceId || deviceId === chatDevice(getState().me))
+    const { deviceId, clientEpoch, still: stillCreating } = takeTurn()
     try {
       let c = await api().post<Conversation>(`/api/agents/${agent.id}/conversations`)
       if (getState().clientEpoch !== clientEpoch) return

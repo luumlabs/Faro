@@ -75,6 +75,13 @@ export function useDictationButton(voice: VoicePhase, take: DictationTake, scope
     if (at - p.at < holdMs) take.cancel()
     else take.finish(lingerMs)
   }
+  /** The finger went without lifting where it was (the system took it, or the button lost it). */
+  const left = (e: PointerEvent) => {
+    const p = press.current
+    if (!p || p.id !== e.pointerId) return
+    clearPress()
+    letGo(p, e.timeStamp)
+  }
   useLayoutEffect(() => {
     // A take can end because a sheet covered it, without an up event for the original pointer.
     if (voice === 'idle' && current.current.voice !== 'idle') clearPress()
@@ -137,12 +144,7 @@ export function useDictationButton(voice: VoicePhase, take: DictationTake, scope
         // Sliding while reaching to stop leaves an existing take alone.
         letGo(p, e.timeStamp)
       },
-      onPointerCancelCapture(e: PointerEvent) {
-        const p = press.current
-        if (!p || p.id !== e.pointerId) return
-        clearPress()
-        letGo(p, e.timeStamp)
-      },
+      onPointerCancelCapture: left,
       onTouchEndCapture(e: TouchEvent) {
         take.wake()
         if (waitingActivation.current && e.nativeEvent.isTrusted && navigator.userActivation?.isActive) activateTouch(e.timeStamp)
@@ -177,12 +179,7 @@ export function useDictationButton(voice: VoicePhase, take: DictationTake, scope
         if (e.pointerType === 'touch' && !atTouch) timer.current = setTimeout(() => hold(p.at + holdMs), holdMs)
         else hold(e.timeStamp)
       },
-      onLostPointerCapture(e: PointerEvent<HTMLButtonElement>) {
-        const p = press.current
-        if (!p || p.id !== e.pointerId) return
-        clearPress()
-        letGo(p, e.timeStamp)
-      },
+      onLostPointerCapture: left,
       onClick(e: MouseEvent<HTMLButtonElement>) {
         // Keyboard, assistive technology and browsers without pointer events.
         if (voice === 'idle') begin(e.timeStamp)

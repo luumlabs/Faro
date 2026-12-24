@@ -792,6 +792,13 @@ export const Composer = forwardRef<
     void sendNow.current()
   }, [reading, sendsWhenRead, conversationId])
 
+  /** The caret in the field, after what it holds, once that is drawn. */
+  const toEnd = () => requestAnimationFrame(() => {
+    const el = field.current
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  })
   useImperativeHandle(
     ref,
     () => ({
@@ -799,12 +806,7 @@ export const Composer = forwardRef<
         spoken.current = []
         setText(value)
         writeDraft(draftView.current, hidden.current, value, conversation.current)
-        requestAnimationFrame(() => {
-          const el = field.current
-          if (!el) return
-          el.focus()
-          el.setSelectionRange(value.length, value.length)
-        })
+        toEnd()
       },
       quote: (value) => {
         const el = field.current
@@ -812,23 +814,13 @@ export const Composer = forwardRef<
         spoken.current = editedDictation(draftText.current, next, spoken.current)
         setText(next)
         writeDraft(draftView.current, hidden.current, next, conversation.current)
-        requestAnimationFrame(() => {
-          const now = field.current
-          if (!now) return
-          now.focus()
-          now.setSelectionRange(next.length, next.length)
-        })
+        toEnd()
       },
       focus: () => field.current?.focus(),
       point: (more) => {
         setPointed((now) => addPointed(now, more))
         clearNote()
-        requestAnimationFrame(() => {
-          const el = field.current
-          if (!el) return
-          el.focus()
-          el.setSelectionRange(el.value.length, el.value.length)
-        })
+        toEnd()
       },
       free: () => voice === 'idle' && !recorder.current && !voiceUpload.current && !draftText.current && !images.length && !arriving.length && !docs.length && !pointed.length,
       say: setNote,

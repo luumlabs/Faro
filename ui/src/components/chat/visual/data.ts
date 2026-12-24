@@ -3,6 +3,7 @@ import { pairedValues } from './pairs.ts'
 import type { Chart, Cell, Column, ValueFormat } from './types.ts'
 import { flowModel } from './flow.ts'
 import { fichaOf } from './facts.ts'
+import { quadrantWords } from './quadrant.ts'
 import { routeStops, travelWords } from './route.ts'
 import { skyWords, weatherDays } from './weather.ts'
 import { categoryLabels, formatDateLabel, formatShare, formatValue } from './format.ts'
@@ -156,14 +157,7 @@ export function chartTable(c: Chart, locale: string): DataTable {
       return make([tx('chat.vNombre'), tx('chat.vDetalle'), tx('chat.vDependeDe')], rows, (v) => asIs(v))
     }
     case 'quadrant': {
-      const pts = Array.isArray(c.points) ? c.points.filter((p) => p && typeof p.label === 'string' && Number.isFinite(p.x) && Number.isFinite(p.y)) : []
-      const in0100 = pts.length > 0 && pts.every((p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100)
-      const xs = pts.map((p) => p.x)
-      const ys = pts.map((p) => p.y)
-      const midX = in0100 ? 50 : xs.length ? Math.min(...xs) / 2 + Math.max(...xs) / 2 : 50
-      const midY = in0100 ? 50 : ys.length ? Math.min(...ys) / 2 + Math.max(...ys) / 2 : 50
-      const quads = Array.isArray(c.quadrants) && c.quadrants.length === 4 ? c.quadrants : undefined
-      const quadOf = (x: number, y: number) => (quads ? (y >= midY ? (x < midX ? quads[0]! : quads[1]!) : x < midX ? quads[2]! : quads[3]!) : '')
+      const { pts, quads, quadOf } = quadrantWords(c)
       const hasDetail = pts.some((p) => !!p.detail)
       const cols = [tx('chat.vNombre'), ...(quads ? [tx('visual.vCuadrante')] : []), c.xLabel || 'X', c.yLabel || 'Y', ...(hasDetail ? [tx('chat.vDetalle')] : [])]
       const xCol = quads ? 2 : 1

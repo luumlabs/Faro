@@ -301,11 +301,9 @@ test('the large view: behind it out of reach, the focus on what it holds, Esc on
     // In the bubble phase: a chart it holds uses Esc first.
     window: { addEventListener: (type: string, f: (e: unknown) => void, capture?: boolean) => (assert.ok(!capture, 'bubble phase'), listeners.set(type, f)), removeEventListener: (type: string) => listeners.delete(type) },
   }
-  const { exports, effects } = load(
-    'chat/plot/Large.tsx',
-    { '../../components/inert.ts': { holdInertOutside: () => (calls.push('inert'), () => calls.push('released')), topModal: () => foremost }, './context.ts': { PlotContext, IN_LARGE } },
-    { globals },
-  )
+  // How a layer behaves is chat/layer.ts's, and this is what the large view asks of it.
+  const { exports: layers, effects } = load('chat/layer.ts', { '../components/inert.ts': { holdInertOutside: () => (calls.push('inert'), () => calls.push('released')), topModal: () => foremost } }, { globals })
+  const { exports } = load('chat/plot/Large.tsx', { '../layer.ts': layers, './context.ts': { PlotContext, IN_LARGE } }, { globals })
   let closed = 0
   const portal = exports.Large({ label: 'Plan', className: 'deck-large', focus: '.deck', onClose: () => closed++, children: 'strip' }) as El
   assert.equal(portal.type, 'portal')

@@ -11,7 +11,7 @@ import { Mark } from '../art/Marks.tsx'
 import { Wash } from '../art/Wash.tsx'
 import { ViewActiveContext } from '../art/sky-motion.ts'
 import { cardSeed, publisherName, readMinutesOf, splitEditorialNote } from '../components/chat/articles.ts'
-import { dragCloses, findQuote, litRuns, pinchScale, readerForm, readerView, remainingMinutes, snapScale, stepScale, textFragment, type LitRun, type ReaderAnswer } from '../components/chat/reader.ts'
+import { findQuote, litRuns, pinchScale, readerForm, readerView, remainingMinutes, snapScale, stepScale, textFragment, type LitRun, type ReaderAnswer } from '../components/chat/reader.ts'
 import { refsFrom } from '../components/chat/refs.ts'
 import type { LinkCard } from '../components/chat/visual/types.ts'
 import { stillNow } from '../components/explore/motion.ts'
@@ -23,6 +23,7 @@ import { t } from '../i18n/index.ts'
 import type { ReaderBlock, ReaderView, Run } from '../../../shared/articles.ts'
 import { useCopy } from './copy.ts'
 import { useMedia } from './hooks.ts'
+import { useSheetDrag } from './layer.ts'
 import type { PictureRef } from './Picture.tsx'
 import { PictureViewer } from './Viewer.tsx'
 import { TrayContext } from './Tray.tsx'
@@ -397,48 +398,7 @@ function Reading({ req, form, at, place, foot, onClose, suspended }: { req: Read
     }
   }, [view, scale])
 
-  // The phone's sheet goes when dragged down from its top (or from its handle).
-  const drag = useRef<{ y: number; at: number; dy: number } | null>(null)
-  useEffect(() => {
-    const el = layer.current
-    const s = scroller.current
-    if (form !== 'sheet' || !el || !s) return
-    const down = (e: TouchEvent) => {
-      const head = (e.target as Element).closest('.rd-head')
-      drag.current = e.touches.length === 1 && (head || s.scrollTop <= 0) ? { y: e.touches[0]!.clientY, at: performance.now(), dy: 0 } : null
-    }
-    const move = (e: TouchEvent) => {
-      const d = drag.current
-      if (!d || e.touches.length !== 1) return
-      d.dy = e.touches[0]!.clientY - d.y
-      if (d.dy <= 0) {
-        el.style.translate = ''
-        return
-      }
-      e.preventDefault()
-      // `translate`, not `transform`: the sheet's entrance holds its transform for good.
-      el.style.transition = 'none'
-      el.style.translate = `0 ${d.dy}px`
-    }
-    const up = () => {
-      const d = drag.current
-      drag.current = null
-      if (!d) return
-      el.style.transition = ''
-      if (dragCloses(d.dy, performance.now() - d.at)) done.current()
-      else el.style.translate = ''
-    }
-    el.addEventListener('touchstart', down, { passive: true })
-    el.addEventListener('touchmove', move, { passive: false })
-    el.addEventListener('touchend', up)
-    el.addEventListener('touchcancel', up)
-    return () => {
-      el.removeEventListener('touchstart', down)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', up)
-      el.removeEventListener('touchcancel', up)
-    }
-  }, [form])
+  useSheetDrag(layer, scroller, onClose, { on: form === 'sheet', head: '.rd-head' })
 
   const tray = useContext(TrayContext)
   const unavailable = answer && answer !== 'failed' && !answer.readable ? answer.commentUnavailable : undefined

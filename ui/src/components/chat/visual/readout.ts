@@ -8,6 +8,7 @@ import { categoryLabels, formatDateLabel, formatShare, formatValue } from './for
 import { dotSeries } from './layout.ts'
 import { finite, histogram, list } from './plot.ts'
 import { comboBar, FALL, ONE, seriesStyles } from './tones.ts'
+import { quadrantWords } from './quadrant.ts'
 import { flattenTree } from './tree.ts'
 import type { CalendarChart, Chart, DiagramChart, FlowChart, HeatmapChart, QuadrantChart, ScatterChart, TreeChart, ValueFormat } from './types.ts'
 
@@ -453,15 +454,8 @@ function calendarRead(c: CalendarChart, s: Exploring, locale: string): Readout |
 
 /** A 2×2 quadrant point: its label, quadrant name, coordinates and detail; two picked show their difference. */
 function quadrantRead(c: QuadrantChart, s: Exploring, locale: string): Readout | undefined {
-  const pts = list(c.points).filter((p) => p && typeof p.label === 'string' && finite(p.x) && finite(p.y))
+  const { pts, quadOf } = quadrantWords(c)
   if (!pts.length) return undefined
-  const in0100 = pts.every((p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100)
-  const xs = pts.map((p) => p.x)
-  const ys = pts.map((p) => p.y)
-  const midX = in0100 ? 50 : Math.min(...xs) / 2 + Math.max(...xs) / 2
-  const midY = in0100 ? 50 : Math.min(...ys) / 2 + Math.max(...ys) / 2
-  const quads = Array.isArray(c.quadrants) && c.quadrants.length === 4 ? c.quadrants : undefined
-  const quadOf = (x: number, y: number) => (quads ? (y >= midY ? (x < midX ? quads[0]! : quads[1]!) : x < midX ? quads[2]! : quads[3]!) : '')
   const fmt = fmtOf(c, locale)
   const [xn, yn] = [c.xLabel || 'X', c.yLabel || 'Y']
   const picks = s.picked.filter((p): p is { k: 'dot'; s: number; i: number } => p.k === 'dot' && !!pts[p.i])

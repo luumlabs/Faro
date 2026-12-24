@@ -1,4 +1,5 @@
 import { HAND, type Hand } from '../../art/paint-data.ts'
+import { haloRings } from '../../components/chat/visual/scheme.ts'
 import type { Told } from '../../components/chat/visual/tones.ts'
 import { HATCH, painted } from './Paint.tsx'
 
@@ -41,5 +42,16 @@ export function Wash({ d, seed, told, uid, paint, className }: { d: string; seed
       <path className={className ? `sc-wash ${className}` : 'sc-wash'} d={shape} style={{ fill: `url(#${washId(uid, told)})` }} />
       {told === 'warning' && <path className="sc-wash" d={shape} style={{ fill: `url(#${uid}wh)` }} />}
     </>
+  )
+}
+
+/** The warm light round what she is looking at, in the shape it has. */
+export function Halo({ className, shape, x, y, w, h }: { className: string; shape: Parameters<typeof haloRings>[0]; x: number; y: number; w: number; h: number }) {
+  return (
+    <g className={className}>
+      {haloRings(shape, x, y, w, h).map((r, k) => (
+        <path key={k} d={r.d} fillRule="evenodd" opacity={r.o} />
+      ))}
+    </g>
   )
 }

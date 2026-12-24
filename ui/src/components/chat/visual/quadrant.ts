@@ -1,4 +1,5 @@
 import { fit, textWidth, wrapTwo } from './geometry.ts'
+import { overlaps, type Box } from './labels.ts'
 import { given, plotHeight } from './layout.ts'
 import { finite } from './plot.ts'
 import { toldOf, type Told } from './tones.ts'
@@ -128,14 +129,20 @@ function safeAxis(values: readonly number[], in0100: boolean): { min: number; ma
   }
 }
 
-interface Box {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-}
+/** The points that can be drawn: with a name and both measures. */
+const pointsOf = (c: QuadrantChart) => (Array.isArray(c.points) ? c.points.filter((p) => p && typeof p.label === 'string' && finite(p.x) && finite(p.y)) : [])
+/** Whether all of them read as 0 to 100: the axes then cross at 50, otherwise half way between the points. */
+const percents = (pts: readonly { x: number; y: number }[]) => pts.length > 0 && pts.every((p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100)
 
-const touches = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 + pad > b.x0 && a.y0 < b.y1 + pad && a.y1 + pad > b.y0
+/** The points and the name of the field each stands in, as the table and the ficha say them. */
+export function quadrantWords(c: QuadrantChart) {
+  const pts = pointsOf(c)
+  const middle = (vs: number[]) => (percents(pts) || !vs.length ? 50 : Math.min(...vs) / 2 + Math.max(...vs) / 2)
+  const [midX, midY] = [middle(pts.map((p) => p.x)), middle(pts.map((p) => p.y))]
+  const quads = Array.isArray(c.quadrants) && c.quadrants.length === 4 ? c.quadrants : undefined
+  const quadOf = (x: number, y: number) => quads?.[(y >= midY ? 0 : 2) + (x < midX ? 0 : 1)] ?? ''
+  return { pts, quads, quadOf }
+}
 
 /** Where a name may stand round its point: eight ways out, nearest first, each ring further than the one before. */
 const WAYS: [number, number][] = [
@@ -181,7 +188,7 @@ function leaderCrosses(d: { px: number; py: number; r: number }, b: Box, taken: 
 /** `tall`: the height it is given, where its place has one. */
 export function layoutQuadrant(c: QuadrantChart, W: number, tall?: number): QuadrantLayout {
   if (tall) return build(c, W, given(tall, 180, W * 0.9))
-  const raw = Array.isArray(c.points) ? c.points.filter((p) => p && typeof p.label === 'string' && finite(p.x) && finite(p.y)) : []
+  const raw = pointsOf(c)
   // A sheet with many points starts taller: there are more names to stand beside their points. And it grows, a little at
   // a time, while a name has still no place: better a taller sheet than a point nobody can name.
   const base = plotHeight(W, 0.64, 210, 320) + Math.round(Math.min(240, Math.max(0, raw.length - 6) * 15))
@@ -194,7 +201,7 @@ export function layoutQuadrant(c: QuadrantChart, W: number, tall?: number): Quad
 }
 
 function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
-  const raw = Array.isArray(c.points) ? c.points.filter((p) => p && typeof p.label === 'string' && finite(p.x) && finite(p.y)) : []
+  const raw = pointsOf(c)
   const quads: [string, string, string, string] = Array.isArray(c.quadrants) && c.quadrants.length === 4 ? [c.quadrants[0] ?? '', c.quadrants[1] ?? '', c.quadrants[2] ?? '', c.quadrants[3] ?? ''] : ['', '', '', '']
   // The axes' tips and the name of the vertical one go in the margins: the fields start below and inside them.
   const f = { l: 12, r: 20, t: c.yLabel ? 30 : 18, b: 14 }
@@ -202,7 +209,7 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
   const plotW = Math.max(80, x1 - x0)
   const plotH = Math.max(80, y1 - y0)
 
-  const in0100 = raw.length > 0 && raw.every((p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100)
+  const in0100 = percents(raw)
   const ax = safeAxis(
     raw.map((p) => p.x),
     in0100,
@@ -276,7 +283,7 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
     const text = fit(c.xLabel, QUAD.axis, Math.max(40, x1 - mx - 14))
     const w = textWidth(text, QUAD.axis) * WIDE
     const at = (y: number, back: number): QuadrantName => ({ text, x: r1(x1 - 4 - back), y: r1(y), anchor: 'end' })
-    const clash = (n: QuadrantName) => dots.some((d) => touches({ x0: d.px - d.r - 2, y0: d.py - d.r - 2, x1: d.px + d.r + 2, y1: d.py + d.r + 2 }, { x0: n.x - w - 3, y0: n.y - 11, x1: n.x + 3, y1: n.y + 4 }))
+    const clash = (n: QuadrantName) => dots.some((d) => overlaps({ x0: d.px - d.r - 2, y0: d.py - d.r - 2, x1: d.px + d.r + 2, y1: d.py + d.r + 2 }, { x0: n.x - w - 3, y0: n.y - 11, x1: n.x + 3, y1: n.y + 4 }))
     const spots = [0, 16, 32, 48, 64, 80, 96, 112].flatMap((back) => [at(my - 7, back), at(my + 17, back)]).filter((n) => n.x - w > mx + 6)
     axes.x.name = spots.find((n) => !clash(n)) ?? at(my - 7, 0)
   }
@@ -328,10 +335,10 @@ function build(c: QuadrantChart, W: number, H: number): QuadrantLayout {
           ;[bx0, by0] = [sx, sy]
           const b: Box = { x0: bx0, y0: by0, x1: bx0 + lw, y1: by0 + lh }
           if (b.x0 < bounds.x0 - 0.01 || b.x1 > bounds.x1 + 0.01 || b.y0 < bounds.y0 - 0.01 || b.y1 > bounds.y1 + 0.01) continue
-          if (taken.some((o) => touches(b, o, 0.5))) continue
+          if (taken.some((o) => overlaps(b, o, 0.5))) continue
           // Across an axis (only when the field has no room): the name has its paper edge, but it is the last resort; and never over the crossing.
           const over = (b.y0 < my && b.y1 > my) || (b.x0 < mx && b.x1 > mx)
-          if ((over && !across) || touches(b, crossing)) continue
+          if ((over && !across) || overlaps(b, crossing)) continue
           // A line of ink that crosses another point or name is worse than one that does not.
           const crossed = ring > 0 && leaderCrosses(d, b, taken, ownAt(d)) ? 25 : 0
           const cost = t.cost + ring * 40 + k * 3 + (over ? 60 : 0) + slid * 6 + crossed

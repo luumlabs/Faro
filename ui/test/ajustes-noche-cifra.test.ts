@@ -96,10 +96,10 @@ test('a line of a single moment is said as its figure, in its own format, its mo
   assert.equal(asFigures({ ...day, series: [{ name: 'a', values: [null] }] } as Chart, 'es'), undefined)
   // In the conversation: the figure under its title, never a lonely dot on an empty grid.
   const board = html(createElement(Visual as never, { visual: { v: 1, kind: 'board', title: 'Tu mes en cifras', locale: 'es', charts: [day] } }))
-  assert.match(board, /<dl class="vis-metrics plot-kpis"><div><dd>2906,95\s€<\/dd><dt>Cuenta corriente<\/dt>/)
+  assert.match(board, /<dl class="plot-kpis"><div><dd>2906,95\s€<\/dd><dt>Cuenta corriente<\/dt>/)
   assert.match(board, /<span class="vis-chart-title">Saldo de la cuenta<\/span>/)
   // A figure alone has the page to itself: larger than figures side by side.
   const alone = Number(/font-size: ([\d.]+)rem;/.exec(block(sheet('styles/plot.css'), '.plot-kpis > div:only-child dd'))?.[1])
-  const beside = Number(/font-size: ([\d.]+)rem;/.exec(block(sheet('styles/chat.css'), '.vis-metrics dd'))?.[1])
+  const beside = Number(/font-size: ([\d.]+)rem;/.exec(block(sheet('styles/plot.css'), '.plot-kpis dd'))?.[1])
   assert.ok(alone > beside, `${alone}rem alone, ${beside}rem beside others`)
 })

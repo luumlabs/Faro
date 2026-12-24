@@ -2,10 +2,10 @@ import { useId } from 'react'
 import { paints } from '../../art/paint-data.ts'
 import { EDGE, LINE, SUB_LINE, type DiagramLayout, type PlacedDiagramEdge, type PlacedDiagramGroup, type PlacedDiagramNode } from '../../components/chat/visual/diagram.ts'
 import { textWidth } from '../../components/chat/visual/geometry.ts'
-import { brushUnder, fieldPath, haloRings, headPath, looseShape, patchPath, pen, seedFor, shapePath } from '../../components/chat/visual/scheme.ts'
+import { brushUnder, fieldPath, headPath, looseShape, patchPath, pen, seedFor, shapePath } from '../../components/chat/visual/scheme.ts'
 import type { Exploring } from '../../components/explore/state.ts'
 import { shapeSeed } from './Paint.tsx'
-import { Wash, Washes } from './Scheme.tsx'
+import { Halo, Wash, Washes } from './Scheme.tsx'
 
 /*
  * A directed diagram, drawn (components/chat/visual/diagram.ts): each node a shape (box, pill, diamond, circle) in the
@@ -178,11 +178,7 @@ export function DiagramLight({ L, seen, seed = 0 }: { L: DiagramLayout; seen: Ex
         </linearGradient>
       </defs>
       {glow && (
-        <g className="pd-halo">
-          {haloRings(glow.shape, glow.x, glow.y, glow.w, glow.h).map((r, k) => (
-            <path key={k} d={r.d} fillRule="evenodd" opacity={r.o} />
-          ))}
-        </g>
+        <Halo className="pd-halo" shape={glow.shape} x={glow.x} y={glow.y} w={glow.w} h={glow.h} />
       )}
       {[...litEdges].map((ei) => {
         const e = L.edges[ei]!

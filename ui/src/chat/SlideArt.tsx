@@ -1,3 +1,4 @@
+import { Strokes } from '../art/Marks.tsx'
 import { PAINT } from '../art/marks-data.ts'
 import { BLOT, blotPath, slideMarkStrokes, type SlideMarkName } from '../art/slide-art.ts'
 
@@ -12,9 +13,7 @@ export function SlideMark({ name, className }: { name: SlideMarkName; className?
   return (
     <span className={className ? `slide-mark ${className}` : 'slide-mark'} data-mark={name} aria-hidden="true">
       <svg viewBox="0 0 24 24" focusable="false">
-        {slideMarkStrokes(name).map((s, i) => (
-          <path key={i} d={s.d} fill={s.fill ? PAINT[s.fill] : 'none'} fillOpacity={s.fill ? s.fillOpacity : undefined} stroke={s.stroke ? PAINT[s.stroke] : undefined} strokeOpacity={s.stroke ? s.strokeOpacity : undefined} strokeWidth={s.stroke ? s.width : undefined} />
-        ))}
+        <Strokes of={slideMarkStrokes(name)} paint={PAINT} />
       </svg>
     </span>
   )

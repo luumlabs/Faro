@@ -83,6 +83,9 @@ export interface Box {
   y1: number
 }
 
+/** Whether two boxes touch, or come nearer than `pad`. */
+export const overlaps = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 + pad > b.x0 && a.y0 < b.y1 + pad && a.y1 + pad > b.y0
+
 /**
  * Where the words of a target go («Meta 2000 €», 11 px, `width` wide): over its line at the right end, as always; where
  * a bar or a value stands there, at the left end; then under the line, at the right and at the left. The first place

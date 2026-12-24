@@ -1,4 +1,5 @@
 import { chevronPath, cubicPath, fit, textWidth, twoLines, wrapTwo } from './geometry.ts'
+import { overlaps, type Box } from './labels.ts'
 import { toldOf, type Told } from './tones.ts'
 import type { DiagramChart, DiagramShape } from './types.ts'
 
@@ -366,20 +367,15 @@ function crossings(a: readonly Pt[], b: Segments): number {
   return n
 }
 
+/** The points of a polyline that are not on top of the one before. */
+const distinct = (pts: readonly Pt[]): Pt[] => pts.filter((p, k) => k === 0 || Math.hypot(p[0] - pts[k - 1]![0], p[1] - pts[k - 1]![1]) > 0.5)
+
 /** Whether a polyline doubles back at `q`: from p to q, then back the way it came (a turn of more than about 120°). */
 function turnsBack(p: Pt, q: Pt, r: Pt): boolean {
   const [ux, uy, vx, vy] = [q[0] - p[0], q[1] - p[1], r[0] - q[0], r[1] - q[1]]
   const [lu, lv] = [Math.hypot(ux, uy), Math.hypot(vx, vy)]
   return lu > 0.5 && lv > 0.5 && (ux * vx + uy * vy) / (lu * lv) < -0.5
 }
-
-interface Box {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-}
-const overlaps = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 + pad > b.x0 && a.y0 < b.y1 + pad && a.y1 + pad > b.y0
 
 /** The height of a line of an arrow's words, and the box a block of lines takes by where its first baseline is written. */
 const WORD_LH = 13
@@ -708,7 +704,7 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
   }
   /** A path through straight runs with its corners rounded: by `r`, never more than half of a run. */
   const rounded = (corners: Pt[], r: number): Route => {
-    const pts = corners.filter((p, k) => k === 0 || Math.hypot(p[0] - corners[k - 1]![0], p[1] - corners[k - 1]![1]) > 0.5)
+    const pts = distinct(corners)
     const steps: Step[] = []
     for (let k = 1; k < pts.length - 1; k++) {
       const [p0, p1, p2] = [pts[k - 1]!, pts[k]!, pts[k + 1]!]
@@ -740,6 +736,12 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
   const routed = new Map<number, PlacedDiagramEdge>()
   /** What each routed arrow is, as segments in a grid (made once, asked by every arrow that has to choose its side). */
   const segmentsKept = new Map<number, Segments>()
+  const segmentsOfRouted = () =>
+    [...routed.values()].map((o) => {
+      let seg = segmentsKept.get(o.i)
+      if (!seg) segmentsKept.set(o.i, (seg = segmentsOf(densePath(o.d, 8))))
+      return seg
+    })
 
   // First the arrows that go forward, the short ones before the long: one that has a node in its way goes around the
   // nodes — over them in a row (under, when the feedback arrows already take the top), down the nearer free side in a
@@ -817,11 +819,7 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
           const outward = (side: 'left' | 'right') => taken.filter((t) => t.side === side && t.from < b.layer && t.to > a.layer).reduce((n, t) => n + t.room, 0)
           const room = 12 + (labelW ? labelW + 10 : 0)
           // (Sampled every 8 px: enough to tell whether two arrows cross.)
-          const others = [...routed.values()].map((o) => {
-            let seg = segmentsKept.get(o.i)
-            if (!seg) segmentsKept.set(o.i, (seg = segmentsOf(densePath(o.d, 8))))
-            return seg
-          })
+          const others = segmentsOfRouted()
           type Way = { side: 'left' | 'right'; route: Route; tip: Pt; dirOut: Pt; rail: number; my: number; cost: number; fits: boolean }
           const ways: Way[] = []
           for (const side of ['left', 'right'] as const) {
@@ -902,12 +900,6 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
       return pts.some(([x, y]) => x > n.x - pad && x < n.x + n.w + pad && y > n.y - pad && y < n.y + n.h + pad)
     })
   }
-  const segmentsOfRouted = () =>
-    [...routed.values()].map((o) => {
-      let seg = segmentsKept.get(o.i)
-      if (!seg) segmentsKept.set(o.i, (seg = segmentsOf(densePath(o.d, 8))))
-      return seg
-    })
   /** In a row, the gap beside a node's column, on its left or its right (the margin, beside the first and the last). */
   const besideColumn = (n: PlacedDiagramNode, side: 'left' | 'right') => {
     const col = cols[n.layer]!
@@ -931,7 +923,7 @@ function build(c: DiagramChart, W: number, extra: Room): { layout: DiagramLayout
     const consider = (side: (typeof ways)[number]['side'], rail: number, fits: boolean, exits: Leg[], arrivals: Arrival[], prefer: number, at: (r: Route) => [number, number]) => {
       for (const ex of exits) {
         for (const ar of arrivals) {
-          const corners = [...ex.pts, ...ar.pts].filter((p, k, all) => k === 0 || Math.hypot(p[0] - all[k - 1]![0], p[1] - all[k - 1]![1]) > 0.5)
+          const corners = distinct([...ex.pts, ...ar.pts])
           // A way that turns back on itself (out to the rail and back along the same gap) is no way.
           if (corners.some((p, k) => k > 1 && turnsBack(corners[k - 2]!, corners[k - 1]!, p))) continue
           const r = rounded(corners, 9)

@@ -1,9 +1,9 @@
 import { useId } from 'react'
 import { chevronPath, textWidth } from '../../components/chat/visual/geometry.ts'
 import { QUAD, type QuadrantField, type QuadrantLayout, type QuadrantName } from '../../components/chat/visual/quadrant.ts'
-import { brushUnder, glazePath, GLAZES, haloRings, headPath, ovalPath, pen, seedFor } from '../../components/chat/visual/scheme.ts'
+import { brushUnder, glazePath, GLAZES, headPath, ovalPath, pen, seedFor } from '../../components/chat/visual/scheme.ts'
 import type { Exploring } from '../../components/explore/state.ts'
-import { Wash, Washes } from './Scheme.tsx'
+import { Halo, Wash, Washes } from './Scheme.tsx'
 
 /*
  * A 2×2 matrix, drawn (components/chat/visual/quadrant.ts): two axes of ink that cross, each with an arrow by hand and
@@ -114,11 +114,7 @@ export function QuadrantLight({ L, seen, seed = 0 }: { L: QuadrantLayout; seen: 
       </defs>
       {pt && (
         <>
-          <g className="pq-halo">
-            {haloRings('circle', pt.px - ring, pt.py - ring, 2 * ring, 2 * ring).map((r, k) => (
-              <path key={k} d={r.d} fillRule="evenodd" opacity={r.o} />
-            ))}
-          </g>
+          <Halo className="pq-halo" shape="circle" x={pt.px - ring} y={pt.py - ring} w={2 * ring} h={2 * ring} />
           <line className="pq-guide" x1={pt.px} x2={L.mx} y1={pt.py} y2={pt.py} />
           <line className="pq-guide" x1={pt.px} x2={pt.px} y1={pt.py} y2={L.my} />
           <path className="pq-ring" d={pen(ovalPath(r1(pt.px - ring), r1(pt.py - ring), r1(2 * ring), r1(2 * ring)), seedFor(seed, 'ring', pt.i), { amount: 0.4, wave: 9, step: 0.6 })} />

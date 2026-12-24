@@ -98,6 +98,12 @@ export function nearest(xs: readonly number[], x: number): number {
   return lo > 0 && Math.abs(xs[lo - 1]! - x) <= Math.abs(xs[lo]! - x) ? lo - 1 : lo
 }
 
+/** The keys over `n` categories: to the next one that is not a gap. */
+const alongCategories = (n: number, skip?: (i: number) => boolean): Hits['step'] => (from, to) => {
+  const i = walk(n, from && 'i' in from ? from.i : undefined, to, skip)
+  return i === undefined ? undefined : { k: 'cat', i }
+}
+
 /**
  * Categories in even bands (bars, histogram, waterfall, months; a lying chart's rows with `axis: 'y'`): the band
  * under the pointer is lit, so she never has to hit the bar itself. `skip` marks gaps the keys step over.
@@ -112,10 +118,7 @@ export function bandHits(n: number, start: number, step: number, anchor: (i: num
       return i >= 0 && i < n ? { k: 'cat', i } : undefined
     },
     anchor: (s) => anchor(s.k === 'cat' || s.k === 'part' || s.k === 'axis' ? s.i : 0),
-    step(from, to) {
-      const i = walk(n, from && 'i' in from ? from.i : undefined, to, o.skip)
-      return i === undefined ? undefined : { k: 'cat', i }
-    },
+    step: alongCategories(n, o.skip),
     same: sameSpot,
   }
   if (o.axis !== 'y' && step > 0 && n > 0) {
@@ -137,10 +140,7 @@ export function pointHits(xs: readonly number[], anchor: (i: number) => Anchor, 
       return i < 0 ? undefined : { k: 'cat', i }
     },
     anchor: (s) => anchor(s.k === 'cat' || s.k === 'dot' ? s.i : 0),
-    step(from, to) {
-      const i = walk(n, from && 'i' in from ? from.i : undefined, to, o.skip)
-      return i === undefined ? undefined : { k: 'cat', i }
-    },
+    step: alongCategories(n, o.skip),
     same: sameSpot,
     span: n
       ? {

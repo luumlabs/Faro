@@ -1,11 +1,11 @@
 import { useId, type CSSProperties } from 'react'
 import { paints } from '../../art/paint-data.ts'
-import { brushPath, brushUnder, haloRings, looseShape, pen, seedFor, shapePath, underline } from '../../components/chat/visual/scheme.ts'
+import { brushPath, brushUnder, looseShape, pen, seedFor, shapePath, underline } from '../../components/chat/visual/scheme.ts'
 import { textWidth } from '../../components/chat/visual/geometry.ts'
 import { TREE, treePath, type TreeFlatNode, type TreeLayout } from '../../components/chat/visual/tree.ts'
 import type { Exploring } from '../../components/explore/state.ts'
 import { shapeSeed } from './Paint.tsx'
-import { Wash, Washes } from './Scheme.tsx'
+import { Halo, Wash, Washes } from './Scheme.tsx'
 
 /*
  * A hierarchy / mind map / org chart, drawn (components/chat/visual/tree.ts): what branches is its name in the outline of
@@ -127,11 +127,7 @@ export function TreeLight({ L, seen, seed = 0 }: { L: TreeLayout; seen: Explorin
         </linearGradient>
       </defs>
       {active.kind === 'branch' && (
-        <g className="pt-halo">
-          {haloRings('blot', active.x, active.y, active.w, active.h).map((r, k) => (
-            <path key={k} d={r.d} fillRule="evenodd" opacity={r.o} />
-          ))}
-        </g>
+        <Halo className="pt-halo" shape="blot" x={active.x} y={active.y} w={active.w} h={active.h} />
       )}
       {litEdges.map((e, k) => (
         <path key={`le${k}`} className="pt-edge-lit" d={branchOfEdge(e.d, seed)} />

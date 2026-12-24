@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MarkRef } from './marks.ts'
 import { strokesOf } from './brands.ts'
-import type { Tone } from './marks-data.ts'
+import type { Stroke, Tone } from './marks-data.ts'
 import '../styles/marks.css'
 import './ink.css'
 
@@ -22,13 +22,17 @@ const IMPRESSION: Record<Tone, string> = {
   pink: 'var(--mark-mid)', grey: 'var(--mark-soft)',
 }
 
+/** The strokes of a small drawing, each in its paint. */
+export const Strokes = ({ of, paint }: { of: readonly Stroke[]; paint: Record<Tone, string> }) =>
+  of.map((s, i) => (
+    <path key={i} d={s.d} fill={s.fill ? paint[s.fill] : 'none'} fillOpacity={s.fill ? s.fillOpacity : undefined} stroke={s.stroke ? paint[s.stroke] : undefined} strokeOpacity={s.stroke ? s.strokeOpacity : undefined} strokeWidth={s.stroke ? s.width : undefined} />
+  ))
+
 export function Mark({ mark, className }: { mark: MarkRef; className?: string }) {
   return (
     <span className={className ? `mk ${className}` : 'mk'} data-mark={mark.kind === 'seal' ? 'seal' : mark.id} aria-hidden="true">
       <svg viewBox="0 0 24 24" focusable="false" className="faro-ink">
-        {strokesOf(mark).map((s, i) => (
-          <path key={i} d={s.d} fill={s.fill ? IMPRESSION[s.fill] : 'none'} fillOpacity={s.fill ? s.fillOpacity : undefined} stroke={s.stroke ? IMPRESSION[s.stroke] : undefined} strokeOpacity={s.stroke ? s.strokeOpacity : undefined} strokeWidth={s.stroke ? s.width : undefined} />
-        ))}
+        <Strokes of={strokesOf(mark)} paint={IMPRESSION} />
       </svg>
     </span>
   )

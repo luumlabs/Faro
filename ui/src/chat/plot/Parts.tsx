@@ -34,6 +34,12 @@ export function PartsSvg({ c, W, locale, label, seed = 0, fresh, room }: { c: Pi
   const by = (i: number) => (fresh ? ({ '--i': i } as CSSProperties) : undefined)
   // A sixth part is the first one's tone again, under the pen's hatch.
   const hatch = (d: string, i: number) => (d && hatched(tones[i]!) ? <path d={d} className="pp-hatch" style={{ fill: `url(#${hatchId(uid, tones[i]!)})` }} /> : null)
+  const piece = ({ i, d }: { i: number; d: string }, paint: boolean) => (
+    <g key={i} className={fresh ? 'pp-part' : undefined} style={by(i)}>
+      <Shape d={d} seed={shapeSeed(seed, i)} n={tones[i]!} paint={paint} />
+      {hatch(d, i)}
+    </g>
+  )
   const defs = tones.some(hatched) ? (
     <defs>
       <Hatches uid={uid} of={tones} />
@@ -49,12 +55,7 @@ export function PartsSvg({ c, W, locale, label, seed = 0, fresh, room }: { c: Pi
     return (
       <svg className="plot" width={W} height={bar} viewBox={`0 0 ${W} ${bar}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
         {defs}
-        {shapes.map((s) => (
-          <g key={s.i} className={fresh ? 'pp-part' : undefined} style={by(s.i)}>
-            <Shape d={s.d} seed={shapeSeed(seed, s.i)} n={tones[s.i]!} paint={paint} />
-            {hatch(s.d, s.i)}
-          </g>
-        ))}
+        {shapes.map((s) => piece(s, paint))}
       </svg>
     )
   }
@@ -70,12 +71,7 @@ export function PartsSvg({ c, W, locale, label, seed = 0, fresh, room }: { c: Pi
   return (
     <svg className="plot" width={D} height={D} viewBox={`0 0 ${D} ${D}`} role="img" aria-label={label} data-fresh={fresh ? '' : undefined}>
       {defs}
-      {slices.map((s) => (
-        <g key={s.i} className={fresh ? 'pp-part' : undefined} style={by(s.i)}>
-          <Shape d={s.d} seed={shapeSeed(seed, s.i)} n={tones[s.i]!} paint={paint} />
-          {hatch(s.d, s.i)}
-        </g>
-      ))}
+      {slices.map((s) => piece(s, paint))}
       {/* Paper between the parts: a hair along each edge, from the hole (or the middle) out. */}
       {slices.length > 1 &&
         slices.map((s) => {
