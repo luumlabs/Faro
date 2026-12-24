@@ -81,7 +81,9 @@ La preliminar manual es el primer hito de distribución. El lanzamiento general 
 
 **Cómo instalar Faro hoy.** Consulta la [guía de compilación](docs/building.es.md) o las [instrucciones para móviles](docs/mobile-source.es.md). Cuando haya paquetes disponibles, los encontrarás en [Releases](https://github.com/luumlabs/faro/releases).
 
-**Cambios de esta versión.** Al responder a una pregunta en el chat, Faro conserva la fila de actividad y su contenido visual. El código actual usa Agent Reach para investigar la web pública, Reddit y YouTube desde el chat y `faro-research`. Una fuente puede devolver resultados de búsqueda, el texto de una página, la descripción de un vídeo o sus subtítulos públicos. La fila de fuentes muestra los iconos de los sitios. Tócala para ver los títulos y enlaces. En búsquedas ordinarias, la base puede obtener el icono público del sitio. En reposo, Faro puede contrastar resúmenes de varios chats para revisar una habilidad autoaprendida. El chat puede delegar la lectura de hasta cuatro fragmentos que pegues y contrastar las citas con su fuente. Al paso 40 de una tarea larga también cuenta las llamadas repetidas y las acciones con efectos externos.
+**Cambios de esta versión.** Están en el [historial de cambios](CHANGELOG.md). La búsqueda es de Faro: las páginas públicas se leen en sus sitios, Reddit con tu cuenta en el navegador de Faro cuando dices que sí, y YouTube con Agent Reach.
+
+**Después de esta versión.** Dibujar la ventana de la app de Mac con la vista web que ya trae macOS, y arrancar Chromium solo cuando Faro navega. Hoy la app lleva un navegador entero para su propia ventana, y es casi todo lo que ocupa en memoria.
 
 **Antes de publicar.** Abrir los README en español e inglés sin iniciar sesión. Comprobar que se vean las imágenes y los vídeos y que cada descarga anunciada esté disponible. Revisar los subtítulos y los derechos de la música antes de compartir un vídeo.
 

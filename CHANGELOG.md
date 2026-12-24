@@ -3,6 +3,100 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.0] - 2026-12-23 · Mac early access
+
+Faro looks after your things all day by itself, and it is made first for a model on your own computer. The panel over
+your screen, the search, the memory and what the chat shows have been made again.
+
+**Before you update.** Faro moves your data to a new format and copies it first. With no room on the disk for that copy,
+it changes nothing and tells you. There is no way back to 0.3.x afterwards. Paired phones go on working with the new
+base. Build their app again too: all that is new comes with it, and until then a small thing or two, like the preview
+inside a search of your chats, does not open.
+
+- **All day long.** Faro goes through what you have in hand, writes what it finds in a notebook and comes back to each
+  thing when it may have changed. Open the notebook from the Logbook. New mail in Apple Mail and changes in your calendar
+  are seen within minutes, and only what cannot wait rings. With your yes, it looks in your connectors too.
+- **It tells you when it cannot look**, and when it can again. A look it promised is kept, or you hear why not.
+- **It asks you less.** What you asked for already has your yes, sending and publishing included. Faro finds or chooses
+  what is missing, and tells you what it chose. Once a date has passed it looks at how that went and closes it, instead
+  of asking you. Payments still wait for you.
+- **Models on your computer.** Faro knows how much your model holds in Ollama, LM Studio, llama.cpp, oMLX and Splash, and
+  sends it what fits. Your chat goes ahead of Faro’s own work. If the program is closed, Faro opens Ollama or LM Studio
+  and keeps your message until it answers. If the model fails, Faro says why at once. A model without tools can still
+  talk with you. Nothing is counted: caps are for models you pay for.
+- **One memory.** What you said in one conversation, Faro remembers in the rest, with a link to the moment. Search a
+  few words and go to that message, and back. What you ask it to forget leaves every place it was kept in.
+- **Work goes on.** A job cut by a quit, an update or a crash continues by itself, without doing a finished step again. A
+  permission that was waiting still waits. A task that repeats goes on in a conversation of its own, and the chat where
+  you asked for it says where.
+- **Deep search.** Faro looks in several ways at once, reads the best pages whole and quotes them at their place. Reddit
+  closed its public doors in November: with your yes, Faro reads its threads in its own browser with your account. It
+  only reads, and a switch in Settings turns it off.
+- **Faro on Screen has no modes.** It hears you from the key and answers from its first sentence. Ask where something is
+  and a light goes to it and stays on it; ask for it done and Faro does it. Out loud, only a clear yes approves a step.
+  The conversation is one of your chats, and what was waiting for you when the panel went reaches you as a notice.
+- **Its hands.** Faro presses the control it read, in its own window and once, goes through several steps in one go and
+  brings home the files a page gives. **Esc twice** stops it on your Mac; one Esc is yours.
+- **In the chat.** You see Faro’s browser through one window that becomes the picture of how it was left. Charts turn and
+  answer to the touch, slides share one sheet, and products come with their picture, their price and what is out of the
+  ordinary. Faro asks for a permission with a question, and under it the very thing it is about to do.
+- **Shopping.** Faro says it paid only once the shop has said so, and keeps the order number. An order that takes two
+  presses is one payment.
+- **Phones, from source.** A chat comes back in a fraction of the bytes, the first sign-in is asked once, and notices ring
+  where nobody saw them.
+- **Your data.** What you delete leaves the older copies too. A damaged base is made again from all that can be read.
+- **Gone.** The team of agents, Gemini Live in the panel, two settings that changed nothing.
+
+Early access: the local engines and Reddit have been tried against stand-ins, not in every version of the real thing.
+[Tell us what fails](https://github.com/luumlabs/Faro/issues/new).
+
+### En español · 0.4.0 · 2026-12-23
+
+Faro cuida de tus cosas todo el día por su cuenta, y está pensado primero para un modelo en tu propio ordenador. Se han
+rehecho el panel sobre la pantalla, la búsqueda, la memoria y todo lo que enseña el chat.
+
+**Antes de actualizar.** Faro pasa tus datos a un formato nuevo y antes guarda una copia. Si esa copia no cabe en el
+disco, no cambia nada y te lo dice. Después no se puede volver a la 0.3.x. Los móviles vinculados siguen funcionando con
+la base nueva. Vuelve a compilar también su app: trae todo lo nuevo y, hasta entonces, alguna cosa pequeña no se abre,
+como la vista previa al buscar en tus chats.
+
+- **Todo el día.** Faro repasa lo que tienes entre manos, apunta lo que encuentra en un cuaderno y vuelve a cada cosa
+  cuando puede haber cambiado. El cuaderno se abre desde la Bitácora. El correo nuevo de Apple Mail y los cambios del
+  calendario se ven en minutos, y solo suena lo que no puede esperar. Con tu sí, mira también en tus conectores.
+- **Te dice cuándo no puede mirar**, y cuándo vuelve a poder. Si prometió mirar algo, lo hace o te cuenta por qué no.
+- **Te pregunta menos.** Lo que pediste ya tiene tu sí, también enviarlo o publicarlo. Faro averigua o elige lo que falta
+  y te dice qué eligió. Cuando pasa una fecha, mira cómo fue y lo cierra, en vez de preguntártelo. Los pagos siguen
+  esperando por ti.
+- **Modelos en tu ordenador.** Faro sabe cuánto le cabe a tu modelo en Ollama, LM Studio, llama.cpp, oMLX y Splash, y le
+  manda lo que entra. Tu chat va por delante de lo que Faro hace solo. Si el programa está cerrado, Faro abre Ollama o
+  LM Studio y guarda tu mensaje hasta que conteste. Si el modelo falla, Faro te dice por qué en el momento. Un modelo sin
+  herramientas también puede conversar contigo. No se cuenta nada: los topes son para los modelos de pago.
+- **Una sola memoria.** Lo que dijiste en una conversación, Faro lo recuerda en las demás, con un enlace al momento. Busca
+  unas palabras, ve a ese mensaje y vuelve. Lo que le pides olvidar sale de todos los sitios donde estaba.
+- **El trabajo sigue.** Lo que corta un cierre, una actualización o un fallo continúa solo, sin repetir un paso acabado.
+  Un permiso que estaba esperando sigue ahí. Una tarea que se repite continúa en su propia conversación, y el chat donde
+  la pediste dice dónde.
+- **Búsqueda a fondo.** Faro busca de varias maneras a la vez, lee enteras las mejores páginas y las cita en su sitio.
+  Reddit cerró en noviembre sus puertas públicas: con tu sí, Faro lee sus hilos en su propio navegador y con tu cuenta.
+  Solo lee, y un interruptor en Ajustes lo apaga.
+- **Faro en pantalla no tiene modos.** Te oye desde la tecla y contesta desde la primera frase. Pregunta dónde está algo y
+  una luz va hasta ahí y se queda; pídelo hecho y Faro lo hace. En voz alta, solo un sí claro aprueba un paso. La
+  conversación es una más de tus chats, y lo que te esperaba al irse el panel te llega como aviso.
+- **Sus manos.** Faro pulsa el control que leyó, en su ventana y una sola vez, da varios pasos de una vez y trae los
+  archivos que da una página. **Esc dos veces** lo detiene en tu Mac; un solo Esc es tuyo.
+- **En el chat.** El navegador de Faro se ve por una ventana que acaba siendo la foto de cómo quedó. Las gráficas giran y
+  responden al tacto, las diapositivas comparten una misma lámina, y los productos traen su foto, su precio y lo que se
+  sale de lo normal. Faro pide permiso con una pregunta y, debajo, justo lo que va a hacer.
+- **Compras.** Faro dice que ha pagado solo cuando la tienda lo ha dicho, y guarda el número de pedido. Un pedido que se
+  confirma en dos pasos es un solo pago.
+- **Móviles, desde el código.** Un chat vuelve con muchos menos datos, la primera vez se entra una sola vez, y los avisos
+  suenan donde nadie los vio.
+- **Tus datos.** Lo que borras sale también de las copias anteriores. Una base dañada se rehace con todo lo que se pueda leer.
+- **Lo que se va.** El equipo de agentes, Gemini Live en el panel y dos ajustes que no cambiaban nada.
+
+Acceso anticipado: los motores locales y Reddit se han probado con imitaciones, no con todas las versiones de los de
+verdad. [Cuéntanos qué falla](https://github.com/luumlabs/Faro/issues/new).
+
 ## [0.3.2] - 2026-12-20 · Mac early access
 
 - **Spoken replies.** Faro ties each reading to the voice message you sent. Switching chats or stopping playback cancels pending speech.

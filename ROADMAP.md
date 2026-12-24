@@ -81,7 +81,9 @@ The manual preview is the first distribution milestone. The general release and 
 
 **Installing Faro today.** Start with the [build guide](docs/building.md) or the [mobile instructions](docs/mobile-source.md). Check [Releases](https://github.com/luumlabs/faro/releases) for packaged builds when available.
 
-**Changes in this version.** Answering a question in chat preserves its activity row and visual content. The current source uses Agent Reach for public web, Reddit and YouTube research in chat and in `faro-research`. A source can return a listing, page text, a video description or public subtitles. The sources row shows publisher icons and opens the list of titles and links. The base looks up public site icons for ordinary searches. During idle time, Faro can compare summaries from several chats when reviewing a self-taught skill. The chat can delegate reading up to four passages you paste and check quotations against their source. At step 40 of a long task, Faro also counts repeated calls and actions with external effects.
+**Changes in this version.** They are in the [changelog](CHANGELOG.md). The search is Faro’s own: public web pages are read from their sites, Reddit with your account in Faro’s browser once you say yes, and YouTube through Agent Reach.
+
+**After this version.** Draw the Mac app’s window with the web view macOS already has, and start Chromium only when Faro browses. Today the app carries a whole browser for its own window, which is most of what it weighs in memory.
 
 **Before publishing.** Open the English and Spanish READMEs while signed out. Check that their images and videos load and that every advertised download is available. Verify captions and music rights before sharing a film.
 

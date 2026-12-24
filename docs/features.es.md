@@ -224,7 +224,8 @@ al programarla. [Cómo se aplican tus límites](security-model.es.md)
   a la vista. Ese permiso solo vale para esa solicitud. Los códigos de pago los introduces tú.
 - **Búsqueda a fondo.** Prueba «¿Qué robot aspirador va mejor con pelo de perro?». Faro lo busca de varias
   maneras a la vez, abre las mejores páginas y lee los hilos de Reddit, con los votos y la fecha de cada
-  comentario. Si Reddit no contesta, te lo dice y escucha otros foros donde se habla de ello. Solo da por
+  comentario. Reddit solo los enseña a quien ha entrado con su cuenta: Faro te pregunta una vez si puede leerlos
+  con la tuya, y solo lee. Si Reddit no contesta, te lo dice y escucha otros foros donde se habla de ello. Solo da por
   fuente lo que leyó, y las palabras que cita de ahí se abren en su sitio al tocarlas. Si Exa llega a su
   límite o no contesta, sigue buscando con Mwmbl.
   [Destinos y opciones de privacidad](privacy.es.md).

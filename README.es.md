@@ -4,25 +4,23 @@
 
 <p align="center"><a href="#primeros-pasos"><strong>Descargar</strong></a> · <a href=".github/media/preview/faro-es.mp4?raw=1">Demo · 20 s</a> · <a href="docs/features.es.md">Funciones</a> · <a href="README.md" lang="en">English</a></p>
 
-## Faro en pantalla · Mac 0.3.2
+## Faro en pantalla · Mac 0.4.0
 
 > Añade una bandeja de arándanos frescos por menos de seis dólares.
 
 [![Ver cómo Faro compara precios en Safari y llena el carrito sin pasar por caja.](.github/media/preview/faro-on-screen.jpg)](https://luumlabs.github.io/Faro/Faro-by-Voice-1080p.mp4)
 
-[**El desayuno por voz · 1 min 55 s · en inglés**](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-by-Voice-1080p.mp4) · Demo editada con ayuda manual en algunos pasos. Pasamos a DeepSeek las transcripciones de una voz sintética.
+[**El desayuno por voz · 1 min 55 s · en inglés**](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-by-Voice-1080p.mp4) · Demo editada de la 0.3.2, antes de rehacer el panel, con ayuda manual en algunos pasos. Pasamos a DeepSeek las transcripciones de una voz sintética.
 
-[Descarga Faro para Mac](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-0.3.2-mac.zip) y pulsa **Control + Espacio** sobre otra app. Usa **Guíame** para ver dónde pulsar o **Hazlo** para que Faro actúe.
+[Descarga Faro para Mac](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip) y pulsa **Control + Espacio** sobre otra app. Faro te oye desde la tecla. Pregunta dónde está algo y una luz va hasta ahí. Pídelo hecho y Faro pulsa y escribe en esa ventana, sin quitarte el puntero.
 
-<p align="center"><img src=".github/media/preview/faro-voice-panel.gif" width="238" height="48" alt="Faro hablando en el panel compacto de la Mac. El altavoz silencia las respuestas."></p>
-
-**Habla y escucha.** Instala **Parakeet** en *Ajustes → Cómo trabajo → Voz* para dictar en directo en el chat y en el panel. **⌘D** enciende o apaga el micro. Faro responde en voz alta y vuelve a escuchar. **Esc dos veces** lo detiene. En la rama de desarrollo, el panel te oye desde la tecla y no tiene modos: pregunta dónde está algo y una luz va hasta ahí, pídelo y Faro lo hace. [Guía y permisos](docs/features.es.md#faro-en-pantalla)
+**Háblale encima, o detenlo.** Di «no, el otro» y Faro cambia de rumbo. **Esc dos veces** lo detiene. Lo que dices ahí es uno más de tus chats, también en el móvil. Instala **Parakeet** en *Ajustes → Cómo trabajo* para que tu voz no salga de la Mac. [Guía y permisos](docs/features.es.md#faro-en-pantalla)
 
 ## Mientras estás fuera
 
 > Estate pendiente de mi vuelo. Si tengo que salir antes, avísame.
 
-Faro revisa el correo y el calendario que conectes y respeta tu descanso. Ponte al día en **Bitácora**. En la rama de desarrollo, **Tareas** separa las vigilancias de tus chats.
+Faro repasa todo el día lo que tienes entre manos, apunta lo que encuentra y te llama solo por lo que no puede esperar. El correo nuevo y los cambios del calendario se ven en minutos, y tus horas de descanso las pones tú. Ponte al día en la **Bitácora**.
 
 ![Hay obras de camino al aeropuerto. Faro sugiere salir a las 7:30, muestra la comparativa de seguros en curso y pasa a la agenda de mañana.](.github/media/preview/logbook-es.gif)
 
@@ -66,7 +64,7 @@ Mantén activa tu **base** en Mac o Linux. Elige un modelo y [empareja el móvil
 
 | Dispositivo | Descarga |
 | --- | --- |
-| Mac · Apple silicon, macOS 14+ | [Faro 0.3.2 · app firmada y notarizada](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-0.3.2-mac.zip) |
+| Mac · Apple silicon, macOS 14+ | [Faro 0.4.0 · app firmada y notarizada](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip) |
 | Linux · servidor | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-amd64.tar.gz) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Server-Linux-arm64.tar.gz) · [Docker](docs/plataformas.es.md#iniciar-la-base-con-docker-compose) |
 | iPhone y iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Mobile-GitHub.ipa) · [Firma con tu cuenta](docs/building.es.md#instalar-el-ipa-de-github) · Sin avisos push |
 | Android 7+ | [APK firmado](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
