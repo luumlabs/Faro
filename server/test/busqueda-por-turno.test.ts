@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { publicIndex, silentIndex } from './support/public-index.ts'
-import { articleHtml, publicWeb, threadReply } from './support/public-web.ts'
+import { ARCHIVE, archived, articleHtml, publicWeb } from './support/public-web.ts'
 import { waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest, ToolCall } from '../src/providers/types.ts'
@@ -55,7 +55,7 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     const search = {id:'find', name:'web_search', arguments:JSON.stringify({source:channel, query:'W3C accessibility'})}
     const read = {id:'open', name:'web_fetch', arguments:JSON.stringify({url})}
     const w = chatWorld(t, (_, n) => n === 1 ? [search] : n === 2 ? [read] : undefined)
-    const web = publicWeb(t, call => call.host === 'www.reddit.com' ? threadReply('abc123', [{ id: 'c1', text: 'The guide is clear enough.' }], { title: 'Accessibility' }) : { body: articleHtml('Accessibility') })
+    const web = publicWeb(t, call => archived(call, 'abc123', [{ id: 'c1', text: 'The guide is clear enough.' }], { title: 'Accessibility' }) ?? { body: articleHtml('Accessibility') })
     const found = publicIndex(t, () => [{ url, title: 'Accessibility', text: 'Verified information.' }])
     const run = t.mock.method(reach, 'run', async ({ action }: Parameters<typeof reach.run>[0]) => ({
       status:'ok', items:[{url, title:'Accessibility', text:'Verified information.', kind:action === 'search' ? 'listing' : 'subtitle'}],
@@ -65,7 +65,7 @@ for (const channel of ['web', 'youtube', 'reddit'] as const) {
     assert.deepEqual(found.mock.calls.map(c => c.arguments[0].channel), { web: ['web', 'people', 'reddit'], reddit: ['people', 'reddit'], youtube: [] }[channel])
     assert.deepEqual(run.mock.calls.map(c => c.arguments[0].action), channel === 'youtube' ? ['search', 'subtitle'] : [])
     // The search opened it. Asking for it whole costs nothing more.
-    assert.deepEqual(web.urls(), { web: [url], reddit: ['https://www.reddit.com/comments/abc123/.json?limit=100&sort=top&raw_json=1'], youtube: [] }[channel])
+    assert.deepEqual(web.urls(), { web: [url], reddit: [ARCHIVE + '/api/posts/ids?ids=t3_abc123', ARCHIVE + '/api/comments/tree?link_id=t3_abc123&limit=100'], youtube: [] }[channel])
     assert.deepEqual(publicMessage(tools[0]!).researchSources, [{ url, title: 'Accessibility', ...(channel === 'youtube' ? { listing: true } : {}) }])
     assert.equal(tools.length, 2)
     assert.deepEqual(publicMessage(tools[1]!).researchSources, [{url,title:'Accessibility'}])
@@ -306,9 +306,8 @@ test('an answer is kept with what it quotes and was read, each with the place wh
     'En Reddit, u/orilla cuenta que «we turned back at the second bridge because of the ice».',
     'u/nadie añade que «es el mejor glaciar que he visto en toda mi vida».'].join('\n\n'))
   publicIndex(t, ({ channel }) => channel === 'web' ? [listing(glacier)] : channel === 'reddit' ? [listing(post)] : [])
-  publicWeb(t, call => call.host === 'www.reddit.com'
-    ? threadReply('ice123', [{ id: 'c1', text: 'We turned back at the second bridge, because of the ice.' }], { title: 'Alto Glacier' })
-    : { body: articleHtml('Alto Glacier', Array(4).fill('The upper path stays closed until the first week of June. '.repeat(4)).join('</p><p>')) })
+  publicWeb(t, call => archived(call, 'ice123', [{ id: 'c1', text: 'We turned back at the second bridge, because of the ice.' }], { title: 'Alto Glacier' })
+    ?? { body: articleHtml('Alto Glacier', Array(4).fill('The upper path stays closed until the first week of June. '.repeat(4)).join('</p><p>')) })
   await w.turn('¿Qué se sabe sobre Alto Glacier?')
   const said = publicMessage(w.app.conversations.messages(w.chat.id).at(-1)!)
   assert.deepEqual(said.quotes, [
@@ -329,6 +328,19 @@ test('a rule about a site holds for the pages that a search opens by itself', as
   // What was read opens from the answer without asking for it again.
   assert.equal((await w.app.previews.article('https://notes.example/ice'))?.doc?.title, 'Notes on the ice')
   assert.equal(web.urls().length, 1)
+})
+
+test('a turn that goes on from her answer to a question is still her chat: it searches where her words did', async t => {
+  const w = chatWorld(t, (_, n) => n % 2 ? [query({})] : undefined)
+  const index = publicIndex(t, () => [listing(glacier)])
+  t.mock.method(w.app.previews, 'page', async (final: string) => ({ final, ok: false }))
+  const channels = () => index.mock.calls.map(call => call.arguments[0].channel)
+  await w.turn('¿Cuándo abre el glaciar?')
+  const first = channels()
+  w.app.runtime.resume(w.chat.id, '[Respuesta a tu pregunta «¿Miro también los horarios?»]\n[Tu persona eligió: «Sí»]', 'ask', false)
+  await waitFor(() => w.replies().length === 2 && !w.app.runtime.isRunning(w.chat.id))
+  // The model is on this computer: what nobody waits for stays with one index, and this is not that.
+  assert.deepEqual([first.includes('people'), channels()], [true, [...first, ...first]])
 })
 
 test('every search asks Reddit or says why it did not, whoever is asking', async t => {
@@ -384,7 +396,7 @@ test('every search asks Reddit or says why it did not, whoever is asking', async
     assert.deepEqual(asked, ['web'])
   }
   threads = []
-  assert.match((await run(w.agent, live, {})).content, /Reddit: ningún hilo sobre esto\./)
+  assert.match((await run(w.agent, live, {})).content, /Reddit: los buscadores no conocen ningún hilo sobre esto\./)
 })
 
 test('a failed channel contributes no links and leaves any evidence from the other channel available, even at limit one', async t => {
@@ -404,7 +416,7 @@ test('a failed channel contributes no links and leaves any evidence from the oth
     assert.deepEqual(publicMessage(r).researchSources?.map(s => s.url), mode === 'both' ? [] : [mode === 'throw' ? thread : glacier])
     assert.equal(r.meta?.outcome === 'unverified', mode === 'both')
     if (mode === 'blocked' || mode === 'both') assert.match(r.content, /Reddit: ahora no se pudieron buscar sus hilos\. .*restringi/)
-    if (mode === 'offsite') assert.match(r.content, /Reddit: ningún hilo/)
+    if (mode === 'offsite') assert.match(r.content, /Reddit: los buscadores no conocen/)
   }
 })
 

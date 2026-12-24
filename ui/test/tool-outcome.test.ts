@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toolOutcome } from '../../shared/tool-outcome.ts'
 import type { Message } from '../src/api/store.ts'
-import { describeStep, stateNote, stepState, type Step } from '../src/components/chat/steps.ts'
+import { describeStep, stepLine, stepState, type Step } from '../src/components/chat/steps.ts'
+import { rowNote } from '../src/components/chat/work.ts'
 
 /*
  * What a step may claim (carried from ui/test/tool-outcome.test.ts; the classifier is imported now, not sliced out of
@@ -30,6 +31,17 @@ test('legacy terminal handback is blocked while ordinary pages quoting that rece
   assert.equal(stepState(step(handback, undefined, 'file_read'), false), 'done')
 })
 
+test('the window she was given and gave back is told as given, whatever became of what she did there', () => {
+  const back = (outcome?: string): Step => ({ ...step('Tu persona te devolvió el control del navegador (pulsó «Listo, sigue»). Comprueba el resultado de la tarea.', outcome, 'browser_handoff'), args: { reason: 'Entra y dale a «Listo, sigue»' } })
+  for (const s of [back('unverified'), back()]) {
+    assert.equal(stepState(s, false), 'done')
+    const view = describeStep(s, new Map(), true)
+    assert.equal(stepLine(view), 'Te pasé el navegador «Entra y dale a “Listo, sigue”»')
+    assert.equal(rowNote({ step: s, view, state: 'done', kind: 'handoff' }), undefined)
+  }
+  assert.equal(stepState(back('blocked'), false), 'blocked')
+})
+
 test('legacy normal, permission, error and running steps keep their prior meaning', () => {
   assert.equal(stepState(step('Ahora en: Example — https://example.test', undefined, 'browser_snapshot'), false), 'done')
   assert.equal(stepState(step('Le pedí permiso a tu persona para «Enviar».'), false), 'asked')
@@ -52,8 +64,7 @@ test('the words of a blocked or unconfirmed step never say it was done', () => {
     const view = describeStep(s, new Map(), true)
     // Not «Pulsé en la página»: the neutral title, and the state as its note.
     assert.doesNotMatch(view.title, /Puls[éo]/)
-    assert.equal(view.note, stateNote(outcome, s.result?.content))
-    assert.ok(view.note)
+    assert.equal(rowNote({ step: s, view, state: outcome, kind: 'browser' }), outcome === 'blocked' ? 'Bloqueado' : 'sin confirmar')
   }
   // The same step with no mark reads in the agent's own voice, done.
   assert.match(describeStep(step('Ahora en: Tienda — https://tienda.example/pago', undefined, 'browser_click'), new Map(), true).title, /^Pulsé/)

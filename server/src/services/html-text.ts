@@ -117,6 +117,11 @@ function walkTags(html: string, tag: (lt: number, gt: number, offset: number) =>
   return out.join('')
 }
 
+/** What only changes how a stretch of a sentence looks: the words on both of its sides stay as close as they were. */
+const WITHIN_WORDS = /^\/?(?:abbr|b|bdi|bdo|cite|code|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|strike|strong|sub|sup|tt|u|var|wbr)(?:[\s/]|$)/
+/** What stands for any other tag: what is in two boxes is not one word. */
+const between = (tag: string) => WITHIN_WORDS.test(tag) ? '' : ' '
+
 /**
  * Readable text from HTML: drops scripts/styles/nav chrome, keeps headings, list items and link targets. `primary`:
  * only the main content, when the page marks one.
@@ -165,7 +170,8 @@ export function htmlToText(html: string, base?: string, primary = false): { titl
       if (href?.startsWith('#')) href = undefined
       if (href) {
         const end = lower.indexOf('</a>', gt + 1)
-        const label = walkTags(body.slice(gt + 1, end), () => ({ text: '' })).trim()
+        const inside = lower.slice(gt + 1, end)
+        const label = walkTags(body.slice(gt + 1, end), (from, to) => ({ text: between(inside.slice(from + 1, to)) })).replace(/\s+/g, ' ').trim()
         let url = href
         try {
           url = new URL(href, base).toString()
@@ -177,7 +183,7 @@ export function htmlToText(html: string, base?: string, primary = false): { titl
     if (/^\/h[1-6]$/.test(tag)) return { text: '\n' }
     if (/^li(?:\s|$)/.test(tag)) return { text: '\n- ' }
     if (/^(br|\/p|\/div|\/tr|\/section|\/article|\/li)/.test(tag)) return { text: '\n' }
-    return { text: ' ' }
+    return { text: between(tag) }
   })
   const text = cleanBody(body)
   if (!ambiguous && start >= 0 && endMain > start && !pageGate(title, text)) {

@@ -61,6 +61,11 @@ test('htmlToText: the menus, the foot and what goes beside the text are left out
   assert.equal(htmlToText('<div role="navigation">Inicio<p>Abre a las nueve.</p>').text, 'Inicio Abre a las nueve.')
 })
 
+test('htmlToText: a tag inside a word leaves it whole, and what is in two boxes stays apart', () => {
+  assert.equal(htmlToText('<p>Pesa <b>2</b>kg, la <em>re</em>montura no: <a href="/m">m<sup>2</sup></a>.</p><table><tr><td>Lunes</td><td>De 9 a 2</td></tr></table>', 'https://sitio.example/').text,
+    'Pesa 2kg, la remontura no: m2 (https://sitio.example/m).\nLunes De 9 a 2')
+})
+
 test('htmlToText: a bullet with nothing on its line is not a line', () => {
   assert.equal(htmlToText('<ul><li><img src="x"></li><li></li><li><h3>Horario</h3><p>De nueve a dos</p></li><li>Entrada libre</li></ul>').text,
     '### Horario\nDe nueve a dos\n\n- Entrada libre')

@@ -95,9 +95,11 @@ async function answer({ channel, action, text, also, limit, lang }: Request, dat
   const { askOnline } = await import('../tools/search-index.ts')
   const { backupSearch } = await import('../tools/search-backup.ts')
   const { ResearchReads } = await import('../tools/research-reads.ts')
+  const { readThroughJina } = await import('../tools/page-reader.ts')
   const check = () => signal.throwIfAborted()
   const found = await research({ query: text, also, source: channel, limit }, {
     signal, check, reads: new ResearchReads(), ask: asks => askOnline(asks, { signal, check, others: (ask, turn) => backupSearch(ask, { check, signal: turn }) }),
+    draw: (url, turn) => readThroughJina(url, { signal: turn }),
   })
   const items = [...found.pages, ...found.threads, ...found.forums].map(({ url, title, published, passage, page }) =>
     ({ url, title, text: passage, kind: page ? 'page' : 'listing', ...(published ? { published } : {}) }))

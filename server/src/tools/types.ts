@@ -3,7 +3,7 @@ import type { Agent, ToolGroup } from '../agents/agents.ts'
 import type { Action } from '../gate/policy.ts'
 import type { ImagePart, ToolSpec } from '../providers/types.ts'
 import type { VisualPayload } from './visual-schema.ts'
-import { toolEffect, toolNext, toolOutcome, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
+import { toolEffect, toolNext, toolOutcome, unconfirmed, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
 import type { ProgressNoteOperation } from '../../../shared/task-progress.ts'
 
 export interface ToolContext {
@@ -42,8 +42,11 @@ export interface ToolContext {
   humanMessageId?: string
   /** An incorporated correction, authenticated answer or retry before any tool ran. Ordinary work only, never payment intent. */
   workMessageId?: string
-  /** Which live chat owns public research. Never conveys authority for actions or payments. */
-  researchHumanId?: string
+  /**
+   * The message of hers this chat goes by while she is in it, also in a turn that goes on from what she decided or gave
+   * back. It says that somebody waits for the answer, and is never authority for actions or payments.
+   */
+  attendedBy?: string
   /** Shared only by this supervisor and its temporary readers, after policy checks. */
   researchReads?: import('./research-reads.ts').ResearchReads
   /** Stable original instruction/task occurrence, including continuations; prevents a second uncertain charge. */
@@ -190,7 +193,7 @@ export function toolResultMessage(result: ToolResult): { content: string; meta?:
   const outcome = toolOutcome(result.outcome)
   const effect = toolEffect(result.effect)
   const next = toolNext(result.next)
-  const prefix = outcome === 'blocked' ? 'No pude completar este paso. ' : outcome === 'unverified' ? 'No pude confirmar el resultado de este paso. ' : ''
+  const prefix = outcome === 'blocked' ? 'No pude completar este paso. ' : outcome && unconfirmed(result) ? 'No pude confirmar el resultado de este paso. ' : ''
   // Existing consumers use Error as their failure marker; preserve it when the tool already returned one.
   const content = prefix && !result.content.startsWith(prefix) ? /^Error\b/.test(result.content) ? `${result.content}\n${prefix.trim()}` : prefix + result.content : result.content
   const meta = {

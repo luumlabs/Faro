@@ -12,6 +12,8 @@ export default {
   preguntaRepasoApagado: { one: 'Shall I go over your mail, your calendar and what is pending every hour?', other: 'Shall I go over your mail, your calendar and what is pending every {n} hours?' },
   preguntaMemoria: 'Shall I let {model}, from {provider}, read your conversations to remember them?',
   preguntaBuscadores: 'Shall I search with every search engine again, and not only DuckDuckGo?',
+  preguntaReddit: 'Shall I read Reddit with your account when I look something up?',
+  porqueReddit: 'It shows its threads only to people who are signed in. I would open a few pages in my browser, and never vote or write. Reddit will see those searches as yours, and its rules limit automated reading.',
   preguntaBloqueada: 'Shall I go on using your apps in the background while the screen is locked?',
   preguntaPantalla: 'Shall I keep your Mac’s screen always on? It will not lock by itself.',
   preguntaCodigos: 'Shall I read the codes that reach you by Messages and mail, to type them where they are asked for?',

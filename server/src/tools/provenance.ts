@@ -1074,7 +1074,7 @@ export function rememberHandoff(ctx: ToolContext, host: string | undefined, newS
 
 /**
  * A site the person knows: she named it (its address, or its name as a word: «bbva»), opened it with the agent
- * before anything untrusted was read, saved a login for it, or took the control there before. A page reached from
+ * before anything untrusted was read, saved a login for it, took the control there before, or said yes to its use. A page reached from
  * a link in an email or a web page is none of these. `byName: false` leaves out the name as a word: it names
  * paypal.support as much as paypal.com, so it says nothing of whose that address is. `newHandoffs: false` leaves
  * out the control she took on a page shown as «sitio nuevo».
@@ -1089,6 +1089,8 @@ export function knownSite(ctx: ToolContext, host: string, known?: Said[], byName
   if (newHandoffs && newHandoffSite(ctx, site)) return true
   try {
     if (ctx.app.db.setting<string[]>(HANDOFF_SITES, []).includes(site)) return true
+    // Her yes to «¿Leo Reddit con tu cuenta…?» (settings/registry.ts readsReddit) names it: that is where she signs in.
+    if (site === 'reddit.com' && ctx.app.db.setting('web.redditSession', false)) return true
   } catch {}
   try {
     if (ctx.app.vault?.list?.().some((i: any) => i.kind === 'login' && (i.domains ?? []).some((d: string) => webHosts(d).some((h) => siteOf(h) === site)))) return true

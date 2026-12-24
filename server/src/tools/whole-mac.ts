@@ -31,14 +31,16 @@ export const HANDOFF_MOTIVO = str(
 /**
  * Automatic mode handles the work itself except private interventions or handing its current browser to
  * the person. Browser transfer is reversible and grants the agent no authority: the model may request it
- * only in a live human conversation, with an explicit persona reason. This authenticates the conversation,
- * not the intention expressed in arbitrary natural language. Site/password guards still apply in browser.ts.
+ * only in a live human conversation, with an explicit persona reason. An answer she has just given to a question about
+ * her last message is one too. This authenticates the conversation, not the intention expressed in arbitrary natural
+ * language. Site/password guards still apply in browser.ts.
  * The whole-Mac path keeps its stricter takeover-intent policy. Neither policy authorizes an automated click.
  */
-export function checkHandoff(ctx: Pick<ToolContext, 'app'> & Partial<Pick<ToolContext, 'humanMessageId' | 'conversationId'>>, motivo: unknown, surface: 'mac' | 'browser' = 'mac') {
+export function checkHandoff(ctx: Pick<ToolContext, 'app'> & Partial<Pick<ToolContext, 'humanMessageId' | 'workMessageId' | 'conversationId'>>, motivo: unknown, surface: 'mac' | 'browser' = 'mac') {
   if (!autoMode(ctx) || (HANDOFF_REASONS as readonly string[]).includes(String(motivo ?? ''))) return
   if (surface === 'mac' && ctx.conversationId && secretIsHers(ctx.conversationId)) return
-  const human = ctx.humanMessageId ? ctx.app.conversations?.message(ctx.humanMessageId) : undefined
+  const order = ctx.humanMessageId ?? (surface === 'browser' ? ctx.workMessageId : undefined)
+  const human = order ? ctx.app.conversations?.message(order) : undefined
   const latest = ctx.conversationId ? ctx.app.conversations?.messages(ctx.conversationId, { includeHidden:true }).filter(directHuman).at(-1) : undefined
   const allowsTransfer = surface === 'browser' ? motivo === 'persona' : !!human && humanRequestsControl(human.content)
   if (allowsTransfer && human && latest?.id === human.id && directHuman(human) && human.conversationId === ctx.conversationId) return

@@ -1,4 +1,5 @@
 import { MAX_PROGRESS_NOTES, progressSource, type ProgressNote, type ProgressNoteKind, type ProgressNoteOperation, type ProgressSource, type TaskProgress } from '../../../shared/task-progress.ts'
+import { unconfirmed } from '../../../shared/tool-outcome.ts'
 import type { Action } from '../gate/policy.ts'
 import type { Tool, ToolResult } from '../tools/types.ts'
 import { id, sha256 } from '../util.ts'
@@ -19,7 +20,7 @@ export function progressActivity(tool: Pick<Tool, 'name' | 'group' | 'secretArgs
 
 export function progressNoteOutcome(result: ToolResult, operation?: ProgressNoteOperation): ProgressNoteKind | undefined {
   if (result.incognito || result.outcome === 'blocked') return undefined
-  if (result.outcome === 'unverified' || result.effect === 'unknown') return 'unverified'
+  if (unconfirmed(result)) return 'unverified'
   if (/^Error\b/.test(result.content)) return undefined
   if (result.effect === 'observed') return 'verified'
   if (operation && result.progressObserved === operation) return 'observed'
@@ -35,7 +36,7 @@ export function segmentReceipts() {
     record(name: string, result: ToolResult, compareText: boolean) {
       counts.calls++
       if (result.outcome === 'blocked') counts.blocked++
-      if (result.outcome === 'unverified' || result.effect === 'unknown' || result.effect === 'sent') counts.uncertain++
+      if (unconfirmed(result) || result.effect === 'sent') counts.uncertain++
       if (!result.outcome && result.effect === 'observed') counts.verifiedEffects++
       if (!compareText || result.incognito || result.bank || !result.content || result.content.length > 16_384 || result.visual || result.images?.length || result.attachments?.length || result.captures?.length) return
       const key = name + ':' + sha256(result.content)

@@ -253,7 +253,7 @@ const RTL = new Set(['ar', 'he', 'fa', 'ur', 'yi', 'ps', 'sd', 'ckb', 'dv', 'ug'
 const isSpace = (c: number) => c === 32 || c === 10 || c === 9 || c === 13 || c === 12
 
 /** A tag's attributes, the first of each name winning. One walk over its text. */
-function attributes(tag: string): Record<string, string> {
+export function attributes(tag: string): Record<string, string> {
   // Without a prototype: an attribute named «constructor» is an attribute, nothing else.
   const out: Record<string, string> = Object.create(null)
   let i = 0

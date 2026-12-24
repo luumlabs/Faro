@@ -10,7 +10,7 @@ import { ResearchReads } from '../src/tools/research-reads.ts'
 import type { Tool, ToolContext } from '../src/tools/types.ts'
 import { webTools } from '../src/tools/web.ts'
 import { pdf } from './support/pdf.ts'
-import { articleHtml, publicWeb, threadReply, type Reply } from './support/public-web.ts'
+import { archived, articleHtml, publicWeb, type Reply } from './support/public-web.ts'
 
 const manual = 'https://handbook.example'
 const article = (label: string): Reply => ({ body: articleHtml(label) })
@@ -108,13 +108,14 @@ test('web_fetch reports a reading only after all requested pages returned text',
   const partial = await read.run({ urls: [good, offline] }, ctx)
   assert.deepEqual(partial.searchUrls, [good])
   assert.match(partial.content, /Workshop pigments/)
+  // The page says for itself that it did not open; what the others brought is not in doubt.
   assert.match(partial.content, /HTTP 503/)
-  assert.equal(partial.outcome, 'unverified')
+  assert.equal(partial.outcome, undefined)
   assert.equal(partial.progressObserved, undefined)
   const none = await read.run({ urls: [empty, offline] }, ctx)
   assert.deepEqual(none.searchUrls, [])
   assert.match(none.content, /no devolvió texto/)
-  assert.equal(none.outcome, 'unverified')
+  assert.deepEqual([none.outcome, none.effect], ['unverified', 'none'])
   assert.equal(none.progressObserved, undefined)
   const all = await read.run({ urls: [good, notes] }, ctx)
   assert.match(all.content, /Clay and chalk/)
@@ -159,15 +160,14 @@ test('a page is asked of its own site, and another reader stands in only when th
 test('a pasted thread is read with what people said of what is being looked for, and each comment is kept with its votes', async t => {
   const thread = 'https://www.reddit.com/r/telescopes/comments/abc123/vega/', shared = 'https://www.reddit.com/r/telescopes/s/AbCdEf1234'
   const long = 'Llevo dos inviernos con él y lo saco casi todas las noches. '.repeat(30)
-  let refuses = false
-  const web = publicWeb(t, ({ host, url }) => host !== 'www.reddit.com' ? undefined : url === shared ? { to: thread + '?share_id=invented' } : refuses ? { status: 403, body: '<html>Blocked</html>' } : threadReply('abc123', [
+  const web = publicWeb(t, call => call.url === shared ? { to: thread + '?share_id=invented' } : archived(call, 'abc123', [
     { id: 'c1', by: 'azul', text: 'La batería dura nueve noches.', votes: 180 }, { id: 'c2', by: 'roja', text: long, votes: 3 },
     ...Array.from({ length: 30 }, (_, i) => ({ id: 'd' + i, text: `Comentario ${i}: ` + long, votes: 2 }))]))
   const r = reader(t)
   const read = await r.open({ url: thread, find: 'batería' })
-  assert.match(read.content, /^# Vega en el balcón\n.*\/vega\/\nHilo de r\/telescopes, 32 comentarios\n\n¿Alguien[\s\S]*- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  La batería dura nueve noches\./)
+  assert.match(read.content, /^# Vega en el balcón\n.*\/vega\/\nHilo de r\/telescopes, 32 comentarios, copia de Arctic Shift, que hoy puede ser distinta en Reddit\n\n¿Alguien[\s\S]*- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  La batería dura nueve noches\./)
   assert.ok(read.content.length < 15_000, String(read.content.length))
-  assert.deepEqual(read.redditComments![0], { url: thread + 'c1/', body: 'La batería dura nueve noches.', author: 'azul', published: '2026-02-02T00:00:00.000Z', votes: 180, via: 'reddit' })
+  assert.deepEqual(read.redditComments![0], { url: thread + 'c1/', body: 'La batería dura nueve noches.', author: 'azul', published: '2026-02-02T00:00:00.000Z', votes: 180, via: 'arctic-shift' })
   assert.deepEqual(read.searchUrls, [thread, ...read.redditComments!.map(one => one.url)])
   assert.deepEqual(read.researchSources, [{ url: thread, title: 'Vega en el balcón' }])
   assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, { Sitio: 'Reddit / Arctic Shift' })
@@ -175,15 +175,15 @@ test('a pasted thread is read with what people said of what is being looked for,
   const { pageRedirect, ...same } = await r.open({ url: shared, find: 'batería' })
   assert.deepEqual(same, read)
   assert.deepEqual(pageRedirect, { from: shared, to: thread })
-  // With DuckDuckGo only, nobody but Reddit learns which thread it is.
+  // With DuckDuckGo only, nobody learns which thread it is.
   r.app.db.setSetting('web.privateSearchOnly', true)
   r.ctx.researchReads!.clear()
-  refuses = true
+  web.asked.length = 0
   assert.deepEqual((await fetchTool.describe({ url: thread }, r.ctx)).details, {})
   const closed = await r.open({ url: thread })
   assert.match(closed.content, /^Reddit pide entrar con una cuenta/)
   assert.equal(closed.outcome, 'unverified')
-  assert.deepEqual([...new Set(web.asked.map(call => call.host))], ['www.reddit.com'])
+  assert.deepEqual(web.asked, [])
 })
 
 test('a page moved by its publisher is cited where it is now', async t => {

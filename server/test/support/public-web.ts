@@ -100,13 +100,19 @@ export const articleHtml = (title: string, body = `${title} documents the operat
 
 export interface Said { id: string; by?: string; text: string; votes?: number; on?: string; answers?: Said[] }
 
-/** What Reddit keeps of a comment, with its answers inside. */
-export const commentRow = (post: string, { id, by = 'orilla', text, votes = 1, on = '2026-02-02', answers = [] }: Said): object => ({ kind: 't1', data: {
+/** A comment with its answers inside. */
+const commentRow = (post: string, { id, by = 'orilla', text, votes = 1, on = '2026-02-02', answers = [] }: Said): object => ({ kind: 't1', data: {
   id, author: by, body: text, score: votes, created_utc: Date.parse(on) / 1000, permalink: `/r/telescopes/comments/${post}/vega/${id}/`,
   replies: answers.length ? { kind: 'Listing', data: { children: answers.map(one => commentRow(post, one)) } } : '' } })
 
-/** A thread as Reddit gives it to a program: its post and its tree of comments. */
-export const threadReply = (post: string, comments: Said[], { title = 'Vega en el balcón', text = '¿Alguien lo usa a diario?' } = {}): Reply => ({ type: 'application/json', body: JSON.stringify([
-  { kind: 'Listing', data: { children: [{ kind: 't3', data: { id: post, title, selftext: text, subreddit: 'telescopes', created_utc: Date.parse('2026-02-01') / 1000, url: `https://www.reddit.com/r/telescopes/comments/${post}/vega/` } }] } },
-  { kind: 'Listing', data: { children: comments.map(one => commentRow(post, one)) } },
-]) })
+export const ARCHIVE = 'https://arctic-shift.photon-reddit.com'
+/** The thread that the public archive of Reddit is asked for, when a request is for one of its comments' trees or for its question. */
+export const askedPost = (call: Asked) => call.url.startsWith(ARCHIVE) ? /[=]t3_(\w+)/.exec(call.url)?.[1] : undefined
+
+/** What the archive keeps of a thread: its question in one answer and its comments in another. */
+export function archived(call: Asked, post: string, comments: Said[], { title = 'Vega en el balcón', text = '¿Alguien lo usa a diario?' } = {}): Reply | undefined {
+  if (!call.url.startsWith(ARCHIVE)) return
+  const data = call.url.includes('/posts/ids') ? [{ id: post, title, selftext: text, subreddit: 'telescopes', created_utc: Date.parse('2026-02-01') / 1000,
+    url: `https://www.reddit.com/r/telescopes/comments/${post}/vega/` }] : comments.map(one => commentRow(post, one))
+  return { type: 'application/json', body: JSON.stringify({ data }) }
+}

@@ -947,7 +947,7 @@ button.work-line:focus-visible,
 }
 
 .work-trail,
-.ws-took {
+.ws-note {
   font-variant-numeric: tabular-nums;
 }
 
@@ -1032,8 +1032,7 @@ button.work-line:focus-visible,
   font: 0.78rem/1.5 var(--mono);
 }
 
-.ws-note,
-.ws-took {
+.ws-note {
   color: var(--ink-soft);
   font-size: 0.75rem;
 }

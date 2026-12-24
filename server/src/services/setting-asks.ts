@@ -4,8 +4,9 @@ import type { Message } from '../agents/conversations.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 import { applySetting, herQuestion, settingEntry } from '../settings/registry.ts'
+import { rememberForOrder } from '../tools/request-scope.ts'
 import type { ToolContext } from '../tools/types.ts'
-import { UserError } from '../util.ts'
+import { sha256, UserError } from '../util.ts'
 import { createAsk, type AskOption, type NewAsk } from './attention.ts'
 import { lookable } from './connector-looks.ts'
 import { saysNo, saysYes } from './her-yes.ts'
@@ -41,10 +42,21 @@ export function askSetting(app: App, change: HerChange, where: Where & { from: P
     ...rest,
     tainted: false,
     question: asked.question,
+    why: asked.why,
     options: [{ etiqueta: say('settings.si') }, { etiqueta: say('settings.no') }],
     does: [{ set: yes, ...(asked.proof ? { proof: true as const } : {}) }, { set: { ...yes, no: true } }],
     asunto: `ajuste-${change.name}`,
   })
+}
+
+/** The same, in the chat where she is asking for something: what she answers goes on with that. */
+export function askHere(app: App, change: HerChange, ctx: ToolContext): ReturnType<typeof askSetting> {
+  const hers = app.conversations.message((ctx.humanMessageId ?? ctx.attendedBy)!)!
+  const put = askSetting(app, change, {
+    agentId: ctx.agent.id, conversationId: ctx.conversationId, originConversationId: ctx.conversationId, origin: 'chat', hers: true, foreground: true, from: writtenAt(hers).kind,
+  })
+  if (put) rememberForOrder(ctx, 'questions', [sha256(put.ask.id)])
+  return put
 }
 
 /** Does what she answered, and says it for the agent. A change is made as hers, from the device in her hand; it throws when it cannot be made there. */
@@ -60,7 +72,7 @@ export function settle(app: App, change: HerChange, who: Principal | undefined, 
   bus.publish({ type: 'settings.updated' })
   const folder = change.folder ? app.folders.find(change.folder) : undefined
   if (folder) void lookNow(app, folder)
-  return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) Díselo en una línea; no hace falta que hagas nada más.`
+  return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) ${(change.value && e!.then?.()) || 'Díselo en una línea; no hace falta que hagas nada más.'}`
 }
 
 /** The option her own words choose in one of these questions: a plain yes, a plain no, and nothing else. */
@@ -79,6 +91,20 @@ export function saidInChat(app: Pick<App, 'db'>, ask: { conversationId: string; 
 
 /** Where a message of hers was written, as the change it makes keeps it. */
 export const writtenAt = (m: Message): Principal => (m.source === 'mac' ? { kind: 'desktop', strong: false } : { kind: 'device', deviceId: '', name: '', publicKey: null })
+
+/**
+ * A search of hers wanted Reddit, which shows its threads only to who has signed in (tools/reddit-session.ts), and
+ * nobody has ever asked her whether Faro may read them with her account: she is asked, once in all (again only if she
+ * never saw it), in the chat where she is looking for something. The search goes on without it. What the agent is told.
+ */
+export function askForReddit(app: App, ctx: ToolContext): string | undefined {
+  if (app.db.setting('web.redditSession', null) !== null || app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = 'readsReddit' AND NOT (status = 'expired' AND seen_at IS NULL)")) return
+  try {
+    return askHere(app, { name: 'readsReddit', value: true }, ctx) && 'Ya le pregunté yo si lo leo con su cuenta, y lo tiene en pantalla: no se lo preguntes tú. Contesta con lo que hay.'
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e
+  }
+}
 
 /**
  * Work of Faro's own wanted to look in a connector nobody has asked her about (services/connector-looks.ts): she is

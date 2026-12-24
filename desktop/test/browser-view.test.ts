@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { browserStorageFixture } from './support/browser-storage-fixture.ts'
+import { noAsides } from './support/aside.ts'
 const require = createRequire(import.meta.url)
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -71,7 +72,7 @@ const clipboard = {
   write: async (items: any) => { if (board.unwritable) throw new Error('unwritable'); board.data = { ...board.data, ...items[0].data }; },
   clear: () => { board.data = {}; },
 };
-const context: any = {
+const context: any = { ...noAsides,
   clipboard, ClipboardItem, app:{getPath:()=>'/datos'}, sweepPassPackages:async()=>{}, origins:()=>profileOrigins,
   storage:()=>storageBaseline,traces:()=>tracing,tracedPages,
   liveViewToken: require('../../shared/live-view.ts').liveViewToken, BrowserWindow:Window, WebSocket:Socket, ...input, randomUUID, Buffer,

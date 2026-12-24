@@ -12,6 +12,7 @@ import { Downloads } from './agent-downloads'
 import { opening } from './agent-popup'
 import { assertExpectedDomain, belongsTo, cookieUrl, LEGACY_PARTITION, originsFor, partitionDir, partitionFor, secretHostAllowed, secretHosts, SITE_RE, siteOf, sitesFrom } from './agent-profile'
 import { startAgentProxy, type AgentProxy, type RefusedWhy } from './agent-proxy'
+import { AsideReader, NOBODY } from './aside-reader'
 import { IncognitoTraces } from './incognito-traces'
 import { ProfileOrigins } from './profile-origins'
 import { BrowserStorage } from './browser-storage'
@@ -269,6 +270,8 @@ const hardened = new Set<string>()
 const privateProfiles = new Set<string>()
 /** What a profile's rules ask of each window of a conversation: who drives it, and what is done with a file its page hands over (true: it is kept). */
 const conversationPages = new Map<number, () => { human: boolean; storeWeb: boolean; file: (item: DownloadItem) => boolean }>()
+/** The windows of the pages read aside (aside-reader.ts): what is not words is not asked for. */
+const wordsOnly = new Set<number>()
 /** The sessions of the agents' browser (main.ts: a client certificate is chosen there as Electron does). */
 const agentSessions = new WeakSet<ElectronSession>()
 /** The headers of a PDF, made to say «download it» under the name it had; undefined for anything else. */
@@ -318,7 +321,8 @@ function harden(partition: string): ElectronSession {
         traces().seen(partition, details.url)
       }
     }
-    if (details.webContentsId !== undefined && stillborn.has(details.webContentsId)) return cb({ cancel: true })
+    if (details.webContentsId !== undefined && (stillborn.has(details.webContentsId) ||
+        (/^(?:image|media|font)$/.test(details.resourceType) && wordsOnly.has(details.webContentsId)))) return cb({ cancel: true })
     if (ALLOW_LOCAL) {
       track(details)
       return cb({})
@@ -658,6 +662,17 @@ export class AgentBrowser {
    * given again in full: Electron applies the handler's answer as it is, over what the page asked for in `window.open`.
    */
   private static readonly PAGE = { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: false, webSecurity: true, disableDialogs: true } as const
+  /** Pages read apart from any conversation's window. */
+  private asides = new AsideReader({
+    pages: AgentBrowser.PAGE,
+    profile: async (partition) => {
+      const ses = partition === NOBODY ? harden(partition) : this.existing(partition)
+      return ses && (ALLOW_LOCAL || (await proxied.get(partition))) ? ses : undefined
+    },
+    challenge: (contentsId, url) => !!takeChallengeResponse(contentsId, url),
+    busy: netBusy,
+    wordsOnly: (contentsId, on) => void (on ? wordsOnly.add(contentsId) : wordsOnly.delete(contentsId)),
+  })
   private protectedAccess?: ProtectedAccessClient
   private passes = new Map<string, PassExtension>()
   /** The start's cleanup of Proton sessions a Pass view left when Faro ended with it open (connect). */
@@ -810,6 +825,7 @@ export class AgentBrowser {
     this.ws?.close()
     // Its Proton web session ends too if quitting leaves time; if not, the picture on disk lets the next start end it.
     const passStops = [...this.passes.values()].map((pass) => pass.stop().then(() => pass.endWebSessions()).catch(() => undefined))
+    this.asides.stop()
     for (const s of this.sessions.values()) this.destroy(s)
     let proxyClose: Promise<unknown> = Promise.resolve()
     try {
@@ -1659,6 +1675,7 @@ export class AgentBrowser {
     let pass = this.passes.get(partition)
     privateProfiles.add(partition)
     this.profileVersions.set(partition, (this.profileVersions.get(partition) ?? 0) + 1)
+    this.asides.leave(partition)
     for (const [key, s] of this.sessions) {
       if (s.partition !== partition) continue
       clearInterval(s.frameTimer)
@@ -1723,6 +1740,7 @@ export class AgentBrowser {
     const partition = partitionFor(agentId, legacy)
     const ses = this.existing(partition)
     if (!ses) return { ok: true, cookies: 0, storageCoverage: 'known-origins' }
+    this.asides.leave(partition)
     const cookies = (await ses.cookies.get({})).filter((c) => belongsTo(c.domain ?? '', site))
     for (const c of cookies) await ses.cookies.remove(cookieUrl(c), c.name)
     const knownOrigins = originsFor(site, cookies, [...origins().origins(partition), ...traces().origins(partition)])
@@ -2781,6 +2799,7 @@ export class AgentBrowser {
       if (!passAvailable()) throw new Error(tx('agentBrowser.passUnavailable'))
       privateProfiles.add(partition)
       this.profileVersions.set(partition, (this.profileVersions.get(partition) ?? 0) + 1)
+      this.asides.leave(partition)
       const pages = new Map<string, { url: string; partition: string }>()
       for (const [sessionKey, s] of this.sessions) if (s.partition === partition) {
         this.rememberClosed(sessionKey, s)
@@ -2884,8 +2903,9 @@ export class AgentBrowser {
     const pageCopied = before !== undefined && this.sessions.get(key)?.control !== 'person' && (await AgentBrowser.copied(false)).mark !== before
     // A read begun before opening Pass cannot return its page after the profile changed ownership.
     if (!human && partition && version !== (this.profileVersions.get(partition) ?? 0)) throw new Error(tx('agentBrowser.documentChanged'))
-    // `text` is Faro's own look at the page (the total before a payment), never what the model reads.
-    if (op === 'text') return result
+    // `text` is Faro's own look at the page (the total before a payment), never what the model reads; `aside` is no
+    // window of a conversation, so nothing of the Cofre was ever written in it.
+    if (op === 'text' || op === 'aside') return result
     return this.veiled(key, { ...result, ...(uncopied ? { copyUndone: true } : {}), ...(pageCopied ? { clipboardChanged: true } : {}) })
   }
 
@@ -3838,6 +3858,11 @@ export class AgentBrowser {
         if (sync !== this.privateSync) return { ok: true, cleared: cleared.length, superseded: true }
         return { ok: true, cleared: cleared.length, storagePreserved: traces().cleanupIncomplete, privateSynced: [...new Set([...keep, ...uncertain.map(x => String(x.sessionKey))])] }
       }
+      case 'aside':
+        if (this.leaves(String(p.url))) throw new Error(tx('agentBrowser.externalOnly'))
+        return this.asides.read(p.agentId ? partitionFor(p.agentId, p.legacy) : NOBODY, p)
+      case 'aside_stop':
+        return this.asides.close(String(p.id))
       case 'profile':
         return this.sites(p.agentId, p.legacy)
       case 'signout':

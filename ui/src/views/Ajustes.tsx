@@ -138,6 +138,12 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
             <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} onChange={(on) => saveSetting({ privateSearchOnly: on })} />
           </Line>
         )}
+        {/* A base without the Mac app has no browser where she could sign in. */}
+        {typeof settings.readsReddit === 'boolean' && host !== 'server' && (
+          <Line label={t('ajustes.leerReddit')} detail={t('ajustes.leerRedditQue')}>
+            <Switch label={t('ajustes.leerReddit')} on={settings.readsReddit} disabled={settings.privateSearchOnly === true} onChange={(on) => saveSetting({ readsReddit: on })} />
+          </Line>
+        )}
       </Section>
       <Section label={t('ajustes.voz')}>
         <Line label={t('ajustes.contestarHablando')} detail={t('ajustes.contestarHablandoQue')}>

@@ -1,6 +1,7 @@
 import { extractRedditPostId, redditCommentIdentity } from '../../../../shared/reddit-comment.ts'
 import type { Message, State } from '../../api/store.ts'
 import { browserHandoff } from '../../api/browser-control.ts'
+import { list } from '../../fmt.ts'
 import { lang, t as tx } from '../../i18n/index.ts'
 import { legacyBrowserOutcome, toolOutcome } from '../../../../shared/tool-outcome.ts'
 import { underWay } from './doing.ts'
@@ -535,32 +536,24 @@ export type StepState = 'running' | 'waiting' | 'done' | 'failed' | 'declined' |
 /** The server's words when a step only asked her (agents/runtime.ts): «Le pedí permiso a tu persona para «…»». */
 const ASKED = /^Le pedí permiso a tu persona para «(.+?)»(?=;|\.|$)/
 
+/** Faro's readings on the web leave nothing behind that could stay unconfirmed: they brought something, or they did not. */
+const READS_THE_WEB = new Set(['web_search', 'web_fetch'])
+/** Faro's part was to give her the window. What she did with it is hers, and nothing of Faro's stays unconfirmed. */
+const GIVES_HER = new Set(['browser_handoff', 'mac_handoff'])
+
 export function stepState(s: Step, waiting: boolean): StepState {
   if (s.pending) return waiting ? 'waiting' : 'running'
   const r = s.result?.content
   if (r === undefined) return 'stopped'
   const outcome = toolOutcome(s.result?.outcome) ?? legacyBrowserOutcome(s.name, r)
+  if (outcome === 'unverified' && READS_THE_WEB.has(s.name)) return s.result?.researchSources?.length ? 'done' : 'failed'
+  if (outcome === 'unverified' && GIVES_HER.has(s.name)) return 'done'
   if (outcome) return outcome
   if (ASKED.test(r)) return 'asked'
   if (/^(Tu persona dijo que no|No hubo respuesta a tiempo|Bloqueado por una regla|No usé )/.test(r)) return 'declined'
   // A visual the server refused, or left with nothing to show («No se mostró nada»), showed her nothing.
   if (/^(Error\b|No pude\b|HTTP \d+ al leer|La herramienta \S+ no (?:existe|está disponible)|No tienes \S+ \(|\S+ está apagada ahora|Los argumentos no son|No se mostró nada\b)/.test(r)) return 'failed'
   return 'done'
-}
-
-/** The quiet words after a step that did not simply finish. */
-export function stateNote(state: StepState, r: string | undefined): string | undefined {
-  if (state === 'blocked') return tx('chat.resultBlocked')
-  if (state === 'unverified') return tx('chat.resultUnverified')
-  if (state === 'waiting') return tx('chat.esperaTuPermiso')
-  if (state === 'asked') return undefined
-  if (state === 'failed') return tx('chat.noSalio')
-  if (state === 'stopped') return tx('chat.sinTerminar')
-  if (state !== 'declined') return undefined
-  if (/^Tu persona dijo que no/.test(r ?? '')) return tx('chat.noLoAprobaste')
-  if (/^No hubo respuesta/.test(r ?? '')) return tx('chat.sinRespuestaATiempo')
-  if (/^Bloqueado/.test(r ?? '')) return tx('chat.bloqueadoPorUnaRegla')
-  return tx('chat.faltaTuPermiso')
 }
 
 export interface StepView {
@@ -571,13 +564,9 @@ export interface StepView {
   title: string
   /** What it acted on, quieter: «precio del oro», a page's title, «Cena del sábado». */
   detail?: string
-  /** After the detail: "8 resultados", "no se pudo abrir". */
+  /** What came of it once it is done: «4 páginas y 2 hilos de Reddit». */
   note?: string
-  /** At the right: the site or the app. */
-  meta?: string
   href?: string
-  /** A search's results, listed under it when opened. */
-  links?: Source[]
   /** The detail is code (a terminal command): set in the code face. */
   mono?: boolean
 }
@@ -741,7 +730,19 @@ export function mine(title: string): string {
 export function describeStep(s: Step, names: Map<string, ToolName>, done = !s.pending): StepView {
   const state = stepState(s, false)
   const view = describeOperation(s, names, done && state !== 'blocked' && state !== 'unverified')
-  return state === 'blocked' || state === 'unverified' ? { ...view, title: tx('chat.operationResult'), note: stateNote(state, s.result?.content) } : view
+  return state === 'blocked' || state === 'unverified' ? { ...view, title: tx('chat.operationResult') } : view
+}
+
+/** What a search brought: the pages and threads it opened to choose from, or else how many it was only named. */
+function broughtBack(result: Message | undefined): string | undefined {
+  const sources: { url: string; listing?: true }[] = result?.researchSources ?? searchSources(result?.content)
+  // An answer of an earlier version whose list cannot be read says nothing of how many it found.
+  if (!sources.length && !result?.researchSources && !/^Sin (resultados|comentarios)/.test(result?.content ?? '')) return undefined
+  const read = sources.filter((s) => !s.listing)
+  if (!read.length) return sources.length ? tx('chat.nResultados', { n: sources.length }) : tx('chat.sinResultados')
+  const threads = read.filter((s) => extractRedditPostId(s.url)).length
+  const pages = read.length - threads
+  return list([...(pages ? [tx('chat.nPaginas', { n: pages })] : []), ...(threads ? [tx('chat.nHilosReddit', { n: threads })] : [])])
 }
 
 function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean): StepView {
@@ -752,44 +753,25 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
   const asked = r?.match(ASKED)
   if (asked) return { icon: words(s.name)[1].icon, title: tx('chat.pediPermiso'), detail: lower(asked[1]!) }
   const q = (v: unknown, max = 60) => clip(v, max)
-  // Her language's quotes: «…» in Spanish, “…” in English.
-  const quoted = (v: unknown, max = 60) => (q(v, max) ? tx('chat.quoteClip', { clip: q(v, max)! }) : undefined)
+  // Her language's quotes, «…» in Spanish and “…” in English, and the next ones for what is quoted inside them.
+  const quoted = (v: unknown, max = 60) => (q(v, max) ? tx('chat.quoteClip', { clip: q(v, max)!.replace(/[«»“”]/g, (mark) => tx('chat.quoteWithin')['«“»”'.indexOf(mark) >> 1]!) }) : undefined)
   // The app it acted on: the one it named, or the one the Mac reported ("App: Notas (com.apple.Notes)").
   const app = a.app ? String(a.app) : (r?.match(/^App: (.+?) \(/m)?.[1] ?? tx('chat.laAppAlFrente'))
   const aim = aimOf(a, done)
   switch (s.name) {
-    case 'web_search': {
-      const links = s.result?.researchSources ?? searchSources(r)
-      const note = r === undefined ? undefined : links.length ? plural(links.length, tx('chat.resultado'), tx('chat.resultados')) : /^Sin resultados/.test(r) ? tx('chat.sinResultados') : undefined
-      const deep = a.scale === 'deep' || a.scale === 'exhaustive'
-      const title = deep ? vt(tx('chat.investigandoEnLaWeb'), tx('chat.investigoEnLaWeb')) : vt(tx('chat.buscandoEnLaWeb2'), tx('chat.buscoEnLaWeb'))
-      const focusTag = typeof a.focus === 'string' && a.focus && a.focus !== 'general' ? a.focus : undefined
-      const scaleTag = typeof a.scale === 'string' && a.scale && a.scale !== 'standard' ? a.scale : undefined
-      const meta = [scaleTag, focusTag].filter(Boolean).join(' · ') || undefined
-      return { icon: 'search', title, detail: quoted(a.query), note, meta, links }
-    }
+    case 'web_search':
+    // Conversations of earlier versions name the same search in these two ways.
     case 'web_youtube':
-      return { icon: 'search', title: vt(tx('chat.buscandoEnYouTube'), tx('chat.buscoEnYouTube')), detail: quoted(a.query ?? a.url), links: s.result?.researchSources }
     case 'web_reddit': {
-      const links = s.result?.researchSources ?? searchSources(r)
-      const isThread = a.action === 'thread' || (!!a.thread && !a.action)
-      const isSub = a.action === 'subreddit'
-      const title = isThread
-        ? vt(tx('chat.leyendoHiloReddit'), tx('chat.leyoHiloReddit'))
-        : isSub
-          ? vt(tx('chat.explorandoReddit'), tx('chat.exploroReddit'))
-          : vt(tx('chat.buscandoEnReddit'), tx('chat.buscoEnReddit'))
-      const page = isThread ? pageOf(r) : {}
-      const detail = isThread
-        ? clip(page.title ?? a.thread, 72)
-        : a.query
-          ? quoted(a.query)
-          : a.subreddit
-            ? `r/${String(a.subreddit).replace(/^r\//i, '')}`
-            : undefined
-      const meta = !isSub && a.subreddit ? `r/${String(a.subreddit).replace(/^r\//i, '')}` : undefined
-      const note = r === undefined ? undefined : isThread ? undefined : links.length ? plural(links.length, tx('chat.hilo'), tx('chat.hilos')) : /^Sin (resultados|comentarios)/.test(r) ? tx('chat.sinResultados') : undefined
-      return { icon: isThread ? 'globe' : 'search', host: 'reddit.com', title, detail, meta, note, href: isThread && page.url ? cleanUrl(page.url) : undefined, links: isThread ? undefined : links }
+      const where = s.name === 'web_youtube' ? 'youtube' : s.name === 'web_reddit' ? 'reddit' : a.source
+      if (s.name === 'web_reddit' && (a.action === 'thread' || (a.thread && !a.action))) {
+        const page = pageOf(r)
+        return { icon: 'globe', host: 'reddit.com', title: vt(tx('chat.leyendoHiloReddit'), tx('chat.leyoHiloReddit')), detail: clip(page.title ?? a.thread, 72), href: page.url ? cleanUrl(page.url) : undefined }
+      }
+      const title = where === 'youtube' ? vt(tx('chat.buscandoEnYouTube'), tx('chat.buscoEnYouTube'))
+        : where === 'reddit' ? vt(tx('chat.buscandoEnReddit'), tx('chat.buscoEnReddit')) : vt(tx('chat.buscandoEnLaWeb2'), tx('chat.buscoEnLaWeb'))
+      const detail = quoted(a.query ?? a.url) ?? (a.subreddit ? `r/${String(a.subreddit).replace(/^r\//i, '')}` : undefined)
+      return { icon: 'search', title, detail, note: done ? broughtBack(s.result) : undefined }
     }
     case 'web_fetch':
     case 'browser_open':
@@ -805,12 +787,11 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       const page = pageOf(r)
       const multiUrls = s.name === 'web_fetch' && Array.isArray(a.urls) ? a.urls.filter((u: unknown) => typeof u === 'string') : []
       if (s.name === 'web_fetch' && multiUrls.length > 1) {
-        const pages = [...(r ?? '').matchAll(/^# (.*)\n(https?:\/\/\S+)/gm)].map((m) => ({ title: m[1]!.trim(), url: m[2]! })).filter((p) => hostOf(p.url))
+        const read = s.result?.researchSources?.length ?? multiUrls.length
         return {
           icon: 'globe',
-          title: vt(tx('chat.leyendoNPaginas', { n: multiUrls.length }), tx('chat.leyoNPaginas', { n: multiUrls.length })),
-          note: r === undefined ? undefined : pages.length ? plural(pages.length, tx('chat.pagina'), tx('chat.paginas')) : undefined,
-          links: pages.length ? pages : undefined,
+          title: vt(tx('chat.leyendoNPaginas', { n: multiUrls.length }), tx('chat.leyoNPaginas', { n: read })),
+          note: done && read < multiUrls.length ? tx('chat.nNoSeAbrieron', { n: multiUrls.length - read }) : undefined,
         }
       }
       const url = page.url ?? (typeof a.url === 'string' ? a.url : multiUrls[0] ?? r?.match(/^Captura de (https?:\/\/\S+)/)?.[1])
@@ -829,12 +810,12 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
         browser_screenshot: [tx('chat.capturandoLaPagina'), tx('chat.capturoLaPagina')],
       }
       const words = action[s.name]
-      // Opening, reading and fetching name the site themselves; the other browser steps name it at the right.
+      // Only these say which page it was.
       const names = s.name === 'web_fetch' || s.name === 'browser_open' || s.name === 'browser_snapshot'
       const title = aim ?? (words ? vt(...words) : host ? vt(tx('chat.leyendoSite', { site: site(host) }), tx('chat.leyoSite', { site: site(host) })) : vt(tx('chat.leyendoUnaPagina2'), tx('chat.leyoUnaPagina')))
       // Waiting for and finding text already say it in the verb; a click on a point of the page has no words of its own.
       const detail = aim ? undefined : purposeOf(a) ?? (s.name === 'browser_type' ? quoted(a.text, 40) : s.name === 'browser_wait' || s.name === 'browser_find' ? undefined : names && page.title ? clip(page.title, 90) : undefined)
-      return { icon: 'globe', host, title, detail, note: page.failed ? tx('chat.noSePudoAbrir') : undefined, meta: !names && host ? site(host) : undefined, href }
+      return { icon: 'globe', host, title, detail, href }
     }
     case 'browser_handoff':
       // While it waits the step reads as what the agent is doing («Faro está esperándote en el navegador»).
@@ -842,13 +823,13 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     case 'browser_select': {
       const host = hostOf(pageIn(r)?.url)
       const title = a.option ? vt(tx('chat.eligiendoAlgo'), tx('chat.eligioAlgo')) : vt(tx('chat.eligiendoUnaOpcion'), tx('chat.eligioUnaOpcion'))
-      return { icon: 'globe', host, title, detail: quoted(a.option, 40), meta: host ? site(host) : undefined }
+      return { icon: 'globe', host, title, detail: quoted(a.option, 40) }
     }
     case 'browser_upload': {
       const files = (Array.isArray(a.files) ? a.files : []).map((f: unknown) => String(f ?? '').split('/').pop() ?? '').filter(Boolean)
       const host = hostOf(pageIn(r)?.url)
       const what = files.length > 1 ? tx('chat.nArchivos', { n: files.length }) : tx('chat.unArchivo')
-      return { icon: 'attach', host, title: vt(tx('chat.subiendoWhat', { what }), tx('chat.subioWhat', { what })), detail: files.length === 1 ? quoted(files[0], 36) : files.length ? files.slice(0, 3).map((f: string) => clip(f, 28)).join(' · ') : undefined, meta: host ? site(host) : undefined }
+      return { icon: 'attach', host, title: vt(tx('chat.subiendoWhat', { what }), tx('chat.subioWhat', { what })), detail: files.length === 1 ? quoted(files[0], 36) : files.length ? files.slice(0, 3).map((f: string) => clip(f, 28)).join(' · ') : undefined }
     }
     case 'browser_actions': {
       const list = Array.isArray(a.steps) ? a.steps : []
@@ -857,7 +838,7 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       const title = aim ?? (fields ? vt(tx('chat.rellenandoNCampos', { n: list.length }), tx('chat.rellenoNCampos', { n: list.length }))
         : list.length > 1 ? vt(tx('chat.haciendoPasosEnLaPagina', { pasos: pasos(list.length) }), tx('chat.hizoPasosEnLaPagina', { pasos: pasos(list.length) }))
         : vt(tx('chat.usandoLaPagina'), tx('chat.usoLaPagina')))
-      return { icon: 'globe', host, title, detail: (aim || fields) && !done ? undefined : stepWords(list, BROWSER_STEP), meta: host ? site(host) : undefined }
+      return { icon: 'globe', host, title, detail: (aim || fields) && !done ? undefined : stepWords(list, BROWSER_STEP) }
     }
     case 'browser_show':
       return a.visible === false ? { icon: 'globe', title: vt(tx('chat.escondiendoElNavegador'), tx('chat.escondioElNavegador')) } : { icon: 'globe', title: vt(tx('chat.mostrandoteElNavegador'), tx('chat.teMostroElNavegador')) }

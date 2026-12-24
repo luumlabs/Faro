@@ -8,18 +8,22 @@ import { runAgentReach } from './agent-reach.ts'
 import { asksOf, onReddit, openOnce, research, researchText, type Question } from './research.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
-import { ordinarySearchChat, webSearchScope } from './search-profile.ts'
+import { ordinarySearchChat, readsReddit, webSearchScope } from './search-profile.ts'
 import { sha256, truncate } from '../util.ts'
-import { canFill, readPage, readThroughJina, type PageReading } from './page-reader.ts'
+import { canFill, readDrawn, readPage, readThroughJina, type PageReading } from './page-reader.ts'
 import { dayOf, type Channel, type SourceStatus } from './public-rows.ts'
+import { redditReader, SIGN_IN, signedInToReddit } from './reddit-session.ts'
 import { readThread, threadKey, threadPassage, type ThreadComment } from './reddit-thread.ts'
 import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from './provenance.ts'
 import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
+import { askForReddit } from '../services/setting-asks.ts'
 import { say } from '../i18n/index.ts'
 
 export const reach = { run: runAgentReach }
+/** Of a search that nobody answered, or of pages that did not open: nothing came, and nothing was left half done. */
+const UNREAD = { outcome: 'unverified', effect: 'none' } as const
 interface SearchArgs {
   query: string
   also?: string[]
@@ -66,13 +70,46 @@ function searchArgs(args: SearchArgs, ctx: ToolContext) {
 
 const scopeOf = (ctx: ToolContext) => webSearchScope(ctx) === 'private' ? 'private' as const : 'agent-reach' as const
 
-/** Who is asked besides the first index. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
-function backupPlan(ctx: ToolContext, { source, also, query, products }: ReturnType<typeof searchArgs>) {
-  if (ctx.app.storeWeb || source === 'youtube' || scopeOf(ctx) !== 'agent-reach') return
+/** Reddit, with her account, for whoever may read it so. */
+const redditFor = (ctx: ToolContext) => readsReddit(ctx) ? redditReader(ctx.app, ctx.app.profiles.jar(ctx.agent.id), {
+  byItself: !ordinarySearchChat(ctx), check: () => { if (!readsReddit(ctx)) throw new ToolError(say('web.scopeChanged')) },
+}) : undefined
+
+/** Replaceable in tests: when the agent was last told how she signs in to Reddit. */
+export const invited = { at: 0 }
+
+/**
+ * Reddit was wanted and none of it could be read. She is asked, once, whether Faro reads it with her account: when it
+ * looks into something in depth (`sought`), or when its browser already has her session; checking one fact does not
+ * bring the question. With her yes, once a day the agent hears how she signs in, if she has not. What the model is told.
+ */
+async function offerReddit(ctx: ToolContext, sought: boolean): Promise<string | undefined> {
+  const { app } = ctx
+  const agreed = app.db.setting<boolean | null>('web.redditSession', null)
+  if (agreed === false || !app.bridge.connected || app.storeWeb || scopeOf(ctx) === 'private' || !ordinarySearchChat(ctx)) return
+  const signedIn = await signedInToReddit(app, app.profiles.jar(ctx.agent.id), ctx.signal)
+  if (!agreed) return sought || signedIn ? askForReddit(app, ctx) : undefined
+  if (signedIn !== false || invited.at > Date.now() - 24 * 60 * 60_000) return
+  invited.at = Date.now()
+  return `Si quiere entrar, ${SIGN_IN}: desde entonces la búsqueda lee también sus hilos.`
+}
+
+/** A page that needs a browser: Faro's own has only its site know of it. Without one, Jina's, if the search may ask others. */
+const drawnBy = (ctx: ToolContext, others: boolean) => ctx.app.bridge.connected ? (url: string, signal: AbortSignal) => readDrawn(ctx.app, url, signal)
+  : others ? (url: string, signal: AbortSignal) => readThroughJina(url, { signal }) : undefined
+
+/** Everybody that a search may ask. A delayed or restored approval may only use what it described, kept as a digest and not as a private address. */
+function searchPlan(ctx: ToolContext, { source, also, query, products }: ReturnType<typeof searchArgs>) {
+  if (ctx.app.storeWeb || source === 'youtube') return
   const channels = new Set(asksOf({ query, also, source }).map(ask => ask.channel))
+  const reddit = channels.has('reddit') && readsReddit(ctx)
+  const itself = reddit ? say('web.redditHers') : 'Reddit'
+  if (scopeOf(ctx) !== 'agent-reach') return { site: ['DuckDuckGo', reddit && itself].filter(Boolean).join(' · '), key: sha256(JSON.stringify(['private', reddit])), reddit }
   const instance = channels.has('reddit') ? redditBackup(ctx.app) : undefined
-  const label = [channels.has('web') && 'Mwmbl', (products || channels.has('reddit') && !instance) && 'DuckDuckGo', instance && 'SearXNG'].filter(Boolean).join(' / ')
-  return { label, key: sha256(JSON.stringify([label, products, instance?.url])), instance }
+  const first = ['Exa', !ctx.app.bridge.connected && 'Jina', channels.has('reddit') && 'Arctic Shift'].filter(Boolean).join(' / ')
+  const others = [channels.has('web') && 'Mwmbl', (products || channels.has('reddit') && !instance) && 'DuckDuckGo', instance && 'SearXNG'].filter(Boolean).join(' / ')
+  const site = [source === 'reddit' ? itself : channels.has('reddit') ? 'Web + ' + itself : 'Web', first, others].join(' · ')
+  return { site, key: sha256(JSON.stringify([site, products, instance?.url])), instance, reddit }
 }
 
 const reasonOf = (status: SourceStatus) => say(status === 'empty' ? 'web.reachEmpty' : status === 'blocked' ? 'web.reachBlocked' :
@@ -80,7 +117,7 @@ const reasonOf = (status: SourceStatus) => say(status === 'empty' ? 'web.reachEm
 
 async function searchVideos(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
   const { status, items } = await reach.run({ action: 'search', query, limit }, { dataDir: ctx.app.options.dataDir, signal: ctx.signal })
-  if (status !== 'ok' || !items.length) return { content: reasonOf(status), tainted: true, researchSources: [], ...(status === 'empty' ? {} : { outcome: 'unverified' }) }
+  if (status !== 'ok' || !items.length) return { content: reasonOf(status), tainted: true, researchSources: [], ...(status === 'empty' ? {} : UNREAD) }
   return {
     content: items.map(item => ['# ' + item.title, item.url, ['Vídeo', item.author, dayOf(item.published)].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n'),
     tainted: true, reachResult: true, progressObserved: 'search-sources',
@@ -109,7 +146,7 @@ async function searchLinks({ query, source, limit = 5 }: ReturnType<typeof searc
       researchSources: urls.map(url => ({ url, title: new URL(url).hostname, listing: true })), ...(urls.length ? { progressObserved: 'search-sources' } : {}) }
   } catch {
     ctx.signal?.throwIfAborted()
-    return { content: say('web.reachUnavailable') + why, outcome: 'unverified', researchSources: [] }
+    return { content: say('web.reachUnavailable') + why, ...UNREAD, researchSources: [] }
   }
 }
 
@@ -118,7 +155,8 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
   const { query, also, limit, products } = args
   const source = args.source as Question['source']
   const hosted = index === 'agent-reach'
-  const plan = hosted ? backupPlan(ctx, args) : undefined
+  const plan = index === 'searxng' ? undefined : searchPlan(ctx, args)
+  const agreed = plan && (!ctx.action || ctx.action.searchBackup === plan.key)
   // Whoever is asking may turn to a private search, or the approval may be from before: look again before anything leaves.
   const allowed = () => {
     if (index === 'searxng' ? !currentSearchCommand(ctx, 'searxng', query) || ctx.commandInstanceUrl !== searxngBaseUrl(ctx.app)
@@ -126,20 +164,20 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
     for (const words of [query, ...also]) checkSearchQuery(ctx, words)
   }
   const reads = ctx.researchReads ?? new ResearchReads()
-  // Two who look for the same thing at once, a chat and its helpers, are one search.
-  const found = await reads.share(JSON.stringify([index, args]), ctx.signal, signal => {
+  // Two who look for the same thing at once, a chat and its helpers, are one search. With her yes to Reddit it is another.
+  const found = await reads.share(JSON.stringify([index, args, plan?.reddit]), ctx.signal, signal => {
     const check = () => {
       signal.throwIfAborted()
       allowed()
     }
     const ask = (asks: Ask[]) => index === 'private' ? askInOrder(asks, { signal, check, ask: one => askDuck(one, check, signal) })
       : index === 'searxng' ? askInOrder(asks, { signal, check, ask: one => askSearxng(ctx.app, one, signal) })
-      : askOnline(asks, { signal, check, others: plan && (!ctx.action || ctx.action.searchBackup === plan.key) ? async (one, turn) => {
-        if (backupPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
+      : askOnline(asks, { signal, check, others: agreed ? async (one, turn) => {
+        if (searchPlan(ctx, args)?.key !== plan.key) throw new ToolError(say('web.scopeChanged'))
         return backupSearch(one, { check, signal: turn, instance: plan.instance, products })
       } : undefined })
     return research({ query, also, source, limit }, {
-      signal, check, ask, alone: !hosted, reads,
+      signal, check, ask, alone: !hosted, reads, draw: drawnBy(ctx, hosted), reddit: agreed && plan.reddit ? redditFor(ctx) : undefined,
       allow: url => ctx.app.policy.evaluate(ctx.agent.id, { tool: 'web_fetch', category: 'web', tier: 0, title: say('web.leerUrl', { url }), details: {}, domain: new URL(url).hostname }, true).effect === 'allow',
     })
   }, result => !result.incomplete)
@@ -148,11 +186,13 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
   const sources = [...found.pages, ...found.threads, ...found.forums]
   const comments = found.threads.flatMap(one => citedComments(one.page, one.comments))
   handOver(ctx, reads, sources.flatMap(one => one.page ?? []))
+  const missed = asksOf({ query, also, source }).some(one => one.channel === 'reddit') && !found.threads.some(one => one.page)
+  const redditNote = [found.redditNote, missed && await offerReddit(ctx, source === 'reddit' || also.length > 0 || /\breddit\b/i.test(query))].filter(Boolean).join(' ')
   return {
-    content: researchText(found), tainted: true, redditNote: found.redditNote, ...(comments.length ? { redditComments: comments } : {}),
+    content: researchText({ ...found, redditNote }), tainted: true, redditNote, ...(comments.length ? { redditComments: comments } : {}),
     searchUrls: [...sources, ...comments].map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
     ...(hosted ? { reachResult: true } : {}), ...(found.turnedAway ? { searchUnavailable: true } : {}),
-    ...(sources.length ? { progressObserved: 'search-sources' } : found.incomplete ? { outcome: 'unverified' } : {}),
+    ...(sources.length ? { progressObserved: 'search-sources' } : found.incomplete ? UNREAD : {}),
   }
 }
 
@@ -202,7 +242,7 @@ const webSearch = defineTool<SearchArgs>({
   }, ['query']),
   describe(args, ctx): Action {
     const search = searchArgs(args, ctx)
-    const { query, source } = search
+    const { query } = search
     if (args.commandSource && !currentSearchCommand(ctx, args.commandSource, query)) throw new ToolError(say('web.scopeChanged'))
     const scope = scopeOf(ctx)
     // Whoever approves it sees everything that leaves.
@@ -211,11 +251,8 @@ const webSearch = defineTool<SearchArgs>({
       return { tool: 'web_search', category: 'web', tier: 0, title,
         details: scope === 'private' ? {} : { Sitio: 'Mwmbl' }, searchScope: scope, searchBackup: 'mwmbl-links' }
     }
-    const reddit = source !== 'youtube' && asksOf({ query, also: search.also, source }).some(ask => ask.channel === 'reddit')
-    const primary = args.commandSource === 'searxng' ? searxngBaseUrl(ctx.app) : args.commandSource ? '' : scope === 'private' ? 'DuckDuckGo' :
-      source === 'youtube' ? 'YouTube' : (source === 'reddit' ? 'Reddit' : reddit ? 'Web + Reddit' : 'Web') + ' · Exa / Jina' + (reddit ? ' / Arctic Shift' : '')
-    const plan = args.commandSource ? undefined : backupPlan(ctx, search)
-    const target = plan ? primary + ' · ' + plan.label : primary
+    const plan = args.commandSource ? undefined : searchPlan(ctx, search)
+    const target = plan?.site ?? (args.commandSource === 'searxng' ? searxngBaseUrl(ctx.app) : args.commandSource ? '' : scope === 'private' ? 'DuckDuckGo' : 'YouTube')
     return { tool: 'web_search', category: 'web', tier: 0, title,
       details: target ? { Sitio: target } : {}, searchScope: scope, ...(plan && { searchBackup: plan.key }) }
   },
@@ -281,8 +318,9 @@ function publicReading(url: string, ctx: ToolContext, mode: WebFetchArgs['mode']
   return indexedInChat(ctx, url) ? 'web' : undefined
 }
 
-const readersOf = (url: string, channel: Channel | undefined) =>
-  channel === 'youtube' ? 'YouTube' : channel === 'reddit' ? 'Reddit / Arctic Shift' : new URL(url).hostname + (channel ? ' / Jina' : '')
+const readersOf = (url: string, channel: Channel | undefined, ctx: ToolContext) =>
+  channel === 'youtube' ? 'YouTube' : threadKey(url) ? [readsReddit(ctx) ? say('web.redditHers') : 'Reddit', channel && 'Arctic Shift'].filter(Boolean).join(' / ')
+    : new URL(url).hostname + (channel && !ctx.app.bridge.connected ? ' / Jina' : '')
 
 /** The words of a video: its subtitles or, without them, its description. */
 async function readVideo(url: string, ctx: ToolContext, signal: AbortSignal): Promise<PageReading> {
@@ -321,7 +359,7 @@ const webFetch = defineTool<WebFetchArgs>({
     const hosted = channels.some(Boolean)
     const title = targets.length === 1 ? say('web.leerUrl', { url: targets[0]! }) : say('web.leerVariasUrls', { n: targets.length })
     return { tool: 'web_fetch', category: 'web', tier: 0, title,
-      details: hosted ? { Sitio: [...new Set(targets.map((url, i) => readersOf(url, channels[i])))].join(', ') } : {},
+      details: hosted || targets.some(url => threadKey(url)) && readsReddit(ctx) ? { Sitio: [...new Set(targets.map((url, i) => readersOf(url, channels[i], ctx)))].join(', ') } : {},
       ...(hosted ? { searchScope: 'agent-reach' as const } : {}), ...(targets.length === 1 ? { domain: new URL(targets[0]!).hostname } : {}) }
   },
   async run(a, ctx) {
@@ -343,9 +381,9 @@ const webFetch = defineTool<WebFetchArgs>({
         if (!channel || channel === 'web') rememberOpened(ctx, url, !ctx.tainted || urlOrigin(ctx, url) === 'person')
         return await openOnce(reads, url, ctx.signal, async signal => {
           if (channel === 'youtube') return readVideo(url, ctx, signal)
-          if (threadKey(url)) return readThread(url, { signal, alone: channel !== 'reddit' })
+          if (threadKey(url)) return readThread(url, { signal, alone: channel !== 'reddit', session: redditFor(ctx) })
           const page = await readPage(url, { signal, full, allow: target => !ctx.app.storeWeb || !directLinkOnly(target) })
-          return channel && canFill(page) ? await readThroughJina(url, { signal }) ?? page : page
+          return channel && canFill(page) ? await drawnBy(ctx, true)?.(url, signal) ?? page : page
         }, full)
       } catch (error) {
         ctx.signal.throwIfAborted()
@@ -368,12 +406,14 @@ const webFetch = defineTool<WebFetchArgs>({
     const room = pages.length === 1 ? PAGE_ROOM : roomEach(pages.map(page => page.text.length), BATCH_ROOM)
     const words = a.find?.trim() || (pages.length > 1 ? reads.asked : undefined)
     const moved = pages.length === 1 && found[0] && found[0].url !== targets[0] ? { pageRedirect: { from: targets[0]!, to: found[0].url } } : {}
+    // One of its threads that did not open is Reddit wanted, whoever gave the address.
+    const offer = pages.some(page => page.gap === 'refused' && threadKey(page.url)) ? await offerReddit(ctx, true) : undefined
     const shown = pages.map(page => ({ page, ...pageText(page, words, room) }))
     const comments = shown.flatMap(one => citedComments(one.page, one.comments))
-    return { content: shown.map(one => one.text).join('\n\n---\n\n'), tainted: true, ...moved, ...(comments.length ? { redditComments: comments } : {}),
+    return { content: [shown.map(one => one.text).join('\n\n---\n\n'), offer].filter(Boolean).join('\n\n'), tainted: true, ...moved, ...(comments.length ? { redditComments: comments } : {}),
       searchUrls: [...found, ...comments].map(one => one.url), researchSources: found.map(({ url, title }) => ({ url, title })),
       ...(found.some(page => new URL(page.url).hostname === 'www.youtube.com') ? { reachResult: true } : {}),
-      ...(found.length === pages.length ? { progressObserved: 'read-page' } : { outcome: 'unverified' }) }
+      ...(found.length === pages.length ? { progressObserved: 'read-page' } : found.length ? {} : UNREAD) }
   },
 })
 

@@ -8,6 +8,7 @@ import * as input from '../src/remote-input.ts'
 import { FrameBook } from '../src/live-frame.ts'
 import { liveViewToken } from '../../shared/live-view.ts'
 import { verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
+import { noAsides } from './support/aside.ts'
 const require = createRequire(import.meta.url), esbuild = require('esbuild')
 const source = readFileSync(new URL('../src/agent-browser.ts', import.meta.url), 'utf8')
 const js = esbuild.transformSync(source.slice(source.indexOf('export class AgentBrowser')).replace('export class AgentBrowser', 'class AgentBrowser') + '\nglobalThis.AgentBrowser=AgentBrowser', { loader: 'ts', format: 'cjs' }).code
@@ -25,7 +26,7 @@ function fixture(oopif = true) {
   const target: any = { frame: child, documentId: 'child-document', contextId: 2, backendNodeId: 31, sessionId: 'child-session', framePoint: { x: 35, y: 35 }, sessionPoint: { x: 35, y: 35 } }
   const focusTarget: any = { frame: child, documentId: 'child-document', contextId: 2, objectId: 'native-focused-node', sessionId: 'child-session' }
   wc.focusedFrame = child
-  const context: any = { ...input, liveViewToken, verificationProviderHost, verificationProviderHosts, Map, Set, Date, Promise, Error, JSON, Math, Number, String, URL, Boolean,
+  const context: any = { ...noAsides, ...input, liveViewToken, verificationProviderHost, verificationProviderHosts, Map, Set, Date, Promise, Error, JSON, Math, Number, String, URL, Boolean,
     harden() {}, LEGACY_PARTITION: 'fixture', setInterval: () => 0, clearInterval() {}, setTimeout, clearTimeout,
     // Named, never run here: the fixture's page answers where a point of a picture is now.
     pageScript: () => 'page-script', tapPoint: null, wheelTrack: null,

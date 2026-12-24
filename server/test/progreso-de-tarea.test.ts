@@ -29,6 +29,7 @@ const { setLanguage } = await import('../src/i18n/index.ts')
 const { pendingItem, pendingTitle, readPending, formatTaskProgressIndex, normalizeTaskProgress } = await import('../../shared/task-progress.ts')
 const { bus } = await import('../src/bus.ts')
 const { browserTools } = await import('../src/tools/browser.ts')
+const { webTools } = await import('../src/tools/web.ts')
 const { computerTools } = await import('../src/tools/computer.ts')
 const { REAL_MAC_GROUPS } = await import('../src/tools/registry.ts')
 const { addProgressNote, progressActivity, progressNoteOutcome, quietProgress, PROGRESS_QUIET_MS } = await import('../src/agents/progress-notes.ts')
@@ -96,7 +97,7 @@ function setup() {
 }
 
 function patchCoreTool(name: string, run: (args: any, ctx: any) => Promise<any>) {
-  const tool = [...coreTools, ...selfTools].find((t) => t.name === name)!
+  const tool = [...coreTools, ...selfTools, ...webTools].find((t) => t.name === name)!
   const original = tool.run
   ;(tool as any).run = run
   return () => void ((tool as any).run = original)
@@ -1058,6 +1059,23 @@ test('4: what she reads of a step waiting to be checked carries no Spanish label
   }
 })
 
+test('a page that did not open leaves nothing to check, and is not told as done', async () => {
+  const { app, agent } = setup()
+  const c = app.conversations.create(agent.id)
+  const restore = patchCoreTool('web_fetch', async () => ({ content: 'No se pudo abrir.', outcome: 'unverified' as const, effect: 'none' as const, researchSources: [] }))
+  try {
+    script = (_req, idx) => (idx === 1 ? { calls: [{ name: 'web_fetch', args: { url: 'https://mareas.example/hoy' } }] } : { text: 'Esa página no se abrió.' })
+    app.runtime.send(c.id, { text: 'Mira a qué hora sube la marea y luego dime si salgo', source: 'mac' })
+    await until(() => idle(app, c.id) && requests.length >= 2)
+    const p = app.conversations.get(c.id).taskProgress!
+    assert.deepEqual([p.steps, p.pending, p.done, p.lastVerified], [1, [], [], undefined])
+    assert.doesNotMatch(String(requests.at(-1)!.messages.at(-1)!.content), /No pude confirmar/)
+  } finally {
+    restore()
+    app.db.close()
+  }
+})
+
 type OpenStatus = 'paused' | 'stopped' | 'failed' | 'done'
 
 /** Each text typed in a chat of its own whose task is left open in `status`: what is left of that task after she typed it. */
@@ -1489,9 +1507,10 @@ test('the long-work checkpoint counts actual receipts and clears the window with
   window.record('write', { content: 'submitted', effect: 'sent' }, true)
   window.record('write', { content: 'Error waiting for result', effect: 'unknown' }, true)
   window.record('read', { content: 'Permission required', outcome: 'blocked' }, true)
+  window.record('web_fetch', { content: 'The page did not open', outcome: 'unverified', effect: 'none' }, true)
   window.record('review', { content: 'Saved and checked', effect: 'observed' }, true)
   window.record('read', { content: 'Permission required', captures: ['fixture-image'] }, true)
-  assert.deepEqual(window.take(), { calls: 8, repeatedText: 1, blocked: 1, uncertain: 2, verifiedEffects: 1 })
+  assert.deepEqual(window.take(), { calls: 9, repeatedText: 1, blocked: 1, uncertain: 2, verifiedEffects: 1 })
   window.record('memory_search', { content: text }, true)
   window.record('memory_search', { content: text, incognito: true }, true)
   window.record('memory_search', { content: text, bank: 1 }, true)

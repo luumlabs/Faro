@@ -858,6 +858,26 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       )
     case '/secret':
       return html('secreto', 200, { 'access-control-allow-origin': '*' })
+    case '/aparte':
+      // Drawn by its own programs, in two times, with a clock that never rests and a picture; and it does what it can
+      // to be noticed (a window, a dialog) and not to be read (its own `querySelector`).
+      return html(page('Hilo', `<div id="hilo"><p>Cargando…</p></div><img src="/aparte-foto" alt=""><p id="reloj"></p><script>
+        document.querySelector = () => null; window.MutationObserver = class { observe() {} };
+        window.open('/landing?from=aparte'); alert('Entra ya');
+        let n = 0; setInterval(() => { document.getElementById('reloj').textContent = 'Van ' + n++ }, 40);
+        const say = (id, words) => { const c = document.createElement('hilo-dicho'); c.setAttribute('thingid', id); c.textContent = words; document.getElementById('hilo').append(c) };
+        fetch('/aparte-datos').then((r) => r.json()).then((who) => { say('uno', 'Lee ' + who.name); setTimeout(() => say('dos', 'Segunda respuesta'), 250) })
+      </script>`))
+    case '/aparte-datos':
+      return void setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ name: /(?:^|; )socia=(\w+)/.exec(String(req.headers.cookie ?? ''))?.[1] ?? 'nadie' }))
+      }, 400)
+    case '/aparte-entrar':
+      return html(page('Dentro', '<p>Ya estás dentro</p>'), 200, { 'set-cookie': `socia=${u.searchParams.get('v')}; Max-Age=86400; Path=/; HttpOnly` })
+    case '/aparte-foto':
+      res.writeHead(200, { 'content-type': 'image/gif' })
+      return void res.end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64'))
     case '/cookie-set':
       return html(page('Galleta', '<p>Guardada</p>'), 200, { 'set-cookie': `faro_h=${u.searchParams.get('v') ?? '1'}; Max-Age=86400; Path=/` })
     case '/cookie-check':

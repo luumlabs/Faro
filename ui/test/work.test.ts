@@ -88,7 +88,7 @@ test('what did not come out at first and was got round is told by the steps, not
   // A page that did not open, when others did, whichever came first.
   assert.equal(says(['web_fetch', page], ['web_fetch', 'Error: 403']).text, 'Leí kitco.example')
   assert.equal(says(['web_fetch', 'Error: 403'], ['web_fetch', page]).trouble, false)
-  assert.equal(says(['web_fetch', 'Error: 403'], ['web_fetch', 'Error: 500']).text, '2 pasos no salieron', 'when none did, that is what there is to tell')
+  assert.equal(says(['web_fetch', 'Error: 403'], ['web_fetch', 'Error: 500']).text, 'No pude abrir 2 páginas', 'when none did, that is what there is to tell')
   // A press that missed and was tried again; not one that was the last thing it tried.
   assert.equal(says(['browser_click', 'Error: no está'], ['browser_click', 'Hecho']).text, 'Usé el navegador')
   assert.equal(says(['browser_click', 'Hecho'], ['browser_click', 'Error: no está']).text, 'Usé el navegador y un paso no salió')
@@ -96,6 +96,33 @@ test('what did not come out at first and was got round is told by the steps, not
   // What goes out to someone is always told: another message that did go is not this one.
   assert.equal(says(['mail_send', 'Error: sin red'], ['mail_send', 'Enviado']).trouble, true)
   assert.equal(says(['mail_send', 'Enviado.', { outcome: 'unverified' }], ['mail_send', 'Enviado']).trouble, true)
+})
+
+test('a search and a reading say what came of them, and are never left «unconfirmed»', () => {
+  const page = (n: number) => ({ url: `https://sitio${n}.example/faros`, title: `Faros ${n}` })
+  const thread = (n: number) => ({ url: `https://www.reddit.com/r/faros/comments/abcde${n}/hilo/`, title: `Hilo ${n}` })
+  const listed = (n: number) => ({ ...page(n), listing: true as const })
+  const told = (name: string, args: Record<string, unknown>, over: Partial<Message>, content = 'Lo que lee el modelo.') => {
+    const c = call(name, args)
+    const messages = [c, result(c, content, over)]
+    const row = stepRows({ conversationId: 'c', messages })[0]!
+    return [row.tried ?? rowLine(row), rowNote(row), workSummary(messages).text]
+  }
+  const search = (over: Partial<Message>, args = {}) => told('web_search', { query: 'faros', ...args }, over)
+  assert.deepEqual(search({ researchSources: [page(1), page(2), thread(1), listed(3)] }), ['Busqué «faros»', '2 páginas y 1 hilo de Reddit', 'Busqué «faros»'])
+  assert.deepEqual(search({ researchSources: [thread(1), thread(2)] }, { source: 'reddit' }).slice(0, 2), ['Busqué en Reddit «faros»', '2 hilos de Reddit'])
+  assert.deepEqual(search({ researchSources: [listed(1)] }, { source: 'youtube' }).slice(0, 2), ['Busqué en YouTube «faros»', '1 resultado'])
+  assert.equal(search({ researchSources: [] })[1], 'sin resultados')
+  assert.deepEqual(search({ researchSources: [], outcome: 'unverified' }), ['Buscando «faros»', 'sin respuesta', 'La búsqueda no tuvo respuesta'])
+  // An answer kept by an earlier version, which did not say how many it found.
+  assert.equal(search({})[1], undefined)
+
+  const three = { urls: [1, 2, 3].map((n) => page(n).url) }
+  assert.deepEqual(told('web_fetch', three, { researchSources: [page(1), page(2), page(3)] }), ['Leí 3 páginas', undefined, 'Leí sitio1.example y 2 más'])
+  assert.deepEqual(told('web_fetch', three, { researchSources: [page(1), page(3)], outcome: 'unverified' }), ['Leí 2 páginas', 'una no se abrió', 'Leí sitio1.example y 1 más'])
+  assert.deepEqual(told('web_fetch', three, { researchSources: [], outcome: 'unverified' }), ['Leyendo 3 páginas', 'no se pudo abrir', 'No pude abrir 3 páginas'])
+  assert.deepEqual(told('web_fetch', { url: page(1).url }, { researchSources: [], outcome: 'unverified' }), ['Leyendo sitio1.example', 'no se pudo abrir', 'No pude abrir sitio1.example'])
+  assert.deepEqual(told('browser_open', { url: page(1).url }, {}, 'Error: el sitio no respondió').slice(1), ['no se pudo abrir', 'No pude abrir sitio1.example'])
 })
 
 test('a file search is said as one on every base, and so is one an older chat kept under its Mac name', () => {

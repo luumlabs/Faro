@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { browserStorageFixture } from './support/browser-storage-fixture.ts'
 import { test } from 'node:test'
+import { noAsides } from './support/aside.ts'
 const require = createRequire(import.meta.url)
 const fs = require('node:fs')
 const vm = require('node:vm')
@@ -68,7 +69,7 @@ class Socket extends EventEmitter {
   close() { this.readyState = 3; this.emit('close') }
 }
 const storageFixture = browserStorageFixture()
-const context = {
+const context = { ...noAsides,
   ...storageFixture.globals,
   liveViewToken: require('../../shared/live-view.ts').liveViewToken, BrowserWindow: Window, WebSocket: Socket,
   ...input, randomUUID, Buffer, Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,

@@ -429,7 +429,7 @@ export class TurnHelpers {
     // action, payment or tool capabilities, even when it starts immediately.
     const scoped: ToolContext = {
       app, agent, conversationId: ctx.conversationId, runId: ctx.runId, signal,
-      depth: ctx.depth, researchHumanId: this.options.humanId, incognito: ctx.incognito,
+      depth: ctx.depth, attendedBy: this.options.humanId, incognito: ctx.incognito,
       cap: ['web'], tainted: true, researchReads: ctx.researchReads?.fork(),
     }
     const action = await tool.describe(args, scoped)

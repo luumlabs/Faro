@@ -137,7 +137,7 @@ test('every change that is hers to confirm has its question, short and in both l
   f.app.db.setSetting('web.privateSearchOnly', true)
   f.app.db.setSetting('vigia.everyHours', 3)
   const next: Record<string, unknown[]> = {
-    reviewHours: [1, 2], aloneDailyUsd: [5, 2.5, 0], memoryModel: ['fake-faro/otro'], privateSearchOnly: [false], macWhileLocked: ['background'], keepDisplayAwake: [true], useCodes: [true],
+    reviewHours: [1, 2], aloneDailyUsd: [5, 2.5, 0], memoryModel: ['fake-faro/otro'], privateSearchOnly: [false], readsReddit: [true], macWhileLocked: ['background'], keepDisplayAwake: [true], useCodes: [true],
   }
   for (const lang of ['es', 'en']) {
     setLanguage(lang)
@@ -150,5 +150,5 @@ test('every change that is hers to confirm has its question, short and in both l
   const mute = SETTINGS.filter((e) => (e.whoFor || e.who === 'confirm') && !e.asks).map((e) => e.name)
   assert.deepEqual(mute, ['onboarding', 'paused'])
   // The tighter way is still the chat's: nothing to ask.
-  for (const [name, value] of [['reviewHours', 6], ['reviewHours', 0], ['aloneDailyUsd', 1], ['memoryModel', null], ['keepDisplayAwake', false], ['useCodes', false]] as const) assert.equal(herQuestion(f.app, name, value, 'desktop'), undefined, name)
+  for (const [name, value] of [['reviewHours', 6], ['reviewHours', 0], ['aloneDailyUsd', 1], ['memoryModel', null], ['keepDisplayAwake', false], ['useCodes', false], ['readsReddit', false]] as const) assert.equal(herQuestion(f.app, name, value, 'desktop'), undefined, name)
 })

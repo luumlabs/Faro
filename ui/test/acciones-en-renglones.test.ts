@@ -168,7 +168,7 @@ test('completed work with a failed step names the issue on the closed line', () 
   assert.equal(every(line, n => n.type === 'StepArt').length, 1)
   // The words say it («… y un paso no salió»); «Con incidencias» beside them would only repeat it, so only a screen
   // reader hears the state.
-  assert.match(textOf(line), new RegExp(say('chat.sumUnPasoNoSalio')))
+  assert.match(textOf(line), new RegExp(say('chat.sumPasosNoSalieron', { n: 1 })))
   assert.equal(textOf(every(line, cls('work-state'))[0]), 'chat.actividadIncidencia')
   assert.equal(every(line, cls('work-state'))[0].props.className, 'work-state sr', 'words that say what went wrong need no state word in sight')
   assert.match(textOf(line), /faros visitables/)
@@ -437,7 +437,7 @@ test('behind the line, a step that did not come out or could not be confirmed is
     const [failed, unsure] = steps
     assert.ok(failed.props.className.split(' ').includes('off'))
     assert.equal(every(failed, cls('ws-mark')).filter((n: any) => n.props.className.includes('off')).length, 1, 'its own quiet mark')
-    assert.match(textOf(failed), new RegExp(say('chat.lineFailed')))
+    assert.match(textOf(failed), new RegExp(say('chat.noSePudoAbrir')))
     assert.doesNotMatch(textOf(failed), /Falta «efecto»/, 'its reason is not in the line')
     assert.match(failed.props.title ?? '', /Falta «efecto»/, 'it is there on hover')
     assert.ok(unsure.props.className.split(' ').includes('unsure'))

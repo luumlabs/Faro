@@ -12,6 +12,7 @@ import { browserTools } from '../../server/src/tools/browser.ts'
 import type { Tool } from '../../server/src/tools/types.ts'
 import * as liveFrame from '../src/live-frame.ts'
 import { verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
+import { noAsides } from './support/aside.ts'
 
 // Execute the production class with fake Electron windows/transports. No GUI, network or user profile.
 const source = readFileSync(new URL('../src/agent-browser.ts', import.meta.url), 'utf8')
@@ -54,7 +55,7 @@ class Socket extends EventEmitter {
   close() { this.readyState = 3; this.emit('close') }
 }
 const storageFixture = browserStorageFixture()
-const context: any = {
+const context: any = { ...noAsides,
   ...storageFixture.globals,
   BrowserWindow: Window, WebSocket: Socket, Bucket: class {}, randomUUID,
   Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,

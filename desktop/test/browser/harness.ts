@@ -501,6 +501,59 @@ async function main() {
       expect(!site.hits.some((h) => /\/secret$/.test(h)), 'el secreto llegó a pedirse')
       return t.replace(/\s+/g, ' ')
     })
+    await scenario('leer aparte: una página dibujada por sus programas se lee en una ventana propia, con la sesión que se le pide, y no deja nada', async () => {
+      const aside = (p: Record<string, unknown>) => bridge.call<any>('aside', p, 30_000)
+      const hers = { agentId: AGENT, legacy: false }
+      const windows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).length
+      await open(`${H}/landing?from=antes`)
+      const before = windows(), hits = site.hits.length
+      const said = (r: any) => [...String(r.html).matchAll(/<hilo-dicho thingid="(\w+)">([^<]*)/g)].map((m) => `${m[1]}: ${m[2]}`).join(' | ')
+
+      // Without her session nothing is opened; with it, the page is read as she sees it, whole and by its words alone.
+      const asks = { ...hers, url: `${H}/aparte`, signedIn: ['socia'], until: '[thingid]' }
+      expect(JSON.stringify(await aside(asks)) === '{"signedIn":false}', 'sin sesión no debía abrir nada')
+      expect(site.hits.length === hits, 'sin sesión llegó a pedir la página')
+      await open(`${H}/aparte-entrar?v=marta`)
+      expect(JSON.stringify(await aside({ ...asks, peek: true })) === '{"signedIn":true}', 'no reconoció la sesión')
+      const t0 = Date.now()
+      const read = await aside(asks)
+      const took = Date.now() - t0
+      expect(read.status === 200 && read.url === `${H}/aparte`, `leyó ${JSON.stringify({ ...read, html: undefined })}`)
+      expect(said(read) === 'uno: Lee marta | dos: Segunda respuesta', `leyó «${said(read)}»`)
+      expect(took < 4000, `tardó ${took} ms`)
+      expect(!site.hits.some((h) => h.endsWith('/aparte-foto')), 'pidió la foto')
+      expect(!site.hits.some((h) => h.includes('from=aparte')), 'abrió la ventana que pidió la página')
+      expect((await text()).includes('Ya estás dentro'), 'tocó la ventana de la conversación')
+
+      // A page of nobody's knows neither her session nor the readings before it.
+      await aside({ url: `${H}/aparte-entrar?v=nadie1` })
+      await until(() => windows() === before, 'quedó una ventana abierta')
+      await sleep(200)
+      expect(said(await aside({ url: `${H}/aparte`, until: '[thingid]' })).startsWith('uno: Lee nadie |'), 'la página de nadie recordaba una sesión')
+
+      // One that asks who is there is closed as it came, one without what was looked for says what it has, and one that is not wanted any more goes.
+      const gate = await aside({ url: `${H}/gated` })
+      expect(gate.check === true && gate.html === undefined, `ante la comprobación devolvió ${JSON.stringify(gate)}`)
+      const other = await aside({ url: `${H}/landing?from=otra`, until: '[thingid]' })
+      expect(other.html.includes('Llegaste'), 'no devolvió la página que había')
+      const lost = await aside({ url: 'http://no-existe.faro.test/' })
+      expect(typeof lost.failed === 'string', `de un sitio que no existe devolvió ${JSON.stringify(lost).slice(0, 200)}`)
+      const slow = aside({ url: `${H}/slow?ms=6000`, id: 'una' })
+      await sleep(300)
+      const t1 = Date.now()
+      await bridge.call('aside_stop', { id: 'una' }, 5000)
+      expect((await slow).failed === 'stopped' && Date.now() - t1 < 1000, 'no la cerró a tiempo')
+
+      // Few at once, whoever they are for.
+      let most = 0
+      const watching = setInterval(() => { most = Math.max(most, windows() - before) }, 20)
+      const many = await Promise.all(Array.from({ length: 7 }, (_, i) => aside({ url: `${H}/landing?from=n${i}` })))
+      clearInterval(watching)
+      expect(many.every((r, i) => r.html.includes(`Desde n${i}`)), 'alguna no se leyó')
+      expect(most === 4, `llegó a tener ${most} abiertas`)
+      await until(() => windows() === before, 'quedó una ventana abierta')
+      return `${took} ms la que se dibuja en dos tiempos`
+    })
     await scenario('un sitio que no existe da un error claro', async () => {
       const r = await open('http://nada.faro.test/').then(
         () => 'abrió',

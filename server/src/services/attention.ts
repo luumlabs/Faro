@@ -1,6 +1,6 @@
 import { topicMuted } from '../gate/preferences.ts'
 import type { App } from '../app.ts'
-import { toolOutcome } from '../../../shared/tool-outcome.ts'
+import { unconfirmed } from '../../../shared/tool-outcome.ts'
 import type { Db } from '../db.ts'
 import { isVaultSecretText } from '../../../shared/vault-chat.ts'
 import { privateAsWritten } from '../../../shared/as-written.ts'
@@ -1371,8 +1371,8 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
       for (const m of turn) if (m.role === 'tool' && m.tool_name) last.set(m.tool_name, m.content)
       const failedTool = [...last.entries()].find(([, content]) => FAILED.test(content.trim()))
       // A later optimistic model sentence (or another call of the same tool) cannot verify an uncertain write.
-      const unresolved = turn.filter(m => m.role === 'tool').map(m => toolOutcome(parseJson<Record<string, unknown>>(m.meta, {}).outcome)).filter(Boolean)
-      const uncertain = unresolved.includes('blocked') ? 'blocked' : unresolved.includes('unverified') ? 'unverified' : undefined
+      const ends = turn.filter(m => m.role === 'tool').map(m => parseJson<Record<string, unknown>>(m.meta, {}))
+      const uncertain = ends.some(end => end.outcome === 'blocked') ? 'blocked' : ends.some(end => end.outcome === 'unverified' && unconfirmed(end)) ? 'unverified' : undefined
       const errored = !!e.error || turn.some((m) => m.role === 'assistant' && m.source === 'error')
       const status: AskOutcome['status'] = errored || failedTool || uncertain ? 'failed' : 'done'
       // What the agent told her in that turn, from its first words (a failure is usually explained there, and the

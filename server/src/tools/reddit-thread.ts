@@ -1,16 +1,18 @@
 import { extractRedditPostId, redditCommentIdentity, redditCommentKey } from '../../../shared/reddit-comment.ts'
 import { decodeEntities } from '../services/page-words.ts'
-import { sleep, untilAborted } from '../util.ts'
 import { openWeb, safeFetch } from './netguard.ts'
 import { FARO_AGENT, type PageReading } from './page-reader.ts'
 import { cleanText, dayOf, isRecord } from './public-rows.ts'
+import { REDDIT, type DrawnThread } from './reddit-page.ts'
+import { whyShut, type RedditReader } from './reddit-session.ts'
 import { checkSearchPause, pauseSearch, SearchHttpError } from './search-budget.ts'
 import { plainWords, questionCoverage, searchPassage } from './search-passage.ts'
 
 /*
  * A thread of Reddit: what somebody asked and what people answered, each with a name, votes, a day and an address.
- * Reddit is asked first. When it refuses or is slow, a public archive, Arctic Shift, is asked for its copy: it learns
- * the public number of the thread and nothing else, and a private search does not ask it.
+ * Reddit shows them only to who has signed in, so it is read with her account when she allows it (reddit-session.ts).
+ * When it cannot be, a public archive, Arctic Shift, is asked for its copy: it learns the public number of the thread
+ * and nothing else, and a private search does not ask it.
  */
 
 /** Who gave a thread: Reddit itself, or the archive's copy of another day. */
@@ -35,11 +37,9 @@ export interface Thread {
 interface Place { post: string; comment?: string }
 type Got = Thread & { title?: string; community?: string; published?: string }
 
-const REDDIT = 'https://www.reddit.com', ARCHIVE = 'https://arctic-shift.photon-reddit.com'
-/** Reddit does not lend threads to everybody. When it says so, it is left alone for a while. */
+const ARCHIVE = 'https://arctic-shift.photon-reddit.com'
+/** An archive that does not want to be asked is left alone for a while. */
 const CLOSED_MS = 60 * 60_000
-/** How long Reddit has before the archive is asked too. */
-const PATIENCE_MS = 1200
 const COMMENT_CHARS = 10_000
 
 const placeOf = (url: string): Place | undefined => {
@@ -57,11 +57,12 @@ export function threadKey(url: string): string | undefined {
 const day = (seconds: unknown) => typeof seconds === 'number' && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined
 /** What stands where words were taken away, by whoever wrote them or by a moderator. */
 const GONE = /^\[\s*(?:deleted|removed)\b[^\]]*\]$/i
-function words(raw: unknown, via: ThreadVia) {
-  // The archive keeps the signs of a text as Reddit sends them to a page.
-  const text = cleanText(via === 'reddit' ? raw : decodeEntities(String(raw ?? '')), COMMENT_CHARS).replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '').trim()
+function words(raw: string) {
+  const text = cleanText(raw, COMMENT_CHARS).replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '').trim()
   return GONE.test(text) ? '' : text
 }
+/** The archive keeps the signs of a text as Reddit sends them to a page. */
+const archived = (raw: unknown) => words(decodeEntities(String(raw ?? '')))
 
 function comment(post: string, id: unknown, link: unknown, body: string, author: unknown, rest: Pick<ThreadComment, 'published' | 'votes'>): ThreadComment[] {
   const name = typeof author === 'string' ? /^(?:\/?u\/)?([\w-]{1,32})$/.exec(author)?.[1] : undefined
@@ -71,70 +72,60 @@ function comment(post: string, id: unknown, link: unknown, body: string, author:
     ...(name ? { author: name } : {}), ...(rest.published ? { published: rest.published } : {}), ...(rest.votes === undefined ? {} : { votes: rest.votes }) }]
 }
 
-/** The comments of a tree, or of a plain list, as Reddit and its archive write them. */
-function commentsOf(rows: unknown, post: string, via: ThreadVia): ThreadComment[] {
+/** The comments of the archive's tree, or of its plain list. */
+function commentsOf(rows: unknown, post: string): ThreadComment[] {
   return (Array.isArray(rows) ? rows : []).flatMap(row => {
     const c = isRecord(row) && isRecord(row.data) ? row.data : row
     if (!isRecord(c)) return []
-    const own = c.stickied === true ? [] : comment(post, c.id, REDDIT + c.permalink, words(c.body, via), c.author,
+    const own = c.stickied === true ? [] : comment(post, c.id, REDDIT + c.permalink, archived(c.body), c.author,
       { published: day(c.created_utc), votes: typeof c.score === 'number' && c.score_hidden !== true ? c.score : undefined })
-    return [...own, ...(isRecord(c.replies) && isRecord(c.replies.data) ? commentsOf(c.replies.data.children, post, via) : [])]
+    return [...own, ...(isRecord(c.replies) && isRecord(c.replies.data) ? commentsOf(c.replies.data.children, post) : [])]
   })
 }
 
-const threadOf = (via: ThreadVia, post: unknown, comments: ThreadComment[]): Got => {
-  const p = isRecord(post) ? post : {}
-  const link = typeof p.url === 'string' && !p.url.includes('/comments/') ? p.url : ''
-  return { via, post: [words(p.selftext, via), link].filter(Boolean).join('\n\n'), comments, title: cleanText(p.title, 300, true) || undefined,
-    community: cleanText(p.subreddit, 40, true) || undefined, published: day(p.created_utc) }
+/** What a page of Reddit says, checked like what anybody else says of it. */
+function drawnThread(post: string, drawn: DrawnThread): Got {
+  return { via: 'reddit', post: [words(drawn.post), drawn.link].filter(Boolean).join('\n\n'), title: cleanText(drawn.title, 300, true) || undefined, community: drawn.community, published: drawn.published,
+    comments: drawn.comments.flatMap(one => comment(post, one.id, one.link, words(one.body), one.author, one)) }
 }
 
 export interface ThreadOptions {
   signal?: AbortSignal
   timeoutMs?: number
-  /** Only Reddit may know of it. */
+  /** Nobody besides Reddit may know of it. */
   alone?: boolean
+  /** Reddit, with her account. */
+  session?: RedditReader
   fetch?: typeof safeFetch
 }
 
-/** Asks one of them, and keeps in mind when it does not want to be asked. */
-async function ask(url: string, signal: AbortSignal, fetch: typeof safeFetch) {
-  const { origin } = new URL(url)
-  checkSearchPause(origin)
-  const { res, body } = await fetch(url, { signal, headers: { accept: 'application/json', 'user-agent': FARO_AGENT } })
-  const json = /^\s*[[{]/.test(body)
+/** Asks the archive, and keeps in mind when it does not want to be asked. */
+async function askArchive(path: string, signal: AbortSignal) {
+  checkSearchPause(ARCHIVE)
+  const { res, body } = await openWeb.fetch(`${ARCHIVE}/api/${path}`, { signal, headers: { accept: 'application/json', 'user-agent': FARO_AGENT } })
   const left = res.headers.get('x-ratelimit-remaining'), wait = Number(res.headers.get('retry-after') || res.headers.get('x-ratelimit-reset')) || 60
-  if (res.status === 429 || left !== null && Number(left) < 1) pauseSearch(origin, Date.now() + Math.min(600, wait) * 1000, 429)
-  else if (res.status >= 500) pauseSearch(origin, Date.now() + 60_000, res.status)
-  // Its own answer to a thread says why. A page in its place is about whoever asks.
-  else if (!res.ok && !json) pauseSearch(origin, Date.now() + CLOSED_MS, res.status)
-  if (!res.ok && !(json && res.status < 429)) throw new SearchHttpError(origin, res.status)
+  if (res.status === 429 || left !== null && Number(left) < 1) pauseSearch(ARCHIVE, Date.now() + Math.min(600, wait) * 1000, 429)
+  else if (!res.ok) pauseSearch(ARCHIVE, Date.now() + (res.status >= 500 ? 60_000 : CLOSED_MS), res.status)
+  if (!res.ok) throw new SearchHttpError(ARCHIVE, res.status)
   return JSON.parse(body)
 }
 
-async function fromReddit({ post, comment }: Place, signal: AbortSignal, fetch: typeof safeFetch): Promise<Got | 'missing' | 'closed'> {
-  const answer = await ask(`${REDDIT}/comments/${post}/${comment ? `_/${comment}/` : ''}.json?limit=100&sort=top&raw_json=1`, signal, fetch)
-  if (Array.isArray(answer)) return threadOf('reddit', answer[0]?.data?.children?.[0]?.data, commentsOf(answer[1]?.data?.children, post, 'reddit'))
-  if (answer?.error === 404) return 'missing'
-  // Only a community that closed its doors says why.
-  if (answer?.reason) return 'closed'
-  throw new SearchHttpError(REDDIT, 403)
-}
-
 async function fromArchive({ post, comment }: Place, signal: AbortSignal): Promise<Got | undefined> {
-  const at = (path: string) => ask(`${ARCHIVE}/api/${path}`, signal, openWeb.fetch)
-  const [own, said] = await Promise.all([at('posts/ids?ids=t3_' + post).catch(() => undefined),
-    at(comment ? 'comments/ids?ids=t1_' + comment : `comments/tree?link_id=t3_${post}&limit=100`)])
-  const comments = commentsOf(said?.data, post, 'arctic-shift')
+  const [own, said] = await Promise.all([askArchive('posts/ids?ids=t3_' + post, signal).catch(() => undefined),
+    askArchive(comment ? 'comments/ids?ids=t1_' + comment : `comments/tree?link_id=t3_${post}&limit=100`, signal)])
+  const comments = commentsOf(said?.data, post)
   // Without comments, it may only not have them yet.
-  return comments.length ? threadOf('arctic-shift', own?.data?.[0], comments) : undefined
+  if (!comments.length) return
+  const p = isRecord(own?.data?.[0]) ? own.data[0] : {}
+  const link = typeof p.url === 'string' && !p.url.includes('/comments/') ? p.url : ''
+  return { via: 'arctic-shift', post: [archived(p.selftext), link].filter(Boolean).join('\n\n'), comments, title: cleanText(p.title, 300, true) || undefined,
+    community: cleanText(p.subreddit, 40, true) || undefined, published: day(p.created_utc) }
 }
 
 /** The thread that a shared link leads to, which only Reddit knows. Its redirect says it: the page is not needed. */
 async function sharedThread(link: string, signal: AbortSignal, fetch: typeof safeFetch) {
   let thread: string | undefined
   try {
-    checkSearchPause(REDDIT)
     await fetch(link, { signal, headers: { 'user-agent': FARO_AGENT } }, 1000, target => {
       if (placeOf(target)) thread = target.split(/[?#]/)[0]
       return !thread
@@ -143,30 +134,42 @@ async function sharedThread(link: string, signal: AbortSignal, fetch: typeof saf
   return thread
 }
 
+/** Where to open a thread, or one comment of it, whichever of its addresses was given. */
+function addressOf(link: string, place: Place | undefined): string {
+  if (!place) return link
+  const community = /^\/r\/\w+/i.exec(new URL(link).pathname)?.[0] ?? ''
+  return place.comment ? `${REDDIT}${community}/comments/${place.post}/_/${place.comment}/` : `${REDDIT}${community}/comments/${place.post}/?sort=top`
+}
+
 /** Reads a thread, or one comment of it with its answers when the address is the comment's. */
-export async function readThread(link: string, { signal: left, timeoutMs = 12_000, alone = false, fetch = safeFetch }: ThreadOptions = {}): Promise<PageReading> {
+export async function readThread(link: string, { signal: left, timeoutMs = 20_000, alone = false, session, fetch = safeFetch }: ThreadOptions = {}): Promise<PageReading> {
   const timeout = AbortSignal.timeout(timeoutMs)
   const signal = left ? AbortSignal.any([left, timeout]) : timeout
   const shared = SHARED.exec(link)?.[0]
-  const asked = shared && await sharedThread(shared, signal, fetch) || link
-  left?.throwIfAborted()
+  let asked = link, note = 'Reddit pide entrar con una cuenta para leer sus hilos.'
   const reading = (rest: Partial<PageReading>): PageReading => ({ url: asked, title: URL.parse(asked)?.hostname ?? asked, text: '', at: Date.now(), ...rest })
-  const place = placeOf(asked)
-  if (!place) return reading({ gap: 'failed', note: shared ? 'Reddit no dice ahora de qué hilo es ese enlace.' : 'No es un hilo de Reddit.' })
-  let refused = false
-  const own = fromReddit(place, signal, fetch).catch(error => { refused = error instanceof SearchHttpError; return undefined })
-  let got: Awaited<typeof own>
   try {
-    got = await untilAborted(alone ? own : Promise.race([own, sleep(PATIENCE_MS, signal).then(() => undefined)]), signal)
-    if (!got && !alone) {
-      const either = [own, fromArchive(place, signal)].map(async one => await one ?? Promise.reject(new Error('nothing')))
-      got = await untilAborted(Promise.any(either).catch(() => undefined), signal)
+    if (session && (shared || placeOf(link))) {
+      const seen = await session.thread(addressOf(shared ?? link, placeOf(link)), signal)
+      const place = 'thread' in seen && placeOf(shared ? seen.url : link)
+      if (place) {
+        if (shared) asked = seen.url!.split(/[?#]/)[0]!
+        const got = drawnThread(place.post, seen.thread)
+        if (got.comments.length || got.post || got.title) return threadPage(reading, got)
+        note = 'Reddit no enseñó el hilo.'
+      } else if ('shut' in seen) {
+        note = whyShut(seen.shut)
+        // Reddit answered about the thread, not about who asks.
+        if (seen.shut === 'missing' || seen.shut === 'closed') return reading({ gap: seen.shut === 'missing' ? 'missing' : 'refused', note })
+      }
     }
+    if (shared && asked === link) asked = await sharedThread(shared, signal, fetch) ?? link
+    const place = placeOf(asked)
+    if (!place) return reading({ gap: 'failed', note: shared ? 'Reddit no dice ahora de qué hilo es ese enlace.' : 'No es un hilo de Reddit.' })
+    const copy = alone ? undefined : await fromArchive(place, signal)
+    if (copy) return threadPage(reading, copy)
   } catch { left?.throwIfAborted() }
-  if (got === 'missing') return reading({ gap: 'missing', note: 'El hilo ya no existe.' })
-  if (got === 'closed') return reading({ gap: 'refused', note: 'Es de una comunidad cerrada.' })
-  if (got) return threadPage(reading, got)
-  return reading(refused ? { gap: 'refused', note: 'Reddit pide entrar con una cuenta para leer sus hilos.' } : { gap: timeout.aborted ? 'late' : 'failed', note: 'No pude leer el hilo ahora.' })
+  return reading({ gap: timeout.aborted ? 'late' : 'refused', note })
 }
 
 function threadPage(reading: (rest: Partial<PageReading>) => PageReading, { via, title, community, published, post, comments }: Got): PageReading {

@@ -143,6 +143,20 @@ const PAUSE = text('ajustes.pausarFaro')
 const VOICE = text('ajustes.contestarHablando')
 const SEARCH = text('ajustes.privateSearchOnly')
 
+test('reading Reddit with her account is on that page too: off while she searches in private, and nowhere without the Mac app', async (t) => {
+  const REDDIT = text('ajustes.leerReddit')
+  const page = await open(t, 'trabajo', { autonomy: 'auto', paused: false, privateSearchOnly: true, readsReddit: true, voiceAutoSpeak: false })
+  assert.ok(page.lever(REDDIT).hasAttribute('disabled'))
+  flushSync(() => base.set({ settings: { ...(base.state.settings as object), privateSearchOnly: false } }))
+  assert.equal(page.lever(REDDIT).hasAttribute('disabled'), false)
+  fire(page.lever(REDDIT), 'click')
+  await settle()
+  assert.deepEqual(bodies(), [{ readsReddit: false }])
+  await base.asked[0]!.answer()
+  flushSync(() => base.set({ host: 'server' }))
+  assert.doesNotMatch(words(page.host), new RegExp(REDDIT))
+})
+
 test('two texts written one after the other are both saved, and each gets its tick when the base has it', async (t) => {
   const page = await open(t, 'tu', { language: 'es', userName: 'Vera', userCity: 'Lugo' })
   page.write(NAME, 'Vera Lis')

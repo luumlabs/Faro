@@ -19,6 +19,7 @@ import { ALONE_DAILY_USD } from '../services/budget.ts'
 import { aloneCapRaised } from '../../../shared/widening.ts'
 import { CODES_SETTING } from '../services/codes.ts'
 import { notProven, onlyAtTheBase } from '../api/proof.ts'
+import { SIGN_IN, visits } from '../tools/reddit-session.ts'
 
 /*
  * One registry for the settings a person or the agent may read or change: what each one is, where it is kept, which
@@ -93,6 +94,10 @@ export interface SettingEntry<T = any> {
   fromPhone?: (next: T, old: T) => 'free' | 'mac' | 'proof'
   /** What she is asked when the agent proposes a change that is hers ('confirm'); undefined when it cannot be put as a question now. */
   asks?: (next: T, old: T, app: App) => string | undefined
+  /** What she should know before she answers, when the question alone does not say it. */
+  because?: () => string
+  /** What the agent does with her yes. Without it, saying it to her is all. */
+  then?(): string
   /** She was asked, and said no: what is remembered of it. */
   declined?: (app: App, value: T) => void
   /** It has its own route with its own proof: read here, never changed here. */
@@ -511,6 +516,27 @@ export const SETTINGS: readonly SettingEntry[] = [
     normalize: bool,
     write: (app, v) => app.db.setSetting('web.privateSearchOnly', v),
   }),
+  entry<boolean>({
+    name: 'readsReddit',
+    keys: ['web.redditSession'],
+    type: 'boolean',
+    default: false,
+    description: 'Leer Reddit con su cuenta, la que tenga abierta en tu navegador, cuando buscas. Activarlo, con su sí.',
+    // Reddit sees those pages as opened by her: hers to switch on, from any of her devices; off, from anywhere.
+    macApp: true,
+    who: 'chat',
+    whoFor: (next) => (next ? 'confirm' : 'chat'),
+    asks: () => say('settings.preguntaReddit'),
+    because: () => say('settings.porqueReddit'),
+    then: () => visits.signedIn === false
+      ? `En tu navegador no hay sesión de Reddit: ${SIGN_IN}. Cuando te lo devuelva, busca en Reddit lo que mirabas y completa lo que le contaste.`
+      : 'Busca otra vez en Reddit lo que mirabas y completa lo que le contaste.',
+    // Nobody asks her twice (services/setting-asks.ts askForReddit).
+    declined: (app) => app.db.setSetting('web.redditSession', false),
+    read: (app) => app.db.setting('web.redditSession', false),
+    normalize: bool,
+    write: (app, v) => app.db.setSetting('web.redditSession', v),
+  }),
   entry<string>({
     name: 'looksAt',
     keys: ['mcp.looks'],
@@ -835,11 +861,11 @@ function planEntry(app: App, e: SettingEntry, value: unknown, origin: SettingOri
 }
 
 /**
- * A change that is hers and that the agent may put to her as a question: the value as it would be saved, the words, and
- * whether her tap on a phone goes with her Face ID. Undefined when there is nothing to ask (it is the chat's, it is so
+ * A change that is hers and that the agent may put to her as a question: the value as it would be saved, the words (and
+ * what she should know before she answers), and whether her tap on a phone goes with her Face ID. Undefined when there is nothing to ask (it is the chat's, it is so
  * already, it is not changed `from` there); throws SettingRefused when the value will not do.
  */
-export function herQuestion(app: App, name: string, value: unknown, from: Principal['kind']): { value: unknown; question: string; proof: boolean } | undefined {
+export function herQuestion(app: App, name: string, value: unknown, from: Principal['kind']): { value: unknown; question: string; why?: string; proof: boolean } | undefined {
   const e = BY_NAME.get(name)
   if (!e?.asks || e.route || (e.macApp && inMacAppSandbox())) return undefined
   const next = e.normalize(value, app)
@@ -848,7 +874,7 @@ export function herQuestion(app: App, name: string, value: unknown, from: Princi
   if (same(next, old) || (e.whoFor?.(next, old) ?? e.who) !== 'confirm') return undefined
   const phone = e.fromPhone?.(next, old) ?? 'free'
   const question = from === 'device' && phone === 'mac' ? undefined : e.asks(next, old, app)
-  return question ? { value: next, question, proof: phone === 'proof' } : undefined
+  return question ? { value: next, question, why: e.because?.(), proof: phone === 'proof' } : undefined
 }
 
 /**

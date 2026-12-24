@@ -46,6 +46,7 @@ function StepLine({ rows, group = false }: { rows: StepRow[]; group?: boolean })
   const text = single ? row.tried ?? rowLine(row) : burstLine(rows)
   const note = rowNote(row)
   const took = single ? stepTook(row) : undefined
+  const aside = [note, took !== undefined && elapsed(took)].filter(Boolean).join(' · ')
   const step = { name: row.step.name, icon: row.view.icon }
   return (
     <span className={`ws ${tone(state)}`} data-state={state} title={rowWhy(row)}>
@@ -60,8 +61,7 @@ function StepLine({ rows, group = false }: { rows: StepRow[]; group?: boolean })
         ) : (
           <span className={row.view.mono ? 'mono' : undefined}>{text}</span>
         )}
-        {note && <span className="ws-note">{note}</span>}
-        {took !== undefined && <span className="ws-took">{elapsed(took)}</span>}
+        {aside && <span className="ws-note">{aside}</span>}
         {!note && state === 'running' && <span className="sr">{t('chat.actividadEnCurso')}</span>}
         {state === 'done' && <span className="sr">{t('chat.actividadLista')}</span>}
         {state === 'asked' && !note && <span className="sr">{t('chat.sumPediPermiso')}</span>}

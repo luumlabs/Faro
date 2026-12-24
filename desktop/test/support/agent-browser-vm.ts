@@ -12,6 +12,7 @@ import * as verif from '../../../shared/verification-providers.ts'
 import * as liveFrame from '../../src/live-frame.ts'
 import * as popup from '../../src/agent-popup.ts'
 import { liveViewToken } from '../../../shared/live-view.ts'
+import { noAsides } from './aside.ts'
 
 const require = createRequire(import.meta.url)
 
@@ -76,7 +77,7 @@ export function loadAgentBrowser(overrides: Record<string, unknown> = {}) {
     close() { this.readyState = 3 }
   }
 
-  const context: any = {
+  const context: any = { ...noAsides,
     BrowserWindow: Window,
     WebSocket: Socket,
     randomUUID,

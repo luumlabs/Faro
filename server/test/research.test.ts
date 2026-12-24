@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { openOnce, research, researchText, type Question, type Scope } from '../src/tools/research.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
+import type { RedditReader } from '../src/tools/reddit-session.ts'
 import { checkSearchPause } from '../src/tools/search-budget.ts'
 import { answerOf, askOnline, type Ask, type Found } from '../src/tools/search-index.ts'
-import { articleHtml, exaAsk, exaReply, publicWeb, threadReply, type Asked, type Reply } from './support/public-web.ts'
+import { until } from './support/wait.ts'
+import { archived, articleHtml, askedPost, exaAsk, exaReply, publicWeb, type Asked, type Reply } from './support/public-web.ts'
 
 const question = 'batería del telescopio Vega'
 const thread = (n: number) => `https://www.reddit.com/r/telescopes/comments/abc${100 + n}/vega/`
@@ -15,12 +17,12 @@ const forum = (n: number) => `https://foro${n}s${scenes}.example/hilo`
 const said = (n: number) => `Tras ${n + 2} noches de uso, la batería del telescopio Vega número ${n} dura ${n + 5} horas y se carga en una tarde. `
 const rows = (count: number, url: (n: number) => string, from = 0) => Array.from({ length: count }, (_, i) => i + from).map(n => ({ url: url(n), title: `Telescopio Vega visto por ${n}`, text: 'Vega.' }))
 
-const talk = (post: string) => threadReply(post, [{ id: 'c1', by: 'azul', text: `En el hilo ${post} la batería del Vega me dura nueve noches.`, votes: 180, answers: [{ id: 'c2', by: 'roja', text: 'La mía dura cuatro noches con frío.', votes: 41 }] }], { title: 'Vega según ' + post })
+const talk = (call: Asked, post: string) => archived(call, post, [{ id: 'c1', by: 'azul', text: `En el hilo ${post} la batería del Vega me dura nueve noches.`, votes: 180, answers: [{ id: 'c2', by: 'roja', text: 'La mía dura cuatro noches con frío.', votes: 41 }] }], { title: 'Vega según ' + post })
 
 /** The funnel over a public web of the test: `site` answers for every page, `reddit` for every thread, `talks` for every forum, `index` for every question and `threads` for those about Reddit. */
 function scene(t: TestContext, { site, index, reddit = talk, threads = 15, talks = () => ({ status: 404 }) }: {
   site: (n: number, call: Asked) => Reply | undefined; index?: (ask: NonNullable<ReturnType<typeof exaAsk>>) => Reply
-  reddit?: (post: string) => Reply; threads?: number | Found['status']; talks?: (n: number) => Reply
+  reddit?: (call: Asked, post: string) => Reply | undefined; threads?: number | Found['status']; talks?: (n: number) => Reply
 }) {
   scenes++
   // A pause that another test earned is over.
@@ -30,7 +32,8 @@ function scene(t: TestContext, { site, index, reddit = talk, threads = 15, talks
     if (ask) return ask.channel === 'web' ? index?.(ask) ?? exaReply(rows(ask.rows, page)) : exaReply(rows(ask.rows, forum))
     const talking = /^foro(\d+)s/.exec(call.host)?.[1]
     if (talking) return talks(Number(talking))
-    if (call.host === 'www.reddit.com') return reddit(/comments\/(\w+)/.exec(call.url)![1]!)
+    const post = askedPost(call)
+    if (post) return reddit(call, post)
     const n = /^observatorio(\d+)s/.exec(call.host)?.[1]
     return n ? site(Number(n), call) : undefined
   })
@@ -53,7 +56,7 @@ test('one search opens the best pages it found and gives what they say, not what
   assert.ok(found.pages.every(one => one.page && /horas/.test(one.passage) && one.title.startsWith('Informe')))
   const text = researchText(found)
   assert.match(text, /^Web: páginas encontradas 25, leídas 8, aquí 5\.\nReddit: hilos encontrados 15, leídos 3, con 6 comentarios\.\n\n# Informe \d\nhttps:\/\/observatorio\ds1\.example\/vega\nLeída · observatorio\ds1\.example\n/)
-  assert.match(text, /# Vega según abc100\nhttps:\/\/www\.reddit\.com\/r\/telescopes\/comments\/abc100\/vega\/\nHilo de r\/telescopes, 2 comentarios · reddit\.com · 2026-02-01\n¿Alguien lo usa a diario\?\n\n- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  En el hilo abc100 /)
+  assert.match(text, /# Vega según abc100\nhttps:\/\/www\.reddit\.com\/r\/telescopes\/comments\/abc100\/vega\/\nHilo de r\/telescopes, 2 comentarios, copia de Arctic Shift, que hoy puede ser distinta en Reddit · reddit\.com · 2026-02-01\n¿Alguien lo usa a diario\?\n\n- u\/azul · 180 votos · 2026-02-02 · https:\S+\/c1\/\n  En el hilo abc100 /)
   assert.ok(text.length < 6000, String(text.length))
 })
 
@@ -87,7 +90,7 @@ test('a thread that cannot be read leaves its place to the next one, and when no
   let closed = false
   const s = scene(t, {
     index: () => exaReply(rows(3, page)), threads: 8, site: n => ({ body: articleHtml(`Informe ${n}`, said(n).repeat(4)) }),
-    reddit: post => closed ? { status: 403, body: '<html>Blocked</html>' } : post === 'abc100' ? { status: 404, type: 'application/json', body: '{"message":"Not Found","error":404}' } : post === 'abc101' ? threadReply(post, []) : talk(post),
+    reddit: (call, post) => closed ? { status: 503 } : post === 'abc100' ? { type: 'application/json', body: '{"data":[]}' } : post === 'abc101' ? archived(call, post, []) : talk(call, post),
   })
   const found = await s.run()
   assert.deepEqual(found.threads.map(one => one.url), [102, 103, 104].map(n => thread(n - 100)))
@@ -100,6 +103,32 @@ test('a thread that cannot be read leaves its place to the next one, and when no
   assert.equal(none.threads.length, 3)
   assert.ok(none.threads.every(one => !one.page))
   assert.match(researchText(none), /\nSin leer\. Texto del índice · reddit\.com\nVega\.$/)
+})
+
+test('the web and Reddit are looked at at once: its pages do not wait for the threads, nor the threads for the pages', async t => {
+  const s = scene(t, { index: () => exaReply(rows(6, page)), threads: 'unavailable', site: n => ({ body: articleHtml(`Informe ${n}`, said(n).repeat(4)), delay: 1000 }) })
+  const began = Date.now()
+  let opened = Infinity
+  const reddit: RedditReader = { searches: 1, threads: 3,
+    search: async ask => { await until(() => s.opened().length === 6, 2000, 'the pages'); return answerOf(ask, rows(1, thread)) },
+    thread: async url => { opened = Date.now() - began; return { url, thread: { title: 'Vega', post: 'Dudas con el Vega.', comments: [{ id: 'c1', body: 'La batería del Vega me dura nueve noches.', votes: 9 }] } } },
+  }
+  const found = await s.run({}, { reddit })
+  assert.ok(opened < 900, String(opened))
+  assert.deepEqual([found.pages.length, found.threads.length, found.redditNote], [5, 1, 'Reddit: hilos encontrados 1, leídos 1, con un comentario.'])
+  // Reddit was asked itself: no index is asked about it.
+  assert.equal(found.incomplete, false)
+})
+
+test('when Reddit itself does not answer, the indexes are asked what they know of it and the archive for its copy', async t => {
+  const s = scene(t, { index: () => exaReply(rows(6, page)), threads: 4, site: n => ({ body: articleHtml(`Informe ${n}`, said(n).repeat(4)) }) })
+  const asked: string[] = []
+  const reddit: RedditReader = { searches: 1, threads: 3,
+    search: async ask => (asked.push('search'), { ...ask, status: 'blocked', items: [], detail: 'Reddit pide comprobar quién lee.' }), thread: async url => (asked.push(url), { shut: 'asks' }) }
+  const found = await s.run({}, { reddit })
+  assert.equal(asked[0], 'search')
+  assert.deepEqual(found.threads.map(one => one.page?.thread?.via), Array(3).fill('arctic-shift'))
+  assert.equal(found.redditNote, 'Reddit: hilos encontrados 4, leídos 3, con 6 comentarios.')
 })
 
 test('a site that would not be read goes behind the others for a while, unless the search leaves no trace', async t => {
@@ -146,16 +175,22 @@ test('one piece that several sites carry is one source, and no publisher takes m
   assert.equal(shown.filter(url => url.startsWith('https://uno.')).length, 2)
 })
 
-test('a page that only a browser can draw gets another reader; one that said no, or a search that is private, does not', async t => {
+test('a page that only a browser can draw is opened in one; one that said no is left alone', async t => {
   const app = `<html><head><title>Vega</title></head><body><div id="root"></div>${'<script>load()</script>'.repeat(600)}</body></html>`
   const s = scene(t, { index: () => exaReply(rows(4, page)), threads: 'empty', site: n => n === 0 ? { body: app } : n === 1 ? { status: 403 } : { body: articleHtml(`Informe ${n}`, said(n).repeat(4)) } })
-  const other = () => s.web.asked.filter(call => call.host === 'r.jina.ai').map(call => call.url)
-  await s.run({}, { alone: true })
-  assert.deepEqual(other(), [])
+  const asked: string[] = []
+  const words = said(0).repeat(4)
+  let draws = true
+  const draw: Scope['draw'] = async url => (asked.push(url), draws ? { url, title: 'Informe 0', text: words, at: Date.now() } : undefined)
+  const found = await s.run({}, { draw })
+  assert.deepEqual(asked, [page(0)])
+  assert.match(researchText(found), /# Informe 0\nhttps:\/\/observatorio0s\d+\.example\/vega\nLeída · /)
+  draws = false
   s.reads.clear()
-  const found = await s.run()
-  assert.deepEqual(other(), ['https://r.jina.ai/' + page(0)])
-  assert.match(researchText(found), /observatorio0s\d\.example\/vega\nSin leer: llegó sin texto/)
+  assert.match(researchText(await s.run({}, { draw })), /observatorio0s\d+\.example\/vega\nSin leer: llegó sin texto/)
+  s.reads.clear()
+  assert.match(researchText(await s.run()), /observatorio0s\d+\.example\/vega\nSin leer: llegó sin texto/)
+  assert.equal(asked.length, 2)
 })
 
 test('a page that the person ruled out stays closed, and a video is left to its subtitles', async t => {

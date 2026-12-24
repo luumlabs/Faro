@@ -16,6 +16,11 @@ export function toolEffect(value: unknown): ToolEffect | undefined {
   return value === 'none' || value === 'sent' || value === 'observed' || value === 'unknown' ? value : undefined
 }
 
+/** Whether something may have happened that nobody saw. What was only being read and did not come leaves nothing to check. */
+export function unconfirmed({ outcome, effect }: { outcome?: unknown; effect?: unknown }): boolean {
+  return effect === 'unknown' || (outcome === 'unverified' && effect !== 'none')
+}
+
 /** What has to happen next after this receipt. Absence is unspecified, never «nothing to do». */
 export type ToolNext = 'none' | 'observe' | 'select_target' | 'fix_request' | 'user_action' | 'report'
 

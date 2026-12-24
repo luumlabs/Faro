@@ -4,7 +4,7 @@ import type { App } from '../app.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { refreshHealth } from '../services/health.ts'
 import { SETTINGS, SettingRefused, applySetting, describeSettings, settingEntry, type SettingEntry, type Who } from '../settings/registry.ts'
-import { askSetting } from '../services/setting-asks.ts'
+import { askHere } from '../services/setting-asks.ts'
 import { saysYes } from '../services/her-yes.ts'
 import { ownModel } from '../services/means.ts'
 import { ENGINE_NAMES } from '../providers/local-engines.ts'
@@ -235,11 +235,7 @@ function coerce(e: SettingEntry, raw: unknown): unknown {
 
 /** What is hers to confirm: put to her as a question, with this turn over; undefined when it cannot be asked here. */
 function put(e: SettingEntry, value: unknown, ctx: ToolContext): ToolResult | undefined {
-  const { app, conversationId } = ctx
-  const asked = askSetting(app, { name: e.name, value }, {
-    agentId: ctx.agent.id, conversationId, originConversationId: conversationId, origin: 'chat', hers: true, foreground: true,
-    from: app.conversations.message(liveRequest(ctx)!)?.source === 'mac' ? 'desktop' : 'device',
-  })
+  const asked = askHere(ctx.app, { name: e.name, value }, ctx)
   return asked && { content: `Eso lo decide ella: ya tiene en pantalla la pregunta «${asked.ask.question}», y su sí lo cambia. Termina en una frase, sin preguntárselo otra vez.`, effect: 'none', next: 'user_action', endTurn: true }
 }
 

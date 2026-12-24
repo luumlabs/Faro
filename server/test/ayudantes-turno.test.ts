@@ -8,7 +8,7 @@ import { publicMessage } from '../src/agents/conversations.ts'
 import { ResearchReads } from '../src/tools/research-reads.ts'
 import { reach, webTools } from '../src/tools/web.ts'
 import { publicIndex, silentIndex } from './support/public-index.ts'
-import { articleHtml, publicWeb, threadReply } from './support/public-web.ts'
+import { archived, articleHtml, publicWeb } from './support/public-web.ts'
 import { cleanupVisualApps, visualApp } from './support/visual-app.ts'
 
 afterEach(cleanupVisualApps)
@@ -251,7 +251,7 @@ test('the actual search and reading tools deliver evidence to the main chat thro
   assert.deepEqual(run.mock.calls.map(c => c.arguments[0].action), ['subtitle'])
   assert.equal(result, 'Revisado.')
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!
-  assert.match(receipt.content, /Reddit: ningún hilo sobre esto\./, 'the supervisor knows what the helper has from Reddit')
+  assert.match(receipt.content, /Reddit: los buscadores no conocen ningún hilo sobre esto\./, 'the supervisor knows what the helper has from Reddit')
   assert.deepEqual(publicMessage(receipt).helpers?.[0]?.sites, ['youtube.com'])
   assert.equal(publicMessage(receipt).researchSources?.[0]?.url, url)
 })
@@ -778,7 +778,7 @@ test('the same question reaches independent indexes and only exact listings go t
   })
   publicWeb(t, call => {
     calls.push(call.host)
-    return threadReply('abc123', [{ id: 'def456', text: 'Horario confirmado' }], { title: 'Valencia' })
+    return archived(call, 'abc123', [{ id: 'def456', text: 'Horario confirmado' }], { title: 'Valencia' })
   })
   t.mock.method(reach, 'run', async (r: Parameters<typeof reach.run>[0]) => {
     calls.push('youtube/' + r.action)
@@ -790,7 +790,7 @@ test('the same question reaches independent indexes and only exact listings go t
   await app.runtime.turn(main.id, input, { depth: 0 })
   assert.deepEqual(calls.slice(0, 2).sort(), ['reddit/search', 'youtube/search'])
   // The search opened the thread already: its reader asks nobody again.
-  assert.deepEqual(calls.slice(2).sort(), ['www.reddit.com', 'youtube/subtitle'])
+  assert.deepEqual(calls.slice(2).sort(), [...Array(2).fill('arctic-shift.photon-reddit.com'), 'youtube/subtitle'])
   assert.equal(passages.filter(text => text.includes('Horario confirmado')).length, 2)
   const receipt = publicMessage(app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!)
   assert.deepEqual(receipt.helpers?.map(h => h.channel), ['reddit', 'youtube'])
@@ -1090,7 +1090,7 @@ test('a finished work keeps the comment it cites, and that comment opens as it w
     else yield done('Listo.')
   })
   publicIndex(t, ({ channel }) => channel === 'reddit' ? [{ url: thread, title: 'Vega en el balcón', text: 'Índice' }] : [])
-  publicWeb(t, ({ host }) => host === 'www.reddit.com' ? threadReply('abc123', [{ id: 'def456', text: 'El telescopio aguanta el frío sin problema.', votes: 41 }]) : undefined)
+  publicWeb(t, call => archived(call, 'abc123', [{ id: 'def456', text: 'El telescopio aguanta el frío sin problema.', votes: 41 }]))
   const main = app.conversations.current(agent.id)
   await app.runtime.turn(main.id, input, { depth: 0 })
   const receipt = app.conversations.messages(main.id).find(m => m.toolCallId === 'start')!

@@ -2,7 +2,7 @@ import type { Message } from '../../api/store.ts'
 import { readPending, type PendingKind, type TaskProgress } from '../../../../shared/task-progress.ts'
 import { list } from '../../fmt.ts'
 import { t as tx } from '../../i18n/index.ts'
-import { capitalize, clip, describeStep, HANDOFFS, hostOf, lower, mine, parseArgs, picturesOf, plainStep, READS, shownOf, siteName, stateNote, stepLine, stepState, toolLabel, words, worn, type Step, type StepState, type StepView, type ToolName, type Words } from './steps.ts'
+import { capitalize, clip, describeStep, HANDOFFS, hostOf, lower, mine, parseArgs, picturesOf, plainStep, READS, shownOf, siteName, stepLine, stepState, toolLabel, words, worn, type Step, type StepState, type StepView, type ToolName, type Words } from './steps.ts'
 import { stepKind, TAPS, type StepKind } from './step-kind.ts'
 import { noteLine } from './turn.ts'
 
@@ -87,15 +87,19 @@ export function stepRows({
 /** The row in one line, as the live line says it: «Buscando «precio del oro»», «Leí kitco.com». */
 export const rowLine = (r: StepRow) => stepLine(r.view)
 
-/** The faint words after a step that did not simply go on («no salió», «bloqueado», «espera tu permiso»). */
+/** The faint words after a step: what came of it («4 páginas»), or how it did not simply go on («no salió», «espera tu permiso»). */
 export function rowNote(r: StepRow): string | undefined {
-  if (r.state === 'unverified') return tx('chat.sinConfirmar')
-  if (r.state === 'blocked') return stateNote(r.state, r.step.result?.content)
-  if (r.state === 'waiting') return lower(HANDOFFS.has(r.step.name) ? tx('chat.teToca') : tx('chat.esperaTuPermiso'))
-  if (r.state === 'failed') return tx('chat.lineFailed')
-  if (r.state === 'declined') return stateNote('declined', r.step.result?.content) ?? tx('chat.lineDeclined')
-  if (r.state === 'stopped') return tx('chat.sinTerminar')
-  return undefined
+  const said = r.step.result?.content ?? ''
+  switch (r.state) {
+    case 'done': return r.view.note
+    case 'unverified': return tx('chat.sinConfirmar')
+    case 'blocked': return tx('chat.resultBlocked')
+    case 'waiting': return lower(HANDOFFS.has(r.step.name) ? tx('chat.teToca') : tx('chat.esperaTuPermiso'))
+    case 'failed': return OPENS.has(r.step.name) ? tx('chat.noSePudoAbrir') : r.step.name === 'web_search' ? tx('chat.sinRespuesta') : tx('chat.lineFailed')
+    case 'declined': return /^Tu persona dijo que no/.test(said) ? tx('chat.noLoAprobaste') : /^No hubo respuesta/.test(said) ? tx('chat.sinRespuestaATiempo')
+      : /^Bloqueado/.test(said) ? tx('chat.bloqueadoPorUnaRegla') : tx('chat.faltaTuPermiso')
+    case 'stopped': return tx('chat.sinTerminar')
+  }
 }
 
 /** One piece of the turn as it happened: something it said on the way, or one of its steps. */
@@ -288,8 +292,20 @@ export interface WorkSummary {
 
 /** Steps that only look at something, or show it: when one does not come out Faro looks elsewhere, and nothing is left undone. */
 const LOOKS = /^(web_|show_|read_sections$|find_files$|memory_(search|open)$|browser_(open|snapshot|find|scroll|wait|back|screenshot)$|mac_(ui|apps|screenshot|scroll)$|(\w+_)?(search|read|list|recent|events|processes|accounts|status|observe)$|contacts_find$|wait$)/
+/** Steps that open a page: one that did not come out is a page that did not open. */
+const OPENS = new Set(['web_fetch', 'browser_open'])
 /** Steps on the way to something, tried again in another way when one does not come out. */
 const TRIES = /^(browser|mac|guest_desktop|shell|image)_/
+
+/** What did not come out, by its name when it has one: a page that did not open, a search nobody answered, or only steps. */
+function whatFailed(calls: { name: string; arguments: string }[]): string {
+  if (calls.every((c) => c.name === 'web_search')) return tx('chat.sumBusquedaSinRespuesta')
+  if (!calls.every((c) => OPENS.has(c.name))) return tx('chat.sumPasosNoSalieron', { n: calls.length })
+  const asked = calls.map((c) => parseArgs(c.arguments))
+  const urls = asked.flatMap((a) => (Array.isArray(a.urls) && a.urls.length ? a.urls : [a.url]))
+  const host = urls.length === 1 && typeof urls[0] === 'string' && hostOf(urls[0])
+  return host ? tx('chat.sumNoAbri', { site: siteName(host) }) : tx('chat.sumNoAbriPaginas', { n: urls.length })
+}
 
 /**
  * The sentence over an answer once the turn is over. Only what happened is said as done: a step that only asked her
@@ -309,7 +325,8 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   const states = new Map(all.map((c) => [c.id, stateOf(c)]))
   const cameOut = (from: number, kind = '') => all.slice(from).some((c) => c.name.startsWith(kind) && states.get(c.id) === 'done')
   const gotRound = (name: string, i: number) => (LOOKS.test(name) ? cameOut(0) : !!TRIES.exec(name) && cameOut(i + 1, TRIES.exec(name)![0]))
-  const count = (state: StepState) => all.filter((c, i) => states.get(c.id) === state && !((state === 'failed' || state === 'unverified') && gotRound(c.name, i))).length
+  const left = (state: StepState) => all.filter((c, i) => states.get(c.id) === state && !((state === 'failed' || state === 'unverified') && gotRound(c.name, i)))
+  const count = (state: StepState) => left(state).length
   const calls = all.filter((c) => states.get(c.id) === 'done' || states.get(c.id) === 'running')
   const kinds = new Map<string, { w: Words; n: number }>()
   for (const [name, args, visual] of [...calls.map((c) => [worn(c.name, outcome.get(c.id)), c.arguments, outcome.get(c.id)?.visual] as const), ...liveTools.map((name) => [name, undefined, undefined] as const)]) {
@@ -325,12 +342,14 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   let read = false
   for (const c of calls) {
     if (!READS.has(c.name)) continue
-    const r = outcome.get(c.id)?.content
-    const url = r?.match(/^# .*\n(https?:\/\/\S+)/)?.[1] ?? parseArgs(c.arguments).url
-    const h = typeof url === 'string' ? hostOf(url) : undefined
+    const r = outcome.get(c.id)
     const into = worked && c.name.startsWith('browser_') ? 'used' : 'read'
     if (into === 'read') read = true
-    if (h) hosts[into].add(siteName(h))
+    const urls = r?.researchSources?.length ? r.researchSources.map((s) => s.url) : [r?.content.match(/^# .*\n(https?:\/\/\S+)/)?.[1] ?? parseArgs(c.arguments).url]
+    for (const url of urls) {
+      const h = typeof url === 'string' ? hostOf(url) : undefined
+      if (h) hosts[into].add(siteName(h))
+    }
   }
   if (hosts.used.size && !read && kinds.has('browser')) kinds.delete('read')
   if (hosts.read.size && !worked) kinds.delete('browser')
@@ -347,13 +366,14 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
       text: k === 'read' && hosts.read.size ? tx('chat.sumLei', sites(hosts.read)) : k === 'browser' && hosts.used.size ? tx('chat.sumUse', sites(hosts.used)) : k === 'search' && n === 1 && query ? tx('chat.sumBusque', { query }) : said(k, w, n),
     })),
   )
-  const failed = count('failed')
+  const off = left('failed')
+  const failed = off.length
   const unfinished = count('stopped')
   const notDone = [
     ...(count('asked') ? [tx('chat.sumPediPermiso')] : []),
     ...(count('blocked') ? [tx('chat.sumBloqueado')] : []),
     ...(count('unverified') ? [tx('chat.sumSinConfirmar')] : []),
-    ...(failed ? [failed === 1 ? tx('chat.sumUnPasoNoSalio') : tx('chat.sumPasosNoSalieron', { n: failed })] : []),
+    ...(failed ? [whatFailed(off)] : []),
     ...(unfinished ? [unfinished === 1 ? tx('chat.sumSinTerminar') : tx('chat.sumPasosSinTerminar', { n: unfinished })] : []),
   ]
   // What went wrong is always said; what went well gives it the room it needs (three things at most in the line).

@@ -1,7 +1,9 @@
+import type { App } from '../app.ts'
 import type { ArticleDoc, ArticleFacts } from '../services/article.ts'
 import { decodePage, extractPageMarkdown } from '../services/html-text.ts'
 import { appleGuidePassage, appleGuideTarget } from './apple-guide.ts'
 import { articleHeaders, openWeb, safeFetch, type Fetched } from './netguard.ts'
+import { openAside } from './aside.ts'
 import { appleGuideHeaders } from './official-docs.ts'
 import { pageGate, type PageGate } from './page-gate.ts'
 import { publicUrl } from './public-rows.ts'
@@ -11,8 +13,9 @@ import { publisherOf } from './search-rank.ts'
 
 /*
  * Reading a public page: one request to its publisher, its text in the encoding it declares, and what came instead
- * when that is not a page. A reader in the middle (Jina) stands in only for what this computer could not get: a page
- * that needs a browser to draw itself, or that did not answer in time. Never for one whose site said no.
+ * when that is not a page. What needs a browser to draw itself, or did not answer in time, is opened by Faro's own, in
+ * a profile of nobody's. Where there is no such browser (a base without the Mac app) a reader in the middle, Jina,
+ * stands in for it. Never for a page whose site said no.
  */
 
 /** Why there is no page to read: the site sent something else, refused, sent nothing, was late or failed. */
@@ -130,16 +133,7 @@ export async function readPage(asked: string, o: ReadOptions = {}): Promise<Page
       if (!page) return reading({ gap: 'missing', note: `Falta un pasaje comprobado de la edición solicitada en ${arrived}` })
       if (!o.full) return reading({ url: page.url, title: page.title, text: page.excerpt })
     }
-    const { title, text, restricted, facts, doc } = extractPageMarkdown(raw, arrived, o.full ? 'full' : 'article')
-    const page = reading({
-      ...place, title: title || hostOf(arrived), text: clip(text, TEXT_CHARS), ...partial,
-      ...(facts?.published ? { published: facts.published } : {}), ...(facts && doc ? { article: { facts, doc } } : {}),
-    })
-    const gate = restricted ? 'wall' : pageGate(title, text)
-    if (gate) return { ...page, gap: gate, note: gapNote(gate, arrived) }
-    // An application's page is its programs and a few words: the rest is drawn by a browser.
-    if (!text.trim() || text.length < 160 && raw.length > 8000 && /<script\b/i.test(raw)) return { ...page, gap: 'empty', note: gapNote('empty', arrived) }
-    return page
+    return reading({ ...place, ...partial, ...wordsOf(raw, arrived, o.full) })
   }
   if (!raw.trim()) return reading({ ...place, gap: 'empty', note: gapNote('empty', arrived) })
   if (kind === 'captions' && !(/^\uFEFF?\s*WEBVTT(?:[ \t]|\r?\n)/.test(raw) && /^\d[\d:.]*[ \t]+-->[ \t]+\d[\d:.]*[^\n]*\n[^\s]/m.test(raw))) {
@@ -151,6 +145,30 @@ export async function readPage(asked: string, o: ReadOptions = {}): Promise<Page
   }
   const heading = /^\uFEFF?\s*# ([^\n]{1,240})/.exec(raw)?.[1]?.trim()
   return reading({ ...place, ...(heading ? { title: heading } : {}), text: clip(raw, TEXT_CHARS), ...partial })
+}
+
+/** What a page of HTML says, or what it is instead of a page. */
+function wordsOf(raw: string, arrived: string, full = false): Pick<PageReading, 'title' | 'text' | 'published' | 'article' | 'gap' | 'note'> {
+  const { title, text, restricted, facts, doc } = extractPageMarkdown(raw, arrived, full ? 'full' : 'article')
+  // An application's page is its programs and a few words: the rest is drawn by a browser.
+  const gap = restricted ? 'wall' : pageGate(title, text) ?? (!text.trim() || text.length < 160 && raw.length > 8000 && /<script\b/i.test(raw) ? 'empty' : undefined)
+  return {
+    title: title || hostOf(arrived), text: clip(text, TEXT_CHARS),
+    ...(facts?.published ? { published: facts.published } : {}), ...(facts && doc ? { article: { facts, doc } } : {}),
+    ...(gap ? { gap, note: gapNote(gap, arrived) } : {}),
+  }
+}
+
+/**
+ * Reads a public page as Faro's own browser draws it: apart, in a profile that belongs to nobody and keeps nothing
+ * (aside.ts). Only the site of the page knows of it. Undefined when that has nothing better.
+ */
+export async function readDrawn(app: Pick<App, 'bridge'>, asked: string, signal: AbortSignal, capMs = 8000): Promise<PageReading | undefined> {
+  const url = publicUrl(asked, 'web')
+  const drawn = url ? await openAside(app, { url, capMs }, signal) : undefined
+  if (!drawn || !('html' in drawn) || (drawn.status ?? 200) >= 400) return
+  const page = wordsOf(clip(drawn.html, PAGE_CHARS), drawn.url)
+  return page.gap ? undefined : { url: citedAddress(asked, drawn.url), ...page, at: Date.now() }
 }
 
 function gapNote(gap: PageGate | 'empty', url: string) {

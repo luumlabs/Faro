@@ -82,6 +82,7 @@ import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
 import { formatTaskProgressIndex, normalizeTaskProgress, parseTaskProgress, pendingItem, pendingTitle, readPending, type PendingKind, type ProgressSource, type TaskProgress } from '../../../shared/task-progress.ts'
+import { unconfirmed } from '../../../shared/tool-outcome.ts'
 import { recordTurn } from '../services/turn-signals.ts'
 import { connectionFailure } from '../services/task-outcome.ts'
 import { addProgressNote, progressActivity, progressNoteOutcome, quietProgress, segmentReceipts } from './progress-notes.ts'
@@ -2052,6 +2053,7 @@ export class Runtime {
       depth: opts.depth,
       workMessageId: link.workMessageId ?? opts.workMessageId,
       humanMessageId: opts.instructionRevoked ? undefined : lastDirect?.id ?? link.humanMessageId,
+      attendedBy: opts.background || opts.alone || opts.pass ? undefined : lastDirect?.id ?? app.conversations.consumedHumanId(conversationId, true),
       paymentIntentId: opts.instructionRevoked ? undefined : opts.paymentIntentId ?? (!opts.background ? app.conversations.lastDirectHumanId(conversationId) : undefined) ?? opened.id,
       tainted: conversation.tainted || !!opts.tainted || own.tainted,
       // Born with outside content: a document on her message, what an approved step or a task brought back, or a
@@ -2202,7 +2204,6 @@ export class Runtime {
     // the turn after an answer, a yes or a restart).
     const corrected = !!opts.instructionRevoked
     const order = lastDirect ? openedList : this.orderOf(conversationId, corrected ? ctx.workMessageId : ctx.humanMessageId)
-    const orderId = order.at(-1)?.id ?? opened.id
     let helpers: TurnHelpers | undefined
     let replyingDuringWork = false
     let workSteps = 0, pageReads = 0
@@ -2217,7 +2218,6 @@ export class Runtime {
       if (!active || active.liveResearch || !ctx.parallelWork || ctx.incognito || !active.currentItem ||
           active.currentItem !== this.steeringTarget(active)) return
       active.liveResearch = true
-      ctx.researchHumanId = orderId
       for (const item of active.queue) this.offerResearchInput(conversationId, active, item)
     }
     // A burst is one assignment. Retain its exact constituents so an edit or
@@ -3023,7 +3023,6 @@ export class Runtime {
           const saved = app.conversations.add(conversationId, { role: 'tool', content, toolCallId: call.id, toolName: call.name, source: 'tool', images: shown.length ? shown : undefined, meta: receipt.meta })
           if (answerFile(saved)) attachmentsHere = true
           if (call.name === 'parallel_work' && r.helpers?.length && helpers) {
-            ctx.researchHumanId = orderId
             helpers.bind(saved.id)
             if (active) active.helpers = helpers
             openResearchChat()
@@ -5013,6 +5012,7 @@ export class Runtime {
     const link = continuationOrder(app, conversationId, s.step.humanMessageId)
     const ctx: ToolContext = { app, agent, conversationId, runId: id('run'), humanMessageId: link.humanMessageId,
       researchCall: s.step.researchCall, commandMessageId: s.step.commandMessageId, commandInstanceUrl: s.step.commandInstanceUrl,
+      attendedBy: s.step.background || s.step.alone ? undefined : app.conversations.consumedHumanId(conversationId, true),
       workMessageId: link.workMessageId ?? s.step.workMessageId, paymentIntentId: s.step.paymentIntentId, routineRef: s.step.routineRef, signal: new AbortController().signal, depth: s.step.depth ?? 0, tainted: !!s.step.tainted, readOutside: !!s.step.readOutside, background: !!s.step.background, incognito: !!s.step.incognito, ...(s.step.alone ? { alone: 'more' as const } : {}), cap: s.step.cap ?? undefined }
     const action = parseJson<Action>(s.action, {} as Action)
     return {
@@ -5204,12 +5204,11 @@ function recordEnd(progress: TaskProgress, title: string, res: Pick<ToolResult, 
   const named = pendingTitle(title)
   const waiting = (kind: PendingKind) => pendingItem(kind, title)
   const askedPerm = /^Le pedí permiso a tu persona/.test(res.content)
-  const unverified = res.outcome === 'unverified' || res.effect === 'unknown'
   if (askedPerm) {
     if (!progress.pending.includes(waiting('approval'))) progress.pending.push(waiting('approval'))
-  } else if (unverified) {
+  } else if (unconfirmed(res)) {
     if (!progress.pending.includes(waiting('verify'))) progress.pending.push(waiting('verify'))
-  } else if (!stepDidNotRun(res)) {
+  } else if (!res.outcome && !stepDidNotRun(res)) {
     progress.done.push(clip(title, 100))
     progress.pending = progress.pending.filter((p) => readPending(p).title !== named)
     if (res.effect === 'observed') progress.lastVerified = clip(title, 120)

@@ -16,8 +16,8 @@ const FURTHER: [tool: RegExp, lines: RegExp][] = [
   [/^browser_/, /(?:^|\s)Ahora en: .*? — https?:\/\/\S+/gm], // the page it ended on
   [/^(?:web_fetch$|browser_)/, /página de verificación humana/g], // a page that was not read
   [/^(?:web_(?:fetch|reddit)$|browser_)/, /^# .*\nhttps?:\/\/\S+/gm], // each page read
-  [/^web_(?:search|reddit)$/, /^- .+? — https?:\/\/\S+\s*$/gm], // each page found
-  [/^web_(?:search|reddit)$/, /\nFuentes:\n[^]*/g], // the pages found, as older searches listed them
+  [/^web_(?:search|reddit|youtube)$/, /^- .+? — https?:\/\/\S+\s*$/gm], // each page found
+  [/^web_(?:search|reddit|youtube)$/, /\nFuentes:\n[^]*/g], // the pages found, as older searches listed them
 ]
 
 export function shownOfResult(tool: string | undefined, text: string): string {

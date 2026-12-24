@@ -48,7 +48,7 @@ function conversationWith(said: { role: 'user' | 'assistant' | 'tool'; content: 
     else conversations.add(c.id, { role: 'user', content: m.content, source: m.source ?? 'app' })
   }
   const blocked: string[] = []
-  const ctx = (tainted: boolean): any => ({ app: { db, providers: { list: () => [] }, conversations, activity: { add: (_a: string, kind: string, title: string) => kind === 'blocked' && blocked.push(title) } }, agent: { id: 'agt_1', name: 'Faro', provider: 'p' }, conversationId: c.id, tainted })
+  const ctx = (tainted: boolean): any => ({ app: { db, bridge: { connected: false }, providers: { list: () => [] }, conversations, activity: { add: (_a: string, kind: string, title: string) => kind === 'blocked' && blocked.push(title) } }, agent: { id: 'agt_1', name: 'Faro', provider: 'p' }, conversationId: c.id, tainted })
   return { ctx, blocked, conversations, conversation: c, cleanup }
 }
 

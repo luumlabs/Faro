@@ -10,6 +10,7 @@ import * as liveFrame from '../src/live-frame.ts'
 import { FIND_BLOCK, inBrief, pressables, readingChanges } from '../src/agent-page.ts'
 import { challengeMark, knownChallengeMark, verificationProviderHost, verificationProviderHosts } from '../../shared/verification-providers.ts'
 import { vaultHost } from '../../shared/vault-hosts.ts'
+import { noAsides } from './support/aside.ts'
 
 /*
  * A human-verification page is hers alone, inside the real AgentBrowser class with Electron stand-ins:
@@ -105,7 +106,7 @@ const storageFixture = browserStorageFixture(partition => context.harden(partiti
 const traced = { forgot: [] as string[][] }
 const forget = storageFixture.tracing.forget.bind(storageFixture.tracing)
 storageFixture.tracing.forget = (keep, current) => { traced.forgot.push([...keep]); return forget(keep, current) }
-const context: any = {
+const context: any = { ...noAsides,
   ...storageFixture.globals,
   BrowserWindow: Window, WebSocket: Socket, Bucket: class {}, randomUUID, Buffer,
   Map, Set, Date, Promise, JSON, String, Number, Math, URL, Error, Boolean, encodeURIComponent,

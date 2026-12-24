@@ -150,27 +150,32 @@ test('public projection allowlists the contract without exposing private metadat
   }
   const result = toolResultMessage({ content: 'Original receipt', outcome: 'unverified', visual: { kind: 'fixture' } as any })
   assert.equal(toolResultMessage({ ...result, outcome: 'unverified' }).content, result.content)
+  assert.match(result.content, /^No pude confirmar el resultado de este paso\. Original receipt/)
   assert.deepEqual(toolResultMessage({ content: 'legacy' }), { content: 'legacy' })
+  // Something was only being read, and it did not come: nothing happened that somebody has to confirm.
+  assert.deepEqual(toolResultMessage({ content: 'Nobody answered', outcome: 'unverified', effect: 'none' }), { content: 'Nobody answered', meta: { outcome: 'unverified', effect: 'none' } })
 })
 
-for (const outcome of ['blocked', 'unverified'] as const) test(`a follow-up card keeps ${outcome} despite a later normal call and an optimistic model sentence`, t => {
-  const { app, chat, ctx } = fixture(t)
-  app.runtime.resume = (conversationId, text) => {
-    app.conversations.add(conversationId, { role: 'user', content: text, source: 'ask', hidden: true })
-    app.conversations.add(conversationId, { role: 'tool', content: 'Fixture result', toolName: 'browser_click', meta: { outcome }, source: 'tool' })
-    app.conversations.add(conversationId, { role: 'tool', content: 'Read something else', toolName: 'browser_click', source: 'tool' })
-    app.conversations.add(conversationId, { role: 'assistant', content: 'Hecho: todo salió bien.', source: 'model' })
-    bus.publish({ type: 'run.finished', conversationId })
-    return true
-  }
-  const made = createAsk(app, { agentId: ctx.agent.id, originConversationId: chat.id, conversationId: chat.id, tainted: false, origin: 'background', foreground: true,
-    question: '¿Reviso el resultado de prueba?', options: [{ etiqueta: 'Revisar', entonces: 'Reviso el resultado pendiente.' }, { etiqueta: 'Dejarlo', entonces: 'No hago nada más.' }] })
-  answerAsk(app, made.ask.id, { option: 'o1' })
-  const receipt = getAsk(app.db, made.ask.id).outcome!
-  assert.equal(receipt.status, 'failed')
-  assert.match(receipt.text, outcome === 'blocked' ? /bloqueado/ : /sin confirmar/)
-  assert.doesNotMatch(receipt.text, /Hecho|todo salió bien/)
-})
+for (const [outcome, effect, status, told] of [['blocked', undefined, 'failed', /bloqueado/], ['unverified', undefined, 'failed', /sin confirmar/], ['unverified', 'none', 'done', /Hecho: todo salió bien/]] as const) {
+  test(`a follow-up card ends ${status} after a step ${outcome}${effect ? ' that only read' : ''}, whatever a later call or an optimistic model sentence says`, t => {
+    const { app, chat, ctx } = fixture(t)
+    app.runtime.resume = (conversationId, text) => {
+      app.conversations.add(conversationId, { role: 'user', content: text, source: 'ask', hidden: true })
+      app.conversations.add(conversationId, { role: 'tool', content: 'Fixture result', toolName: 'browser_click', meta: { outcome, effect }, source: 'tool' })
+      app.conversations.add(conversationId, { role: 'tool', content: 'Read something else', toolName: 'browser_click', source: 'tool' })
+      app.conversations.add(conversationId, { role: 'assistant', content: 'Hecho: todo salió bien.', source: 'model' })
+      bus.publish({ type: 'run.finished', conversationId })
+      return true
+    }
+    const made = createAsk(app, { agentId: ctx.agent.id, originConversationId: chat.id, conversationId: chat.id, tainted: false, origin: 'background', foreground: true,
+      question: '¿Reviso el resultado de prueba?', options: [{ etiqueta: 'Revisar', entonces: 'Reviso el resultado pendiente.' }, { etiqueta: 'Dejarlo', entonces: 'No hago nada más.' }] })
+    answerAsk(app, made.ask.id, { option: 'o1' })
+    const receipt = getAsk(app.db, made.ask.id).outcome!
+    assert.equal(receipt.status, status)
+    assert.match(receipt.text, told)
+    if (status === 'failed') assert.doesNotMatch(receipt.text, /Hecho|todo salió bien/)
+  })
+}
 
 async function until(check: () => boolean) {
   const end = Date.now() + 5000
