@@ -12,10 +12,13 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import(`${W}/app.ts`)
 const { PROVIDERS } = await import(`${W}/providers/catalog.ts`)
 
+/** What each model was asked, as one text. */
+const asked: { provider: string; text: string }[] = []
 for (const id of ['fake-suyo', 'fake-memoria']) {
   PROVIDERS.push({
     id, label: id, auth: 'none', defaultBaseUrl: 'http://fake.invalid', description: '', cacheStrategy: '',
-    async *chat() {
+    async *chat(req: any) {
+      asked.push({ provider: id, text: req.messages.map((m: any) => m.content).join('\n') })
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'Entendido.' } }
     },
     async models() {
@@ -54,18 +57,16 @@ test('a later compaction reads the stretch that carried words of an incognito ch
     app.conversations.add(c.id, { role: 'user', content: `Otra cosa ${i}`, source: 'mac' })
     app.conversations.add(c.id, { role: 'assistant', content: `Respuesta ${i}`, source: 'agent' })
   }
-  let read = ''
-  let privately: boolean | undefined
-  const reflection = app.reflection as any
-  reflection.complete = async (_agent: any, _system: string, user: string, _json: boolean, opts: any = {}) => {
-    read = user
-    privately = opts.privately
-    return '- Resumen.'
+  // A later turn's compaction (no incognito word in that turn): privately = false. Asked in its chat, and read apart.
+  for (const apart of [false, true]) {
+    app.conversations.update(c.id, { summary: '', summaryUntil: 0 })
+    if (apart) app.runtime.inMind = async () => undefined
+    asked.length = 0
+    await app.reflection.compact(c.id, app.agents.get(faro.id), false)
+    assert.ok(app.conversations.get(c.id).summaryUntil > 0)
+    assert.deepEqual(asked.map((a) => a.provider), ['fake-suyo'], 'her own model, as that turn')
+    assert.equal(asked[0]!.text.includes('Conversación a resumir'), apart)
+    assert.ok(asked[0]!.text.includes('¿Alguna novedad?'), 'the compaction did fold that turn')
   }
-  // A later turn's compaction (no incognito word in that turn): privately = false.
-  await app.reflection.compact(c.id, app.agents.get(faro.id), false)
-  const usedModel = reflection.model(app.agents.get(faro.id), privately)
   app.db.close()
-  assert.ok(read.includes('¿Alguna novedad?'), 'the compaction did fold that turn')
-  assert.equal(usedModel.provider, 'fake-suyo', 'her own model, as that turn')
 })

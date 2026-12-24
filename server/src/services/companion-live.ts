@@ -352,7 +352,7 @@ async function prime(app: App, panel: Panel) {
   const turns = app.providers.turnsOf(agent.provider, cfg, info)
   if (turns ? !turns.hasToRead(panel.chat, true) : performance.now() - (warmed.get(app) ?? -Infinity) < WARM_MS) return
   warmed.set(app, performance.now())
-  await read(app, { agent, cfg, info, conversationId: panel.chat, hand: new Beside(app, panel), reasoning: quick(agent, app.runtime.reasoningFor(agent, info, false), info), signal: panel.gone.signal })
+  await read(app, { agent, cfg, info, conversationId: panel.chat, hand: new Beside(app, panel), reasoning: quick(agent, app.runtime.reasoningFor(agent, info, false), info), writing: true, signal: panel.gone.signal })
 }
 
 // ── One turn beside her ──

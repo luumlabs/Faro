@@ -1,9 +1,12 @@
 /**
- * Whose turn it is on an engine of hers that answers everybody alike (Ollama, LM Studio, llama.cpp, oMLX…; Splash puts
- * her chat first by itself). One of those answers one request at a time, or several at a slower pace, and forgets the
- * conversation it had read when it reads something else. So her chat goes at once; what Faro does by itself waits until
- * her chat has been quiet for a moment, is cut when she asks for something, and begins again afterwards. And a chat the
- * engine has forgotten is read again while she writes in it, not while she waits (services/read-ahead.ts).
+ * Whose turn it is on an engine of hers, and which of her chats it still has in mind.
+ *
+ * Most of them answer everybody alike (Ollama, LM Studio, llama.cpp, oMLX…): one request at a time, or several at a
+ * slower pace, and they forget the conversation they had read when they read something else. So her chat goes at once;
+ * what Faro does by itself waits until her chat has been quiet for a moment, is cut when she asks for something, and
+ * begins again afterwards. Splash answers several at once with her chat first, and keeps several chats in mind: there
+ * nobody waits for a turn. On any of them, a chat the engine has forgotten is read again while she writes in it, not
+ * while she waits (services/read-ahead.ts).
  */
 import { untilAborted } from '../util.ts'
 import type { ChatRequest, StreamEvent } from './types.ts'
@@ -24,6 +27,12 @@ const PATIENCE_MS: Record<Standing, number> = { hers: 0, ahead: 0, reading: 0, a
 const QUIET_MS = 15_000
 /** With nothing to answer for longer than this, an engine may have put its model away, and what it had read with it. */
 const REMEMBERS_MS = 20 * 60_000
+/**
+ * One that keeps several chats in mind lets go of the oldest when it needs the room: it still had nine out of ten after
+ * five minutes, and seven out of ten in the hour that followed (Dec 2026). Asked for one it has kept, it answers in a
+ * second or two.
+ */
+const KEEPS_MS = 5 * 60_000
 
 interface Asking {
   standing: Standing
@@ -43,18 +52,30 @@ export class LocalTurns {
   private waiting = new Set<Asking>()
   private quietAt = 0
   private timer: NodeJS.Timeout | undefined
-  /** The chat it has in mind: the last thing it read. */
-  private mind?: { chat: string; at: number }
-  private ahead?: { chat: string; leave: AbortController; over: Promise<void> }
+  /** The chats it has in mind, and when each was last read: the last thing it read, unless it keeps `many`. */
+  private mind = new Map<string, number>()
+  private ahead?: { chat: string; writing: boolean; leave: AbortController; over: Promise<void> }
+  private many: boolean
 
-  /** The answer, once it is its turn. What can be cut is told whole, when it has ended: nobody reads it as it is written. */
-  async *run(standing: Standing, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>, chat?: string): AsyncGenerator<StreamEvent> {
-    if (standing === 'ahead') return yield* this.readAhead(chat!, signal, send)
-    if (standing === 'hers' && chat && this.ahead) {
-      const { ahead } = this
-      // What is being read is the beginning of this very request, which goes on from there. Another chat's is let go of.
-      if (ahead.chat !== chat) ahead.leave.abort()
-      await (signal ? untilAborted(ahead.over, signal) : ahead.over)
+  /** `many`: it answers several requests at once, and keeps several chats in mind (Splash). */
+  constructor(many = false) {
+    this.many = many
+  }
+
+  /**
+   * The answer, once it is its turn. What can be cut is told whole, when it has ended: nobody reads it as it is written.
+   * `writing`: she is writing in the chat that is read ahead.
+   */
+  async *run(standing: Standing, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>, chat?: string, writing = false): AsyncGenerator<StreamEvent> {
+    if (standing === 'ahead') return yield* this.readAhead(chat!, writing, signal, send)
+    if (standing === 'hers' && chat) await this.afterAhead(chat, signal)
+    if (this.many) {
+      const turn = this.begin(standing, 0, chat)
+      try {
+        return yield* send(signal)
+      } finally {
+        turn.end()
+      }
     }
     const until = Date.now() + PATIENCE_MS[standing]
     for (;;) {
@@ -80,28 +101,49 @@ export class LocalTurns {
    */
   hasToRead(chat: string, writing: boolean): boolean {
     if (writing) this.quietAt = Math.max(this.quietAt, Date.now() + QUIET_MS)
-    if (this.busy || this.ahead?.chat === chat || (this.mind?.chat === chat && Date.now() - this.mind.at < REMEMBERS_MS)) return false
-    return writing || (!this.running.patient && !this.waiting.size)
+    if (this.ahead?.chat === chat) {
+      this.ahead.writing ||= writing
+      return false
+    }
+    if (!this.free(writing) || Date.now() - (this.mind.get(chat) ?? -Infinity) < (this.many ? KEEPS_MS : REMEMBERS_MS)) return false
+    return writing || this.many || (!this.running.patient && !this.waiting.size)
   }
 
-  /** It answers something that somebody waits for: there is no getting ahead of that. */
-  private get busy(): boolean {
+  /** Its beginning says something else now (a summary took the place of its older part): what was read of it is of no use. */
+  forget(chat: string) {
+    this.mind.delete(chat)
+  }
+
+  /** It answers nothing that somebody waits for: there is no getting ahead of that, unless it can do both and she is writing. */
+  private free(writing: boolean): boolean {
     const { hers, reading, asked } = this.running
-    return hers + reading + asked > 0
+    return this.many ? writing || hers + reading === 0 : hers + reading + asked === 0
   }
 
-  private async *readAhead(chat: string, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
-    if (this.busy) return
+  /** Her chat asks while something is being read ahead: the beginning of this very request, which goes on from there, or another chat's. */
+  private async afterAhead(chat: string, signal: AbortSignal | undefined) {
+    const { ahead } = this
+    if (!ahead) return
+    if (ahead.chat !== chat) {
+      // She is writing in it: an engine that can do both goes on. One she was only looking at is let go of.
+      if (this.many && ahead.writing) return
+      ahead.leave.abort()
+    }
+    await (signal ? untilAborted(ahead.over, signal) : ahead.over)
+  }
+
+  private async *readAhead(chat: string, writing: boolean, signal: AbortSignal | undefined, send: (signal?: AbortSignal) => AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
+    if (!this.free(writing)) return
     this.ahead?.leave.abort()
     const leave = new AbortController()
     let ended!: () => void
     const over = new Promise<void>((resolve) => (ended = resolve))
-    const mine = (this.ahead = { chat, leave, over })
+    const mine = (this.ahead = { chat, writing, leave, over })
     const turn = this.begin('ahead', 0, chat)
     try {
       yield* send(signal ? AbortSignal.any([signal, leave.signal]) : leave.signal)
     } catch (e) {
-      if (this.mind?.chat === chat) this.mind = undefined
+      this.forget(chat)
       throw e
     } finally {
       if (this.ahead === mine) this.ahead = undefined
@@ -140,13 +182,14 @@ export class LocalTurns {
     // What has waited its time is not cut any more: a reader waits for it, as for what she asked for.
     const as: Standing = standing === 'patient' && !cut ? 'asked' : standing
     this.running[as]++
-    const mind = (this.mind = forHer && chat ? { chat, at: Date.now() } : undefined)
+    if (!this.many) this.mind.clear()
+    if (forHer && chat) this.mind.set(chat, Date.now())
     return {
       cut: cut?.signal,
       end: () => {
         if (cut) this.cuttable.delete(cut)
         this.running[as]--
-        if (mind) mind.at = Date.now()
+        if (forHer && chat && this.mind.has(chat)) this.mind.set(chat, Date.now())
         if (forHer) this.quietAt = Date.now() + QUIET_MS
         this.next()
       },

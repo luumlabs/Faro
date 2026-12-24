@@ -5,15 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * A page the agent has left keeps its text and lets go of its list of links and buttons (agents/conversations.ts
- * withoutOldOutlines).
+ * A page the agent has left keeps its text and lets go of its list of links and buttons (agents/lighter.ts).
  *
  * It should feel fluid. A turn that read seven forum pages carried 104,000 tokens by its last step. Each reading was
  * about 16,000 characters, 10,000 of them the outline of what could be pressed on a page the agent had already
  * left. Steps averaged 80–90,000 tokens that day, enough to run through a provider's balance and a plan's limit.
  *   - the page in front keeps its outline, on every screen of it that was read (its references hold while it lives);
  *   - what was read on the pages it left stays, to quote and answer from;
- *   - a reading changes once, when another page is read after it, and never back: a provider's cached prefix holds;
+ *   - it goes in batches, once and never back: what was already read of the conversation is not read again for a page;
  *   - nothing stored changes, and nothing but a browser's page reading is touched.
  */
 
@@ -21,7 +20,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { found } = await import('../src/agents/sheet.ts')
-const { withoutOldOutlines, OLD_OUTLINE } = await import('../src/agents/conversations.ts')
+const { batchOf, lighter, OLD_OUTLINE } = await import('../src/agents/lighter.ts')
 const { snapshotText } = await import('../src/tools/browser.ts')
 const { herReplyInRoutine } = await import('../src/skills/review.ts')
 const { herWord } = await import('../src/skills/signals.ts')
@@ -42,7 +41,7 @@ test('only the page in front keeps its outline; what was read on the others stay
   const second = reading('ShowYourApp', 'lector_dos: a few questions about local models')
   const third = reading('ClaudeCode', 'lector_tres: good job')
   assert.match(first, /\n\n## Texto\nlector_uno: does it try things first[\s\S]*\n\n## Elementos\n\[e0\] link "ejemplo 0"/)
-  const sent = withoutOldOutlines([
+  const sent = lighter([
     { role: 'user', content: 'revisa los comentarios nuevos' },
     tool('browser_open', first, 'a'),
     tool('browser_open', second, 'b'),
@@ -73,27 +72,65 @@ test('only the page in front keeps its outline; what was read on the others stay
 
 test('one page, or none, is left alone; a reading changes once and never back, even when the agent returns to that page', () => {
   const only = [{ role: 'user', content: 'abre reddit' } as ChatMessage, tool('browser_open', reading('ejemplo', 'texto'), 'a')]
-  assert.deepEqual(withoutOldOutlines(only), only)
-  assert.deepEqual(withoutOldOutlines([{ role: 'user', content: 'hola' }]), [{ role: 'user', content: 'hola' }])
+  assert.equal(lighter(only), only)
+  assert.deepEqual(lighter([{ role: 'user', content: 'hola' }]), [{ role: 'user', content: 'hola' }])
   const twice = [tool('browser_open', reading('ejemplo', 'arriba'), 'a'), tool('browser_scroll', reading('ejemplo', 'abajo'), 'b')]
-  assert.deepEqual(withoutOldOutlines(twice), twice, 'two screens of one page')
+  assert.equal(lighter(twice), twice, 'two screens of one page')
   // The same page still, whatever else its first line says (tools/browser.ts, tools/types.ts): it is not «left».
   const loading = reading('ejemplo', 'arriba').replace(/^[^\n]*/, (line) => `${line} (todavía carga algo, pero ya se puede leer)`)
   const unsure = `No pude confirmar el resultado de este paso. ${reading('ejemplo', 'más abajo')}`
   const dashed = [tool('browser_open', loading, 'a'), tool('browser_click', unsure, 'b'), tool('browser_scroll', reading('ejemplo', 'abajo'), 'c')]
-  assert.deepEqual(withoutOldOutlines(dashed), dashed)
+  assert.equal(lighter(dashed), dashed)
   // Back on a page it had left: the old reading of it stays light (what was sent before is not rewritten).
-  const back = withoutOldOutlines([tool('browser_open', reading('ejemplo', 'arriba'), 'a'), tool('browser_open', reading('Otra', 'x'), 'b'), tool('browser_open', reading('ejemplo', 'arriba'), 'c')])
+  const back = lighter([tool('browser_open', reading('ejemplo', 'arriba'), 'a'), tool('browser_open', reading('Otra', 'x'), 'b'), tool('browser_open', reading('ejemplo', 'arriba'), 'c')])
   assert.deepEqual(back.map((m) => m.content.endsWith(OLD_OUTLINE)), [true, true, false])
   // A page whose own text says «## Elementos» loses only the real outline, which comes last.
-  const tricky = reading('Docs', 'Sección\n\n## Elementos\nde la tabla periódica', 3)
-  const two = withoutOldOutlines([tool('browser_open', tricky, 'a'), tool('browser_open', reading('Otra', 'x'), 'b')])
+  const tricky = reading('Docs', 'Sección\n\n## Elementos\nde la tabla periódica')
+  const two = lighter([tool('browser_open', tricky, 'a'), tool('browser_open', reading('Otra', 'x'), 'b')])
   assert.ok(two[0]!.content.includes('## Elementos\nde la tabla periódica'))
   assert.ok(two[0]!.content.endsWith(OLD_OUTLINE))
-  // What a provider cached of the earlier steps is still what it is sent: lightening again changes nothing more.
-  const three = withoutOldOutlines([...two.slice(0, 1), tool('browser_open', reading('Otra', 'x'), 'b'), tool('browser_open', reading('Tercera', 'y'), 'c')])
-  assert.equal(three[0]!.content, two[0]!.content)
-  assert.equal(withoutOldOutlines(three)[1]!.content, three[1]!.content)
+  // A list shorter than the line that says it is gone stays.
+  const short = [tool('browser_open', reading('Docs', 'x', 2), 'a'), tool('browser_open', reading('Otra', 'x'), 'b')]
+  assert.equal(lighter(short), short)
+})
+
+test('it goes in batches: between one and the next, each step only adds to what was read; what went stays out', () => {
+  const batch = 20_000
+  // Thirty pages, two screens of every third, as a turn that compares things reads them.
+  const messages: ChatMessage[] = [{ role: 'user', content: 'compara los treinta' }]
+  const listed = (m: ChatMessage) => /\[e0\] link/.test(m.content)
+  let before = lighter(messages, batch)
+  let changes = 0
+  let spare = 0
+  for (let page = 0; page < 30; page++) for (let screen = 0; screen < (page % 3 ? 1 : 2); screen++) {
+    const id = `${page}-${screen}`
+    messages.push({ role: 'assistant', content: '', toolCalls: [{ id, name: 'browser_open', arguments: '{}' }] })
+    messages.push(tool('browser_open', reading(`pagina${page}`, `lo que dice la ${id}`, 100), id))
+    const sent = lighter(messages, batch)
+    const kept = before.every((m, i) => sent[i]!.content === m.content)
+    if (!kept) {
+      changes++
+      // All that could go went at once: only the page in front keeps its list.
+      assert.deepEqual(sent.filter(listed).map((m) => m.toolCallId), Array.from({ length: screen + 1 }, (_, i) => `${page}-${i}`))
+    }
+    before.forEach((m, i) => assert.ok(listed(m) || !listed(sent[i]!), 'what went is back'))
+    spare = Math.max(spare, sent.reduce((n, m) => n + m.content.length, 0) - lighter(messages).reduce((n, m) => n + m.content.length, 0))
+    before = sent
+  }
+  const lists = messages.filter(listed).reduce((n, m) => n + m.content.length, 0)
+  assert.ok(changes >= 3 && changes <= lists / batch, `${changes} changes for ${lists} characters of readings`)
+  assert.ok(spare < batch, `${spare} characters more than the lightest`)
+  assert.ok(messages.every((m) => m.role !== 'tool' || listed(m)), 'the conversation itself is whole')
+})
+
+test('a batch is a sixth of what the conversation may send of itself, and does not move with the tools at hand', () => {
+  assert.equal(batchOf(), 100_000)
+  assert.equal(batchOf(150_000), 100_000)
+  // A model of 128,000: its budget goes from 72,000 to 68,000 as a group of tools comes in.
+  assert.equal(batchOf(72_000), batchOf(68_000))
+  assert.ok(batchOf(72_000) > 20_000 && batchOf(72_000) <= 48_000)
+  assert.ok(batchOf(4_000) >= 1_000 && batchOf(4_000) <= 2_667)
+  assert.ok(batchOf(0) >= 1)
 })
 
 test('the model is sent the lighter history; what is stored is whole', async () => {
@@ -109,7 +146,10 @@ test('the model is sent the lighter history; what is stored is whole', async () 
       app.conversations.add(c.id, { role: 'assistant', content: '', toolCalls: [{ id: `t${i}`, name: 'browser_open', arguments: '{}' }] })
       app.conversations.add(c.id, { role: 'tool', content: page, toolCallId: `t${i}`, toolName: 'browser_open' })
     })
-    const sent = app.conversations.history(app.conversations.get(c.id), false).filter((m) => m.role === 'tool')
+    const read = (budget?: number) => app.conversations.history(app.conversations.get(c.id), false, Infinity, undefined, 'work', undefined, budget).filter((m) => m.role === 'tool')
+    assert.deepEqual(read().map((m) => m.content), pages, 'so little is not worth reading the conversation again')
+    // The first list alone does not make a batch for a model that reads little; both do.
+    const sent = read(3_000)
     assert.deepEqual(sent.map((m) => m.content.includes('[e0] link')), [false, false, true])
     assert.deepEqual(sent.map((m) => /lo que dice (ejemplo|ShowYourApp|ClaudeCode)/.test(m.content)), [true, true, true])
     assert.deepEqual(app.conversations.messages(c.id, { includeHidden: true }).filter((m) => m.role === 'tool').map((m) => m.content), pages)

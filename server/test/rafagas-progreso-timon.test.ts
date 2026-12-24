@@ -463,6 +463,8 @@ test('TaskProgress: tracks done/pending/lastVerified/currentStep, emits UI event
       app.conversations.add(c.id, { role: 'assistant', content: `Respuesta larga ${i}`, source: 'agent' })
     }
     const compactPrompts: string[] = []
+    // Read apart, by another model than the chat's (what its own is asked: resumen-en-su-charla.test.ts).
+    app.db.setSetting('memory.model', { provider: 'fake-rafagas', model: 'otro' })
     ;(app.reflection as any).complete = async (_ag: any, _sys: string, user: string) => {
       compactPrompts.push(user)
       return '- Resumen compacto de la conversación.'

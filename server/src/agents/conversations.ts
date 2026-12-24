@@ -7,7 +7,7 @@ import type { Db } from '../db.ts'
 import { bus, type FaroEvent } from '../bus.ts'
 import { id, now, OPEN_NO_LINKS, parseJson, UserError } from '../util.ts'
 import { visibleReply } from '../providers/spelled-calls.ts'
-import type { ChatMessage, ImagePart, ToolCall, Usage } from '../providers/types.ts'
+import { CONTEXT_BUDGET_TOKENS, type ChatMessage, type ImagePart, type ToolCall, type Usage } from '../providers/types.ts'
 import { say } from '../i18n/index.ts'
 import { FILE_MAX_BYTES, FILE_TEXT_KEPT, FILE_TEXT_PER_WINDOW, filesBlock, filesStub, fitsFileText, textStretch, type StoredFile } from '../services/attachments.ts'
 import { toolEffect, toolNext, toolOutcome, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
@@ -25,7 +25,8 @@ import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
 import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
-import { stillInView } from './in-view.ts'
+import { inViewRoom, stillInView } from './in-view.ts'
+import { batchOf, lighter } from './lighter.ts'
 import { IS_MAIN } from './sheet.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
 import { ERASE } from '../services/erase.ts'
@@ -1234,10 +1235,10 @@ export class ConversationService {
   }
 
   /** Prepare old attachments on demand, keeping the original file available to the person. */
-  async providerHistory(conversation: Conversation, vision: boolean, throughSeq = Infinity, provider?: string, purpose: HistoryPurpose = 'work', decoded = new Map<string, Picture | null>(), room?: number): Promise<ChatMessage[]> {
-    if (!vision) return this.history(conversation, false, throughSeq, provider, purpose, undefined, room)
+  async providerHistory(conversation: Conversation, vision: boolean, throughSeq = Infinity, provider?: string, purpose: HistoryPurpose = 'work', decoded = new Map<string, Picture | null>(), budget?: number): Promise<ChatMessage[]> {
+    if (!vision) return this.history(conversation, false, throughSeq, provider, purpose, undefined, budget)
     const pending = new Map<string, Picture>()
-    const build = () => this.history(conversation, true, throughSeq, provider, purpose, { decoded, pending }, room)
+    const build = () => this.history(conversation, true, throughSeq, provider, purpose, { decoded, pending }, budget)
     let history = build()
     while (pending.size) {
       for (const [id, file] of pending) {
@@ -1251,10 +1252,11 @@ export class ConversationService {
   }
 
   /**
-   * Rebuild provider-neutral history; images are inlined only if the model can see them. `room`: how much may be said
-   * again after a summary, in characters (in-view.ts; all of it unless the conversation's budget is small).
+   * Rebuild provider-neutral history; images are inlined only if the model can see them. `budget`: how much of itself the
+   * conversation may send to its model, in tokens (window.ts contextBudget). By it goes how much is said again after a
+   * summary (in-view.ts) and how much waits to be taken out (lighter.ts).
    */
-  history(conversation: Conversation, vision: boolean, throughSeq = Infinity, provider?: string, purpose: HistoryPurpose = 'work', pictures?: { decoded: ReadonlyMap<string, Picture | null>; pending: Map<string, Picture> }, room?: number): ChatMessage[] {
+  history(conversation: Conversation, vision: boolean, throughSeq = Infinity, provider?: string, purpose: HistoryPurpose = 'work', pictures?: { decoded: ReadonlyMap<string, Picture | null>; pending: Map<string, Picture> }, budget = CONTEXT_BUDGET_TOKENS): ChatMessage[] {
     const out: ChatMessage[] = []
     // A code she gave for a page (source `code`, services/codes.ts) is a masked bubble on her screen, never the model's to read.
     let window = readingOrder(this.messages(conversation.id, { afterSeq: conversation.summaryUntil, includeHidden: true }).filter((m) => m.seq <= throughSeq && m.source !== 'error' && m.source !== 'intro' && m.source !== 'stop' && m.source !== 'relief' && m.source !== 'code'))
@@ -1327,111 +1329,17 @@ export class ConversationService {
         meta: !interlude && Object.keys(replay).length ? replay : undefined,
       })
     }
-    const paired = pairToolCalls(withoutOldOutlines(out))
-    // Only reference readings that survived pairing, never an orphan or an omitted result.
-    const kept = purpose === 'work' ? withoutRepeatedMacRows(paired) : paired
+    // Only what survived pairing counts, and is pointed at: never an orphan or an omitted result.
+    const kept = lighter(pairToolCalls(out), batchOf(budget))
     const safeSummary = withoutAuthenticationAnswers(conversation.summary)
     if (!safeSummary.trim()) return kept
     // After the summary, what is not left to it: her words, a routine's order and the loaded skills, as they were (in-view.ts).
-    const inView = stillInView(this.db, conversation, room)
+    const inView = stillInView(this.db, conversation, inViewRoom(budget))
     const summary: ChatMessage[] = [{ role: 'user', content: `<resumen_de_la_conversación_anterior>\n${safeSummary}\n</resumen_de_la_conversación_anterior>${inView ? `\n\n${inView}` : ''}` }]
     // Roles must alternate: the acknowledgement is only needed when the window opens with a person's message.
     if (kept[0]?.role !== 'assistant') summary.push({ role: 'assistant', content: 'Entendido, tengo presente lo anterior.', reasoning: '' })
     return [...summary, ...kept]
   }
-}
-
-/** Full, numbered AX trees only. A focused search, a diff or a failed read is a boundary. */
-function macTree(m: ChatMessage) {
-  if (m.meta?.outcome || m.meta?.next || (m.meta?.effect && m.meta.effect !== 'none')) return
-  // stateText caps its output at 16k, followed by a short optional screenshot note.
-  if (!m.content.startsWith('App: ') || m.content.length < 256 || m.content.length > 20_000 ||
-      m.content.includes('\nCoincidencias') || m.content.includes('\n… (filas AX ')) return
-  const lines = m.content.split('\n')
-  const start = lines.indexOf('Interfaz:') + 1
-  if (!start || lines.slice(1, start - 1).some(line => !/^(Ventanas|Menús|Foco): /.test(line))) return
-  let end = start
-  while (end < lines.length && /^ *\[\d+\] \S/.test(lines[end]!)) end++
-  if (end > start) return { lines, start, count: end - start }
-}
-
-/**
- * A live Mac session can read hundreds of controls again for a one-field change.
- * Keep the current tree verbatim. In the preceding read, point only identical runs
- * at the same row numbers in the next mac_ui. This preserves order, depth, values,
- * the old focus and warnings. A changed or moved line always stays in its own read.
- * Comparing neighbours means a cached prefix changes at most once per reading.
- * Never rewrite the transcript, the tool call, a receipt of an action or its effect.
- */
-export function withoutRepeatedMacRows(messages: ChatMessage[]): ChatMessage[] {
-  let next: ReturnType<typeof macTree>
-  let out: ChatMessage[] | undefined
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]!
-    if (m.role !== 'tool' || m.toolName !== 'mac_ui') continue
-    const later = next
-    const tree = macTree(m)
-    next = tree
-    if (!tree || !later || tree.lines[0] !== later.lines[0]) continue
-    const { lines, start, count } = tree
-    const same = (row: number) => row < count && row < later.count && lines[start + row] === later.lines[later.start + row]
-    const parts: string[] = []
-    let kept = 0
-    for (let row = 0; row < count;) {
-      if (!same(row)) { row++; continue }
-      const first = row
-      let chars = 0
-      while (same(row)) chars += lines[start + row++]!.length
-      if (chars < 256) continue
-      parts.push(...lines.slice(kept, start + first), `… (filas AX ${first + 1}–${row} idénticas en la siguiente lectura mac_ui)`)
-      kept = start + row
-    }
-    if (!kept) continue
-    parts.push(...lines.slice(kept))
-    out ??= messages.slice()
-    out[i] = { ...m, content: parts.join('\n') }
-  }
-  return out ?? messages
-}
-
-/** Where a page reading of the browser lists what can be pressed on it, after its text (tools/browser.ts snapshotText). */
-const OUTLINE = '\n\n## Elementos\n'
-export const OLD_OUTLINE = `${OUTLINE}(Lista de una página que ya dejaste, quitada para aligerar: vuelve a leerla si necesitas actuar en ella.)`
-/**
- * The page a reading is of: its address, without the fragment. Words may come before «Ahora en» on its line («No pude
- * confirmar el resultado de este paso. », tools/types.ts) and after the address (« (todavía carga algo…)»,
- * tools/browser.ts); a title may hold a dash of its own.
- */
-const pageOf = (content: string) => /Ahora en: [^\n]* — ([^\s#]+)/.exec(content)?.[1]
-
-/**
- * A page the agent has left keeps its text and lets go of its outline: the list of links, buttons and fields is for
- * acting on the page in front. What was read stays to be quoted, compared and answered from. Every reading of the
- * page in front keeps its list (its references hold while the page lives, on whichever screen of it they were read).
- *
- * A turn that read seven forum pages carried 104,000 tokens by its last step: each reading was about 16,000
- * characters, 10,000 of them that list. Steps averaged 80–90,000 tokens of input that day, enough to run through a
- * provider's balance and a plan's limit within hours.
- *
- * Only what the model is sent changes (the stored reading is whole), and a reading changes once, when the agent
- * reads another page after it, and never back: the prefix a provider caches stays the same from then on.
- */
-export function withoutOldOutlines(messages: ChatMessage[]): ChatMessage[] {
-  const outlined = (m: ChatMessage) => m.role === 'tool' && !!m.toolName?.startsWith('browser_') && m.content.includes(OUTLINE)
-  const out = [...messages]
-  let front: { page: string | undefined } | undefined
-  let left = false
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]!
-    if (!outlined(m)) continue
-    const page = pageOf(m.content)
-    if (!front) front = { page }
-    else if (left || page === undefined || page !== front.page) {
-      left = true
-      out[i] = { ...m, content: m.content.slice(0, m.content.lastIndexOf(OUTLINE)) + OLD_OUTLINE }
-    }
-  }
-  return left ? out : messages
 }
 
 /**

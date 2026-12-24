@@ -7,7 +7,8 @@ import type { ChatMessage } from '../src/providers/types.ts'
 
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
-const { createConversation, withoutRepeatedMacRows } = await import('../src/agents/conversations.ts')
+const { createConversation } = await import('../src/agents/conversations.ts')
+const { lighter } = await import('../src/agents/lighter.ts')
 const { stateText } = await import('../src/tools/computer.ts')
 
 // One field in a long local inventory changes with each step. No screen, microphone or model is needed.
@@ -51,7 +52,7 @@ function reconstruct(readings: string[]) {
 test('twenty full AX reads keep the latest tree and every earlier value with less than a tenth of the history text', t => {
   const history = Array.from({ length: 20 }, (_, i) => tool(inventory(i), 'r' + i))
   const original = history.map(m => m.content)
-  const sent = withoutRepeatedMacRows(history)
+  const sent = lighter(history)
   assert.equal(sent.at(-1), history.at(-1))
   assert.deepEqual(history.map(m => m.content), original)
   assert.deepEqual(reconstruct(sent.map(m => m.content)), original)
@@ -61,8 +62,8 @@ test('twenty full AX reads keep the latest tree and every earlier value with les
     assert.equal(sent[i]!.toolCallId, 'r' + i)
   }
   // Only the previously latest entry may change when the next read arrives.
-  assert.deepEqual(withoutRepeatedMacRows(history.slice(0, -1)).slice(0, -1), sent.slice(0, -2))
-  assert.deepEqual(withoutRepeatedMacRows(sent), sent)
+  assert.deepEqual(lighter(history.slice(0, -1)).slice(0, -1), sent.slice(0, -2))
+  assert.deepEqual(lighter(sent), sent)
   const chars = (ms: ChatMessage[]) => ms.reduce((n, m) => n + m.content.length, 0)
   t.diagnostic(`AX read content only, characters: ${chars(history)} → ${chars(sent)}`)
   assert.ok(chars(sent) * 10 < chars(history))
@@ -75,7 +76,7 @@ test('order, movement, indentation, inserted rows, alerts and warnings survive h
   const second = inventory(2).replace('    [43] Row "Estante 12"', '  [43] Row "Estante 12"')
   const third = inventory(3).replace('[150] TextField', '[150] Button')
   const readings = [first, second, third]
-  const compact = withoutRepeatedMacRows(readings.map((m, i) => tool(m, 'r' + i)))
+  const compact = lighter(readings.map((m, i) => tool(m, 'r' + i)))
   assert.deepEqual(reconstruct(compact.map(m => m.content)), readings)
   assert.match(compact[0]!.content, /Permiso denegado/)
   assert.match(compact[0]!.content, /SecureTextField/)
@@ -96,7 +97,7 @@ test('selective inspections, failures, other windows and diffs break a run, and 
     { ...tool(state), meta: { next: 'observe', effect: 'unknown' } },
   ]) {
     const mixed = [tool(state), boundary, tool(state)]
-    assert.equal(withoutRepeatedMacRows(mixed), mixed)
+    assert.equal(lighter(mixed), mixed)
   }
   const other: ChatMessage[] = [
     { role: 'user', content: state },
@@ -106,7 +107,7 @@ test('selective inspections, failures, other windows and diffs break a run, and 
     tool(state, 'snapshot', 'browser_snapshot'),
   ]
   const metadata = { page: 'https://example.test/list', effect: 'none', searchUrls: ['https://example.test/result'] }
-  const sent = withoutRepeatedMacRows([{ ...tool(state), meta: metadata }, ...other, tool(state)])
+  const sent = lighter([{ ...tool(state), meta: metadata }, ...other, tool(state)])
   assert.match(sent[0]!.content, /filas AX/)
   assert.equal(sent[0]!.meta, metadata)
   for (const [index, original] of other.entries()) assert.equal(sent[index + 1], original)
@@ -127,12 +128,14 @@ test('provider history only references a paired result inside the chosen window 
     const first = read('first', inventory(1))
     const last = read('second', inventory(2))
     read('orphan', inventory(3), true)
-    const sent = await app.conversations.providerHistory(room, false)
+    // For a model that reads little: with a larger budget it waits until there is more to take out (contexto-ligero.test.ts).
+    const given = (until?: number) => app.conversations.providerHistory(room, false, until, undefined, 'work', undefined, 3_000)
+    const sent = await given()
     assert.equal(sent[0]!.content, human)
     assert.equal(sent.length, 5)
     assert.equal(sent.at(-1)!.content, last.content)
     assert.match(sent[2]!.content, /filas AX/)
-    assert.equal((await app.conversations.providerHistory(room, false, first.seq)).at(-1)!.content, first.content)
+    assert.equal((await given(first.seq)).at(-1)!.content, first.content)
     assert.equal(app.conversations.message(first.id)!.content, inventory(1))
   } finally {
     await app.stop()

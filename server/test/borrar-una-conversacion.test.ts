@@ -4,7 +4,7 @@
 // Real App, fictitious data.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boot, sent, turns } from './support/faro.ts'
+import { boot, model, sent, turns } from './support/faro.ts'
 import { answerAsk, createAsk } from '../src/services/attention.ts'
 import { compactionTranscript } from '../src/memory/results.ts'
 import { unsay } from '../src/memory/told.ts'
@@ -118,7 +118,7 @@ for (const how of ['erased', 'forgotten'] as const) test(`a summary being writte
   let started!: () => void
   const entered = new Promise<void>((r) => (started = r))
   const held = new Promise<string>((r) => (release = r))
-  ;(f.app.reflection as any).complete = async () => (started(), held)
+  model.reply = () => (started(), held)
   const work = f.app.reflection.compact(other, f.agent)
   await entered
   if (how === 'forgotten') f.app.memory.forget(known.id)

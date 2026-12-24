@@ -975,6 +975,8 @@ test('compaction: a document that leaves the window stays named in what is summa
   const file = attach(app, c.id, 'contrato.txt', 'cláusula primera')
   for (let i = 0; i < 30; i++) app.conversations.add(c.id, { role: i % 2 ? 'assistant' : 'user', content: `mensaje ${i} ${'relleno '.repeat(40)}` })
   script = () => ({ text: '- resumen' })
+  // Another model than the chat's reads it, as a transcript.
+  app.db.setSetting('memory.model', { provider: 'fake-adj', model: 'otro' })
   await app.reflection.compact(c.id, agent)
   const asked = requests.map((r) => r.messages.map((m) => m.content).join('\n')).find((t) => t.includes('Conversación a resumir'))
   assert.ok(asked, 'the conversation was summarised')

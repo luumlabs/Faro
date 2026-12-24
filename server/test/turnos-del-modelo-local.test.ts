@@ -12,10 +12,10 @@ const SECOND = 1000
 const said = (words: string) => ({ type: 'text', delta: words }) as StreamEvent
 const done = (words: string) => ({ type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: words } }) as StreamEvent
 
-/** An engine that writes a word each time it is told to go on, and what each request heard. */
-function engine(t: TestContext) {
+/** An engine that writes a word each time it is told to go on, and what each request heard. `many`: it answers several at once. */
+function engine(t: TestContext, many = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const turns = new LocalTurns()
+  const turns = new LocalTurns(many)
   const log: string[] = []
   const pass = async (ms = 0) => {
     for (let left = ms; left > 0; left -= SECOND) {
@@ -28,24 +28,25 @@ function engine(t: TestContext) {
     log,
     pass,
     hasToRead: turns.hasToRead.bind(turns),
-    ask(name: string, standing: Standing, signal?: AbortSignal, chat?: string) {
-      const writing: { finish: () => void; tries: number; heard: string[]; over: Promise<void> } = { finish: () => {}, tries: 0, heard: [], over: Promise.resolve() }
+    forget: turns.forget.bind(turns),
+    ask(name: string, standing: Standing, signal?: AbortSignal, chat?: string, writing?: boolean) {
+      const wrote: { finish: () => void; tries: number; heard: string[]; over: Promise<void> } = { finish: () => {}, tries: 0, heard: [], over: Promise.resolve() }
       async function* send(at?: AbortSignal): AsyncGenerator<StreamEvent> {
-        const n = ++writing.tries
+        const n = ++wrote.tries
         log.push(`${name} ${n}`)
         yield said(`a${n}`)
         await new Promise<void>((resolve, reject) => {
-          writing.finish = resolve
+          wrote.finish = resolve
           at?.addEventListener('abort', () => reject(at.reason), { once: true })
         })
         yield done(`b${n}`)
       }
-      writing.over = (async () => {
-        for await (const ev of turns.run(standing, signal, send, chat)) writing.heard.push(ev.type === 'text' ? ev.delta : ev.type === 'done' ? ev.message.content : ev.type)
+      wrote.over = (async () => {
+        for await (const ev of turns.run(standing, signal, send, chat, writing)) wrote.heard.push(ev.type === 'text' ? ev.delta : ev.type === 'done' ? ev.message.content : ev.type)
         log.push(`${name} over`)
       })()
-      writing.over.catch(() => log.push(`${name} stopped`))
-      return writing
+      wrote.over.catch(() => log.push(`${name} stopped`))
+      return wrote
     },
   }
 }
@@ -177,6 +178,67 @@ test('what is read ahead of one chat leaves its place to another, and never gets
   assert.equal(e.hasToRead('regalo', false), false)
   await e.pass(21 * 60 * SECOND)
   assert.equal(e.hasToRead('regalo', false), true)
+})
+
+test('one that answers several at once makes nobody wait and cuts nothing, and keeps several chats in mind', async (t) => {
+  const e = engine(t, true)
+  const all = [e.ask('look', 'patient'), e.ask('routine', 'asked'), e.ask('reader', 'reading', undefined, 'compra'), e.ask('one', 'hers', undefined, 'compra'), e.ask('two', 'hers', undefined, 'viaje')]
+  await e.pass()
+  assert.deepEqual(e.log, ['look 1', 'routine 1', 'reader 1', 'one 1', 'two 1'])
+  // It is heard as it is written: nothing has to be told whole.
+  assert.deepEqual(all.map((a) => a.heard), Array(5).fill(['a1']))
+  for (const a of all) a.finish()
+  await Promise.all(all.map((a) => a.over))
+  assert.deepEqual([e.hasToRead('compra', true), e.hasToRead('viaje', false)], [false, false])
+  // Two others are read in between: that is not what makes it let go of these.
+  const others = [e.ask('look', 'patient'), e.ask('three', 'hers', undefined, 'regalo')]
+  await e.pass(4 * 60 * SECOND)
+  for (const o of others) o.finish()
+  await Promise.all(others.map((o) => o.over))
+  assert.deepEqual([e.hasToRead('compra', false), e.hasToRead('regalo', false)], [false, false])
+  // After some minutes it may have: it is asked, and that is soon told.
+  await e.pass(61 * SECOND)
+  assert.deepEqual([e.hasToRead('compra', false), e.hasToRead('viaje', true), e.hasToRead('regalo', true)], [true, true, false])
+  // A summary took the place of its beginning: what was read of it is of no use.
+  e.forget('regalo')
+  assert.equal(e.hasToRead('regalo', false), true)
+})
+
+test('there, the chat she writes in is read while another is answered; one she only looks at leaves the engine to the answer', async (t) => {
+  const e = engine(t, true)
+  const job = e.ask('job', 'hers', undefined, 'viaje')
+  await e.pass()
+  assert.equal(e.hasToRead('compra', false), false, 'somebody waits for that answer')
+  assert.equal(e.hasToRead('compra', true), true)
+  const ahead = e.ask('ahead', 'ahead', undefined, 'compra', true)
+  await e.pass()
+  job.finish()
+  await job.over
+  const step = e.ask('step', 'hers', undefined, 'viaje')
+  const hers = e.ask('hers', 'hers', undefined, 'compra')
+  await e.pass()
+  assert.deepEqual(e.log, ['job 1', 'ahead 1', 'job over', 'step 1'], 'the job goes on beside it, and her message waits for what it begins with')
+  ahead.finish()
+  await e.pass()
+  assert.deepEqual(e.log.slice(4).toSorted(), ['ahead over', 'hers 1'])
+  for (const a of [step, hers]) a.finish()
+  await Promise.all([step.over, hers.over])
+  // Looked at, and then written in while it is being read: from there on it stays.
+  const looked = e.ask('looked', 'ahead', undefined, 'regalo', false)
+  await e.pass()
+  const again = e.ask('again', 'hers', undefined, 'viaje')
+  await e.pass()
+  assert.deepEqual(e.log.slice(-2).toSorted(), ['again 1', 'looked stopped'])
+  again.finish()
+  await Promise.all([again.over, looked.over.catch(() => undefined)])
+  const kept = e.ask('kept', 'ahead', undefined, 'regalo', false)
+  await e.pass()
+  assert.equal(e.hasToRead('regalo', true), false)
+  const more = e.ask('more', 'hers', undefined, 'viaje')
+  await e.pass()
+  assert.deepEqual(e.log.slice(-2), ['kept 1', 'more 1'])
+  for (const a of [kept, more]) a.finish()
+  await Promise.all([kept.over, more.over])
 })
 
 test('stopped while it waits or while it writes, it ends there; one that had just ended is not asked again', async (t) => {

@@ -10,7 +10,6 @@ import { isQwen4, resolveEffort, type ModelPolicyInfo } from '../../../shared/mo
 import { herWord } from '../../../shared/her-words.ts'
 import type { Agent } from './agents.ts'
 import { answerFile, publicMessage, type Conversation, type Message, type StoredImage } from './conversations.ts'
-import { inViewRoom } from './in-view.ts'
 import { askedLately } from './asking.ts'
 import { clockLine, doneElsewhere, workingBeside, type Working } from './at-work.ts'
 import { readRhythm, rhythmFacts, rhythmStep, writeRhythm } from './work-rhythm.ts'
@@ -64,6 +63,7 @@ import { QueueStore, STALE_PERSON_MS, type QueueOpts, type QueueRow, type StepRo
 import { ProviderError, noRoomFor, runsOut, streamBroke, withoutToolCalls } from '../providers/types.ts'
 import { answered as providerAnswered, backToHers, owedLine, reliefFor, standIn, undoRelief, withHers } from './relief.ts'
 import { doorOf, modelHome, openProgram, unreachable, type ModelHome } from '../services/model-home.ts'
+import { inMind, readAhead } from '../services/read-ahead.ts'
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
@@ -829,6 +829,14 @@ export class Runtime {
   /** The tools an agent has here, for the services the tools themselves are made of (services/pass-tools.ts). */
   toolsOf(agentId: string): Tool[] {
     return toolsFor(this.app, this.app.agents.get(agentId))
+  }
+
+  /** A chat as its model has it in mind, and reading it again once its beginning has changed (services/read-ahead.ts): for the memory, which the tools are made of. */
+  inMind(conversationId: string) {
+    return inMind(this.app, conversationId)
+  }
+  readAgain(conversationId: string) {
+    return readAhead(this.app, conversationId, false, true)
   }
 
   /** Faro is quitting (stopAll): what it cut is judged at the next start. */
@@ -2316,7 +2324,7 @@ export class Runtime {
     const fixed = () => fixedTokens(system, toolSpecs) * weight()
     const readHistory = async (interlude: boolean) => {
       keepTold()
-      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, inViewRoom(contextBudget(info, fixed())))
+      const history = await app.conversations.providerHistory(conversation, vision, Infinity, agent.provider, interlude ? 'interlude' : 'work', decodedPictures, contextBudget(info, fixed()))
       const seen = panel ? panel.over(history) : history
       const fits = forWindow(seen, info)
       return liveWindow && !interlude ? [...fits, liveWindow] : fits

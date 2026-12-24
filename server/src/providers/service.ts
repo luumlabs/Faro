@@ -465,16 +465,16 @@ export class ProviderService {
   }
 
   /**
-   * Whose turn it is on the engine that answers for a model, where Faro has to see to it (local-turns.ts): one of hers
-   * that answers everybody alike. Splash batches concurrent decodes and can suspend a background request for a live
-   * reply; that is known from its own list, never from the name of a model.
+   * Whose turn it is on the engine of hers that answers for a model, and what it has in mind (local-turns.ts). Splash
+   * batches concurrent decodes and can suspend a background request for a live reply; that is known from its own list,
+   * never from the name of a model.
    */
   turnsOf(id: string, cfg: ProviderConfig, info: ModelInfo | undefined): LocalTurns | undefined {
     if (id !== 'local' && !isOnThisComputer(cfg.baseUrl)) return undefined
-    if (this.onSplash(id, cfg, info)) return undefined
-    const engine = cfg.baseUrl ?? ''
+    const many = this.onSplash(id, cfg, info)
+    const engine = `${many ? 'splash ' : ''}${cfg.baseUrl ?? ''}`
     let turns = this.localTurns.get(engine)
-    if (!turns) this.localTurns.set(engine, (turns = new LocalTurns()))
+    if (!turns) this.localTurns.set(engine, (turns = new LocalTurns(many)))
     return turns
   }
 
@@ -494,11 +494,12 @@ export class ProviderService {
     const standing = standingOf(req)
     // Readers serve an active conversation. Putting them below routine traffic
     // can starve them for minutes, even when another generation slot is free.
-    const splashPriority = !this.onSplash(p.id, cfg, info) ? undefined : req.interactive ? 'foreground'
-      : standing === 'reading' ? 'normal' : standing === 'hers' || standing === 'ahead' ? undefined : 'background'
+    // What is read ahead of her message goes like the message itself, which waits for it.
+    const splashPriority = !this.onSplash(p.id, cfg, info) ? undefined : req.interactive || standing === 'ahead' ? 'foreground'
+      : standing === 'reading' ? 'normal' : standing === 'hers' ? undefined : 'background'
     const send = (signal?: AbortSignal) => this.sent(p, { ...req, signal, splashPriority }, cfg, this.saidByIts(p.id, cfg) ? info : undefined)
     const turns = this.turnsOf(p.id, cfg, info)
-    yield* turns ? turns.run(standing, req.signal, send, req.chat) : send(req.signal)
+    yield* turns ? turns.run(standing, req.signal, send, req.chat, req.ahead === 'writing') : send(req.signal)
   }
 
   /** In its turn, once its model has room for it (providers/local-engines.ts). */
@@ -554,9 +555,10 @@ export class ProviderService {
     const agentId = req.agentId ?? (req.cacheKey?.startsWith('agent:') ? req.cacheKey.slice(6) : undefined)
     req = p.id === 'local' ? this.localRequest(req, info, agentId)
       : { ...req, reasoning: resolveEffort(p.id, req.model, req.reasoning, info, req.background), maxOutput: info?.maxOutput }
-    // Thinking counts against the same limit as the answer, and would use up a short one before its first word.
+    // Thinking counts against the same limit as the answer, and would use up a short one before its first word (of what
+    // is only read ahead, nothing of the answer is wanted).
     const silent = info?.reasoning === false || (req.reasoning === 'off' && supportedEfforts(p.id, req.model, info).includes('off'))
-    if (req.maxTokens && !silent) req.maxTokens = Math.max(req.maxTokens, ROOM_TO_THINK)
+    if (req.maxTokens && !silent && !req.ahead) req.maxTokens = Math.max(req.maxTokens, ROOM_TO_THINK)
     if (req.background && this.backgroundUseBlocked(p.id)) {
       const msg = `Las tareas programadas no usan tu plan de ${p.label} salvo que lo permitas en Ajustes › Modelo de IA.`
       throw friendly(new UserError(msg, 409), msg)

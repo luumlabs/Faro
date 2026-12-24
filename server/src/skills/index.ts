@@ -426,7 +426,7 @@ export class SkillService {
       // Guarded mode: what was read reaches the review only as observations Faro verified.
       let observations: Observation[] = []
       if (guarded) {
-        const seen = await observe(app, agent, reviewConversation, Math.max(marks.taintedFromSeq ?? 0, cursor + 1), AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]), until)
+        const seen = await observe(app, agent, reviewConversation, Math.max(marks.taintedFromSeq ?? 0, cursor + 1), AbortSignal.any([controller.signal, loopTime(agent, 120_000)]), until)
         observations = seen.observations
         this.count({ 'observe:kept': observations.length, ...Object.fromEntries(Object.entries(seen.dropped).map(([k, v]) => [`observe:dropped:${k}`, v])) })
         if (controller.signal.aborted || app.runtime.isRunning(conversationId)) return { ...report, reason: 'running' }
@@ -434,13 +434,14 @@ export class SkillService {
       }
       // The same request as the conversation's last turn, plus one message: the provider reuses its cache.
       const system = standing()
+      const budget = contextBudget(info, fixedTokens(system, toolSpecs) * app.runtime.weighs(agent))
       const reasoning = app.runtime.lastReasoning(conversationId) ?? app.runtime.reasoningFor(agent, info, false)
       // memory_remember is allowed in a review (loop.ts): the allow-list says so when the agent has it.
       const allowed = tools.some((t) => t.name === 'memory_remember') ? REVIEW_TOOLS : ONLY_SKILL_TOOLS
       const ask = REVIEW_PROMPT + reviewCursor(app, conversationId, cursor) + (taught ? TAUGHT_LINE : '') + `\n\n${languageLine()}` + allowed
       const messages: ChatMessage[] = guarded
         ? [{ role: 'user', content: `${TAINTED_PREAMBLE}\n\n${redactedTranscript(app, reviewConversation, agent, marks.taintedFromSeq, observations, until)}\n\n${ask}` }]
-        : [...forWindow(await app.conversations.providerHistory(reviewConversation, vision, until, agent.provider, 'learning'), info), { role: 'user', content: ask }]
+        : [...forWindow(await app.conversations.providerHistory(reviewConversation, vision, until, agent.provider, 'learning', undefined, budget), info), { role: 'user', content: ask }]
       const kind = conversation.kind
       const evidence = evidenceOf(app, conversationId, window, guarded, observations)
       const result = await runSkillLoop(app, {

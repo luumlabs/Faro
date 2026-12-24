@@ -47,6 +47,8 @@ let summarize: (req: ChatRequest) => string = () => 'Qué se hace: el trabajo.\n
 /** The model's own requests, and the ones that ask for a summary. */
 const requests: ChatRequest[] = []
 const summaries: ChatRequest[] = []
+/** Asked of the chat's own model at the end of the chat (memory/reflect.ts), not in a request apart. */
+const summaryAsked = (req: ChatRequest) => /escribe solo el resumen/.test(String(req.messages.at(-1)?.content))
 
 PROVIDERS.push({
   id: 'fake-largo',
@@ -56,7 +58,7 @@ PROVIDERS.push({
   description: '',
   cacheStrategy: '',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
-    if (req.cacheKey === 'memory') {
+    if (req.cacheKey === 'memory' || summaryAsked(req)) {
       summaries.push(req)
       yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: summarize(req) } }
       return
@@ -166,10 +168,13 @@ for (const window of [64, 128]) test(`a long chat never sends a model of ${windo
   // Its words weigh more than counted, as they do in Spanish or in code: 3.3 characters to a token.
   const f = longChat(140, `m${window}`, window * 1000, 3.3)
   script = (req, n) => f.answer(req, n < 60 ? { text: 'palabra '.repeat(400), calls: [{ name: 'task_list', args: {} }] } : { text: 'Listo.' })
+  // What its summaries are asked with has to fit too.
+  summarize = (req) => (f.answer(req, {}), 'Qué se hace: repasar la lista.')
   f.app.runtime.send(f.id, { text: 'Repasa la lista', source: 'mac' })
   await until(() => !f.app.runtime.running().length, 20_000)
   assert.equal(f.app.conversations.messages(f.id).at(-1)!.content, 'Listo.')
-  assert.deepEqual(f.over, Array(60).fill(0))
+  assert.ok(summaries.length)
+  assert.deepEqual(f.over, Array(60 + summaries.length).fill(0))
 })
 
 for (const [name, model, window] of [['one that reads 32 000 tokens', 'm32', 32_000], ['one whose window is not known', 'm', 40_000]] as const) test(`a long chat moved to a model that reads less, ${name}, is answered at once`, async () => {
@@ -205,7 +210,7 @@ test('a summary the memory model cannot write is written by the agent\'s own; wh
   const none = long()
   await says(none, 'Haz seis pasos')
   assert.equal(app.conversations.messages(none).at(-1)!.content, 'Listo.')
-  assert.deepEqual(summaries.map((r) => r.model), ['memo', 'm64'], 'once for the whole turn')
+  assert.deepEqual(summaries.map((r) => [r.model, summaryAsked(r)]), [['memo', false], ['m64', true], ['m64', false]], 'once for the whole turn')
   // Some minutes later it is tried again.
   const now = Date.now
   t.mock.method(Date, 'now', () => now() + 6 * 60_000)
@@ -273,7 +278,7 @@ test('after a summary, her words, the routine\'s order and the loaded skills are
   const conv = app.conversations.get(c.id)
   assert.ok(conv.summaryUntil >= chrome.seq, 'all of it was folded')
   // The summarizer is asked for the part that is carried from one summary to the next.
-  assert.match(summaries[0]!.system ?? '', /Cómo se trabaja aquí: .*se conserva mientras siga valiendo/)
+  assert.match(String(summaries[0]!.messages.at(-1)!.content), /Cómo se trabaja aquí: .*se conserva mientras siga valiendo/)
   assert.doesNotMatch(conv.summary, /Antes de este resumen cargaste/, 'the stored summary no longer names the skills: they are read from the messages')
 
   const head = app.conversations.history(conv, false)[0]!.content

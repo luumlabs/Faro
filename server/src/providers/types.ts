@@ -105,8 +105,8 @@ export interface ChatRequest {
   patient?: boolean
   /** The conversation it is a turn of: an engine of hers that has just read it for her does not have to read it again. */
   chat?: string
-  /** What her chat's next request begins with, before her words have come (services/read-ahead.ts): only its reading is wanted. */
-  ahead?: true
+  /** What her chat's next request begins with, before her words have come (services/read-ahead.ts): only its reading is wanted. She is writing in that chat, or has it before her. */
+  ahead?: 'writing' | 'looking'
   /** The most it may take, counted from when it is sent: waiting for its turn on an engine of hers is not counted. */
   withinMs?: number
   /**
