@@ -9,8 +9,6 @@ import { organizedProfile } from '../src/memory/organization.ts'
 import { memoryText } from '../src/memory/view.ts'
 import { Reflection } from '../src/memory/reflect.ts'
 import { freezeMemory, readSnapshot } from '../src/memory/snapshot.ts'
-import { ConversationService } from '../src/agents/conversations.ts'
-import { coreTools } from '../src/tools/core.ts'
 import { eraseData, exportData } from '../src/gate/privacy.ts'
 
 // Synthetic facts in disposable databases. No provider, user account or production file is opened.
@@ -26,8 +24,8 @@ function fixture(t: TestContext) {
 }
 
 /*
- * A category she chose for a fact and the moment she changed who knows it are still honoured as stored, though
- * nothing sets them any more: these write that stored state the way it is kept.
+ * A category she chose for a fact is still honoured as stored, and the moment she changed who knew it still leaves with
+ * the fact, though nothing sets them any more: these write that stored state the way it is kept.
  */
 const storeCategory = (db: Db, memoryId: string, category: string) => void db.run('INSERT INTO memory_categories (memory_id, category, updated_at) VALUES (?, ?, ?)', memoryId, category, new Date().toISOString())
 const storeScopeChange = (db: Db, memoryId: string) => void db.run("INSERT INTO memory_scope_changes (memory_id, changed_at, preceding_message_ids) VALUES (?, ?, '[]')", memoryId, new Date().toISOString())
@@ -36,54 +34,6 @@ function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>(done => { resolve = done })
   return { promise, resolve }
-}
-
-function sharingFixture(t: TestContext) {
-  const f = fixture(t)
-  const timestamp = new Date().toISOString()
-  for (const [id, name, role] of [['agt_fixture_a', 'Faro', 'main'], ['agt_fixture_b', 'Compras', 'specialist']]) {
-    const agent = { id, name, role, provider: 'local', model: 'fake', memoryAccess: 'shared', sensitiveOk: [] }
-    f.agents.push(agent)
-    f.db.insert('agents', { id, name, role, glyph: 'compass', color: 'blue', provider: 'local', model: 'fake', created_at: timestamp, updated_at: timestamp })
-  }
-  f.app.agents.findByName = (name: string) => f.agents.find(a => a.name === name)
-  f.app.conversations = new ConversationService(f.db, f.directory)
-  const conversation = f.app.conversations.create(f.agents[0].id)
-  const ctx: any = { app: f.app, agent: f.agents[0], conversationId: conversation.id, runId: 'run_fixture', depth: 0, signal: new AbortController().signal, tainted: false }
-  const human = (content: string) => {
-    const m = f.app.conversations.add(conversation.id, { role: 'user', source: 'mac', content })
-    ctx.humanMessageId = m.id
-    return m
-  }
-  return { ...f, ctx, human }
-}
-
-for (const name of ['memory_remember', 'memory_update']) {
-  const tool = coreTools.find(t => t.name === name)! as any
-  const args = (m: any, quote: string) => name === 'memory_remember'
-    ? { content: m.content, kind: 'health', share: quote, con: ['Compras'] }
-    : { id: m.id, share: quote, con: ['Compras'] }
-
-  test(`organization: ${name} cannot share with words from an earlier human instruction`, async t => {
-    const { memory, agents, ctx, human } = sharingFixture(t)
-    const quote = 'Recuerda mi alergia al maní, quiero que Compras lo sepa'
-    human(quote)
-    const m = memory.remember({ content: 'Tiene alergia al maní', kind: 'health', audience: [agents[0].id] })
-    human('¿Qué tiempo hace hoy?')
-    await tool.run(args(m, quote), ctx).catch(() => {})
-    assert.deepEqual(memory.get(m.id).audience, [agents[0].id])
-    assert.ok(memory.list().every(fact => !memory.canSee(agents[1], fact, { clean: true })))
-  })
-
-  test(`organization: ${name} still accepts a fresh explicit human sharing request`, async t => {
-    const { memory, agents, ctx, human } = sharingFixture(t)
-    const m = memory.remember({ content: 'Tiene alergia al maní', kind: 'health', audience: [agents[0].id] })
-    const quote = 'Recuerda mi alergia al maní, quiero que Compras lo sepa'
-    human(quote)
-    await tool.run(args(m, quote), ctx)
-    assert.ok(memory.canSee(agents[1], memory.get(m.id), { clean: true }))
-    assert.equal(memory.list().length, 1)
-  })
 }
 
 test('organization: medical doses, financial amounts and negations remain distinct before and after consolidation', async t => {
@@ -109,7 +59,7 @@ test('organization: medical doses, financial amounts and negations remain distin
 })
 
 test('organization: forgetting cascades categories and scope watermarks, including the superseded history', t => {
-  const { db, memory } = sharingFixture(t)
+  const { db, memory } = fixture(t)
   const old = memory.remember({ content: 'Su lugar de trabajo es la Biblioteca Fixture', kind: 'work' })
   storeCategory(db, old.id, 'work')
   storeScopeChange(db, old.id)
@@ -125,8 +75,7 @@ test('organization: forgetting cascades categories and scope watermarks, includi
 })
 
 test('organization: eraseData clears categories and scope watermarks in a disposable database', t => {
-  const { db, memory, directory, human } = sharingFixture(t)
-  human('Este dato de prueba se queda sólo con Faro')
+  const { db, memory, directory } = fixture(t)
   const m = memory.remember({ content: 'Tiene un cuaderno azul para la Biblioteca Fixture' })
   storeCategory(db, m.id, 'work')
   storeScopeChange(db, m.id)
@@ -137,34 +86,22 @@ test('organization: eraseData clears categories and scope watermarks in a dispos
   assert.deepEqual(db.all('PRAGMA foreign_key_check'), [])
 })
 
-test('organization: exact wording does not merge distinct audiences or people', t => {
+test('organization: exact wording does not merge distinct people', t => {
   const { memory } = fixture(t)
-  const content = 'Prefiere recibir cartas por correo postal'
-  const a = memory.remember({ content, audience: ['agt_fixture_a'] })
-  const b = memory.remember({ content, audience: ['agt_fixture_b'] })
-  assert.notEqual(a.id, b.id)
-  assert.deepEqual(memory.get(a.id).audience, ['agt_fixture_a'])
-  assert.deepEqual(memory.get(b.id).audience, ['agt_fixture_b'])
-  assert.equal(memory.canSee('agt_fixture_a', b), false)
-  assert.equal(memory.canSee('agt_fixture_b', a), false)
-
   const ana = memory.remember({ content: 'Vive en Bosque Azul', kind: 'person', subject: { name: 'Ana Fixture', relation: 'hermana', kind: 'person' } })
   const bea = memory.remember({ content: 'Vive en Bosque Azul', kind: 'person', subject: { name: 'Bea Fixture', relation: 'amiga', kind: 'person' } })
   assert.notEqual(ana.id, bea.id)
   assert.notEqual(ana.subjectId, bea.subjectId)
-  assert.equal(memory.list({ limit: null }).length, 4)
+  assert.equal(memory.list({ limit: null }).length, 2)
 })
 
-test('organization: sensitive deduplication respects the explicit subject and audience', t => {
+test('organization: sensitive deduplication respects the explicit subject', t => {
   const { memory } = fixture(t)
   const content = 'Tiene alergia al maní'
-  const a = memory.remember({ content, kind: 'health', subject: { name: 'Alicia Fixture', relation: 'hermana', kind: 'person' }, audience: ['agt_fixture_a'] })
-  const b = memory.remember({ content, kind: 'health', subject: { name: 'Beatriz Fixture', relation: 'amiga', kind: 'person' }, audience: ['agt_fixture_b'] })
+  const a = memory.remember({ content, kind: 'health', subject: { name: 'Alicia Fixture', relation: 'hermana', kind: 'person' } })
+  const b = memory.remember({ content, kind: 'health', subject: { name: 'Beatriz Fixture', relation: 'amiga', kind: 'person' } })
   assert.notEqual(a.id, b.id)
   assert.notEqual(a.subjectId, b.subjectId)
-  assert.deepEqual(memory.get(b.id).audience, ['agt_fixture_b'])
-  assert.equal(memory.canSee('agt_fixture_b', a, { clean: true }), false)
-  assert.equal(memory.canSee('agt_fixture_a', b, { clean: true }), false)
 })
 
 test('organization: an exact duplicate cannot discard an explicit sensitive classification', t => {

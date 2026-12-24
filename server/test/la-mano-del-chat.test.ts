@@ -96,9 +96,9 @@ test('one it calls by its name without having asked is its own all the same, and
 
 test('what it asks for has the room that is left: the newest stays, and of a connector that is too much comes what fits, what only reads first', async (t) => {
   const f = await faro(t, { context: 16_384 })
-  const board = Array.from({ length: 60 }, (_, i) => {
+  const board = Array.from({ length: 120 }, (_, i) => {
     const name = `${i % 2 ? 'lee' : 'cambia'}_${i}`
-    return { server: 'Tablero', serverId: 'mcp_tablero', name, qualified: `mcp__tablero__${name}`, description: 'Una operación del tablero. '.repeat(40), inputSchema: { type: 'object', properties: {} }, binding: name, reads: i % 2 === 1, validateInput: () => ({ valid: true }) }
+    return { server: 'Tablero', serverId: 'mcp_tablero', name, qualified: `mcp__tablero__${name}`, description: 'Una operación del tablero. '.repeat(20), inputSchema: { type: 'object', properties: {} }, binding: name, reads: i % 2 === 1, validateInput: () => ({ valid: true }) }
   })
   t.mock.method(f.app.mcp, 'tools', () => board as any)
   const more = (group: string) => ({ name: 'more_tools', args: { groups: [group] } })

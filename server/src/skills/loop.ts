@@ -258,7 +258,7 @@ const NEGATED = / (?:no|nunca|jamas|ningun|ninguna|sin|evita|evitar|odia|odio|de
  * memory_remember inside a review: one datum the procedure needs, only if she said it in one message of this
  * conversation — its distinctive values (a number, a web, a name) and most of its words too, so that «no me pongas un
  * Marriott otra vez» never becomes «prefiere los Marriott» — never a delicate
- * topic or a secret. Who knows it is decided in code (decideScope), as for any memory; the evidence is her message.
+ * topic or a secret. Where it belongs is decided in code (decideScope), as for any memory; the evidence is her message.
  */
 async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: () => boolean }, args: any, r: LoopResult): Promise<string> {
   const content = String(args.content ?? '').replace(/\s+/g, ' ').trim()
@@ -278,7 +278,7 @@ async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: ()
   const known = await app.memory.find(content, write.agent.id, 5, undefined, { remote: !bankCarried(app.db, write.conversationId) }).catch(() => [])
   if (known.some((m) => containedIn(terms(content), terms(m.content)) >= 0.75)) return 'Eso ya lo tienes en tus recuerdos.'
   const kind = ['preference', 'place', 'routine', 'fact', 'work', 'instruction'].includes(String(args.kind)) ? String(args.kind) : 'preference'
-  const scope = decideScope({ content, kind, agent: write.agent, onlyMe: args.para === 'mí' || args.para === 'mi' })
+  const scope = decideScope({ content, kind, agent: write.agent, own: args.para === 'mí' || args.para === 'mi' })
   if (scope.sensitive) return 'Eso es un tema delicado: no se guarda desde aquí.'
   if (!write.valid()) return 'No se guardó: esta revisión ya no vale.'
   try {
@@ -287,7 +287,6 @@ async function remember(app: App, write: Omit<WriteContext, 'app'> & { valid: ()
       kind,
       importance: 3,
       agentId: scope.agentId,
-      visibility: null,
       learnedBy: write.agent.id,
       source: write.conversationId ?? undefined,
       origin: 'stated',

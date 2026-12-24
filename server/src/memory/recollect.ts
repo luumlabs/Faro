@@ -103,8 +103,8 @@ interface Candidate {
 export async function recollect(app: App, o: RecollectOptions): Promise<Recollection> {
   const here = app.conversations.get(o.conversationId)
   if (here.agentId !== o.agentId || o.signal?.aborted) return NOTHING
-  // What is private, or another agent's order, remembers only its own conversation.
-  if (here.incognito || here.kind === 'delegation') o = { ...o, only: here.id, remote: false }
+  // What is private remembers only its own conversation.
+  if (here.incognito) o = { ...o, only: here.id, remote: false }
   const { db } = app
   const span = o.span ?? whenIn(o.text)
   const said = normalize(o.text)
@@ -206,8 +206,7 @@ export class Reader {
   private known(room: Room, text: string, at: string, clean = this.o.clean): boolean {
     if (this.app.memory.tombstoned(text, { saidAt: at, snapshot: this.tombstones })) return false
     if (room.own) return true
-    const category = sensitiveCategory(text)
-    return this.app.memory.mayKnowTalk(this.o.agentId, { agentId: room.agentId, conversationId: room.id, sensitive: !!category, sensitiveCategory: category ?? null }, clean)
+    return this.app.memory.mayKnowSensitive({ sensitive: !!sensitiveCategory(text) }, clean)
   }
 
   /** An answer of Faro's written after its conversation read something from outside, for a run that has read nothing. */

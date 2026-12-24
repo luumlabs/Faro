@@ -8,9 +8,9 @@ import { isOnThisComputer } from '../services/side-providers.ts'
 /**
  * Semantic memory search. Her memories are embedded by one model at a time, chosen in this order:
  *
- *   (a) the provider her main agent thinks with, when it offers embeddings and is not paused: bge-m3 on Venice
+ *   (a) the provider Faro thinks with, when it offers embeddings and is not paused: bge-m3 on Venice
  *       (multilingual, handles Spanish/English mixes well), OpenAI's, or a bge-m3 her own model server on this Mac
- *       already has (her main agent on Ollama);
+ *       already has (Faro on Ollama);
  *   (b) otherwise the Mac's own model (services/local-embeddings.ts), when she turned it on and it is ready;
  *   (c) otherwise none: Faro searches her memory by words.
  *
@@ -89,7 +89,7 @@ function normalize(v: number[]): Float32Array {
 }
 
 /**
- * The model her main agent's provider embeds with, if any. Her model server on this Mac (`local`) does when it has a
+ * The model Faro's provider embeds with, if any. Her model server on this Mac (`local`) does when it has a
  * bge-m3 (its list of models says so); so does one on the computer running the container, for a base in the container
  * image. One she pointed at another machine does not count as this Mac.
  */
@@ -107,8 +107,8 @@ async function ownModel(providers: ProviderService, main: string): Promise<strin
 }
 
 /**
- * The embedder for her memories now: (a) her main agent's provider, (b) the Mac's model, (c) none (see above). `main`
- * is the provider her main agent thinks with (services/side-providers.ts mainProvider); `mac`, what the Mac's own model
+ * The embedder for her memories now: (a) Faro's provider, (b) the Mac's model, (c) none (see above). `main`
+ * is the provider Faro thinks with (services/side-providers.ts mainProvider); `mac`, what the Mac's own model
  * can do (left out, it is not weighed). A provider that refused (no credit, or its key) is left alone for a while
  * (providers/embed-pause.ts) and no other provider takes its place.
  *
@@ -135,13 +135,13 @@ export async function resolveEmbedder(providers: ProviderService, main: string |
     pause.found(true)
     return mac.embedder
   }
-  // The Mac's model is offered only where her main agent's model works and cannot embed, and the Mac can run it.
+  // The Mac's model is offered only where Faro's model works and cannot embed, and the Mac can run it.
   const offer = !!mac?.supported && !mac.on && (paused.length > 0 || (usable && !model))
   pause.noneLeft(paused, { offer, ...(mac?.size ? { size: mac.size } : {}), ...(mac?.on && mac.failed ? { failed: mac.failed } : {}) })
   return undefined
 }
 
-/** Her main agent's provider, through its own /embeddings: read its key at each call, paused as a whole when it refuses. */
+/** Faro's provider, through its own /embeddings: read its key at each call, paused as a whole when it refuses. */
 function providerEmbedder(providers: ProviderService, provider: string, model: string): Embedder {
   const pause = providers.embedPause
   const onDevice = provider === 'local'

@@ -63,16 +63,14 @@ test('automatic profile repair does not rewrite a section explicitly authored by
   assert.equal(app.memory.profile().content, '## Escrito por ti\n- Vives en Lima')
 })
 
-test('correcting a private or restricted copy cannot rewrite a shared fact with identical words', async t => {
+test('correcting one of Faro’s own cannot rewrite a fact of hers with identical words', async t => {
   const { app, agent } = fixture(t)
   const content = 'Prefiere carpetas violetas'
   app.memory.remember({ content, kind: 'preference', origin: 'stated' })
   const own = app.memory.remember({ content, kind: 'preference', agentId: agent.id, origin: 'stated' })
-  const restricted = app.memory.remember({ content, kind: 'preference', audience: [agent.id], origin: 'stated' })
   await app.reflection.consolidate()
   const shared = app.memory.profile().content
   app.memory.supersede(own.id, { content: 'Prefiere carpetas naranjas', origin: 'stated' })
-  app.memory.supersede(restricted.id, { content: 'Prefiere carpetas verdes', origin: 'stated' })
   assert.equal(app.memory.profile().content, shared)
 })
 

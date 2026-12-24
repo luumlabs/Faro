@@ -123,7 +123,7 @@ export function viewSkill(v: ViewInput): string {
   if (!skill && !v.archived && !v.history) {
     let source = store.named(agent.id, name)
     while (source?.state === 'archived' && source.absorbedInto && !visited.has(source.id)) {
-      if (!mayLoad(app, agent, source, v.clean)) return SENSITIVE_REFUSAL
+      if (!mayLoad(source, v.clean)) return SENSITIVE_REFUSAL
       visited.add(source.id)
       const merge = store.events(source.id).findLast(e => e.action === 'merge')
       if (path) {
@@ -139,7 +139,7 @@ export function viewSkill(v: ViewInput): string {
     forwarded = !!skill && !legacyFile
   }
   if (!skill) return `No tienes ninguna habilidad «${name}».`
-  if (!mayLoad(app, agent, skill, v.clean)) return SENSITIVE_REFUSAL
+  if (!mayLoad(skill, v.clean)) return SENSITIVE_REFUSAL
   // Inside the review or the curator what is read is written back from a conversation that carries no more of her bank
   // data, so a skill written where more was read stays out; in a turn, reading it marks the chat.
   if (v.mode === 'loop' && skill.bank > bankCarried(app.db, v.conversationId)) return BANK_REFUSAL
@@ -150,7 +150,7 @@ export function viewSkill(v: ViewInput): string {
     const event = events.find(e => e.id === v.eventId)
     if (!event) return 'Ese cambio no pertenece al historial de esta habilidad o ya no está conservado.'
     const versions = [event.before, event.after].filter(x => x !== null)
-    if (versions.some(version => !mayLoadVersion(app, agent, skill.agentId, version, v.clean))) return versionRefusal()
+    if (versions.some(version => !mayLoadVersion(version, v.clean))) return versionRefusal()
     const safeVersion = (version: typeof event.before) => version && ({ ...version, content: withoutAuthenticationAnswers(version.content), files: Object.fromEntries(Object.entries(version.files).map(([path, text]) => [path, withoutAuthenticationAnswers(text)])) })
     return JSON.stringify({ event_id: event.id, action: event.action, before: safeVersion(event.before), after: safeVersion(event.after) })
   }
@@ -223,7 +223,7 @@ const skillView = defineTool<{ name: string; file_path?: string; archived?: bool
   ),
   describe: (a, ctx) => {
     const skill = ctx.app.skills.store.live(ctx.agent.id, String(a.name ?? '').trim())
-    if (skill && !mayLoad(ctx.app, ctx.agent, skill, cleanRun(ctx))) throw new ToolError(SENSITIVE_REFUSAL)
+    if (skill && !mayLoad(skill, cleanRun(ctx))) throw new ToolError(SENSITIVE_REFUSAL)
     return { tool: 'skill_view', category: 'memory', tier: 0, title: say('skillTools.cargarSuHabilidadSlice', { slice: String(a.name ?? '').slice(0, 64) }), details: {} }
   },
   async run(a, ctx) {

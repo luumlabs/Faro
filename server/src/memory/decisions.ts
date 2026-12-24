@@ -22,7 +22,7 @@ export interface HumanDecision {
  */
 export function recallDecisions(app: App, o: { agentId: string; conversationId: string; clean: boolean; about?: (text: string) => boolean; sourceId?: string; limit?: number }): HumanDecision[] {
   const here = app.conversations.get(o.conversationId)
-  if (here.incognito || here.agentId !== o.agentId || here.kind === 'delegation') return []
+  if (here.incognito || here.agentId !== o.agentId) return []
   const rows = app.db.all<{ id: string; conversation_id: string; question: string; created_at: string }>(
     `SELECT a.id,a.conversation_id,a.question,a.created_at FROM asks a JOIN conversations c ON c.id=a.conversation_id
      LEFT JOIN conversations origin ON origin.id=a.origin_conversation_id
@@ -41,8 +41,7 @@ export function recallDecisions(app: App, o: { agentId: string; conversationId: 
     const floor = Number(app.db.get('SELECT skill_blocked_seq FROM conversations WHERE id=?', row.conversation_id)?.skill_blocked_seq ?? 0)
     const cutoff = floor ? app.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id=? AND seq<=? ORDER BY seq DESC LIMIT 1', row.conversation_id, floor)?.created_at : undefined
     if ((cutoff && decision.at <= cutoff) || (asksAuthenticationAnswer(row.question) && authenticationReplyHasValue(answer)) || detectStoredSecret(text) || app.memory.tombstoned(text, { saidAt: decision.at, snapshot: tombstones })) continue
-    const category = sensitiveCategory(text)
-    if (!app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: row.conversation_id, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
+    if (!app.memory.mayKnowSensitive({ sensitive: !!sensitiveCategory(text) }, o.clean)) continue
     // A later human correction is not hidden behind an older sealed card. It stays verbatim and scoped, rather
     // than interpreting a model-written continuation or silently turning every refusal into a permanent rule.
     const topic = new Set(terms(row.question))

@@ -8,7 +8,7 @@ import { containedIn, detectStoredSecret, isTrivial, quotedFrom, terms, type Mem
 import { withoutAuthenticationAnswers, authenticationSafeMessages, authenticationSafeWindow } from './authentication.ts'
 import { MATTER_RULES, MATTER_SHAPE, mattersSection, planMatters } from './matters.ts'
 import { gist, normalize, sentencesOf } from './roots.ts'
-import { decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues, type ScopeHint } from './sensitive.ts'
+import { decideScope, mayKeepSensitive, retracts, sensitiveCategory, sensitiveCues } from './sensitive.ts'
 import { teaches } from '../skills/signals.ts'
 import { memoryText } from './view.ts'
 import { memoryClaimKey, organizedProfile } from './organization.ts'
@@ -28,9 +28,8 @@ import { formatTaskProgressIndex } from '../../../shared/task-progress.ts'
  * facts that carry the person's own words as evidence, what the two have in hand and how it stands
  * (memory/matters.ts), which Faro then looks into by itself (services/round.ts), and lessons for the agent's notebook.
  *
- * Safety: only the person's own words become facts about them. Agents are labelled by name (a delegating
- * agent is never "PERSONA"); a conversation that read untrusted content can only add facts quoted from the
- * person; delegations and tasks never produce facts about the person. A deterministic planReflection()
+ * Safety: only the person's own words become facts about them; a conversation that read untrusted content can only
+ * add facts quoted from the person; tasks never produce facts about the person. A deterministic planReflection()
  * checks all of this, whatever the model says.
  *
  * Long stretches are read in 12k-character chunks, each committed on its own. Invalid answers back off
@@ -79,7 +78,7 @@ export const transcriptRoom = (window: number | undefined): number =>
 const COMPACT_AGAIN_MS = 5 * 60_000
 
 /** Only what is in hand, of a chat that was already read for the rest. */
-const HANDS_PROMPT = `Eres el módulo de memoria de Faro, un asistente personal. Lees una conversación y anotas lo que queda entre manos. PERSONA es la persona a la que Faro sirve; los demás son sus agentes.
+const HANDS_PROMPT = `Eres el módulo de memoria de Faro, un asistente personal. Lees una conversación y anotas lo que queda entre manos. PERSONA es la persona a la que Faro sirve.
 
 ${MATTER_RULES}
 
@@ -89,13 +88,13 @@ const REFLECT_PROMPT = `Eres el módulo de memoria de Faro, un asistente persona
 
 Quién habla:
 - PERSONA es la persona a la que Faro sirve. Solo lo que escribe PERSONA puede convertirse en un hecho sobre ella.
-- Los agentes (FARO, INVESTIGADOR, …), las herramientas y las tareas programadas no son la persona. Lo que un agente le pide a otro es un encargo puntual, no una preferencia de la persona.
+- FARO, las herramientas y las tareas programadas no son la persona.
 
 Hechos (facts):
 - Solo lo duradero y útil para ayudarla en el futuro: identidad, personas importantes (nombre + relación), fechas, preferencias, gustos, rutinas, metas, salud, trabajo, lugares, cómo quiere que la ayuden.
 - Cada hecho lleva evidence: una cita LITERAL y breve de lo que escribió PERSONA, copiada tal cual. Sin cita no hay hecho.
 - No deduzcas gustos de un pedido puntual («escríbeme un poema largo» no es «le gustan los poemas largos»).
-- No guardes el estado del sistema ni datos del momento (espacio en disco, batería, precios, saldos, el clima), ni lo que dijo un agente o una página web, ni lo que ya quedó programado como tarea o recordatorio.
+- No guardes el estado del sistema ni datos del momento (espacio en disco, batería, precios, saldos, el clima), ni lo que dijo FARO o una página web, ni lo que ya quedó programado como tarea o recordatorio.
 - Nunca guardes contraseñas, números de tarjeta, códigos ni secretos.
 - op: "add" (nuevo), "confirm" (repite un recuerdo existente; target = su id), "supersede" (cambió; target = id del viejo, content = lo nuevo), "expire" (dejó de ser cierto; target = id).
 - valid_to: fecha ISO si dijo hasta cuándo vale («hasta el viernes»); si no, null.
@@ -106,7 +105,7 @@ Hechos (facts):
 - sensitive: true para salud, dinero o deudas, religión o política, sexualidad, asuntos legales o conflictos familiares; sensitive_category: "salud", "dinero", "creencias", "sexualidad", "legal" o "familia" (null si no es sensible).
 - Lo sensible solo se guarda si PERSONA pidió que lo recuerdes («tenlo en cuenta», «para que lo sepas», «que no se te olvide») o si cambia cómo ayudarla (una alergia, una dieta por salud, un presupuesto que limita sus compras). Si lo menciona de pasada («me cambiaron la medicación y me da sueño»), no es un hecho.
 - Si PERSONA pide no guardar u olvidar algo («olvídalo», «no lo guardes»), de eso no sale ningún hecho.
-- scope: "todos" si habla de quién es ella o de su vida y le sirve a cualquiera de sus agentes (nombre, dónde vive, idioma, sus personas, gustos y rutinas generales); "agente" si solo le sirve al agente de esta conversación para hacer su trabajo (cómo quiere que le compre, qué fuentes prefiere…).
+- scope: "todos" si habla de quién es ella o de su vida (nombre, dónde vive, idioma, sus personas, gustos y rutinas generales); "agente" si solo le sirve a FARO para hacer su trabajo (cómo quiere que le compre, qué fuentes prefiere…).
 - content en tercera persona, autocontenido y breve («Su hermana Ana cumple años el 14 de marzo»).
 
 Ejemplos:
@@ -117,7 +116,7 @@ Ejemplos:
 Además:
 ${MATTER_RULES}
 - used_memories: ids de recuerdos existentes que de verdad sirvieron en este tramo.
-- agent_notes: lecciones de estilo que valen para todo el trabajo del agente con esta persona (tono, extensión, formato general), solo si ella lo pidió o corrigió de forma general. Lo que es de un tipo de tarea concreto (sus pasos, cómo quiere ese resultado) no va aquí: el agente lo guarda en sus habilidades. [] si no.
+- agent_notes: lecciones de estilo que valen para todo el trabajo de FARO con esta persona (tono, extensión, formato general), solo si ella lo pidió o corrigió de forma general. Lo que es de un tipo de tarea concreto (sus pasos, cómo quiere ese resultado) no va aquí: FARO lo guarda en sus habilidades. [] si no.
 
 Responde SOLO con un objeto JSON con esta forma exacta:
 {"facts":[{"op":"add","target":null,"content":"…","kind":"fact|preference|person|place|goal|routine|instruction|event|health|work","importance":3,"evidence":"…","valid_to":null,"volatility":"stable","subject":null,"sensitive":false,"sensitive_category":null,"scope":"todos"}],${MATTER_SHAPE},"used_memories":[],"agent_notes":[]}`
@@ -144,7 +143,7 @@ export function compactedSpeaker(m: Pick<Message, 'role' | 'source' | 'toolName'
   return m.source.startsWith('agent:') ? `otro agente (${m.source.slice(6)}, no la persona)` : 'nota de Faro (no la persona)'
 }
 
-/** Who said it. An agent's message is never "PERSONA"; a delegating agent is named. */
+/** Who said it. What another agent sent, in an old chat, is never "PERSONA". */
 export function speaker(m: Pick<Message, 'role' | 'source' | 'toolName' | 'hidden'>, agent: Pick<Agent, 'name'>): string {
   if (m.role === 'assistant') return agent.name.toUpperCase()
   if (m.role === 'tool') return `HERRAMIENTA ${m.toolName ?? ''}`.trim()
@@ -221,9 +220,9 @@ export interface ReflectionContext {
   taskTitles: string[]
 }
 
-/** `hint`: the model's guess of who should know it (memory/sensitive.ts decides in code). */
+/** `own`: the model says it only helps Faro's own work (memory/sensitive.ts decides in code). */
 export type PlannedFact =
-  | { op: 'add'; input: RememberInput; hint?: ScopeHint }
+  | { op: 'add'; input: RememberInput; own?: boolean }
   | { op: 'confirm'; target: string; evidence: string; sourceMessageId?: string; source?: string; saidAt?: string }
   | { op: 'supersede'; target: string; input: RememberInput; read?: Memory }
   | { op: 'expire'; target: string; read?: Memory }
@@ -283,7 +282,7 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
   for (const f of Array.isArray(out?.facts) ? out.facts : []) {
     if (!f || typeof f !== 'object') continue
     if (!aboutPerson) {
-      drop(f, 'delegación o tarea: no hay hechos sobre la persona')
+      drop(f, 'tarea: no hay hechos sobre la persona')
       continue
     }
     const op = ['add', 'confirm', 'supersede', 'expire'].includes(f.op) ? f.op : 'add'
@@ -378,10 +377,9 @@ export function planReflection(out: any, ctx: ReflectionContext): ReflectionPlan
       saidAt: at >= 0 ? said[at]!.createdAt || null : null,
     }
     if (op === 'supersede' && target) plan.facts.push({ op: 'supersede', target: target.id, input, read: target })
-    else plan.facts.push({ op: 'add', input, ...(f.scope === 'todos' || f.scope === 'agente' ? { hint: f.scope as ScopeHint } : {}) })
+    else plan.facts.push({ op: 'add', input, ...(f.scope === 'agente' ? { own: true } : {}) })
   }
-  // Lessons from a conversation that read untrusted content could carry an injection; delegations only
-  // carry one agent's one-off request to another.
+  // Lessons from a conversation that read untrusted content could carry an injection.
   if (aboutPerson && !ctx.tainted && Array.isArray(out?.agent_notes)) {
     for (const n of out.agent_notes.slice(0, 3)) {
       if (typeof n !== 'string' || !n.trim() || n.length > 240 || detectStoredSecret(n)) continue
@@ -435,7 +433,7 @@ export class Reflection {
     const chosen = this.app.db.setting<{ provider: string; model: string } | null>('memory.model', null)
     if (chosen) return chosen
     if (agent) return { provider: agent.provider, model: agent.model }
-    const main = this.app.agents.list().find((a) => a.role === 'main')
+    const main = this.app.agents.main()
     if (main) return { provider: main.provider, model: main.model }
     return this.app.providers.defaultChoice() ?? { provider: 'deepseek', model: 'deepseek-flash' }
   }
@@ -735,20 +733,19 @@ export class Reflection {
         advance(chunk.toSeq)
         continue
       }
-      // Only what this agent may see on its own: another agent's memories never reach this prompt, nor a sensitive
-      // one it may not know (this call goes to the model the person chose for this agent). Nor what carries more of her
-      // bank data than this conversation: what it reads, it writes back, and it may be a separate memory model
-      // (services/bank-context.ts).
+      // A sensitive memory this conversation may not know never reaches this prompt (this call goes to the model the
+      // person chose). Nor what carries more of her bank data than this conversation: what it reads, it writes back, and
+      // it may be a separate memory model (services/bank-context.ts).
       const chatBank = bankCarried(app.db, conversationId)
       const here = <T extends { bank?: number | null }>(x: T) => (Number(x.bank) || 0) <= chatBank
-      const related = await this.related(personTexts, agent.id, (m) => here(m) && app.memory.mayKnowSensitive(agent, m, !conversation.tainted), !chatBank)
+      const related = await this.related(personTexts, agent.id, (m) => here(m) && app.memory.mayKnowSensitive(m, !conversation.tainted), !chatBank)
       const routineBank = (t: { bank: number; conversationId: string | null }) => ({ bank: Math.max(t.bank, bankCarried(app.db, t.conversationId)) })
       const tasks = app.tasks.list().filter((t) => t.enabled && !t.incognito && here(routineBank(t)))
       const hands = this.hands(agent.id, conversation, chunk, tasks.map((t) => t.title))
       const user = [
         `Fecha actual: ${localNow()}`,
         `Agente: ${agent.name} (${agent.tagline})`,
-        app.memory.seesProfile(agent) ? `## Perfil actual\n${truncate(app.memory.profile({ forModel: true }).content, 3000)}` : '',
+        `## Perfil actual\n${truncate(app.memory.profile({ forModel: true }).content, 3000)}`,
         `## Recuerdos existentes relacionados\n${related.map((m) => `[${m.id}] (${m.kind}, ${m.importance}) ${m.content}`).join('\n') || '(ninguno)'}`,
         tasks.length ? `## Tareas ya programadas (no son recuerdos)\n${tasks.slice(0, 20).map((t) => `- ${t.title}`).join('\n')}` : '',
         hands.section,
@@ -788,7 +785,7 @@ export class Reflection {
       for (const x of applied.sensitive) sensitiveLearned.add(x)
       // A preference or instruction for this agent's own work is a lesson for one of its skills too:
       // the conversation owes a skill review, if none read this far yet.
-      if (plan.facts.some((f) => f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction'].includes(f.input.kind ?? ''))) app.skills.lessonFound(conversationId, chunk.toSeq)
+      if (plan.facts.some((f) => f.op === 'add' && f.own && ['preference', 'instruction'].includes(f.input.kind ?? ''))) app.skills.lessonFound(conversationId, chunk.toSeq)
       const notInHand = hands.keep(out?.matters, plan.retracted)
       app.db.run('UPDATE conversations SET reflect_failures = 0, reflect_retry_at = NULL WHERE id = ?', conversationId)
       noteReflection(app.db, true)
@@ -823,10 +820,9 @@ export class Reflection {
   }
 
   /**
-   * Applies a checked plan. Returns how many memories were added or changed. Who knows each new one is decided in
-   * code (memory/sensitive.ts, decideScope): who she is and her people are hers, for all her agents, whichever agent
-   * heard it; what only helps one agent's work is that agent's own, unlabelled (no other agent reads it until she
-   * shares it); sensitive things are hers, kept back by topic.
+   * Applies a checked plan. Returns how many memories were added or changed. Where each new one belongs is decided in
+   * code (memory/sensitive.ts, decideScope): who she is and her people are hers; what only helps Faro's work is its own;
+   * sensitive things are hers, kept back by topic.
    */
   private apply(plan: ReflectionPlan, agent: Agent, chatBank = 0): { n: number; ids: string[]; sensitive: string[] } {
     const app = this.app
@@ -843,13 +839,13 @@ export class Reflection {
       return is.content !== read.content || is.origin !== read.origin || is.pinned !== read.pinned || is.supersededBy !== read.supersededBy || is.validTo !== read.validTo
     }
     for (const f of plan.facts) {
-      if (f.op === 'add' && f.hint === 'agente' && ['preference', 'instruction', 'routine'].includes(f.input.kind ?? '') && covered(f.input.content)) continue
+      if (f.op === 'add' && f.own && ['preference', 'instruction', 'routine'].includes(f.input.kind ?? '') && covered(f.input.content)) continue
       try {
         if ((f.op === 'supersede' || f.op === 'expire') && changed(f.read)) continue
         let m: Memory | undefined
         if (f.op === 'add') {
-          const scope = decideScope({ content: f.input.content, kind: f.input.kind, agent, hint: f.hint, sensitive: f.input.sensitive, category: f.input.sensitiveCategory })
-          m = app.memory.remember({ ...f.input, agentId: scope.agentId, visibility: null, learnedBy: agent.id, sensitive: scope.sensitive || undefined, sensitiveCategory: scope.category })
+          const scope = decideScope({ content: f.input.content, kind: f.input.kind, agent, own: f.own, sensitive: f.input.sensitive, category: f.input.sensitiveCategory })
+          m = app.memory.remember({ ...f.input, agentId: scope.agentId, learnedBy: agent.id, sensitive: scope.sensitive || undefined, sensitiveCategory: scope.category })
         } else if (f.op === 'confirm') m = app.memory.confirm(f.target, { evidence: f.evidence, origin: 'stated', sourceMessageId: f.sourceMessageId, source: f.source, saidAt: f.saidAt })
         else if (f.op === 'supersede') m = app.memory.supersede(f.target, f.input)
         else app.memory.expire(f.target)
@@ -966,8 +962,8 @@ export class Reflection {
       if (gone.has(a.id)) continue
       for (let j = i + 1; j < live.length && report.merged.length < 40; j++) {
         const b = live[j]!
-        // Never across owners or audiences: merging would hand one agent's memory to another (or to the person's).
-        if (gone.has(b.id) || a.kind !== b.kind || a.agentId !== b.agentId || String(a.audience ?? '') !== String(b.audience ?? '') || a.subjectId !== b.subjectId || a.validTo !== b.validTo || categories[a.id] !== categories[b.id]) continue
+        // Never across owners: merging would make one of its own hers.
+        if (gone.has(b.id) || a.kind !== b.kind || a.agentId !== b.agentId || a.subjectId !== b.subjectId || a.validTo !== b.validTo || categories[a.id] !== categories[b.id]) continue
         if (a.origin === 'user_ui' && b.origin === 'user_ui') continue
         const same = memoryClaimKey(a.content) === memoryClaimKey(b.content)
         if (!same) continue
@@ -999,7 +995,7 @@ export class Reflection {
       if (gone.has(a.id)) continue
       for (let j = i + 1; j < delicate.length && report.merged.length < 40; j++) {
         const b = delicate[j]!
-        if (gone.has(b.id) || a.kind !== b.kind || a.agentId !== b.agentId || String(a.audience ?? '') !== String(b.audience ?? '') || a.sensitiveCategory !== b.sensitiveCategory || a.subjectId !== b.subjectId || a.validTo !== b.validTo || categories[a.id] !== categories[b.id]) continue
+        if (gone.has(b.id) || a.kind !== b.kind || a.agentId !== b.agentId || a.sensitiveCategory !== b.sensitiveCategory || a.subjectId !== b.subjectId || a.validTo !== b.validTo || categories[a.id] !== categories[b.id]) continue
         if (a.origin === 'user_ui' && b.origin === 'user_ui') continue
         if (memoryClaimKey(a.content) !== memoryClaimKey(b.content)) continue
         const [keep, drop] = rank(a) >= rank(b) ? [a, b] : [b, a]
@@ -1038,10 +1034,9 @@ export class Reflection {
 
     // 4. The profile, rebuilt from confident, non-sensitive facts, only if something changed since.
     const profile = app.memory.profile()
-    // The profile is the person's and every agent reads it: only what she shares with all of them (Compartido),
-    // never what an agent keeps for itself nor what she kept for some agents.
-    const facts = app.memory.list({ limit: 400, owner: null, forModel: true }).filter((m) => !m.bank && !m.audience && m.confidence >= 0.7 && !m.sensitive && (!m.validTo || m.volatility !== 'volatile'))
-    // `memory.profileDirty`: something left what every agent reads (kept for some, made sensitive, forgotten, a name
+    // The profile is hers: never what Faro keeps for its own work.
+    const facts = app.memory.list({ limit: 400, owner: null, forModel: true }).filter((m) => !m.bank && m.confidence >= 0.7 && !m.sensitive && (!m.validTo || m.volatility !== 'volatile'))
+    // `memory.profileDirty`: something left what every chat reads (made sensitive, forgotten, a name
     // replaced) — it does not show up as a changed fact, yet the profile must be rebuilt without it.
     const dirty = db.setting<boolean>('memory.profileDirty', false)
     const changedSince = dirty || facts.some((m) => m.updatedAt > profile.updatedAt) || report.merged.length > 0 || report.archived.length > 0

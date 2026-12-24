@@ -25,7 +25,7 @@ test('exact memory identity is independent of FTS rank, tokenization and Unicode
   assert.notEqual(memory.remember({ content: 'prefiere café' }).id, accented.id, 'case remains significant')
 })
 
-test('exact lookup keeps distinct owners, audiences, subjects and validity intervals', t => {
+test('exact lookup keeps distinct owners, subjects and validity intervals', t => {
   const directory = mkdtempSync(join(tmpdir(), 'faro-memory-scope-'))
   const db = new Db(directory)
   t.after(() => { db.close(); rmSync(directory, { recursive: true, force: true }) })
@@ -34,13 +34,11 @@ test('exact lookup keeps distinct owners, audiences, subjects and validity inter
   const rows = [
     memory.remember({ content }),
     memory.remember({ content, agentId: 'owner-a' }),
-    memory.remember({ content, audience: ['reader-a'] }),
-    memory.remember({ content, audience: ['reader-b'] }),
     memory.remember({ content, subject: { name: 'Lattice', kind: 'thing' } }),
     memory.remember({ content, subject: { name: 'Harbor', kind: 'thing' } }),
     memory.remember({ content, validTo: '2099-01-01T00:00:00Z' }),
   ]
   assert.equal(new Set(rows.map(m => m.id)).size, rows.length)
-  assert.equal(memory.remember({ content, audience: ['reader-b'] }).id, rows[3]!.id)
-  assert.equal(memory.remember({ content, subject: { name: 'Harbor', kind: 'thing' } }).id, rows[5]!.id)
+  assert.equal(memory.remember({ content, agentId: 'owner-a' }).id, rows[1]!.id)
+  assert.equal(memory.remember({ content, subject: { name: 'Harbor', kind: 'thing' } }).id, rows[3]!.id)
 })

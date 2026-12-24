@@ -110,26 +110,25 @@ test('review: persisted receipts survive an actual backup and lost-file restorat
 })
 
 for (const method of ['recall', 'find'] as const) {
-  for (const mutation of ['forget', 'correct-away', 'audience', 'expire', 'reader-access', 'financial-access'] as const) {
+  for (const mutation of ['forget', 'correct-away', 'expire', ...(method === 'recall' ? ['delicate', 'bank'] as const : [])] as const) {
     test(`review: ${method} excludes semantic-only candidates withdrawn during the embedder await (${mutation})`, async t => {
       const { db } = fixture(t)
       const started = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
       const memory = new MemoryService(db, async () => ({ model: 'fixture/vector', async embed() { started.resolve(); await release.promise; return [new Float32Array([1, 0])] } }))
       const ts = new Date().toISOString()
-      db.insert('agents', { id: 'reader', name: 'Fixture', role: 'specialist', glyph: 'F', color: 'blue', provider: 'local', model: 'fixture', created_at: ts, updated_at: ts })
+      db.insert('agents', { id: 'reader', name: 'Fixture', glyph: 'F', color: 'blue', provider: 'local', model: 'fixture', created_at: ts, updated_at: ts })
       const fact = memory.remember({ content: 'Uses violet folders', origin: 'stated', learnedBy: 'learner' })
       const alternative = memory.remember({ content: 'Uses orange envelopes', origin: 'stated', agentId: 'reader' })
       for (const item of [fact, alternative]) db.update('memories', item.id, { embedding: toBlob(new Float32Array([1, 0])), embedding_model: 'fixture/vector' })
       assert.deepEqual(memory.search('document organization', { agentId: 'reader' }), [], 'the result must come from the semantic path')
-      const pending = method === 'recall' ? memory.recall('document organization', 'reader') : memory.find('document organization', 'reader')
+      const pending = method === 'recall' ? memory.recall('document organization', 'reader', { bank: 0 }) : memory.find('document organization', 'reader')
       await started.promise
       if (mutation === 'forget') memory.forget(fact.id)
       if (mutation === 'correct-away') memory.update(fact.id, { content: 'Keeps canvas shoes' })
-      if (mutation === 'audience') db.update('memories', fact.id, { audience: '["another-reader"]' })
       if (mutation === 'expire') memory.expire(fact.id)
-      if (mutation === 'reader-access') db.update('agents', 'reader', { memory_access: 'own' })
-      if (mutation === 'financial-access') db.update('memories', fact.id, { bank: 1 })
+      if (mutation === 'delicate') db.update('memories', fact.id, { sensitivity: 'sensitive' })
+      if (mutation === 'bank') db.update('memories', fact.id, { bank: 1 })
       release.resolve()
       const rows = await pending
       assert.ok(!rows.some(m => m.id === fact.id), 'the withdrawn semantic candidate must not be returned')

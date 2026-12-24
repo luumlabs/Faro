@@ -261,7 +261,7 @@ export interface OwnAction {
  */
 export function ownActions(app: App, o: { agentId: string; conversationId: string; clean: boolean; roots: readonly string[] }): OwnAction[] {
   const here = app.conversations.get(o.conversationId)
-  if (here.incognito || here.agentId !== o.agentId || here.kind === 'delegation') return []
+  if (here.incognito || here.agentId !== o.agentId) return []
   const found: OwnAction[] = []
   const tombstones = app.memory.tombstoneSnapshot()
   for (const action of app.activity.actionsSaying(o.agentId, o.roots)) {
@@ -275,8 +275,7 @@ export function ownActions(app: App, o: { agentId: string; conversationId: strin
     const floor = c.skill_blocked_seq
     const cutoff = floor ? app.db.get<{ created_at: string }>('SELECT created_at FROM messages WHERE conversation_id=? AND seq<=? ORDER BY seq DESC LIMIT 1', sourceId, floor)?.created_at : undefined
     if (cutoff && action.createdAt <= cutoff) continue
-    const category = sensitiveCategory(action.title)
-    if (!app.memory.mayKnowTalk(o.agentId, { agentId: o.agentId, conversationId: sourceId, sensitive: !!category, sensitiveCategory: category ?? null }, o.clean)) continue
+    if (!app.memory.mayKnowSensitive({ sensitive: !!sensitiveCategory(action.title) }, o.clean)) continue
     found.push({ id: action.id, conversationId: sourceId, at: action.createdAt, title: action.title, tool: action.detail.tool, uncertain: action.detail.uncertain === true })
   }
   return found

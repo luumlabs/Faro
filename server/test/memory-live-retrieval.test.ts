@@ -9,7 +9,7 @@ import { MemoryService } from '../src/memory/memory.ts'
 const content = 'Project Lattice uses violet folders'
 
 for (const method of ['recall', 'find'] as const) {
-  for (const mutation of ['forget', 'correct', 'audience', 'expire'] as const) {
+  for (const mutation of ['forget', 'correct', 'expire'] as const) {
     test(`${method}: reads current facts and scope after the embedder returns (${mutation})`, async (t) => {
       const directory = mkdtempSync(join(tmpdir(), 'faro-memory-live-'))
       const db = new Db(directory)
@@ -26,13 +26,12 @@ for (const method of ['recall', 'find'] as const) {
       await started.promise
       if (mutation === 'forget') memory.forget(fact.id)
       if (mutation === 'correct') memory.update(fact.id, { content: 'Project Lattice uses violet envelopes' })
-      if (mutation === 'audience') db.run('UPDATE memories SET audience = ? WHERE id = ?', JSON.stringify(['another-reader']), fact.id)
       if (mutation === 'expire') memory.expire(fact.id)
       release.resolve()
       const found = await pending
       assert.ok(!found.some(m => m.id === fact.id && m.content === content), 'never deliver the old copy captured before the await')
       if (mutation === 'correct') assert.equal(found.find(m => m.id === fact.id)?.content, 'Project Lattice uses violet envelopes')
-      else assert.ok(!found.some(m => m.id === fact.id), 'deleted, expired and newly restricted rows are excluded')
+      else assert.ok(!found.some(m => m.id === fact.id), 'deleted and expired rows are excluded')
       assert.ok(found.some(m => m.id === other.id), 'a valid alternative remains available')
     })
   }

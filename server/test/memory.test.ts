@@ -583,7 +583,7 @@ test('recall: replaced versions do not take the semantic top 20 from the live me
 test('recall: another agent’s private memories do not take the semantic top 20 either', async () => {
   const { db, cleanup } = fresh()
   const m = new MemoryService(db, async () => animalEmbedder)
-  for (let i = 0; i < 25; i++) m.remember({ content: `Tuvo un perrito llamado Bobi número ${i}`, kind: 'fact', agentId: 'agt_other', visibility: 'private' })
+  for (let i = 0; i < 25; i++) m.remember({ content: `Tuvo un perrito llamado Bobi número ${i}`, kind: 'fact', agentId: 'agt_other' })
   const live = m.remember({ content: 'Tiene un gato llamado Miel', kind: 'fact' })
   await m.embedPending(100)
   const found = await m.recall('¿qué animal tengo en casa?', 'agt_x')
@@ -641,7 +641,7 @@ test('curator replay: corrected contextual preferences rank ahead of distraction
     memory.remember({ content: 'Las jaboneras azules del taller se guardan en el altillo.', kind: 'fact', importance: 5 })
     const privateLabel = 'Las etiquetas del muestrario de cerámica llevan la marca sintética ALCAUDÓN.'
     const owner = 'agt_workshop'
-    const privateNote = memory.remember({ content: privateLabel, kind: 'fact', agentId: owner, visibility: 'private' })
+    const privateNote = memory.remember({ content: privateLabel, kind: 'fact', agentId: owner })
     const recall = async (query: string, reader = 'agt_fixture') => (await memory.recall(query, reader, { limit: 5, remote: false })).map(m => m.id)
     const privateQuery = '¿Qué marca llevan las etiquetas del muestrario de cerámica?'
     assert.ok((await recall(privateQuery, owner)).includes(privateNote.id))

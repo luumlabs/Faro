@@ -305,26 +305,25 @@ PROVIDERS.push({ id: 'fake-corpus', label: 'Fake', auth: 'none', defaultBaseUrl:
 
 const md = (name: string, line: string) => `---\nname: ${name}\ndescription: Cuando pida ${name}. Pasos.\n---\n# ${name}\n## Cuándo usarla\nSiempre.\n## Pasos\n1. Busca.\n2. ${line}\n`
 
-test('«Sin embargo…» is saved and loads after the web; Compras keeps «pastillas para el lavavajillas»; a declared topic still counts', () => {
+test('«Sin embargo…» and «pastillas para el lavavajillas» are saved and load after the web; a declared topic still counts', () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-corpus-'))
   const app = new App({ dataDir: dir })
   try {
     const main = app.agents.create({ template: 'main', role: 'main', provider: 'fake-corpus', model: 'm' } as any)
-    const compras = app.agents.create({ template: 'shopping', provider: 'fake-corpus', model: 'm' } as any)
     const write = (agent: any, actor: string, clean: boolean, guarded: boolean, name: string, line: string, extra: Record<string, unknown> = {}) =>
       applyOperations({ app, actor, agent, conversationId: null, runId: 'r', clean, guarded, personTexts: [], readMarks: new Map() } as any, [{ action: 'create', name, content: md(name, line), ...extra }])
     assert.equal(write(main, 'turn', true, false, 'comparar-vuelos', 'Sin embargo, si no hay directos, busca con escala.').ok, true)
     assert.equal(app.skills.store.live(main.id, 'comparar-vuelos')!.sensitiveCategory, null)
     assert.match(viewSkill({ app, agent: main, conversationId: null, name: 'comparar-vuelos', mode: 'turn', clean: false }), /<habilidad name="comparar-vuelos">/, 'loads in a chat that read the web')
     assert.equal(write(main, 'review', false, true, 'buscar-trenes', 'Sin embargo, si el AVE va lleno, mira Iryo.').ok, true, 'a guarded review keeps it too')
-    assert.equal(write(compras, 'turn', true, false, 'compra-semanal', 'Añade pastillas para el lavavajillas si quedan pocas.').ok, true)
-    assert.equal(write(compras, 'turn', true, false, 'elegir-marca-barata', 'Sin embargo, si no hay marca blanca, coge la más barata.').ok, true)
+    assert.equal(write(main, 'turn', true, false, 'compra-semanal', 'Añade pastillas para el lavavajillas si quedan pocas.').ok, true)
+    assert.equal(write(main, 'turn', true, false, 'elegir-marca-barata', 'Sin embargo, si no hay marca blanca, coge la más barata.').ok, true)
     // What the writer marks as delicate is delicate, whatever the words.
     const declared = write(main, 'turn', true, false, 'cita-dentista', 'Pide la primera hora libre.', { sensitive_topic: 'salud' })
     assert.equal(declared.ok, true)
     assert.equal(app.skills.store.live(main.id, 'cita-dentista')!.sensitiveCategory, 'salud')
     assert.match(viewSkill({ app, agent: main, conversationId: null, name: 'cita-dentista', mode: 'turn', clean: false }), /tema delicado/)
-    assert.match(write(compras, 'turn', true, false, 'cita-dentista-2', 'Pide la primera hora libre.', { sensitive_topic: 'salud' }).text, /Marcaste este cambio como tema delicado \(salud\)/)
+    assert.match(write(main, 'turn', false, false, 'renovar-receta', 'Llama antes de que se acabe la caja.', { sensitive_topic: 'salud' }).text, /Marcaste este cambio como tema delicado \(salud\)/)
   } finally {
     app.skills.stop()
     app.db.close()

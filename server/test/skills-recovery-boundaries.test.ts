@@ -21,7 +21,7 @@ function fixture(t: any) {
 
 test('independent revalidation: a merged package and its historical scopes survive database reopening', async t => {
   const f = fixture(t)
-  const agent = f.app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['salud', 'familia'] } as any)
+  const agent = f.app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake' } as any)
   const seed = (name: string, topic: string) => f.app.skills.store.insert({ agentId: agent.id, name, title: 'Tabla', category: null, description: 'Cuando preparo tablas. Ordena columnas.', content: md(name), origin: 'review', sensitiveCategory: topic, declaredTopic: topic })
   const a = seed('origen', 'salud'), b = seed('paraguas', 'familia')
   f.app.skills.store.setFile(a.id, 'references/dato.md', 'ZIRCONIO: procedimiento conservado.')
@@ -35,10 +35,9 @@ test('independent revalidation: a merged package and its historical scopes survi
   await f.restart()
   assert.deepEqual(f.app.skills.store.version(b.id), beforeClose)
   assert.deepEqual(f.app.skills.store.events(b.id).find(x => x.id === event.id), event)
-  const restricted = f.app.agents.update(agent.id, { sensitiveOk: ['familia'] })
-  for (const name of [a.name, b.name]) assert.doesNotMatch(viewSkill({ app: f.app, agent: restricted, name, conversationId: null, mode: 'turn', clean: true, filePath: 'references/dato.md' }), /ZIRCONIO/)
-  const allowed = f.app.agents.update(agent.id, { sensitiveOk: ['familia', 'salud'] })
-  assert.match(viewSkill({ app: f.app, agent: allowed, name: a.name, conversationId: null, mode: 'turn', clean: true, filePath: 'references/dato.md' }), /ZIRCONIO/)
+  const view = (name: string, clean: boolean) => viewSkill({ app: f.app, agent, name, conversationId: null, mode: 'turn', clean, filePath: 'references/dato.md' })
+  for (const name of [a.name, b.name]) assert.doesNotMatch(view(name, false), /ZIRCONIO/)
+  assert.match(view(a.name, true), /ZIRCONIO/)
 })
 
 test('independent revalidation: explicit non-sensitive history remains readable and unknown legacy scope stays distinct', t => {

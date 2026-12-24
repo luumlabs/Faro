@@ -324,7 +324,7 @@ export class Matters {
 
   /** Whether a run may be told of it: the limits of the conversation it comes from. */
   may(m: Matter, o: MatterReader): boolean {
-    return m.agentId === o.agentId && m.bank <= o.bank && this.app.memory.mayKnowTalk(o.agentId, { agentId: m.agentId, conversationId: m.conversationId, sensitive: !!m.category, sensitiveCategory: m.category }, o.clean)
+    return m.agentId === o.agentId && m.bank <= o.bank && this.app.memory.mayKnowSensitive({ sensitive: !!m.category }, o.clean)
   }
 
   /** The open ones a stretch of talk may move on: those of its conversation, those its words name, the latest. */

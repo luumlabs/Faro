@@ -424,7 +424,7 @@ class Batch {
     if (!skill || !event) throw new OpError('No existe ese cambio en esta habilidad. Consulta skill_view(name, history=true).', 'no_event')
     if (this.store.tombstoned(skill.agentId, skill)) throw new OpError('No se recupera una habilidad que tu persona pidió olvidar.', 'tombstone')
     const current = this.store.version(skill.id)
-    if (![current, event.before ?? event.after].filter(v => v !== null).every(v => mayLoadVersion(this.ctx.app, this.ctx.agent, skill.agentId, v, !!this.ctx.clean))) {
+    if (![current, event.before ?? event.after].filter(v => v !== null).every(v => mayLoadVersion(v, !!this.ctx.clean))) {
       throw new OpError(versionRefusal(), 'history_scope')
     }
     // The two ledger entries of a consolidation are one logical change. Starting from either history must undo
@@ -479,7 +479,7 @@ class Batch {
     // material; neither concurrent edits nor an old missing label can silently declassify that material.
     next.declaredTopic = sameMaterial && sameScope ? oldScope.declaredTopic : joinTopics(current.declaredTopic, current.sensitiveCategory, oldScope.declaredTopic, oldScope.sensitiveCategory)
     next.sensitiveCategory = joinTopics(sameMaterial && sameScope ? oldScope.sensitiveCategory : current.sensitiveCategory, topicOf([next.content, ...Object.values(next.files)], next.declaredTopic))
-    if (!mayLoadVersion(this.ctx.app, this.ctx.agent, skill.agentId, next, !!this.ctx.clean)) throw new OpError(versionRefusal(), 'history_scope')
+    if (!mayLoadVersion(next, !!this.ctx.clean)) throw new OpError(versionRefusal(), 'history_scope')
     const parsed = parseSkill(next.content)
     if (parsed.name !== skill.name) throw new OpError('La versión antigua no corresponde a esta habilidad.', 'name_mismatch')
     const restoring = current.state === 'archived' && next.state !== 'archived'

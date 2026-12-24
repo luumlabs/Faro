@@ -95,9 +95,7 @@ function setup() {
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-hab', model: 'm' })
   app.db.setSetting('skills.reviewDelayMs', 0)
-  const mk = (template: string, extra: Partial<Agent> = {}) => app.agents.create({ template, provider: 'fake-hab', model: 'm', reasoning: 'off', ...extra } as any)
-  const faro = mk('main', { role: 'main' })
-  const compras = mk('shopping')
+  const faro = app.agents.create({ template: 'main', role: 'main', provider: 'fake-hab', model: 'm', reasoning: 'off' })
   const cleanup = async () => {
     await until(() => app.runtime.running().length === 0, 3000).catch(() => undefined)
     app.skills.stop()
@@ -105,7 +103,7 @@ function setup() {
     app.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
-  return { app, faro, compras, dir, mk, cleanup }
+  return { app, faro, dir, cleanup }
 }
 
 const md = (name: string, description: string, body = 'Siempre que toque.') => `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n## Cuándo usarla\n${body}\n## Pasos\n1. Hazlo con cuidado.`
@@ -305,8 +303,8 @@ test('skill_manage: what she deleted or archived is never created again; what th
 
 // ── 20–24 · Guards ──────────────────────────────────────────────────────────────────────────────────────────────
 
-test('guards: secrets, sensitive topics by agent and place, and the sensitive rule when loading', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('guards: secrets, sensitive topics by place, and the sensitive rule when loading', async () => {
+  const { app, faro, cleanup } = setup()
   for (const [secret, datum] of [['La clave del wifi es gato123.', 'gato123'], ['Paga con la 4111 1111 1111 1111.', '4111']]) {
     const r = manage(app, faro, [{ action: 'create', name: 'pagar-luz', content: md('pagar-luz', 'Cuando pague la luz. Pasos.', secret) }])
     assert.match(r.text, /en una habilidad nunca van contraseñas/)
@@ -315,8 +313,7 @@ test('guards: secrets, sensitive topics by agent and place, and the sensitive ru
   assert.match(manage(app, faro, [{ action: 'create', name: 'cita-psicologo', content: md('cita-psicologo', 'Cuando pida cita. Agenda.') }]).text, /El nombre y la descripción no pueden hablar de salud/)
   const body = 'Si nota ansiedad antes de la cita, propón respirar dos minutos.'
   // The refusal names the word that made it delicate, never her datum.
-  assert.match(manage(app, compras, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }]).text, /Esto toca un tema delicado \(salud: la palabra «ansiedad»\) que Compras no puede guardar aquí/)
-  assert.match(manage(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }], { clean: false }).text, /tema delicado/, 'from a delegation')
+  assert.match(manage(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }], { clean: false }).text, /Esto toca un tema delicado \(salud: la palabra «ansiedad»\) que Faro no puede guardar aquí/)
   assert.equal(manage(app, faro, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }]).ok, true)
   assert.equal(app.skills.store.live(faro.id, 'pedir-cita')!.sensitiveCategory, 'salud')
 
@@ -326,27 +323,17 @@ test('guards: secrets, sensitive topics by agent and place, and the sensitive ru
   await assert.rejects(Promise.resolve().then(() => tool('skill_view').describe({ name: 'pedir-cita' }, ctxOf(app, faro, chat.id, { tainted: true }))), /tema delicado que aquí no puedes usar/)
   const delegation = app.conversations.create(faro.id, 'delegation')
   assert.match((await tool('skill_view').run({ name: 'pedir-cita' }, ctxOf(app, faro, delegation.id))).content, /tema delicado que aquí no puedes usar/)
-  // A specialist she lets know health loads its own in a clean chat, until she takes it back.
-  app.agents.update(compras.id, { sensitiveOk: ['salud'] })
-  const comprasNow = app.agents.get(compras.id)
-  assert.equal(manage(app, comprasNow, [{ action: 'create', name: 'pedir-cita', content: md('pedir-cita', 'Cuando pida cita. Agenda.', body) }]).ok, true)
-  const cchat = app.conversations.create(compras.id)
-  assert.match((await tool('skill_view').run({ name: 'pedir-cita' }, ctxOf(app, comprasNow, cchat.id))).content, /<habilidad/)
-  app.agents.update(compras.id, { sensitiveOk: [] })
-  assert.match((await tool('skill_view').run({ name: 'pedir-cita' }, ctxOf(app, app.agents.get(compras.id), cchat.id))).content, /tema delicado/)
   await cleanup()
 })
 
 test('guards: her life stays in memory, contact details never go in, and what she forgot never comes back', async () => {
-  const { app, faro, compras, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   manage(app, faro, [{ action: 'create', name: 'resumir-correo', content: md('resumir-correo', 'Cuando pida un resumen del correo. Formato.') }])
   const add = (line: string) => manage(app, faro, [{ action: 'patch', name: 'resumir-correo', old_string: '1. Hazlo con cuidado.', new_string: `1. Hazlo con cuidado.\n2. ${line}` }])
   app.memory.remember({ content: 'Vive en Calle Mayor 5, Valencia', kind: 'place', importance: 5 })
   const place = add('Recuerda que vive en Calle Mayor 5, Valencia.')
   assert.equal(place.ok, false)
   assert.ok(!place.text.includes('Mayor'), 'never quoted')
-  app.memory.remember({ content: 'Prefiere los pedidos de los sábados por la mañana', kind: 'preference', agentId: compras.id, visibility: 'private' })
-  assert.match(add('Los pedidos, los sábados por la mañana como prefiere.').text, /repite un recuerdo de tu persona/)
   app.memory.remember({ content: 'Su hija se llama Lucía', kind: 'person' })
   assert.match(add('Saluda a su hija, que se llama Lucía.').text, /repite un recuerdo/)
   app.memory.remember({ content: 'Prefiere resúmenes en viñetas', kind: 'preference' })
@@ -583,7 +570,7 @@ test('skill_view: counts uses (not in incognito or the vigía), says «ya cargad
     () => ({ calls: [{ name: 'skill_view', args: { name: 'resumir-correo' } }, { name: 'skill_manage', args: { operations: [{ action: 'patch', name: 'resumir-correo', old_string: 'Hazlo', new_string: 'Hazlo bien' }] } }] }),
     () => ({ content: 'Hecho.' }),
   ]
-  await app.runtime.turn(d.id, { text: 'Encargo', source: 'agent:Compras' }, { depth: 1, cap: ['web'], background: true })
+  await app.runtime.turn(d.id, { text: 'Encargo', source: 'agent:agt_old' }, { depth: 1, cap: ['web'], background: true })
   const results = app.conversations.messages(d.id, { includeHidden: true }).filter((m) => m.role === 'tool')
   assert.match(results[0]!.content, /<habilidad name="resumir-correo">/)
   assert.match(results[1]!.content, /En este encargo no puedes cambiar habilidades: quien te lo pidió no tiene memoria/)
@@ -636,7 +623,7 @@ test('a failed explicit lesson is reviewed once; a privacy refusal does not trig
 // ── 30–33 · The prompt and its snapshot ─────────────────────────────────────────────────────────────────────────
 
 test('prompt: «# Tus habilidades» with the index, the guidance alone without skills, nothing without memory; renamed plugin heading', async () => {
-  const { app, faro, mk, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   const empty = systemPrompt(app, faro, toolsFor(app, faro))
   assert.match(empty, /# Tus habilidades\nLas habilidades van primero/)
   assert.doesNotMatch(empty, /<habilidades>/)
@@ -645,7 +632,7 @@ test('prompt: «# Tus habilidades» with the index, the guidance alone without s
   assert.match(full, /<habilidades>\n {2}- pedir-compra-semanal: Cuando pida la compra\. Tienda, lista y entrega\.\n<\/habilidades>/)
   assert.match(full, /Sigue sin cargar ninguna solo si de verdad ninguna viene al caso\./)
   assert.ok(full.indexOf('# Tus habilidades') > full.indexOf('# Lo que sabes de tu persona'))
-  const plain = mk('research', { tools: ['web'] })
+  const plain = app.agents.update(faro.id, { tools: ['web'] })
   assert.doesNotMatch(systemPrompt(app, plain, toolsFor(app, plain)), /Tus habilidades|skill_manage/)
   assert.doesNotMatch(full, /# Habilidades instaladas/)
   if (app.plugins.skills().length) assert.match(full, /# Your plugins' instructions/)
@@ -776,16 +763,6 @@ test('snapshot follows the serialized tool definitions, including changes under 
   }
 })
 
-test('libraries are per agent: Compras\' skills are not in Faro\'s index nor loadable by Faro', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  manage(app, compras, [{ action: 'create', name: 'devolver-pedido', content: md('devolver-pedido', 'Cuando quiera devolver algo comprado.') }])
-  assert.doesNotMatch(systemPrompt(app, faro, toolsFor(app, faro)), /devolver-pedido/)
-  assert.match(systemPrompt(app, compras, toolsFor(app, compras)), /devolver-pedido/)
-  const c = app.conversations.create(faro.id)
-  assert.equal((await tool('skill_view').run({ name: 'devolver-pedido' }, ctxOf(app, faro, c.id))).content, 'No tienes ninguna habilidad «devolver-pedido».')
-  await cleanup()
-})
-
 test('compaction: a skill loaded before the summary is still in view as it was read, and loading again gives how it is now', async () => {
   const { app, faro, cleanup } = setup()
   manage(app, faro, [{ action: 'create', name: 'resumir-correo', content: md('resumir-correo', 'Cuando pida un resumen del correo. Formato.') }])
@@ -832,7 +809,7 @@ test('notebook: a preference lives in one place — agent_note and reflection le
   })
   await app.reflection.reflect(c.id)
   const memoryReq = fake.requests.find((r) => r.cacheKey === 'memory')!
-  assert.match(memoryReq.system, /el agente lo guarda en sus habilidades/)
+  assert.match(memoryReq.system, /FARO lo guarda en sus habilidades/)
   const facts = app.memory.list({ limit: 50 }).map((m) => m.content)
   assert.ok(facts.includes('Prefiere que le tuteen'))
   assert.ok(!facts.includes('Quiere el resumen del correo en tres viñetas'), 'already in the skill')
@@ -954,8 +931,8 @@ test('review: her new message cuts it, nothing is written after, and it runs aga
   await cleanup()
 })
 
-test('review: none in incognito, routines, the vigía, paused, after an error, without memory, archived, off, under «Nunca», or with incognito content', async () => {
-  const { app, faro, compras, mk, cleanup } = setup()
+test('review: none in incognito, routines, the vigía, paused, after an error, without memory, off, under «Nunca», or with incognito content', async () => {
+  const { app, faro, cleanup } = setup()
   const owes = async (c: { id: string }) => {
     const before = reviews().length
     app.skills.afterQueue(c.id)
@@ -978,11 +955,9 @@ test('review: none in incognito, routines, the vigía, paused, after an error, w
     app.conversations.add(c.id, { role: 'assistant', content: 'Algo falló', source })
     assert.equal(await owes(c), false, source)
   }
-  const plain = mk('research', { tools: ['web'] })
-  assert.equal(await owes(seeded(app, plain.id)), false, 'no memory')
-  const gone = seeded(app, compras.id)
-  app.agents.archive(compras.id)
-  assert.equal(await owes(gone), false, 'archived')
+  app.agents.update(faro.id, { tools: ['web'] })
+  assert.equal(await owes(seeded(app, faro.id)), false, 'no memory')
+  app.agents.update(faro.id, { tools: faro.tools })
   app.db.setSetting('skills.enabled', false)
   assert.equal(await owes(seeded(app, faro.id)), false, 'disabled')
   app.db.setSetting('skills.enabled', true)
@@ -998,8 +973,8 @@ test('review: none in incognito, routines, the vigía, paused, after an error, w
   await cleanup()
 })
 
-test('review: one per conversation, two conversations get two; it waits while the agent works elsewhere, and after 30 minutes runs anyway', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('review: one per conversation, two conversations get two; it waits while Faro works elsewhere, and after 30 minutes runs anyway', async () => {
+  const { app, faro, cleanup } = setup()
   const held = gate()
   fake.review = () => ({ hold: held.promise, content: 'Nada que guardar.' })
   const a = seeded(app, faro.id)
@@ -1011,36 +986,27 @@ test('review: one per conversation, two conversations get two; it waits while th
   held.open()
   await app.skills.idle()
 
-  // Compras is busy in another conversation: Compras' review waits for it.
+  // Busy in another conversation: the review waits for it.
   const busy = gate()
-  const other = app.conversations.create(compras.id)
+  const other = app.conversations.create(faro.id)
   fake.script = [() => ({ hold: busy.promise, content: 'Sigo.' })]
   fake.review = () => ({ content: 'Nada que guardar.' })
   app.runtime.send(other.id, { text: 'Busca algo', source: 'mac' })
   await until(() => app.runtime.isRunning(other.id))
-  const waiting = seeded(app, compras.id)
+  const waiting = seeded(app, faro.id)
   const before = reviews().length
   app.skills.afterQueue(waiting.id)
   await sleep(50)
   assert.equal(reviews().length, before, 'still waiting')
   assert.ok((app.skills as any).timers.has(waiting.id))
-  // With a model on this Mac it waits for any run at all (Compras' here).
-  app.agents.update(faro.id, { provider: 'local' } as any)
-  const local = seeded(app, faro.id)
-  app.skills.afterQueue(local.id)
-  await sleep(30)
-  assert.ok((app.skills as any).timers.has(local.id))
-  assert.equal(reviews().length, before, 'still waiting')
-  // 30 minutes later it runs although Compras is still busy (Hermes review_idle_queue.py: aged-out reviews dispatch
+  // 30 minutes later it runs although Faro is still busy (Hermes review_idle_queue.py: aged-out reviews dispatch
   // regardless of idleness); it is never dropped.
-  app.agents.update(faro.id, { provider: 'fake-hab' } as any)
   ;(app.skills as any).timers.get(waiting.id).first = Date.now() - 31 * 60_000
-  ;(app.skills as any).timers.get(local.id).first = Date.now() - 31 * 60_000
-  await until(() => reviews().length === before + 2)
-  assert.ok(app.runtime.isRunning(other.id), 'Compras is still working')
+  await until(() => reviews().length === before + 1)
+  assert.ok(app.runtime.isRunning(other.id), 'still working')
   busy.open()
   await settle(app)
-  for (const c of [waiting, local]) assert.ok(app.db.get('SELECT skill_reviewed_until FROM conversations WHERE id = ?', c.id)!.skill_reviewed_until > 0, 'reviewed')
+  assert.ok(app.db.get('SELECT skill_reviewed_until FROM conversations WHERE id = ?', waiting.id)!.skill_reviewed_until > 0, 'reviewed')
   await cleanup()
 })
 
@@ -1231,8 +1197,8 @@ test('review in guarded mode runs when she asked to learn in a tainted chat', as
   await cleanup()
 })
 
-test('review: «Borrar todo» and «Despedir» during a review leave nothing written', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('review: «Borrar todo» during a review leaves nothing written', async () => {
+  const { app, faro, cleanup } = setup()
   const held = gate()
   fake.review = () => ({ hold: held.promise, calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'pedir-compra-semanal', content: COMPRA }] } }] })
   const c = seeded(app, faro.id)
@@ -1242,17 +1208,6 @@ test('review: «Borrar todo» and «Despedir» during a review leave nothing wri
   held.open()
   assert.equal((await run).completed, false)
   for (const table of ['skills', 'skill_files', 'skill_events', 'skill_tombstones']) assert.equal(count(app, table), 0, table)
-
-  const held2 = gate()
-  fake.review = () => ({ hold: held2.promise, calls: [{ name: 'skill_manage', args: { operations: [{ action: 'create', name: 'compra-habitual', content: md('compra-habitual', 'Cuando encarguen la compra habitual.') }] } }] })
-  manage(app, compras, [{ action: 'create', name: 'devolver-pedido', content: md('devolver-pedido', 'Cuando quiera devolver algo comprado.') }])
-  const run2 = app.skills.review(seeded(app, compras.id).id)
-  await until(() => reviews().length === 2)
-  app.agents.archive(compras.id)
-  held2.open()
-  assert.equal((await run2).completed, false)
-  assert.equal(count(app, 'skills', 'agent_id = ?', compras.id), 0)
-  assert.equal(count(app, 'skill_events', 'agent_id = ?', compras.id), 0)
   await cleanup()
 })
 

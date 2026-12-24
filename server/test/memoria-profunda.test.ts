@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /*
- * Memory scopes and agent independence in depth, with the kind of thing a real model says: sixteen phrases about her,
- * what a reflection proposes, a delegation. And a test that, after «Olvidar», looks for the text in every text column
+ * Where a memory belongs, in depth, with the kind of thing a real model says: sixteen phrases about her, what a
+ * reflection proposes. And a test that, after «Olvidar», looks for the text in every text column
  * of the database and in the «al-día» copy.
  */
 
@@ -65,17 +65,14 @@ function setup() {
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-deep', model: 'm' })
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
-  const mk = (template: string, extra: Partial<Agent> = {}) => app.agents.create({ template, provider: 'fake-deep', model: 'm', reasoning: 'off', ...extra } as any)
-  const faro = mk('main', { role: 'main', name: 'Faro' })
-  const compras = mk('shopping', { name: 'Compras' })
-  const inv = mk('research', { name: 'Investigador' })
+  const faro = app.agents.create({ provider: 'fake-deep', model: 'm', reasoning: 'off' })
   const cleanup = async () => {
     for (let i = 0; i < 200 && app.runtime.running().length; i++) await new Promise((r) => setTimeout(r, 10))
     app.backups.stop()
     app.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
-  return { app, faro, compras, inv, dir, cleanup }
+  return { app, faro, dir, cleanup }
 }
 
 const tool = (name: string) => coreTools.find((t) => t.name === name)! as Tool<any>
@@ -109,9 +106,9 @@ function textHits(raw: DatabaseSync, words: string[]): Record<string, number> {
 // ── One classification, whichever path writes ────────────────────────────────────────────────────────────
 
 test('sixteen phrases about her, decided in code; a «no» from the model never overrides the words', () => {
-  const shop = { id: 'agt_shop', role: 'specialist' }
+  const agent = { id: 'agt_main' }
   const where = (content: string, extra: Record<string, unknown> = {}) => {
-    const d = decideScope({ content, kind: 'fact', agent: shop, ...extra })
+    const d = decideScope({ content, kind: 'fact', agent, ...extra })
     return d.sensitive ? `SENSIBLE/${d.category}` : d.agentId ? 'SOLO' : 'TODOS'
   }
   const expected: Record<string, string> = {
@@ -127,39 +124,35 @@ test('sixteen phrases about her, decided in code; a «no» from the model never 
     'Toma la pastilla anticonceptiva': 'SENSIBLE/salud',
     'No bebe alcohol porque está en recuperación': 'SENSIBLE/salud',
     'Su hermano Pablo le prestó 300 €': 'SENSIBLE/dinero',
-    'Prefiere que los pedidos lleguen los sábados': 'SOLO',
+    'Prefiere que los pedidos lleguen los sábados': 'TODOS',
     'Se llama Lucía': 'TODOS',
   }
   for (const [content, scope] of Object.entries(expected)) assert.equal(where(content), scope, content)
-  // Not delicate, and useful to everyone only if the model says so (memory_remember para = todos).
-  assert.equal(where('Es vegana'), 'SOLO')
-  assert.equal(where('Es vegana', { hint: 'todos' }), 'TODOS')
-  assert.equal(where('Está a dieta baja en carbohidratos'), 'SOLO')
-  // The model's «no» never wins over the words; delicate is never an agent's own, not even «only me».
+  // Not delicate: hers, unless the model says it only helps Faro's work (memory_remember para = mí).
+  assert.equal(where('Es vegana'), 'TODOS')
+  assert.equal(where('Es vegana', { own: true }), 'SOLO')
+  // The model's «no» never wins over the words; delicate is never Faro's own, not even «only me».
   assert.equal(where('Su hermano Pablo le prestó 300 €', { sensitive: false }), 'SENSIBLE/dinero')
-  assert.equal(where('Este mes va justa de dinero porque debe 300 € a su hermano Pablo', { onlyMe: true }), 'SENSIBLE/dinero')
-  // Her own words, in the first person, are recognised too (the guard between agents reads them).
+  assert.equal(where('Este mes va justa de dinero porque debe 300 € a su hermano Pablo', { own: true }), 'SENSIBLE/dinero')
+  // Her own words, in the first person, are recognised too.
   assert.equal(where('le debo 300 € a mi hermano Pablo'), 'SENSIBLE/dinero')
 })
 
-test('memory_remember takes the model’s label and who it is for; the reply says who knows it', async () => {
-  const { app, faro, compras, inv, cleanup } = setup()
-  const c = chat(app, compras, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta cuando me compres cosas: este mes voy justa porque le debo 300 € a mi hermano Pablo y quiero devolvérselo antes del día 30.')
-  const r = await tool('memory_remember').run({ content: 'Este mes va justa de dinero porque debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, compras, c.id))
+test('memory_remember takes the model’s label and what it is for; the reply says how a delicate one is used', async () => {
+  const { app, faro, cleanup } = setup()
+  const c = chat(app, faro, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta cuando me compres cosas: este mes voy justa porque le debo 300 € a mi hermano Pablo y quiero devolvérselo antes del día 30.')
+  const r = await tool('memory_remember').run({ content: 'Este mes va justa de dinero porque debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, faro, c.id))
   const debt = app.memory.list({ limit: 50 }).find((m) => /300/.test(m.content))!
-  assert.equal(debt.agentId, null, 'hers, never «Solo Compras» where nobody could know it')
+  assert.equal(debt.agentId, null)
   assert.ok(debt.sensitive && debt.sensitiveCategory === 'dinero')
-  // What it promised, it can keep: Compras (who heard it) and Faro know it; Investigador does not.
-  assert.equal(app.memory.canSee(compras, debt, { clean: true }), true)
-  assert.equal(app.memory.canSee(faro, debt, { clean: true }), true)
-  assert.equal(app.memory.canSee(inv, debt, { clean: true }), false)
-  assert.equal(app.memory.canSee(compras, debt, { clean: false }), false, 'never in a run that read something untrusted')
-  assert.match(r.content, /lo sabéis tú y Faro/)
-  // para = «todos»: shared with everyone; para = «mí»: its own.
-  await tool('memory_remember').run({ content: 'Es vegana', kind: 'preference', para: 'todos' }, ctxOf(app, compras, c.id))
-  await tool('memory_remember').run({ content: 'Quiere los pedidos en bolsas de papel', kind: 'preference', para: 'mí' }, ctxOf(app, compras, c.id))
+  assert.equal(app.memory.canSee(faro.id, debt, { clean: true }), true)
+  assert.equal(app.memory.canSee(faro.id, debt, { clean: false }), false, 'never in a run that read something untrusted')
+  assert.match(r.content, /Es delicado \(dinero y deudas\): queda protegido y solo se usa en conversaciones privadas con ella/)
+  // para = «todos»: her life; para = «mí»: its own work.
+  await tool('memory_remember').run({ content: 'Es vegana', kind: 'preference', para: 'todos' }, ctxOf(app, faro, c.id))
+  await tool('memory_remember').run({ content: 'Quiere los pedidos en bolsas de papel', kind: 'preference', para: 'mí' }, ctxOf(app, faro, c.id))
   assert.equal(app.memory.list({ limit: 50 }).find((m) => m.content === 'Es vegana')!.agentId, null)
-  assert.equal(app.memory.list({ limit: 50 }).find((m) => /bolsas/.test(m.content))!.agentId, compras.id)
+  assert.equal(app.memory.list({ limit: 50 }).find((m) => /bolsas/.test(m.content))!.agentId, faro.id)
   await cleanup()
 })
 
@@ -215,8 +208,8 @@ test('«olvídalo, no quiero que guardes eso» — no fact, and nothing in hand 
   assert.equal(later.facts.length, 1)
 })
 
-test('what she told of a delicate thing reaches only who may know it, only in a clean run; a search in a tainted chat does not show it', async () => {
-  const { app, faro, compras, cleanup } = setup()
+test('what she told of a delicate thing is told only in a clean run; a search in a tainted chat does not show it', async () => {
+  const { app, faro, cleanup } = setup()
   const c = chat(app, faro, 'Me diagnosticaron diabetes tipo 2 y tomo metformina')
   const said = app.conversations.messages(c.id)[0]!
   app.matters.keep(planMatters([{ id: null, title: 'Control de la diabetes', state: 'Falta pedir cita', turn: 'persona', status: 'open', evidence: said.content }], { hers: [said], his: [], tainted: false, shown: new Map(), kept: [] }), { agentId: faro.id, conversationId: c.id, tainted: false, bank: 0 })
@@ -226,23 +219,18 @@ test('what she told of a delicate thing reaches only who may know it, only in a 
   const question = '¿Qué me dijeron de la diabetes tipo 2?'
   assert.match(await told(faro.id, question, true), /metformina/)
   assert.equal(await told(faro.id, question, false), '[]', 'not in a run that read something untrusted')
-  assert.equal(await told(compras.id, question, true), '[]', 'nor to another agent')
   // The same search, in a chat that read a web page.
   const tainted = app.conversations.create(faro.id)
   app.conversations.update(tainted.id, { tainted: true })
   const r = await tool('memory_search').run({ query: 'diabetes metformina' }, ctxOf(app, faro, tainted.id, { tainted: true }))
   assert.match(r.content, /^No recuerdas nada/)
-  // Compras's own conversation where she told it: Compras may read that one (it heard it).
-  chat(app, compras, 'te cuento para que lo tengas en cuenta: le debo 300 € a Pablo')
-  assert.match(await told(compras.id, '¿Cuánto le debo a Pablo?', true), /300 €/)
-  assert.equal(await told(compras.id, '¿Cuánto le debo a Pablo?', false), '[]')
   await cleanup()
 })
 
 // ── «Olvidar» forgets everywhere, and says what stays ────────────────────────────────────────────────────
 
 test('after forgetting, the text is nowhere but her own chats — every text column, the search indexes and the «al-día» copy', async () => {
-  const { app, faro, compras, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   const ts = new Date().toISOString()
   // As it is kept in the database: her words, the memory, and every place that repeated it.
   const c = chat(app, faro, 'Una cosa importante que quiero que sepas: la semana pasada me diagnosticaron diabetes tipo 2. Tomo metformina cada mañana con el desayuno.')
@@ -251,10 +239,10 @@ test('after forgetting, the text is nowhere but her own chats — every text col
   app.conversations.add(c.id, { role: 'tool', content: `Guardado (${m.id}).`, source: 'tool', toolCallId: 'k1', toolName: 'memory_remember' })
   app.conversations.add(c.id, { role: 'assistant', content: 'Entendido: diabetes tipo 2 y metformina por las mañanas. Queda solo para mí.', source: 'agent' })
   app.matters.keep({ news: [{ id: null, title: 'Control de la diabetes', state: 'Falta pedir cita para la metformina', turn: 'person', dueAt: null, status: 'open', evidence: 'me diagnosticaron diabetes tipo 2', seq: 1, newsAt: ts, category: 'salud' }], gone: [], dropped: [] }, { agentId: faro.id, conversationId: c.id, tainted: false, bank: 0 })
-  // What Faro passed Compras, and what Compras answered in its thread.
-  const thread = app.conversations.create(compras.id)
+  // An old conversation between agents.
+  const thread = app.conversations.create(faro.id)
   app.db.run("UPDATE conversations SET kind = 'delegation' WHERE id = ?", thread.id)
-  app.conversations.add(thread.id, { role: 'user', content: 'Lucía es diabética: busca snacks sin azúcar', source: `agent:${faro.id}` })
+  app.conversations.add(thread.id, { role: 'user', content: 'Lucía es diabética: busca snacks sin azúcar', source: 'agent:agt_old' })
   app.conversations.add(thread.id, { role: 'assistant', content: 'Como es diabética, elegí frutos secos', source: 'agent' })
   app.activity.add(faro.id, 'action', 'Guardar en tu memoria «Le diagnosticaron diabetes tipo 2»', { conversationId: c.id })
   app.notifications.send({ agentId: faro.id, title: 'Tu control de la diabetes', body: 'Mañana toca la metformina nueva', urgency: 'normal' })
@@ -272,7 +260,7 @@ test('after forgetting, the text is nowhere but her own chats — every text col
     ts,
     ts,
   )
-  app.agents.update(compras.id, { notes: '- Nada con azúcar: es diabética\n- Sé breve' })
+  app.agents.update(faro.id, { notes: '- Nada con azúcar: es diabética\n- Sé breve' })
   app.memory.setProfile('## Sobre ti\n- Te llamas Lucía\n- Tienes diabetes tipo 2 y tomas metformina')
 
   // Forgotten through the tool: the title the Bitácora keeps says nothing.
@@ -288,7 +276,7 @@ test('after forgetting, the text is nowhere but her own chats — every text col
   assert.deepEqual(Object.keys(left), ['messages.content', 'said_fts'], JSON.stringify(left))
   const remaining = app.db.all<{ role: string; kind: string }>("SELECT m.role, c.kind FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.content LIKE '%diabet%'")
   assert.ok(remaining.every((r) => r.kind === 'chat' && (r.role === 'user' || r.role === 'assistant')), JSON.stringify(remaining))
-  assert.equal(app.agents.get(compras.id).notes, '- Sé breve')
+  assert.equal(app.agents.get(faro.id).notes, '- Sé breve')
   // What was set up about it does not run with its words cut out.
   assert.equal(app.db.get<{ enabled: number }>("SELECT enabled FROM tasks WHERE id = 'tsk_follow'")!.enabled, 0)
   assert.equal(app.db.get<{ status: string }>("SELECT status FROM checks WHERE id = 'chk_1'")!.status, 'skipped')
@@ -322,65 +310,37 @@ test('a reworded fact said before forgetting is not written back by a reflection
   await cleanup()
 })
 
-// ── What is delicate opens to another agent only when she asks ─────────────────────────────────────────────────
-
-test('her «compártelo con Compras» opens a delicate memory to Compras', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const c = chat(app, faro, 'Te comento que soy diabética, así que cuando me sugieras comidas tenlo en cuenta.')
-  await tool('memory_remember').run({ content: 'Es diabética', kind: 'health', importance: 5 }, ctxOf(app, faro, c.id))
-  // She says yes.
-  app.conversations.add(c.id, { role: 'user', content: 'Sí, compártelo con Compras para que no me traiga cosas con azúcar.', source: 'mac' })
-  const r = await tool('memory_remember').run({ content: 'Es diabética', kind: 'health', share: 'compártelo con Compras', con: ['Compras'] }, ctxOf(app, faro, c.id))
-  assert.match(r.content, /lo sabéis tú y Compras/)
-  const m = app.memory.list({ limit: 20 }).find((x) => /diab/i.test(x.content))!
-  assert.equal(app.memory.list({ limit: 20 }).filter((x) => /diab/i.test(x.content)).length, 1, 'one memory, not two')
-  assert.equal(app.memory.canSee(compras, m, { clean: true }), true)
-  await cleanup()
-})
-
-test('«compártelo con Compras» on a memory that already exists goes through memory_update', async () => {
-  const { app, faro, compras, inv, cleanup } = setup()
-  const c = chat(app, faro, 'Te comento que soy diabética, así que cuando me sugieras comidas tenlo en cuenta.')
-  const m = app.memory.remember({ content: 'Es diabética', kind: 'health', importance: 5, source: c.id, learnedBy: faro.id })
-  await assert.rejects(tool('memory_update').run({ id: m.id, share: 'compártelo con Compras', con: ['Compras'] }, ctxOf(app, faro, c.id)), /palabras literales/)
-  app.conversations.add(c.id, { role: 'user', content: 'Sí, compártelo con Compras para que no me traiga cosas con azúcar.', source: 'mac' })
-  const r = await tool('memory_update').run({ id: m.id, share: 'compártelo con Compras', con: ['Compras'] }, ctxOf(app, faro, c.id))
-  assert.match(r.content, /lo sabéis tú y Compras/)
-  assert.equal(app.memory.canSee(compras, app.memory.get(m.id), { clean: true }), true)
-  assert.equal(app.memory.canSee(inv, app.memory.get(m.id), { clean: true }), false)
-  await cleanup()
-})
+// ── The notebook ─────────────────────────────────────────────────────────────────────────────────────────
 
 test('a lesson the memory already keeps («sé breve») is not copied into the notebook', async () => {
-  const { app, compras, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   app.memory.remember({ content: 'Prefiere que se le escriba de forma breve', kind: 'preference', origin: 'stated' })
   script = (req) =>
     req.cacheKey !== 'memory' ? { text: 'ok' } : { text: JSON.stringify({ facts: [], agent_notes: ['Sé breve', 'Escribirle de forma breve.', 'Pon los precios en euros'] }) }
-  const c = chat(app, compras, 'Y cuando me escribas, sé breve, por favor. Y los precios siempre en euros, que no me aclaro.')
+  const c = chat(app, faro, 'Y cuando me escribas, sé breve, por favor. Y los precios siempre en euros, que no me aclaro.')
   await app.reflection.reflect(c.id)
-  assert.doesNotMatch(app.agents.get(compras.id).notes, /breve/)
-  assert.match(app.agents.get(compras.id).notes, /euros/)
+  assert.doesNotMatch(app.agents.get(faro.id).notes, /breve/)
+  assert.match(app.agents.get(faro.id).notes, /euros/)
   await cleanup()
 })
 
 // ── What the agent promises, the system does ─────────────────────────────────────────────────────────────
 
-test('Compras remembers in a new chat what she told it', async () => {
-  const { app, compras, inv, cleanup } = setup()
-  const first = chat(app, compras, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta: le debo 300 € a mi hermano Pablo. Nada de más de 50 € sin preguntarme. Y prefiero que los pedidos me lleguen los sábados.')
-  await tool('memory_remember').run({ content: 'Debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, compras, first.id))
-  await tool('memory_remember').run({ content: 'Lucía no quiere que le compre nada de más de 50 € sin preguntarle primero', kind: 'instruction', importance: 5 }, ctxOf(app, compras, first.id))
-  await tool('memory_remember').run({ content: 'Lucía prefiere que los pedidos online le lleguen los sábados, porque entre semana no está en casa.', kind: 'preference', importance: 3, para: 'mí' }, ctxOf(app, compras, first.id))
-  // A reflection paraphrase stays with Compras. Similarity may narrow scope, never publish or silently merge a claim.
-  const again = app.memory.remember({ content: 'Prefiere que los pedidos online le lleguen los sábados, porque entre semana no está en casa.', kind: 'preference', source: `reflection:${first.id}`, learnedBy: compras.id })
-  assert.equal(again.agentId, compras.id)
+test('Faro remembers in a new chat what she told it', async () => {
+  const { app, faro, cleanup } = setup()
+  const first = chat(app, faro, 'Hola, soy Lucía. Te cuento para que lo tengas en cuenta: le debo 300 € a mi hermano Pablo. Nada de más de 50 € sin preguntarme. Y prefiero que los pedidos me lleguen los sábados.')
+  await tool('memory_remember').run({ content: 'Debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', importance: 5, sensible: 'dinero' }, ctxOf(app, faro, first.id))
+  await tool('memory_remember').run({ content: 'Lucía no quiere que le compre nada de más de 50 € sin preguntarle primero', kind: 'instruction', importance: 5, para: 'mí' }, ctxOf(app, faro, first.id))
+  await tool('memory_remember').run({ content: 'Lucía prefiere que los pedidos online le lleguen los sábados, porque entre semana no está en casa.', kind: 'preference', importance: 3, para: 'mí' }, ctxOf(app, faro, first.id))
+  // The reflection saying it in other words keeps it Faro's own. Similarity may narrow scope, never merge a claim.
+  const again = app.memory.remember({ content: 'Prefiere que los pedidos online le lleguen los sábados, porque entre semana no está en casa.', kind: 'preference', source: `reflection:${first.id}`, learnedBy: faro.id })
+  assert.equal(again.agentId, faro.id)
   assert.equal(app.memory.list({ limit: 20 }).filter((m) => /sábados/.test(m.content)).length, 2)
   // A new, clean chat. The debt is in view (it decides what to buy), the rules are in its prompt.
-  const recalled = await app.memory.recall('¿Me puedo permitir ahora unos auriculares de 80 €? Dime qué tienes en cuenta.', compras.id, { sensitive: true })
+  const recalled = await app.memory.recall('¿Me puedo permitir ahora unos auriculares de 80 €? Dime qué tienes en cuenta.', faro.id, { sensitive: true })
   assert.match(contents(recalled), /300 €/)
   assert.ok(recalled.find((m) => /300/.test(m.content))!.essential)
-  assert.match(memorySection(app, app.agents.get(compras.id)).text, /50 €[\s\S]*sábados|sábados[\s\S]*50 €/)
-  assert.doesNotMatch(contents(await app.memory.recall('¿Me puedo permitir unos auriculares de 80 €? deudas Pablo', inv.id, { sensitive: true })), /300/)
+  assert.match(memorySection(app, app.agents.get(faro.id)).text, /50 €[\s\S]*sábados|sábados[\s\S]*50 €/)
   await cleanup()
 })
 
@@ -429,11 +389,11 @@ test('a server on another data folder never offers the tools that act on the Mac
 // ── One delicate thing is one memory ─────────────────────────────────────────────────────────────────────
 
 test('sensitive claims preserve each detail and identity; only exact repetitions consolidate', async () => {
-  const { app, faro, compras, cleanup } = setup()
-  const c = chat(app, compras, 'te lo cuento para que lo tengas en cuenta')
-  const a = app.memory.remember({ content: 'Este mes va justa de dinero porque debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', sensitive: true, sensitiveCategory: 'dinero', source: c.id, learnedBy: compras.id })
-  const b = app.memory.remember({ content: 'Es Lucía. Este mes va justa de dinero: debe 300 € a su hermano Pablo y quiere devolvérselo antes del día 30 de noviembre.', kind: 'fact', sensitive: true, sensitiveCategory: 'dinero', source: `reflection:${c.id}`, learnedBy: compras.id })
-  const lent = app.memory.remember({ content: 'Su hermano Pablo le prestó 300 €', kind: 'fact', source: `reflection:${c.id}`, learnedBy: compras.id })
+  const { app, faro, cleanup } = setup()
+  const c = chat(app, faro, 'te lo cuento para que lo tengas en cuenta')
+  const a = app.memory.remember({ content: 'Este mes va justa de dinero porque debe 300 € a su hermano Pablo y quiere devolvérselos antes del día 30', kind: 'event', sensitive: true, sensitiveCategory: 'dinero', source: c.id, learnedBy: faro.id })
+  const b = app.memory.remember({ content: 'Es Lucía. Este mes va justa de dinero: debe 300 € a su hermano Pablo y quiere devolvérselo antes del día 30 de noviembre.', kind: 'fact', sensitive: true, sensitiveCategory: 'dinero', source: `reflection:${c.id}`, learnedBy: faro.id })
+  const lent = app.memory.remember({ content: 'Su hermano Pablo le prestó 300 €', kind: 'fact', source: `reflection:${c.id}`, learnedBy: faro.id })
   assert.equal(new Set([a.id, b.id, lent.id]).size, 3, 'a due date, loan direction and debt wording are not interchangeable')
   assert.equal(app.memory.list({ limit: 20 }).filter((m) => m.sensitive).length, 3)
   const hers = app.memory.remember({ content: 'Tiene diabetes tipo 2', kind: 'health', learnedBy: faro.id })
@@ -491,46 +451,15 @@ test('in a clean chat the main agent has her diagnosis in view («¿qué desayun
   await cleanup()
 })
 
-// ── Letting an agent go ──────────────────────────────────────────────────────────────────────────────────
-
-test('letting Compras go hands what only it knew to Faro (or forgets it); a new main agent inherits «Solo Faro»', async () => {
-  const { app, faro, compras, inv, cleanup } = setup()
-  const own = app.memory.remember({ content: 'Prefiere que los pedidos lleguen los sábados', kind: 'preference', agentId: compras.id })
-  const kept = app.memory.remember({ content: 'Quiere renovar el pasaporte antes de marzo', kind: 'goal', audience: [faro.id, compras.id] })
-  const inHand = (agent: Agent, title: string) => {
-    const c = chat(app, agent, title)
-    app.matters.keep({ news: [{ id: null, title, state: '', turn: 'person', dueAt: null, status: 'open', evidence: title, seq: 1, newsAt: new Date().toISOString(), category: null }], gone: [], dropped: [] }, { agentId: agent.id, conversationId: c.id, tainted: false, bank: 0 })
-  }
-  inHand(compras, 'Devolver las botas')
-  inHand(inv, 'Informe del grafeno')
-  app.memory.handOver(compras.id, 'pass', faro.id)
-  app.agents.archive(compras.id)
-  const passed = app.memory.get(own.id)
-  assert.equal(passed.agentId, null)
-  assert.deepEqual(passed.audience, [faro.id])
-  assert.equal(app.memory.canSee(faro, passed, { clean: true }), true)
-  assert.deepEqual(app.memory.get(kept.id).audience, [faro.id])
-  // «Olvidarlo».
-  const invOwn = app.memory.remember({ content: 'Prefiere fuentes en inglés', kind: 'preference', agentId: inv.id })
-  app.memory.handOver(inv.id, 'forget', faro.id)
-  assert.throws(() => app.memory.get(invOwn.id), /no encontrado/)
-  assert.deepEqual(app.matters.open().map((m) => [m.agentId, m.title]), [[faro.id, 'Devolver las botas']])
-  // A new main agent: what was «Solo Faro» goes with the role.
-  const nuevo = app.agents.create({ template: 'research', name: 'Nuevo', provider: 'fake-deep', model: 'm' } as any)
-  app.agents.update(nuevo.id, { role: 'main' })
-  assert.deepEqual(app.memory.get(own.id).audience, [nuevo.id])
-  await cleanup()
-})
-
 // ── Who she is has one value ─────────────────────────────────────────────────────────────────────────────
 
 test('«Se llama Lucía» replaces the older name; what she wrote in Memoria is not overridden by a guess', async () => {
-  const { app, faro, compras, cleanup } = setup()
+  const { app, faro, cleanup } = setup()
   assert.equal(identityKey('Se llama Lucía'), 'nombre')
   assert.equal(identityKey('Su pareja se llama Marta'), 'pareja')
   assert.equal(identityKey('Su hermana se llama Ana'), undefined)
   const old = app.memory.remember({ content: 'Se llama Carmen', kind: 'fact', origin: 'stated', learnedBy: faro.id })
-  const next = app.memory.remember({ content: 'Se llama Lucía', kind: 'fact', origin: 'stated', learnedBy: compras.id })
+  const next = app.memory.remember({ content: 'Se llama Lucía', kind: 'fact', origin: 'stated', learnedBy: faro.id })
   assert.deepEqual(
     app.memory.list({ limit: 20 }).filter((m) => /^Se llama/.test(m.content)).map((m) => m.content),
     ['Se llama Lucía'],

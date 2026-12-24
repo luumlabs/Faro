@@ -596,10 +596,9 @@ test('her main agent on her own model server on this Mac, with bge-m3: it embeds
 test('the rules that keep text on the Mac let the Mac’s model see it all; a remote embedder gets nothing more than before', async (t) => {
   const { app } = faro(t)
   app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'm' } as any)
-  const main = app.agents.list().find((a) => a.role === 'main')!
-  // The main agent thinks on the Mac: a remote embedder gets nothing; the Mac's own model, everything.
-  assert.deepEqual(embedPolicy(app, 'venice/text-embedding-bge-m3'), { none: true, sensitive: false, onDeviceAgents: [main.id] })
-  assert.deepEqual(embedPolicy(app, MAC_EMBED_MODEL, true), { none: false, sensitive: true, onDeviceAgents: [] })
+  // Faro thinks on the Mac: a remote embedder gets nothing; the Mac's own model, everything.
+  assert.deepEqual(embedPolicy(app, 'venice/text-embedding-bge-m3'), { none: true, sensitive: false })
+  assert.deepEqual(embedPolicy(app, MAC_EMBED_MODEL, true), { none: false, sensitive: true })
   // A question from an incognito chat (remote: false) is searched by meaning only with an embedder on the Mac.
   const db = new Db(folder('incognito'))
   t.after(() => db.close())
@@ -617,19 +616,17 @@ test('the rules that keep text on the Mac let the Mac’s model see it all; a re
   assert.equal(sent.length, 2, 'the Mac’s model does')
 })
 
-test('with the Mac’s model, sensitive memories and what agents on the Mac learned are embedded too; her bank data never', async (t) => {
+test('with the Mac’s model, sensitive memories are embedded too; her bank data never', async (t) => {
   const db = new Db(folder('sensitive'))
   t.after(() => db.close())
   const sent: string[] = []
   const m = new MemoryService(db, async () => ({ model: MAC_EMBED_MODEL, onDevice: true, embed: async (texts) => (sent.push(...texts), texts.map(() => Float32Array.from([1, 0]))) }))
-  m.embedPolicy = (_model, onDevice) => (onDevice ? { none: false, sensitive: true, onDeviceAgents: [] } : { none: false, sensitive: false, onDeviceAgents: ['agente-local'] })
+  m.embedPolicy = (_model, onDevice) => ({ none: false, sensitive: !!onDevice })
   m.remember({ content: 'Lucía tiene asma y lleva siempre el inhalador.', kind: 'health' })
-  m.remember({ content: 'Leo prefiere las tareas por la tarde.', learnedBy: 'agente-local' })
   m.remember({ content: 'Marta cobra el día 1 de cada mes.', bank: 2 })
   remembered(m)
   await m.embedPending()
   assert.ok(sent.some((x) => x.includes('asma')))
-  assert.ok(sent.some((x) => x.includes('Leo prefiere')))
   assert.ok(!sent.some((x) => x.includes('cobra')), 'bank data stays out of every embedder')
 })
 

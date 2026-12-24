@@ -68,7 +68,7 @@ export function organizedProfile(facts: Memory[], entities: Entity[], format: (s
     const subject = m.subjectId ? byId.get(m.subjectId) : undefined
     const automatic = memoryCategory(m, subject)
     const category = overrides[m.id] ?? automatic
-    if (m.agentId || m.audience || m.sensitive || automatic === 'finance' || automatic === 'health' || m.volatility === 'volatile' || m.kind === 'event') continue
+    if (m.agentId || m.sensitive || automatic === 'finance' || automatic === 'health' || m.volatility === 'volatile' || m.kind === 'event') continue
     const line = format(m.content, subject).replace(/\s+/g, ' ').trim()
     const key = JSON.stringify([subject?.id ?? null, memoryClaimKey(m.content), category])
     const size = line.split(/\s+/).length

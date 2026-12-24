@@ -57,11 +57,8 @@ export function memorySection(app: App, agent: Agent, opts: { bank?: number } = 
   const bank = bankLevel(opts.bank)
   const pinned = app.memory.core(agent.id, undefined, bank)
   const parts: string[] = []
-  // What the agent may see of the person: everything, only the profile, or nothing (its memory_access).
-  if (app.memory.seesProfile(agent.id)) {
-    const profile = app.memory.profile({ forModel: true }).content.trim()
-    parts.push(`# Lo que sabes de tu persona\n(El perfil le habla a tu persona: «tú» y «te» son ella.)\n\n${profile}`)
-  } else parts.push('# Lo que sabes de tu persona\n(Tu persona decidió que no veas su memoria: trabaja con lo que te diga y con lo tuyo.)')
+  const profile = app.memory.profile({ forModel: true }).content.trim()
+  parts.push(`# Lo que sabes de tu persona\n(El perfil le habla a tu persona: «tú» y «te» son ella.)\n\n${profile}`)
   if (pinned.length) parts.push(`# Recuerdos fijados por tu persona\n${pinned.map((m) => `- ${m.content}`).join('\n')}`)
   // Its own rules with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados») hold in every chat and
   // every task it is given, not only when a recall happens to find them. Never delicate.

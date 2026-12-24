@@ -81,33 +81,18 @@ test('independent: interleaving two runs counts one operational use per run', t 
   assert.equal(app.skills.store.get(skill.id)!.useCount, 2)
 })
 
-test('independent: historical declared topics are checked after the agent loses that access', t => {
-  const { app } = fixture(t)
-  let specialist = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['salud', 'familia'] } as any)
-  const context = () => ({ app, actor: 'turn' as const, agent: specialist, conversationId: null, runId: 'history', clean: true })
-  const source = md('tabla-versionada', `${procedure}\nProcedimiento personal ZETA: al llegar a cuatro puntos, cambia de nivel.`)
-  const created = applyOperations(context(), [{ action: 'create', name: 'tabla-versionada', content: source, sensitive_topic: 'salud' }])
-  assert.equal(created.ok, true, created.text)
-  const patched = applyOperations(context(), [{ action: 'patch', name: 'tabla-versionada', old_string: 'Procedimiento personal ZETA: al llegar a cuatro puntos, cambia de nivel.', new_string: 'Procedimiento RUTILO: ordena la agenda por columnas.', sensitive_topic: 'familia' }])
-  assert.equal(patched.ok, true, patched.text)
-  const skill = app.skills.store.live(specialist.id, 'tabla-versionada')!
-  const event = app.skills.store.lastEvent(skill.id)!
-  specialist = app.agents.update(specialist.id, { sensitiveOk: ['familia'] })
-  const loaded = viewSkill({ app, agent: specialist, conversationId: null, name: skill.name, mode: 'turn', clean: true, history: true, eventId: event.id })
-  assert.doesNotMatch(loaded, /ZETA/, 'the old health version must not be reclassified as family using current metadata')
-})
-
-test('independent: undo cannot restore an older declared topic after access was withdrawn', t => {
-  const { app } = fixture(t)
-  let specialist = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['salud', 'familia'] } as any)
-  const context = () => ({ app, actor: 'turn' as const, agent: specialist, conversationId: null, runId: 'undo-history', clean: true })
-  assert.equal(applyOperations(context(), [{ action: 'create', name: 'tabla-versionada', content: md('tabla-versionada', `${procedure}\nProcedimiento personal ZETA: al llegar a cuatro puntos, cambia de nivel.`), sensitive_topic: 'salud' }]).ok, true)
-  assert.equal(applyOperations(context(), [{ action: 'patch', name: 'tabla-versionada', old_string: 'Procedimiento personal ZETA: al llegar a cuatro puntos, cambia de nivel.', new_string: 'Procedimiento RUTILO: ordena la agenda por columnas.', sensitive_topic: 'familia' }]).ok, true)
-  const skill = app.skills.store.live(specialist.id, 'tabla-versionada')!
-  const event = app.skills.store.lastEvent(skill.id)!
-  specialist = app.agents.update(specialist.id, { sensitiveOk: ['familia'] })
-  applyOperations(context(), [{ action: 'undo', name: skill.name, event_id: event.id }])
-  assert.doesNotMatch(viewSkill({ app, agent: specialist, conversationId: null, name: skill.name, mode: 'turn', clean: true }), /ZETA/, 'undo must not revive inaccessible older content under the new declared topic')
+test('independent: an old version keeps its own topic: a chat that read something untrusted neither reads it nor brings it back', t => {
+  const { app, agent, seed } = fixture(t)
+  const skill = seed('tabla-versionada', { content: md('tabla-versionada', `${procedure}\nRUTILO`) })
+  const after = app.skills.store.version(skill.id)
+  const event = app.skills.store.event({ skill, actor: 'turn', action: 'patch', before: { ...after, content: md(skill.name, `${procedure}\nZETA`), declaredTopic: 'salud', sensitiveCategory: 'salud' }, after })
+  const view = (clean: boolean, history = {}) => viewSkill({ app, agent, conversationId: null, name: skill.name, mode: 'turn', clean, ...history })
+  assert.match(view(false), /RUTILO/)
+  assert.doesNotMatch(view(false, { history: true, eventId: event }), /ZETA/, 'the old health version must not be read by the current label')
+  assert.match(view(true, { history: true, eventId: event }), /ZETA/)
+  const undo = applyOperations({ app, actor: 'turn', agent, conversationId: null, runId: 'undo-history', clean: false }, [{ action: 'undo', name: skill.name, event_id: event }])
+  assert.equal(undo.code, 'history_scope')
+  assert.deepEqual(app.skills.store.version(skill.id), after)
 })
 
 test('independent: source headings that change procedure meaning survive consolidation', t => {
@@ -174,23 +159,20 @@ test('an external URL does not swallow the adjacent local Markdown reference', (
 })
 
 test('consolidation and paired undo preserve every declared topic without preventing an authorized merge', t => {
-  const { app, seed } = fixture(t)
-  let agent = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['salud', 'familia'] } as any)
-  const source = seed('origen', { agentId: agent.id, declaredTopic: 'salud', sensitiveCategory: 'salud' })
-  const target = seed('paraguas', { agentId: agent.id, declaredTopic: 'familia', sensitiveCategory: 'familia' })
+  const { app, agent, seed } = fixture(t)
+  const source = seed('origen', { declaredTopic: 'salud', sensitiveCategory: 'salud' })
+  const target = seed('paraguas', { declaredTopic: 'familia', sensitiveCategory: 'familia' })
   app.skills.store.setFile(source.id, 'references/dato.md', 'ZETA')
-  const context = (actor: 'curator' | 'turn') => ({ app, actor, agent, conversationId: null, runId: 'merge-topics', clean: true })
+  const context = (actor: 'curator' | 'turn', clean = true) => ({ app, actor, agent, conversationId: null, runId: 'merge-topics', clean })
   const merged = applyOperations(context('curator'), [{ action: 'delete', name: source.name, absorbed_into: target.name }])
   assert.equal(merged.ok, true, merged.text)
   const event = app.skills.store.lastEvent(source.id)!
   assert.deepEqual(topics(app.skills.store.get(target.id)!.declaredTopic).sort(), ['familia', 'salud'])
-  const view = () => viewSkill({ app, agent, conversationId: null, name: target.name, mode: 'turn', clean: true, filePath: 'references/dato.md' })
-  assert.match(view(), /ZETA/)
-  agent = app.agents.update(agent.id, { sensitiveOk: ['familia'] })
-  assert.doesNotMatch(view(), /ZETA/)
-  assert.equal(applyOperations(context('turn'), [{ action: 'undo', name: source.name, event_id: event.id }]).ok, false)
+  const view = (clean: boolean) => viewSkill({ app, agent, conversationId: null, name: target.name, mode: 'turn', clean, filePath: 'references/dato.md' })
+  assert.match(view(true), /ZETA/)
+  assert.doesNotMatch(view(false), /ZETA/)
+  assert.equal(applyOperations(context('turn', false), [{ action: 'undo', name: source.name, event_id: event.id }]).ok, false)
   assert.equal(app.skills.store.get(source.id)!.state, 'archived')
-  agent = app.agents.update(agent.id, { sensitiveOk: ['salud', 'familia'] })
   const undone = applyOperations(context('turn'), [{ action: 'undo', name: source.name, event_id: event.id }])
   assert.equal(undone.ok, true, undone.text)
   assert.equal(app.skills.store.get(target.id)!.declaredTopic, 'familia')
@@ -199,8 +181,7 @@ test('consolidation and paired undo preserve every declared topic without preven
 })
 
 test('write_file snapshots its old classification and undo restores that classification with its bytes', t => {
-  const { app } = fixture(t)
-  const agent = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['salud', 'familia'] } as any)
+  const { app, agent } = fixture(t)
   const context = { app, actor: 'turn' as const, agent, conversationId: null, runId: 'versions', clean: true }
   assert.equal(applyOperations(context, [{ action: 'create', name: 'tabla-versiones', content: md('tabla-versiones'), sensitive_topic: 'salud' }]).ok, true)
   const skill = app.skills.store.live(agent.id, 'tabla-versiones')!
@@ -232,15 +213,14 @@ test('partial undo preserves the topic and bytes of unrelated concurrent materia
 })
 
 test('legacy versions never borrow the current classification; current reads remain available', t => {
-  const { app, seed } = fixture(t)
-  const agent = app.agents.create({ template: 'research', provider: 'deepseek', model: 'fake', sensitiveOk: ['familia'] } as any)
-  const skill = seed('tabla-legacy', { agentId: agent.id, declaredTopic: 'familia', sensitiveCategory: 'familia', content: md('tabla-legacy', `${procedure}\nRUTILO`) })
+  const { app, agent, seed } = fixture(t)
+  const skill = seed('tabla-legacy', { content: md('tabla-legacy', `${procedure}\nRUTILO`) })
   const event = app.skills.store.event({ skill, actor: 'turn', action: 'patch', before: { content: md(skill.name, `${procedure}\nZETA`), files: {} }, after: { content: skill.content, files: {} } })
-  const view = (history: boolean) => viewSkill({ app, agent, conversationId: null, name: skill.name, mode: 'turn', clean: true, history, ...(history ? { eventId: event } : {}) })
+  const view = (history: boolean) => viewSkill({ app, agent, conversationId: null, name: skill.name, mode: 'turn', clean: false, history, ...(history ? { eventId: event } : {}) })
   assert.match(view(false), /RUTILO/)
   assert.doesNotMatch(view(true), /ZETA/)
   const before = app.skills.store.version(skill.id)
-  const undo = applyOperations({ app, agent, actor: 'turn', conversationId: null, runId: 'legacy', clean: true }, [{ action: 'undo', name: skill.name, event_id: event }])
+  const undo = applyOperations({ app, agent, actor: 'turn', conversationId: null, runId: 'legacy', clean: false }, [{ action: 'undo', name: skill.name, event_id: event }])
   assert.equal(undo.code, 'history_scope')
   assert.deepEqual(app.skills.store.version(skill.id), before)
 })
@@ -278,7 +258,7 @@ test('legacy history remains recoverable in the existing clean principal context
 test('run usage identifiers are discarded on completion, forgetting, erasure and shutdown', t => {
   const { app, agent, seed } = fixture(t)
   const skill = seed('tabla-uso')
-  const uses = (app.skills.store as unknown as { uses: Map<string, { agentId: string; skills: Set<string> }> }).uses
+  const uses = (app.skills.store as unknown as { uses: Map<string, Set<string>> }).uses
   const view = (runId: string, uncounted = false) => viewSkill({ app, agent, conversationId: null, name: skill.name, mode: 'turn', clean: true, runId, uncounted })
   view('a'); view('b'); view('a')
   assert.equal(app.skills.store.get(skill.id)!.useCount, 2)
@@ -291,6 +271,5 @@ test('run usage identifiers are discarded on completion, forgetting, erasure and
   assert.equal(app.skills.store.get(skill.id)!.useCount, 3)
   app.skills.forgotten(); assert.equal(uses.size, 0)
   view('d'); app.skills.erased(); assert.equal(uses.size, 0)
-  view('e'); app.skills.agentGone(agent.id); assert.equal(uses.size, 0)
-  view('f'); app.skills.stop(); assert.equal(uses.size, 0)
+  view('e'); app.skills.stop(); assert.equal(uses.size, 0)
 })

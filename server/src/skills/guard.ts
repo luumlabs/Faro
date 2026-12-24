@@ -315,16 +315,11 @@ export function checkWrite(g: GuardInput): Refusal | undefined {
   return undefined
 }
 
-/** Whether this agent may know a sensitive topic at all (the main agent, or one she lets know it). */
-function mayKnowTopic(agent: Agent, topic: string): boolean {
-  return agent.role === 'main' || (agent.sensitiveOk as string[]).includes(topic)
-}
-
 /**
- * Added lines on a sensitive topic: only if this agent may know that topic and the writer is somewhere clean.
- * The curator writes nothing sensitive of its own: a sensitive line passes only if it already is, word for word, in
- * a live sensitive skill of the same agent (it moves, it is not new). The refusal names the word that made the line
- * delicate («embargo»): it is not her datum, and it lets the writer say the same without it.
+ * Added lines on a sensitive topic: only if the writer is somewhere clean. The curator writes nothing sensitive of its
+ * own: a sensitive line passes only if it already is, word for word, in a live sensitive skill (it moves, it is not
+ * new). The refusal names the word that made the line delicate («embargo»): it is not her datum, and it lets the
+ * writer say the same without it.
  */
 function sensitiveLines(g: GuardInput, added: string[]): Refusal | undefined {
   const refuse = (category: string, cue?: string) =>
@@ -341,9 +336,8 @@ function sensitiveLines(g: GuardInput, added: string[]): Refusal | undefined {
     const categories = [...new Set([...declared, ...(hit ? [hit.category] : [])])]
     if (!categories.length) continue
     if (g.actor === 'person') continue
-    for (const category of categories) if (!mayKnowTopic(g.agent, category)) return refuse(category, hit?.category === category ? hit.cue : undefined)
     if (g.actor === 'curator') {
-      // Markdown separators have no semantic words to look up, but the topic authorization above still applies.
+      // Markdown separators have no words to look up.
       if (!normalize(line)) continue
       moved ??= new Set(
         g.app.db
@@ -381,7 +375,7 @@ const ECHO = 'Eso repite un recuerdo de tu persona: los datos de su vida van en 
 
 /**
  * Her life is memory, not a skill: an added line that repeats a memory of 2 words or more that is sensitive,
- * about who she is, a person, a place or her health, or that this agent may not see, is refused without quoting it.
+ * about who she is, a person, a place or her health, or that may not be read, is refused without quoting it.
  * A sensitive one is refused reworded too, at half its words on a delicate line (echoesSensitive).
  */
 function memoryEcho(app: App, agent: Agent, added: string[]): string | undefined {
@@ -393,7 +387,7 @@ function memoryEcho(app: App, agent: Agent, added: string[]): string | undefined
     const share = containedIn(mt, said)
     if (share >= 0.5 && (m.sensitive || m.kind === 'health') && added.some((l) => echoesSensitive(m.content, l, 'write'))) return ECHO
     if (share < 0.75) continue
-    if (m.sensitive || isIdentity(m.content) || ['person', 'place', 'health'].includes(m.kind) || !app.memory.canSee(agent, m, { clean: false })) return ECHO
+    if (m.sensitive || isIdentity(m.content) || ['person', 'place', 'health'].includes(m.kind) || !app.memory.canSee(agent.id, m)) return ECHO
   }
   return undefined
 }

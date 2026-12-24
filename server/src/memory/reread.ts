@@ -37,7 +37,7 @@ export interface OpenOptions {
   clean: boolean
   /** This run has already read something from outside. */
   tainted?: boolean
-  /** Work that comes from an incognito chat, or a delegation: only what is of its own conversation. */
+  /** Work that comes from an incognito chat: only what is of its own conversation. */
   ownOnly?: boolean
 }
 
@@ -94,7 +94,7 @@ function readable(app: App, o: OpenOptions, id: string): { room: Room; reader: R
   const c = app.db.get<{ agent_id: string; incognito: number; kind: string }>('SELECT agent_id, incognito, kind FROM conversations WHERE id = ?', id)
   const here = app.conversations.get(o.conversationId)
   if (!c || c.agent_id !== o.agentId || here.agentId !== o.agentId) return undefined
-  if (id !== o.conversationId && (o.ownOnly || here.incognito || here.kind === 'delegation' || c.incognito || !['chat', 'task'].includes(c.kind))) return undefined
+  if (id !== o.conversationId && (o.ownOnly || here.incognito || c.incognito || !['chat', 'task'].includes(c.kind))) return undefined
   // Read on purpose: what it carries of her bank data marks the conversation that reads it, it does not stop it.
   const reader = new Reader(app, { agentId: o.agentId, bank: 2, clean: o.clean }, o.conversationId)
   const room = reader.room(id)

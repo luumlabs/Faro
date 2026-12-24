@@ -58,19 +58,14 @@ test('a manual category survives confirmation, correction and supersession; forg
   assert.equal(app.db.get('SELECT COUNT(*) n FROM memory_categories')!.n, 0)
 })
 
-test('exact wording is not enough to combine different subjects, audiences, numbers or negations', t => {
+test('exact wording is not enough to combine different subjects, numbers or negations', t => {
   const { app } = fresh(t)
-  const a = app.agents.create({ name: 'Alba', provider: 'none', model: 'none' } as any)
-  const b = app.agents.create({ name: 'Bea', provider: 'none', model: 'none' } as any)
-  const one = app.memory.remember({ content: 'Prefiere viajar en tren', kind: 'preference', audience: [a.id] })
-  const two = app.memory.remember({ content: 'Prefiere viajar en tren', kind: 'preference', audience: [b.id] })
-  assert.notEqual(one.id, two.id)
   const person1 = app.memory.remember({ content: 'Vive en Lima', subject: { name: 'Ana', kind: 'person' } })
   const person2 = app.memory.remember({ content: 'Vive en Lima', subject: { name: 'Beatriz', kind: 'person' } })
   assert.notEqual(person1.id, person2.id)
   app.memory.remember({ content: 'Le gusta viajar en tren', kind: 'preference' })
   app.memory.remember({ content: 'No le gusta viajar en tren', kind: 'preference' })
-  assert.equal(app.memory.list().length, 6)
+  assert.equal(app.memory.list().length, 4)
 })
 
 test('profile preserves third-party identity and excludes restricted, financial and temporary facts', t => {

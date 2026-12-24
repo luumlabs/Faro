@@ -3,12 +3,10 @@ import { forgetSummary } from '../memory/forget.ts'
 import { memoryProvenance, type MemorySource } from '../memory/provenance.ts'
 import { dueTime, howItStands, TURNS, type Matter } from '../memory/matters.ts'
 import { inHand, recollect } from '../memory/recollect.ts'
-import { quotedFrom } from '../memory/memory.ts'
 import { open } from '../memory/reread.ts'
 import { CATEGORY_LABEL, decideScope, isCategory, mayKeepSensitive, SENSITIVE_CATEGORIES } from '../memory/sensitive.ts'
 import { handsBlock, recollectionBlock } from '../memory/told.ts'
 import { bankCarried, notebookMarks, saveNotebook } from '../services/bank-context.ts'
-import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { language, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { fromIncognito } from './incognito.ts'
@@ -21,14 +19,6 @@ import { bool, defineTool, num, obj, str, ToolError, type Tool, type ToolContext
 
 /** What these memories carry of her bank data: the run that reads them carries it too (services/bank-context.ts). */
 const banked = (memories: { bank?: number }[]) => Math.max(0, ...memories.map((m) => m.bank ?? 0))
-
-/** Sharing is an instruction in this turn; a later settings change wins over an earlier chat grant. */
-function validateMemoryShare(ctx: ToolContext, quote: string) {
-  const human = currentHumanInstruction(ctx)
-  if (!quotedFrom(quote, [human.content])) throw new ToolError('Para compartir un recuerdo necesito tus palabras literales en el mensaje actual.')
-  const changes = ctx.app.db.all<{ changed_at: string; preceding_message_ids: string }>('SELECT changed_at, preceding_message_ids FROM memory_scope_changes WHERE changed_at >= ?', human.createdAt)
-  if (changes.some(r => r.changed_at > human.createdAt || JSON.parse(r.preceding_message_ids).includes(human.id))) throw new ToolError('Cambiaste los permisos después de esa petición. La configuración actual se conserva; compartir requiere una instrucción nueva.')
-}
 
 /** "Ana, su hermana" → { name: "Ana", relation: "hermana" }. */
 function parseSubject(about?: string, kind?: string) {
@@ -50,8 +40,8 @@ export const clipTitle = (text: string, max = 90) => {
 const whole = (text: string): Record<string, string> => (clipTitle(text).endsWith('…') ? { Texto: String(text) } : {})
 
 /**
- * A memory this agent may know, or nothing: an id it was never shown (another agent's own, one she kept for others,
- * a sensitive one it may not know here) is answered as if it did not exist, and is never changed through it.
+ * A memory this run may know, or nothing: a sensitive one it may not know here is answered as if it did not exist, and
+ * is never changed through its id.
  */
 function visibleMemory(ctx: { app: any; agent?: any; tainted?: boolean }, memoryId: string, opts: { forget?: boolean } = {}): any {
   let m
@@ -61,11 +51,11 @@ function visibleMemory(ctx: { app: any; agent?: any; tainted?: boolean }, memory
     throw new ToolError('No encontré ese recuerdo.')
   }
   // Forgetting is always allowed on what it may know of hers, even a sensitive one after reading something untrusted.
-  if (ctx.agent && !ctx.app.memory.canSee(ctx.agent, m, { clean: opts.forget || !ctx.tainted })) throw new ToolError('No encontré ese recuerdo.')
+  if (ctx.agent && !ctx.app.memory.canSee(ctx.agent.id, m, { clean: opts.forget || !ctx.tainted })) throw new ToolError('No encontré ese recuerdo.')
   return m
 }
 
-/** Before asking her to approve: a memory that exists but this agent may not know is refused as «not found». */
+/** Before asking her to approve: a memory that exists but this run may not know is refused as «not found». */
 function hiddenFrom(ctx: { app: any; agent?: any; tainted?: boolean }, memoryId: string, opts: { forget?: boolean } = {}) {
   let exists = false
   try {
@@ -114,30 +104,9 @@ function cleanRun(ctx: { app: any; conversationId: string; tainted?: boolean }):
   return kind === undefined || kind === 'chat'
 }
 
-/** «Faro y Compras»: the agents that know one memory now (in a clean chat with her). */
-function whoKnows(ctx: { app: any }, m: any): string {
-  const names = ctx.app.agents
-    .list()
-    .filter((a: any) => ctx.app.memory.canSee(a, m, { clean: true }))
-    .map((a: any) => a.name)
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : (names[0] ?? 'ningún agente')
-}
-
-/** Who knows a delicate one, said to the agent that saved it: «solo lo sabes tú», «lo sabéis tú y Faro». */
-function youAndWho(ctx: { app: any; agent: any }, m: any): string {
-  const others = ctx.app.agents
-    .list()
-    .filter((a: any) => a.id !== ctx.agent.id && ctx.app.memory.canSee(a, m, { clean: true }))
-    .map((a: any) => a.name)
-  const mine = ctx.app.memory.canSee(ctx.agent, m, { clean: true })
-  const list = others.length > 1 ? `${others.slice(0, -1).join(', ')} y ${others.at(-1)}` : others[0]
-  if (mine) return list ? `lo sabéis tú y ${list}` : 'solo lo sabes tú'
-  return list ? `lo sabe${others.length > 1 ? 'n' : ''} ${list}, tú no` : 'no lo sabrá ningún agente'
-}
-
 const SENSIBLE = ['no', ...SENSITIVE_CATEGORIES] as const
 
-const memoryRemember = defineTool<{ content: string; kind?: string; importance?: number; para?: string; sensible?: string; share?: string; con?: string[]; valid_until?: string; about?: string; about_kind?: string } & MemorySource>({
+const memoryRemember = defineTool<{ content: string; kind?: string; importance?: number; para?: string; sensible?: string; valid_until?: string; about?: string; about_kind?: string } & MemorySource>({
   name: 'memory_remember',
   group: 'memory',
   description: 'Recuerda lo duradero que ella pida o sea esencial (identidad, personas, reglas); el resto se aprende solo. Breve, tercera persona; cambios: memory_update. evidence literal; source_message_id identifica humano/tool. Sin soporte, inferencia. Delicado sólo si pidió recordarlo o cambia la ayuda. Nunca secretos.',
@@ -148,10 +117,8 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
       source_message_id: str('Mensaje fuente de este chat (humano/tool)'),
       kind: str('person: humano concreto; fact: identidad', { enum: [...MEMORY_KINDS] }),
       importance: num('1 = trivial … 5 = esencial', { minimum: 1, maximum: 5 }),
-      para: str('todos: su vida, útil a cualquiera de sus agentes; mí: solo tu trabajo', { enum: ['todos', 'mí'] }),
+      para: str('todos: su vida; mí: solo tu trabajo', { enum: ['todos', 'mí'] }),
       sensible: str('Si es delicado, su tema; si no, no', { enum: [...SENSIBLE] }),
-      share: str('Solo si pide que otros agentes lo sepan: sus palabras literales'),
-      con: { type: 'array', items: { type: 'string' }, description: 'Con share: los agentes que nombró (vacío = todos)' },
       valid_until: str('Si solo vale hasta una fecha: ISO 8601'),
       about: str('De quién o qué trata, si no es de ella: "Ana, su hermana"'),
       about_kind: str('Tipo de about (no supongas que es una persona)', { enum: ['person', 'place', 'pet', 'organization', 'thing'] }),
@@ -164,32 +131,19 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
     refuseInIncognito(ctx)
     const mine = a.para === 'mí' || a.para === 'mi'
     const theirWords = personTexts(ctx)
-    // Sharing is hers to decide: only with her literal words, said in this conversation.
-    if (a.share && !mine) validateMemoryShare(ctx, a.share)
     const label = a.sensible && a.sensible !== 'no' && isCategory(a.sensible) ? a.sensible : undefined
-    // Who knows it (memory/sensitive.ts), the same rule the reflection uses: the model's label or the words themselves.
+    // Where it belongs (memory/sensitive.ts), the same rule the reflection uses: the model's label or the words themselves.
     const scope = decideScope({
       content: a.content,
       kind: a.kind,
       agent: ctx.agent,
-      onlyMe: !!mine,
-      shareAsked: !!a.share,
-      hint: a.para === 'todos' ? 'todos' : mine ? 'agente' : undefined,
+      own: mine,
       sensitive: label ? true : undefined,
       category: label,
     })
-    let audience: string[] | null = null
-    if (scope.sensitive) {
-      // One rule for delicate things, the same the constitution and the reflection follow.
-      if (!mayKeepSensitive(theirWords.slice(-6), a.content)) throw new ToolError('Lo delicado (salud, dinero, creencias…) solo se guarda si tu persona te pide que lo recuerdes o si cambia cómo ayudarla. No lo guardes ni digas que lo guardaste.')
-      // She asked that other agents know it: exactly those (and you, and her main agent).
-      if (a.share && !mine) {
-        const named = (Array.isArray(a.con) ? a.con : []).map((n) => ctx.app.agents.findByName(String(n))).filter(Boolean)
-        const main = ctx.app.agents.list().find((x: any) => x.role === 'main')
-        audience = [...new Set([...(main ? [main.id] : []), ctx.agent.id, ...(named.length ? named : ctx.app.agents.list()).map((x: any) => x.id)])]
-      }
-    }
-    const m = ctx.app.memory.remember({
+    // One rule for delicate things, the same the constitution and the reflection follow.
+    if (scope.sensitive && !mayKeepSensitive(theirWords.slice(-6), a.content)) throw new ToolError('Lo delicado (salud, dinero, creencias…) solo se guarda si tu persona te pide que lo recuerdes o si cambia cómo ayudarla. No lo guardes ni digas que lo guardaste.')
+    const kept = ctx.app.memory.remember({
       content: a.content,
       kind: a.kind,
       importance: a.importance,
@@ -197,31 +151,18 @@ const memoryRemember = defineTool<{ content: string; kind?: string; importance?:
       learnedBy: ctx.agent.id,
       sensitive: scope.sensitive || undefined,
       sensitiveCategory: scope.category,
-      audience,
-      mergeAudience: !!a.share,
       ...memoryProvenance(ctx.app, ctx.conversationId, a.content, a),
       validTo: a.valid_until,
       volatility: a.valid_until ? 'volatile' : undefined,
       subject: parseSubject(a.about, a.about_kind),
     })
-    // Said again and kept as one memory: her request to share reaches that one too.
-    if (audience && m.audience?.join() !== audience.join()) ctx.app.memory.shareWith(m.id, audience)
-    const kept = ctx.app.memory.get(m.id)
     const again = kept.evidenceCount > 1 ? 'Ya lo sabías: queda confirmado' : 'Guardado'
-    const multi = ctx.app.agents.list().length > 1
-    // What the agent may tell her is exactly what will happen: who knows it, and where.
+    // What the agent may tell her is exactly what will happen.
     if (kept.sensitive) {
       const topic = CATEGORY_LABEL[kept.sensitiveCategory ?? 'otro'].toLowerCase()
-      return {
-        content: multi
-          ? `${again} (${kept.id}). Es delicado (${topic}): ${youAndWho(ctx, kept)}, solo en conversaciones con ella que no hayan leído nada de fuera. Ningún otro agente lo sabrá, ni en encargos: si otro agente necesita tenerlo en cuenta, pásale la necesidad, no el dato («sin azúcar», «presupuesto ajustado»).`
-          : `${again} (${kept.id}). Es delicado (${topic}): queda protegido y solo se usa en conversaciones privadas con ella que no hayan leído contenido de fuera.`,
-      }
+      return { content: `${again} (${kept.id}). Es delicado (${topic}): queda protegido y solo se usa en conversaciones privadas con ella que no hayan leído contenido de fuera.` }
     }
-    if (kept.agentId) return { content: multi ? `${again} (${kept.id}); solo lo sabes tú: los demás agentes no lo verán.` : `${again} (${kept.id}).` }
-    if (!multi) return { content: `${again} (${kept.id}).` }
-    const everyone = !kept.audience && ctx.app.agents.list().every((x: any) => ctx.app.memory.canSee(x, kept, { clean: true }))
-    return { content: `${again} (${kept.id}); lo saben ${everyone ? `todos sus agentes (${whoKnows(ctx, kept)})` : whoKnows(ctx, kept)}.` }
+    return { content: `${again} (${kept.id}).` }
   },
 })
 
@@ -250,9 +191,8 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
     const parts: string[] = []
     let bank = 0
     if (query && !a.chat) {
-      // Health and other sensitive memories reach the same place as in recall: the main agent (or an agent she lets
-      // know that topic), in a run that has read nothing untrusted. Anyone else searching for them finds nothing.
-      const may = (m: any) => app.memory.mayKnowSensitive(ctx.agent, m, clean)
+      // Health and other sensitive memories reach the same place as in recall: a run that has read nothing untrusted.
+      const may = (m: any) => app.memory.mayKnowSensitive(m, clean)
       const someone = app.memory.about(query, ctx.agent.id)
       const known = new Set<string>()
       const line = (m: any, when = shortDate(m.lastConfirmedAt ?? m.updatedAt)) => {
@@ -276,8 +216,8 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
       if (hands.length) parts.push(handsBlock(hands)!)
       bank = Math.max(bank, ...hands.map((t) => t.bank))
     }
-    // Everything she and Faro said, in any of its conversations; work that came from another agent, or from an
-    // incognito chat, only what is of its own.
+    // Everything she and Faro said, in any of its conversations; work that came from an incognito chat, only what is of
+    // its own.
     const past = await recollect(app, {
       agentId: ctx.agent.id, conversationId: ctx.conversationId, text: query, clean, tainted: !!ctx.tainted, bank: 2, remote, signal: ctx.signal,
       ...(span ? { span } : {}), only: a.chat ?? (privately || ctx.depth ? ctx.conversationId : undefined), inView: !!a.chat,
@@ -343,7 +283,7 @@ function whence(ctx: ToolContext, memoryId: string): ToolResult {
   }
 }
 
-const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: boolean; expired?: boolean; toca?: string; forget?: boolean; share?: string; con?: string[] } & MemorySource>({
+const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: boolean; expired?: boolean; toca?: string; forget?: boolean } & MemorySource>({
   name: 'memory_update',
   group: 'memory',
   description:
@@ -359,8 +299,6 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
       expired: bool('true si dejó de ser cierto sin reemplazo; de un asunto, si ya está hecho'),
       toca: str('De un asunto, a quién le toca ahora', { enum: ['persona', 'faro', 'otro'] }),
       forget: bool('true para olvidarlo del todo'),
-      share: str('Solo si pide que otro agente lo sepa: sus palabras literales'),
-      con: { type: 'array', items: { type: 'string' }, description: 'Con share: los agentes que nombró (vacío = todos)' },
     },
     ['id'],
   ),
@@ -377,7 +315,7 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
   ),
   async run(a, ctx) {
     if (/^mat_/.test(a.id)) return changeMatter(ctx, a)
-    // Only what this agent may know: never another agent's own memory, or one kept back from it, by its id.
+    // Only what this run may know: never one kept back from it, by its id.
     visibleMemory(ctx, a.id, { forget: a.forget })
     if (a.forget) {
       // What went and what stays, so the agent tells her exactly that and never «no queda rastro» when it does.
@@ -385,15 +323,6 @@ const memoryUpdate = defineTool<{ id: string; content?: string; supersede?: bool
       return { content: `Olvidado. ${forgetSummary(report)} Cuéntaselo así, sin decir más de lo que pasó.` }
     }
     refuseInIncognito(ctx)
-    // She asked that other agents know one of hers: with her literal words only, and exactly who she named.
-    if (a.share && !a.content && !a.expired) {
-      validateMemoryShare(ctx, a.share)
-      const m = ctx.app.memory.get(a.id)
-      if (m.agentId) throw new ToolError('Es un recuerdo tuyo, no de ella: no se comparte.')
-      const named = (Array.isArray(a.con) ? a.con : []).map((x) => ctx.app.agents.findByName(String(x))).filter(Boolean)
-      const next = ctx.app.memory.shareWith(a.id, (named.length ? named : ctx.app.agents.list()).map((x: any) => x.id))
-      return { content: `Hecho: ${youAndWho(ctx, next)}${next.sensitive ? ', solo en conversaciones con ella que no hayan leído nada de fuera' : ''}. Ya puedes decírselo así.` }
-    }
     if (a.expired) {
       ctx.app.memory.expire(a.id)
       return { content: 'Marcado como ya no vigente.' }

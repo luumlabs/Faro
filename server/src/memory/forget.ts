@@ -8,12 +8,12 @@ import { language } from '../i18n/index.ts'
 
 /*
  * «Olvidar» for real. What Faro learned is repeated in many places:
- * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another when
- * there was a team, what is in hand, summaries and frozen prompts, notebooks, notices, questions, checks, proposals,
+ * the context stored with each turn, tool results and the arguments of tool calls, what one agent passed another in
+ * old chats, what is in hand, summaries and frozen prompts, notebooks, notices, questions, checks, proposals,
  * approvals, the Bitácora, people cards and briefs. One list names every column (SCRUBBED), so a new place that keeps
  * text is added here once and forgetting covers it.
  *
- * Her own messages, and her agents' replies in her own chats, stay: they are her conversations, which she deletes
+ * Her own messages, and Faro's replies in her own chats, stay: they are her conversations, which she deletes
  * herself. The report says so instead of pretending they are gone.
  */
 
@@ -25,7 +25,7 @@ export interface ForgetReport {
   /** What was cleaned, by place («matters», «betweenAgents», «notices»…). */
   removed: Record<string, number>
   /**
-   * What stays: her own messages (and her agents' replies) in her chats, routines she created that mention it, titles
+   * What stays: her own messages (and Faro's replies) in her chats, routines she created that mention it, titles
    * she gave her chats, the agent's reasoning in a turn still running (cleaned when that turn ends), and steps waiting
    * for her yes that would still do it as they were asked (`actions`: their cards say so; agents/runtime.ts).
    */
@@ -583,7 +583,7 @@ export function neutralTitle(iso: string): string {
 }
 
 /**
- * What forgetting does not touch, so nobody claims it did: her own messages and her agents' replies in her chats
+ * What forgetting does not touch, so nobody claims it did: her own messages and Faro's replies in her chats
  * that still say it (she deletes those conversations herself), and routines she set up that mention it.
  */
 function keptAfter(db: Db, says: Says, maybe: (text: string) => boolean): Omit<ForgetReport['kept'], 'titles' | 'reasoning'> {

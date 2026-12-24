@@ -270,16 +270,14 @@ test('side providers: memory_search in an incognito chat looks by words on the M
   app.db.close()
 })
 
-test('side providers: sensitive memories go only to the main agent\'s own provider; nothing if it is local', async () => {
+test('side providers: sensitive memories go only to the provider Faro thinks with; nothing if it is local', async () => {
   const { app, agent } = setup()
   app.memory.remember({ content: 'Le gusta el café solo', source: 'user' })
   app.memory.remember({ content: 'Tiene diabetes tipo 2', kind: 'health', source: 'user', sensitive: true } as any)
-  const local = app.agents.create({ name: 'Local', provider: 'local', model: 'llama', reasoning: 'off' } as any)
-  app.memory.remember({ content: 'El agente local aprendió que prefiere té', source: 'user', learnedBy: local.id } as any)
   let sent = spyEmbedder(app, 'venice/x')
   await app.memory.embedPending()
   assert.deepEqual(sent, ['Le gusta el café solo'])
-  // The main agent thinks with Venice: the same provider may embed her sensitive memories.
+  // Faro thinks with Venice: the same provider may embed her sensitive memories.
   app.db.run('UPDATE agents SET provider = ? WHERE id = ?', 'venice', agent.id)
   sent = spyEmbedder(app, 'venice/x')
   await app.memory.embedPending()
@@ -287,7 +285,7 @@ test('side providers: sensitive memories go only to the main agent\'s own provid
   app.db.run('UPDATE memories SET embedding = NULL, embedding_model = NULL')
   app.db.run('UPDATE agents SET provider = ? WHERE id = ?', 'local', agent.id)
   sent = spyEmbedder(app, 'venice/x')
-  assert.equal(await app.memory.embedPending(), 0, 'the main agent is on the Mac: no memory leaves it')
+  assert.equal(await app.memory.embedPending(), 0, 'Faro thinks on the Mac: no memory leaves it')
   assert.deepEqual(sent, [])
   app.db.close()
 })
@@ -527,9 +525,8 @@ test('habilidades: forgetting reaches them — the line leaves the body and the 
   app.db.close()
 })
 
-test('habilidades: export carries each SKILL.md as written; dismissing an agent takes its skills, ledger and tombstones', async () => {
+test('habilidades: export carries each SKILL.md as written', async () => {
   const { app, agent } = setup()
-  const other = app.agents.create({ template: 'shopping', provider: 'fake-priv', model: 'm' } as any)
   const content = skillMd('resumir-correo', 'Cuando pida un resumen del correo. Formato.')
   learn(app, agent, [{ action: 'create', name: 'resumir-correo', content }])
   learn(app, agent, [{ action: 'write_file', name: 'resumir-correo', file_path: 'templates/correo.md', file_content: 'Hola:' }])
@@ -539,13 +536,6 @@ test('habilidades: export carries each SKILL.md as written; dismissing an agent 
   assert.deepEqual(out.skills[0].files, { 'templates/correo.md': 'Hola:' })
   assert.deepEqual(out.skills[0].versions.map((v: any) => v.action), ['create', 'write_file'])
   for (const k of ['agentId', 'name', 'state', 'pinned', 'origin', 'useCount', 'lastUsedAt', 'createdAt', 'updatedAt']) assert.ok(k in out.skills[0], k)
-
-  learn(app, other, [{ action: 'create', name: 'devolver-pedido', content: skillMd('devolver-pedido', 'Cuando quiera devolver algo comprado.') }])
-  learn(app, other, [{ action: 'create', name: 'borrada', content: skillMd('borrada', 'Cuando toque.') }])
-  deleteAsShe(app, app.skills.store.live(other.id, 'borrada')!)
-  app.agents.archive(other.id)
-  for (const table of ['skills', 'skill_events', 'skill_tombstones']) assert.equal(count(app, table, 'agent_id = ?', other.id), 0, table)
-  assert.equal(count(app, 'skills', 'agent_id = ?', agent.id), 1, 'the others keep theirs')
   app.db.close()
 })
 

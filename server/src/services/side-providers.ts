@@ -4,15 +4,15 @@ import type { ProviderService } from '../providers/service.ts'
 
 /*
  * Side providers: dictation, reading aloud and web search use whichever service the person connected (Venice, OpenAI,
- * Groq…), which is not always the one an agent thinks with. Her memory is searched by meaning only with the provider
- * her main agent thinks with (memory/embeddings.ts), never another one she connected for something else. Her choice of
- * provider is respected:
+ * Groq…), which is not always the one Faro thinks with. Her memory is searched by meaning only with the provider Faro
+ * thinks with (memory/embeddings.ts), never another one she connected for something else. Her choice of provider is
+ * respected:
  *
- * - An agent she put on a model on her Mac ('local', or any provider pointed at this Mac) keeps its text on the Mac.
+ * - With a model on her Mac ('local', or any provider pointed at this Mac) its text stays on the Mac, and no memory
+ *   goes to a remote embedder.
  * - An incognito chat keeps its text on the Mac.
- * - Her memories are embedded by her main agent's own provider, by the Mac's own model if she turned it on, or by
+ * - Her memories are embedded by the provider Faro thinks with, by the Mac's own model if she turned it on, or by
  *   nothing (then Faro searches them by words).
- * - If the main agent itself is on the Mac, no memory goes to a remote embedder.
  * - An embedder on the Mac (its own model, a model server on it) is not remote: nothing above holds it back.
  *
  * Where the Mac can do the work (Mac dictation and voices, search by words, DuckDuckGo instead of Venice's search),
@@ -82,19 +82,17 @@ export function staysOnMac(deps: Deps, ctx: SideContext): 'incognito' | 'local' 
   return undefined
 }
 
-/** The provider her main agent thinks with: the only one memory/embeddings.ts may embed her memories with. */
+/** The provider Faro thinks with: the only one memory/embeddings.ts may embed her memories with. */
 export function mainProvider(db: Pick<Db, 'get'>): string | undefined {
   return db.get<{ provider: string }>("SELECT provider FROM agents WHERE role = 'main' AND archived = 0 ORDER BY created_at LIMIT 1")?.provider
 }
 
 /** What an embedder (memory/embeddings.ts) may receive of the memory, for memory.embedPending(). */
 export interface EmbedPolicy {
-  /** Nothing at all: the main agent thinks on the Mac. */
+  /** Nothing at all: Faro thinks on the Mac. */
   none: boolean
-  /** Sensitive memories too: the embedder is the main agent's own provider. */
+  /** Sensitive memories too: the embedder is the provider Faro thinks with. */
   sensitive: boolean
-  /** Agents on the Mac: what they learned, or keep for themselves, is not sent. */
-  onDeviceAgents: string[]
 }
 
 /**
@@ -103,11 +101,8 @@ export interface EmbedPolicy {
  * choice of provider lets it.
  */
 export function embedPolicy(deps: Deps, embedderModel: string | undefined, onDevice = false): EmbedPolicy {
-  if (onDevice) return { none: false, sensitive: true, onDeviceAgents: [] }
-  const embedderProvider = embedderModel?.split('/')[0]
-  const agents = deps.db.all<{ id: string; provider: string; role: string }>('SELECT id, provider, role FROM agents WHERE archived = 0')
-  const main = agents.find((a) => a.role === 'main')
-  const onDeviceAgents = agents.filter((a) => isOnDevice(deps, a.provider)).map((a) => a.id)
-  if (main && isOnDevice(deps, main.provider)) return { none: true, sensitive: false, onDeviceAgents }
-  return { none: false, sensitive: !!main && !!embedderProvider && main.provider === embedderProvider, onDeviceAgents }
+  if (onDevice) return { none: false, sensitive: true }
+  const main = mainProvider(deps.db)
+  if (main && isOnDevice(deps, main)) return { none: true, sensitive: false }
+  return { none: false, sensitive: !!main && main === embedderModel?.split('/')[0] }
 }

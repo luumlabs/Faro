@@ -11,7 +11,7 @@ import { KEY_SHAPE, accessKeyShapeIn, accessTokenIn, providerKeyIn } from '../..
 import { entityKind, memoryClaimKey, organizedProfile } from './organization.ts'
 import { memoryText } from './view.ts'
 import { authenticationAnswerIn, withoutAuthenticationAnswers } from './authentication.ts'
-import { bankAccess, bankCarried, bankLevel, sourceConversation } from '../services/bank-context.ts'
+import { bankCarried, bankLevel, sourceConversation } from '../services/bank-context.ts'
 
 export const MEMORY_KINDS = ['fact', 'preference', 'person', 'place', 'goal', 'routine', 'instruction', 'event', 'health', 'work'] as const
 export type MemoryKind = (typeof MEMORY_KINDS)[number]
@@ -46,25 +46,13 @@ export interface Memory {
   evidence: string | null
   /** Conversation it was learned in, if any. */
   conversationId: string | null
-  /**
-   * For an agent's own memory, the second key of sharing: `shared` (other agents may read it through the broker
-   * if a grant also says so), `private` (never leaves its owner) or null (unlabelled). Meaningless for the person's.
-   */
-  visibility: Visibility
-  /** With `shared`: only these agents (ids); empty = any agent with a grant. */
-  shareWith: string[]
-  /**
-   * Who knows one of hers (agentId null): null = all her agents (Compartido; Sensible when sensitive), or exactly
-   * these agents (she chose «Solo Faro», «Faro y Compras»…). Always null for an agent's own memory.
-   */
-  audience: string[] | null
-  /** The agent that learned it (null: she wrote it in the app). */
+  /** Faro, when it learned it itself (null: she wrote it in the app). */
   learnedBy: string | null
-  /** With `sensitive`: its topic (health, money…), which decides the agents she lets know it. */
+  /** With `sensitive`: its topic (health, money…). */
   sensitiveCategory: SensitiveTopic | null
   /**
    * Her bank data it carries (services/bank-context.ts): what the conversation it was learned or last rewritten in
-   * carried; 0 nothing, 1 balances, 2 movements. Only the main agent knows it (mayKnowBank), besides its learner.
+   * carried; 0 nothing, 1 balances, 2 movements.
    */
   bank: number
   /**
@@ -72,16 +60,6 @@ export interface Memory {
    * context says «ten presente», not «relacionado».
    */
   essential?: boolean
-}
-
-export type Visibility = 'private' | 'shared' | null
-
-/** What decides whether an agent knows a memory: its role, what it sees of hers, the sensitive topics it may know. */
-export interface Reader {
-  id: string
-  role?: string
-  memoryAccess?: string | null
-  sensitiveOk?: readonly string[]
 }
 
 export interface Entity {
@@ -110,14 +88,7 @@ export interface RememberInput {
   sensitive?: boolean
   subject?: { name?: string; relation?: string; kind?: string; aliases?: string[] } | null
   sourceMessageId?: string | null
-  /** Only for an agent's own memory (agentId set): its sharing label. */
-  visibility?: Visibility
-  shareWith?: string[]
-  /** Only for one of hers (no agentId): the agents it is kept for; none = all. */
-  audience?: string[] | null
-  /** Internal: a tool already validated a fresh human request to change the audience of a known fact. */
-  mergeAudience?: boolean
-  /** The agent that learned it (defaults to agentId). */
+  /** Who learned it (defaults to agentId). */
   learnedBy?: string | null
   /** With `sensitive`: its topic. */
   sensitiveCategory?: string | null
@@ -137,8 +108,7 @@ export interface RecallOptions {
   /** Text already in the system prompt; a memory it already says is not repeated. */
   snapshotText?: string
   /**
-   * This run may know sensitive memories: a chat with the person that read nothing untrusted. Which ones depends on
-   * the agent: the main agent all of them, another only the topics she lets it know.
+   * This run may know sensitive memories: a chat with the person that read nothing untrusted.
    */
   sensitive?: boolean
   signal?: AbortSignal
@@ -229,18 +199,10 @@ function toMemory(r: any): Memory {
     subjectId: r.subject_id ?? null,
     evidence: r.evidence ?? null,
     conversationId: source?.match(/cnv_[a-z0-9]+/)?.[0] ?? null,
-    visibility: r.visibility === 'private' || r.visibility === 'shared' ? r.visibility : null,
-    shareWith: parseJson(r.share_with, []),
-    audience: r.agent_id ? null : audienceOf(r.audience),
     learnedBy: r.learned_by ?? r.agent_id ?? null,
     bank: Number(r.bank ?? 0) || 0,
     sensitiveCategory: r.sensitivity === 'sensitive' ? (isCategory(r.sensitive_category) ? r.sensitive_category : r.kind === 'health' ? 'salud' : 'otro') : null,
   }
-}
-
-function audienceOf(raw: unknown): string[] | null {
-  const list = parseJson<unknown>(typeof raw === 'string' ? raw : null, null)
-  return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : null
 }
 
 function toEntity(r: any): Entity {
@@ -386,9 +348,8 @@ function labelledSecret(text: string): boolean {
 
 /**
  * What kind of secret a text carries, if any: cards (Luhn), IBAN, SSN, API keys, passwords and PINs. The API keys it
- * knows are the ones of the shapes below, which is also what typing into an app or a page, and what passing
- * something to another agent, check: widening them there would change what the agent may do, so they stay as they
- * were. What is kept (memory, notes, reflection, continuity) asks detectStoredSecret.
+ * knows are the ones of the shapes below, which is also what typing into an app or a page checks: widening them there
+ * would change what Faro may do, so they stay as they were. What is kept (memory, notes, reflection, continuity) asks detectStoredSecret.
  */
 export function detectSecret(text: string): string | undefined {
   for (const m of text.matchAll(/(?:\d[ -]?){13,19}/g)) {
@@ -489,7 +450,7 @@ export class MemoryService {
   /** Whether text searched for this agent may go to a remote embedder (app.ts: services/side-providers.ts); one on the Mac always may. */
   remoteFor?: (agentId: string | null | undefined) => boolean
   /** What of the memory the embedder may receive (app.ts: services/side-providers.ts embedPolicy); `onDevice`: it is on this Mac. */
-  embedPolicy?: (embedderModel: string, onDevice?: boolean) => { none: boolean; sensitive: boolean; onDeviceAgents: string[] }
+  embedPolicy?: (embedderModel: string, onDevice?: boolean) => { none: boolean; sensitive: boolean }
   /** After a memory is forgotten (app.ts refreshes the backups, which still hold it, and stops skill loops). */
   afterForget?: () => void
   /** A turn's owed scrub cleaned something after a forget: the copies made meanwhile still hold it (app.ts refreshes them). */
@@ -555,48 +516,10 @@ export class MemoryService {
     return `${p}archived = 0 AND ${p}superseded_by IS NULL AND (${p}valid_to IS NULL OR ${p}valid_to > ?)`
   }
 
-  /** The agent as memory reads it; an id nobody has (older callers, tests) reads like the main agent. */
-  private reader(agent: string | Reader): Required<Reader> & { main: boolean } {
-    if (typeof agent !== 'string') {
-      const role = agent.role ?? 'main'
-      return { id: agent.id, role, memoryAccess: agent.memoryAccess ?? 'shared', sensitiveOk: agent.sensitiveOk ?? [], main: role === 'main' }
-    }
-    const a = this.db.get<{ role: string; memory_access: string | null; sensitive_ok: string | null }>('SELECT role, memory_access, sensitive_ok FROM agents WHERE id = ?', agent)
-    if (!a) return { id: agent, role: 'main', memoryAccess: 'shared', sensitiveOk: [], main: true }
-    return { id: agent, role: a.role, memoryAccess: a.memory_access ?? 'shared', sensitiveOk: parseJson<string[]>(a.sensitive_ok, []), main: a.role === 'main' }
-  }
-
-  /**
-   * What an agent sees of memory on its own (recall, search, pinned, cards), by scope (memory/sensitive.ts): what it
-   * learned itself; hers kept for all agents (Compartido), if its memory_access lets it see hers; and hers she kept
-   * for a set that names it. Another agent's own memory never. Sensitive memories are filtered on top of this
-   * (mayKnowSensitive).
-   */
+  /** What Faro knows (recall, search, pinned, cards): what is hers, and what it keeps for its own work. */
   visibleTo(agentId: string, alias = ''): { sql: string; params: string[] } {
     const p = alias ? `${alias}.` : ''
-    const shared = this.seesPersonMemories(agentId) ? '1' : '0'
-    // Her bank data a memory carries reaches only the main agent, and its learner (services/bank-context.ts).
-    const bank = ` AND (${p}bank <= ? OR COALESCE(${p}learned_by, ${p}agent_id) = ?)`
-    return {
-      sql: `(${p}agent_id = ? OR (${p}agent_id IS NULL AND ((${p}audience IS NULL AND ${shared}) OR (${p}audience IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(${p}audience) aud WHERE aud.value = ?)))))${bank}`,
-      params: [agentId, agentId, String(bankAccess(this.db, agentId)), agentId],
-    }
-  }
-
-  /**
-   * Whether an agent may know a memory that carries her bank data (`bank`): its learner, or the main agent. What it
-   * carries follows it, not the agent: a memory learned where nothing of the bank was read carries nothing.
-   */
-  mayKnowBank(reader: string, m: { bank?: number | null; learnedBy?: string | null; agentId?: string | null }): boolean {
-    const level = Number(m.bank ?? 0) || 0
-    if (level <= 0) return true
-    const learner = m.learnedBy ?? m.agentId
-    return (!!learner && learner === reader) || bankAccess(this.db, reader) >= level
-  }
-
-  /** Only the memories this reader may know of what they carry of her bank data (mayKnowBank). */
-  private bankKnown<T extends { bank?: number | null; learnedBy?: string | null; agentId?: string | null }>(reader: string | undefined, rows: T[]): T[] {
-    return reader ? rows.filter((m) => this.mayKnowBank(reader, m)) : rows
+    return { sql: `(${p}agent_id = ? OR ${p}agent_id IS NULL)`, params: [agentId] }
   }
 
   /** The most of her bank data these memories carry (what a run that reads them takes in: services/bank-context.ts). */
@@ -606,77 +529,21 @@ export class MemoryService {
     return Number(this.db.get<{ n: number | null }>('SELECT MAX(bank) AS n FROM memories WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(list))?.n ?? 0) || 0
   }
 
-  /** Whether an agent sees what she shares with all her agents (memory_access `shared`; always the main agent). */
-  seesPersonMemories(agent: string | Reader): boolean {
-    const r = this.reader(agent)
-    return r.main || r.memoryAccess === 'shared'
+  /** A delicate memory is known only in a run that may know delicate things (`clean`): a chat that read nothing untrusted. */
+  mayKnowSensitive(m: Pick<Memory, 'sensitive'>, clean: boolean): boolean {
+    return !m.sensitive || clean
   }
 
-  /** Whether an agent may see the person's profile (memory_access `shared` or `profile`; always the main agent). */
-  seesProfile(agent: string | Reader): boolean {
-    const r = this.reader(agent)
-    return r.main || r.memoryAccess !== 'own'
-  }
-
-  /**
-   * A sensitive memory reaches an agent only in a run that may know sensitive things (a chat that read nothing
-   * untrusted), and only the main agent, an agent she lets know that topic, one she named for this memory, or the
-   * agent she told it to herself, in a chat with her (what it promised to keep in mind, it does).
-   */
-  mayKnowSensitive(
-    agent: string | Reader,
-    m: Pick<Memory, 'sensitive' | 'sensitiveCategory' | 'audience' | 'agentId'> & { learnedBy?: string | null; conversationId?: string | null; bank?: number | null },
-    clean: boolean,
-  ): boolean {
-    if (!this.mayKnowBank(typeof agent === 'string' ? agent : agent.id, m)) return false
-    if (!m.sensitive) return true
-    if (!clean) return false
-    const r = this.reader(agent)
-    if (r.main || (!!m.sensitiveCategory && r.sensitiveOk.includes(m.sensitiveCategory)) || (!m.agentId && !!m.audience?.includes(r.id))) return true
-    return !m.agentId && !!m.learnedBy && m.learnedBy === r.id && this.learnedInChat(m.conversationId)
-  }
-
-  private chatKinds = new Map<string, boolean>()
-
-  /** Whether a memory came from a chat with her, not from a delegation or a routine. */
-  private learnedInChat(conversationId: string | null | undefined): boolean {
-    if (!conversationId) return false
-    const known = this.chatKinds.get(conversationId)
-    if (known !== undefined) return known
-    const kind = this.db.get<{ kind: string }>('SELECT kind FROM conversations WHERE id = ?', conversationId)?.kind
-    if (kind === undefined) return false
-    this.chatKinds.set(conversationId, kind === 'chat')
-    return kind === 'chat'
-  }
-
-  /** The same rule as visibleTo + mayKnowSensitive, for one memory in hand. `clean`: see mayKnowSensitive. */
-  canSee(agent: string | Reader, m: Memory, opts: { clean?: boolean } = {}): boolean {
-    if (!safeStoredMemory(m)) return false
-    const r = this.reader(agent)
-    const audience = m.agentId ? m.agentId === r.id : m.audience ? m.audience.includes(r.id) : this.seesPersonMemories(r)
-    return audience && this.mayKnowSensitive(r, m, !!opts.clean)
+  /** The same rule as visibleTo + mayKnowSensitive, for one memory in hand. */
+  canSee(agentId: string, m: Memory, opts: { clean?: boolean } = {}): boolean {
+    return safeStoredMemory(m) && (!m.agentId || m.agentId === agentId) && this.mayKnowSensitive(m, !!opts.clean)
   }
 
   /**
-   * She asked, in her words, that these agents know one of hers (memory_remember share): they are added to who knows
-   * it, keeping everyone who knew it already. Only hers: an agent's own stays its own.
-   */
-  shareWith(memoryId: string, agentIds: string[]): Memory {
-    const m = this.get(memoryId)
-    if (m.agentId) return m
-    const active = this.db.all<{ id: string }>('SELECT id FROM agents WHERE archived = 0').map((a) => a.id)
-    const knowers = active.filter((a) => this.canSee(a, m, { clean: true }))
-    const next = [...new Set([...knowers, ...agentIds.filter((x) => active.includes(x))])]
-    this.db.run('UPDATE memories SET audience = ?, updated_at = ? WHERE id = ?', JSON.stringify(next), now(), memoryId)
-    this.changed()
-    return this.get(memoryId)
-  }
-
-  /**
-   * A memory that stopped being for all her agents (kept for some, made sensitive) leaves what all of them read: the
+   * A memory that every chat could read and no longer may (it turned out delicate, or carries her bank data) leaves the
    * lines of the profile that say it (not the sections she wrote herself), and every conversation's frozen prompt that
-   * carries it (rebuilt on its next turn; the cache is lost once, privacy first). The profile is rebuilt from what is
-   * still shared at the next consolidation (`memory.profileDirty`).
+   * carries it (rebuilt on its next turn; the cache is lost once, privacy first). The profile is rebuilt without it at
+   * the next consolidation (`memory.profileDirty`).
    */
   leaveShared(m: Pick<Memory, 'id' | 'content'>, o: { wasShared?: boolean } = {}): number {
     const raw = sayer(m.content, m.id)
@@ -723,12 +590,11 @@ export class MemoryService {
     const provider = embedder.model.split('/')[0]!
     const pause = embedPause(this.db)
     if (pause.active(provider)) return 0
-    // Her choice of provider holds here too: nothing if the main agent is on the Mac, sensitive memories only to the
-    // main agent's own provider, nothing an agent on the Mac learned or keeps. An embedder on the Mac may have it all.
-    const policy = this.embedPolicy?.(embedder.model, embedder.onDevice) ?? { none: false, sensitive: true, onDeviceAgents: [] }
+    // Her choice of provider holds here too: nothing if Faro thinks on the Mac, sensitive memories only to the provider
+    // it thinks with. An embedder on the Mac may have it all.
+    const policy = this.embedPolicy?.(embedder.model, embedder.onDevice) ?? { none: false, sensitive: true }
     if (policy.none) return 0
     // What carries her bank data stays out of the global embedder, regardless of its generic sensitivity label.
-    const onDevice = JSON.stringify(policy.onDeviceAgents)
     const at = Date.now()
     for (const [k, until] of this.embedBackoff) if (until <= at) this.embedBackoff.delete(k)
     let cursor = 0
@@ -738,17 +604,13 @@ export class MemoryService {
       const page = this.db.all<{ rowid: number; id: string; content: string; evidence: string | null }>(
         `SELECT rowid, id, content, evidence FROM memories WHERE rowid > ? AND ${this.live()} AND (embedding IS NULL OR embedding_model IS NOT ?) AND (embedding_model IS NULL OR embedding_model != ?)
          AND id NOT IN (SELECT value FROM json_each(?))
-         AND (? = 1 OR sensitivity != 'sensitive') AND bank = 0
-         AND (learned_by IS NULL OR learned_by NOT IN (SELECT value FROM json_each(?)))
-         AND (agent_id IS NULL OR agent_id NOT IN (SELECT value FROM json_each(?))) ORDER BY rowid LIMIT ?`,
+         AND (? = 1 OR sensitivity != 'sensitive') AND bank = 0 ORDER BY rowid LIMIT ?`,
         cursor,
         now(),
         embedder.model,
         `!${embedder.model}`,
         JSON.stringify([...this.embedBackoff.keys()]),
         policy.sensitive ? 1 : 0,
-        onDevice,
-        onDevice,
         Math.max(64, limit),
       )
       if (!page.length) break
@@ -758,12 +620,11 @@ export class MemoryService {
     }
     // Scanning past rejected legacy rows can yield. Recheck selected rows and provider/privacy policy after it.
     if (!this.db.raw.isOpen) return 0
-    const currentPolicy = this.embedPolicy?.(embedder.model, embedder.onDevice) ?? { none: false, sensitive: true, onDeviceAgents: [] }
+    const currentPolicy = this.embedPolicy?.(embedder.model, embedder.onDevice) ?? { none: false, sensitive: true }
     if (currentPolicy.none || !this.db.raw.isOpen) return 0
-    const currentOnDevice = new Set(currentPolicy.onDeviceAgents)
     const rows = candidates.filter(row => {
-      const live = this.db.get<{ content: string; evidence: string | null; sensitivity: string; agent_id: string | null; learned_by: string | null; bank: number }>(`SELECT content, evidence, sensitivity, agent_id, learned_by, bank FROM memories WHERE id = ? AND ${this.live()}`, row.id, now())
-      return live && live.content === row.content && safeStoredMemory(live) && (currentPolicy.sensitive || live.sensitivity !== 'sensitive') && !live.bank && !currentOnDevice.has(live.agent_id ?? '') && !currentOnDevice.has(live.learned_by ?? '')
+      const live = this.db.get<{ content: string; evidence: string | null; sensitivity: string; bank: number }>(`SELECT content, evidence, sensitivity, bank FROM memories WHERE id = ? AND ${this.live()}`, row.id, now())
+      return live && live.content === row.content && safeStoredMemory(live) && (currentPolicy.sensitive || live.sensitivity !== 'sensitive') && !live.bank
     })
     if (!rows.length) return 0
     // Only the row that still says what was embedded: one corrected meanwhile stays pending (its vector is of the old words).
@@ -935,9 +796,9 @@ export class MemoryService {
    * Nightly consolidation can still reorganize and compact the profile, but is no longer needed to retire an old fact.
    */
   private replaceProfileFact(before: Memory, next?: Memory) {
-    // An agent's own or restricted claim may have identical words to an unrelated shared fact. It never owned the
-    // generated profile line, so correcting it must not remove or rewrite that shared fact.
-    if (before.agentId || before.audience || before.sensitive) return
+    // One of its own, or a delicate one, may have the words of an unrelated fact of hers. It never owned the generated
+    // profile line, so correcting it must not remove or rewrite that fact.
+    if (before.agentId || before.sensitive) return
     const profile = this.profile()
     if (!profile.version) return
     const entities = this.entities()
@@ -946,7 +807,7 @@ export class MemoryService {
     const old = new Set([lineKey(before.content), lineKey(memoryText(before.content, subject))])
     if (before.bank) return
     // Legacy duplicates can still have another live source for this exact line. Retiring one does not falsify it.
-    const stillTrue = this.list({ owner: null, limit: null }).filter(m => m.id !== before.id && !m.audience && !m.sensitive && m.confidence >= 0.7 && !m.bank)
+    const stillTrue = this.list({ owner: null, limit: null }).filter(m => m.id !== before.id && !m.sensitive && m.confidence >= 0.7 && !m.bank)
     const preservedLines = new Set(stillTrue.flatMap(m => profileSections(organizedProfile([m], entities, memoryText, 'es', this.categoryOverrides()))
       .flatMap(section => section.body.split('\n').filter(line => line.trim()).map(lineKey))))
     // The same eligibility as the generated profile: no restricted, financial, sensitive, expired or weak facts.
@@ -971,8 +832,7 @@ export class MemoryService {
   // ── Reading ──
 
   /**
-   * `agentId`: what that agent sees on its own (visibleTo). `owner`: exactly whose memories (null = the person's,
-   * an id = that agent's own).
+   * `agentId`: what Faro knows (visibleTo). `owner`: exactly whose memories (null = the person's, an id = Faro's own).
    */
   list(opts: { agentId?: string; owner?: string | null; kind?: string; limit?: number | null; includeHistory?: boolean; forModel?: boolean } = {}): Memory[] {
     const where = [opts.includeHistory ? 'archived = 0' : this.live()]
@@ -1056,21 +916,19 @@ export class MemoryService {
     else if (this.tombstoned(content, { saidAt: input.saidAt }) || (input.evidence && this.tombstoned(input.evidence, { saidAt: input.saidAt }))) throw new UserError('Tu persona pidió olvidar eso; no se vuelve a guardar.')
     const kind = (MEMORY_KINDS as readonly string[]).includes(input.kind ?? '') ? input.kind! : 'fact'
     // Learned where her bank data was read, it carries what that conversation carried, whatever its words say
-    // (services/bank-context.ts), and stays its learner's own.
+    // (services/bank-context.ts), and stays its own: out of her profile.
     const bank = Math.max(bankLevel(input.bank), bankCarried(this.db, sourceConversation(input.source)))
-    if (bank && input.learnedBy) input = { ...input, agentId: input.learnedBy, audience: null }
+    if (bank && input.learnedBy) input = { ...input, agentId: input.learnedBy }
     const detected = sensitiveCategory(content, kind)
     const sensitive = input.sensitive === true || kind === 'health' || !!detected
     const category = sensitive ? (isCategory(input.sensitiveCategory) ? input.sensitiveCategory : (detected ?? (kind === 'health' ? 'salud' : 'otro'))) : null
     const importance = Math.max(1, Math.min(5, Math.round(Number(input.importance) || 3)))
     const ts = now()
-    // Only the same owner's memory is confirmed: a specialist saying it again never touches the person's (or
-    // another agent's) memory, and never learns that it exists.
     const same = this.findSame(content, input.agentId ?? null, input)
     const confirmSame = (row: any) => {
       if (sensitive && row.sensitivity !== 'sensitive') {
         this.db.update('memories', row.id, { sensitivity: 'sensitive', sensitive_category: category })
-        this.leaveShared(toMemory(row), { wasShared: !row.agent_id && !row.audience })
+        this.leaveShared(toMemory(row), { wasShared: !row.agent_id })
       }
       // The same claim word for word: it was written where less of her bank data was read too, so it carries no more
       // than the least of them (services/bank-context.ts).
@@ -1078,15 +936,15 @@ export class MemoryService {
       return this.confirm(row.id, { importance, evidence: input.evidence ?? undefined, origin, sourceMessageId: input.sourceMessageId, source: input.source, saidAt: input.saidAt })
     }
     if (same) return confirmSame(same)
-    // The agent that heard it already keeps it as its own (it decided so when it saved it): one fact, one memory, not
-    // a shared copy next to it from the reflection.
+    // Faro already keeps it as its own (it decided so when it saved it): one fact, one memory, not a copy of hers next
+    // to it from the reflection.
     const kept = !input.agentId && input.learnedBy ? this.findSame(content, input.learnedBy, input) : undefined
     if (kept && origin !== 'user_ui') return confirmSame(kept)
-    // A reflection paraphrasing an agent's own knowledge must not publish it. Similarity may narrow scope,
-    // but never merges two claims or broadens access.
+    // The reflection saying one of its own in other words does not make it hers. Similarity may narrow the scope, but
+    // never merges two claims.
     if (!input.agentId && input.learnedBy && input.source?.startsWith('reflection:') && origin !== 'user_ui') {
       const own = this.list({ owner: input.learnedBy }).some(m => jaccard(terms(m.content), terms(content)) >= 0.85)
-      if (own) input = { ...input, agentId: input.learnedBy, audience: null }
+      if (own) input = { ...input, agentId: input.learnedBy }
     }
     const confidence = input.confidence ?? (origin === 'user_ui' ? 1 : origin === 'stated' ? 0.8 : origin === 'observed' ? 0.6 : 0.4)
     const volatility = ['stable', 'slow', 'volatile'].includes(input.volatility ?? '') ? input.volatility! : 'stable'
@@ -1103,7 +961,6 @@ export class MemoryService {
       throw new UserError(`Tu persona escribió otra cosa en Memoria: «${identity.content}». Si cambió, que lo corrija allí, o usa memory_update.`)
     const existingSubject = input.subject && !input.subject.kind ? this.findEntity(input.subject.name ?? input.subject.relation ?? '') : undefined
     const subject = input.subject ? this.linkEntity({ ...input.subject, kind: entityKind({ ...input.subject, kind: input.subject.kind ?? existingSubject?.kind }, [{ kind: kind as MemoryKind, content }]) }) : undefined
-    const audience = !input.agentId && Array.isArray(input.audience) && input.audience.length ? [...new Set(input.audience.filter((x) => typeof x === 'string'))] : null
     const memoryId = id('mem')
     this.db.insert('memories', {
       id: memoryId,
@@ -1126,9 +983,6 @@ export class MemoryService {
       subject_id: subject?.id ?? null,
       evidence: input.evidence?.trim() || null,
       source_message_id: input.sourceMessageId ?? null,
-      visibility: input.agentId && (input.visibility === 'private' || input.visibility === 'shared') ? input.visibility : null,
-      share_with: JSON.stringify(input.agentId && input.visibility === 'shared' ? (input.shareWith ?? []).filter((x) => typeof x === 'string') : []),
-      audience: audience ? JSON.stringify(audience) : null,
       learned_by: input.learnedBy ?? input.agentId ?? null,
       bank,
     })
@@ -1147,16 +1001,14 @@ export class MemoryService {
   }
 
   /**
-   * A delicate thing of hers already kept, said again in other words or to another agent: same topic, about the same
-   * people, and either the same delicate cue or one saying nearly all the other does. Never shown to a model: decided
-   * here, so a specialist that may not know the first one cannot add a second copy.
+   * A delicate thing of hers already kept, said again: same topic, about the same people, the same claim. Decided here:
+   * a chat that may not know the first one never adds a second copy.
    */
   private sameSensitive(content: string, category: string | null, input: RememberInput): Memory | undefined {
     for (const r of this.db.all(`SELECT * FROM memories WHERE ${this.live()} AND agent_id IS NULL AND sensitivity = 'sensitive' ORDER BY updated_at DESC LIMIT 500`, now())) {
       const m = toMemory(r)
       const linked = input.subject ? this.findEntity(input.subject.name ?? input.subject.relation ?? '', input.subject.kind) : undefined
       if (input.subject ? !linked || m.subjectId !== linked.id : !!m.subjectId) continue
-      if ((m.audience ? [...m.audience].sort().join(',') : '') !== (input.audience?.length ? [...input.audience].sort().join(',') : '') && !(input.mergeAudience && input.learnedBy && this.canSee(input.learnedBy, m, { clean: true }))) continue
       if (m.validTo !== isoOrNull(input.validTo)) continue
       if (category && category !== 'otro' && m.sensitiveCategory && m.sensitiveCategory !== 'otro' && m.sensitiveCategory !== category) continue
       if (input.kind && m.kind !== input.kind) continue
@@ -1165,11 +1017,7 @@ export class MemoryService {
     return undefined
   }
 
-  /**
-   * She told it again: one memory, with more evidence, its wording kept unless the new one says more. Told this time
-   * to an agent that may not know it yet, in a chat with her: that agent may know it from now on, and «Quién lo sabe»
-   * says so.
-   */
+  /** She told it again: one memory, with more evidence, its wording kept unless the new one says more. */
   private toldAgain(twin: Memory, content: string, input: RememberInput, o: { importance: number; origin: Origin }): Memory {
     const mt = terms(twin.content)
     const nt = terms(content)
@@ -1180,15 +1028,6 @@ export class MemoryService {
       this.db.run('UPDATE memories SET content = ?, embedding = NULL, embedding_model = NULL WHERE id = ?', next, twin.id)
       this.vectors = undefined
       this.embedSoon()
-    }
-    const learner = input.learnedBy ?? null
-    const conversationId = input.source?.match(/cnv_[a-z0-9]+/)?.[0]
-    if (learner && learner !== twin.learnedBy && this.learnedInChat(conversationId) && !this.mayKnowSensitive(learner, twin, true)) {
-      const knowers = this.db
-        .all<{ id: string }>('SELECT id FROM agents WHERE archived = 0')
-        .map((a) => a.id)
-        .filter((a) => this.canSee(a, twin, { clean: true }))
-      this.db.run('UPDATE memories SET audience = ? WHERE id = ?', JSON.stringify([...new Set([...knowers, learner])]), twin.id)
     }
     return this.confirm(twin.id, { importance: o.importance, evidence: input.evidence ?? undefined, origin: o.origin, sourceMessageId: input.sourceMessageId, source: input.source, saidAt: input.saidAt })
   }
@@ -1207,7 +1046,7 @@ export class MemoryService {
   private findSame(content: string, owner: string | null = null, input?: RememberInput): any {
     // Identity is not relevance: an exact claim can be outside FTS's first results, or contain no indexed words.
     // fold only narrows the SQL scan (including canonically equivalent Unicode); the strict claim key below still
-    // distinguishes accents, case, punctuation and spacing, as well as the owner, subject, audience and validity.
+    // distinguishes accents, case, punctuation and spacing, as well as the owner, subject and validity.
     const near = this.db.all(
       `SELECT * FROM memories WHERE ${this.live()} AND agent_id IS ? AND fold(content) = fold(?)`,
       now(),
@@ -1216,8 +1055,7 @@ export class MemoryService {
     )
     const subject = input?.subject
     const linked = subject ? this.findEntity(subject.name ?? subject.relation ?? '', subject.kind) : undefined
-    const audience = input?.audience?.length ? [...input.audience].sort().join(',') : ''
-    return near.find(r => (!input?.kind || r.kind === input.kind) && memoryClaimKey(r.content) === memoryClaimKey(content) && ((audienceOf(r.audience)?.sort().join(',') ?? '') === audience || (input?.mergeAudience && input.learnedBy && this.canSee(input.learnedBy, toMemory(r), { clean: true }))) && (r.valid_to ?? null) === isoOrNull(input?.validTo) && (subject ? !!linked && r.subject_id === linked.id && (!subject.kind || entityKind(linked) === entityKind(subject)) : !r.subject_id))
+    return near.find(r => (!input?.kind || r.kind === input.kind) && memoryClaimKey(r.content) === memoryClaimKey(content) && (r.valid_to ?? null) === isoOrNull(input?.validTo) && (subject ? !!linked && r.subject_id === linked.id && (!subject.kind || entityKind(linked) === entityKind(subject)) : !r.subject_id))
   }
 
   /** The result itself identifies an observation; another read/message/chat is not another witness.
@@ -1313,16 +1151,13 @@ export class MemoryService {
     const old = this.get(memoryId)
     const oldSubject = old.subjectId ? this.entities().find(e => e.id === old.subjectId) : undefined
     return this.db.tx(() => {
-      // An agent's memory that changed is private again: sharing was decided for what it said before. Who knows one of
-      // hers does not change, and what was sensitive stays sensitive.
+      // What was sensitive stays sensitive.
       const next = this.remember({
         kind: old.kind,
         importance: old.importance,
         agentId: old.agentId,
         ...input,
         subject: input.subject === undefined && oldSubject ? { name: oldSubject.name, kind: oldSubject.kind, relation: oldSubject.relation ?? undefined } : input.subject,
-        visibility: old.agentId ? 'private' : null,
-        audience: old.audience,
         learnedBy: old.learnedBy ?? input.learnedBy,
         sensitive: input.sensitive ?? (old.sensitive ? true : undefined),
         sensitiveCategory: input.sensitiveCategory ?? old.sensitiveCategory,
@@ -1335,7 +1170,7 @@ export class MemoryService {
       this.db.update('memories', old.id, { valid_to: ts, superseded_by: next.id, pinned: 0, updated_at: ts })
       this.vectors = undefined
       if (old.pinned) this.db.update('memories', next.id, { pinned: 1 })
-      if (next.bank > old.bank) this.leaveShared(old, { wasShared: !old.agentId && !old.audience })
+      if (next.bank > old.bank) this.leaveShared(old, { wasShared: !old.agentId })
       this.replaceProfileFact(old, this.get(next.id))
       this.changed()
       return this.get(next.id)
@@ -1374,8 +1209,7 @@ export class MemoryService {
     if (patch.validTo !== undefined) this.vectors = undefined
     if (patch.content && patch.content.trim() !== before.content) {
       this.embedBackoff.delete(memoryId)
-      // The person corrected it in the app: that is now what they said. An agent's corrected memory is private
-      // again: sharing was decided for what it said before.
+      // The person corrected it in the app: that is now what they said.
       this.db.run("UPDATE memories SET embedding = NULL, embedding_model = NULL, origin = 'user_ui', confidence = 1, last_confirmed_at = ? WHERE id = ?", now(), memoryId)
       // The memory tool can correct spelling too; it is not the person editing Memoria. The changed claim gets
       // its own source atomically, never the confidence/receipts belonging to the old wording.
@@ -1384,18 +1218,17 @@ export class MemoryService {
       this.db.update('memories', memoryId, { origin, confidence: origin === 'user_ui' ? 1 : origin === 'stated' ? .8 : origin === 'observed' ? .6 : .4, evidence_count: 1, evidence: claimSource.evidence ?? null, source: claimSource.source ?? null, source_message_id: claimSource.sourceMessageId ?? null })
       this.db.run('DELETE FROM memory_evidence WHERE memory_id=?', memoryId)
       this.recordEvidence(memoryId, { ...claimSource, origin })
-      if (before.agentId) this.db.run("UPDATE memories SET visibility = 'private', share_with = '[]' WHERE id = ?", memoryId)
       // Rewritten, it carries what it carried and what the conversation of the rewrite read (services/bank-context.ts):
-      // new words never take a mark away. Marked now, one an agent learned stays that agent's own, as a memory first
-      // learned there does.
+      // new words never take a mark away. Marked now, one Faro learned becomes its own, as a memory first learned there
+      // does.
       const bank = Math.max(before.bank, bankCarried(this.db, sourceConversation(claimSource.source)))
       if (bank !== before.bank) this.db.run('UPDATE memories SET bank = ? WHERE id = ?', bank, memoryId)
-      if (bank > before.bank && before.learnedBy && before.agentId !== before.learnedBy) this.db.run("UPDATE memories SET agent_id = ?, audience = NULL, visibility = 'private', share_with = '[]' WHERE id = ?", before.learnedBy, memoryId)
+      if (bank > before.bank && before.learnedBy && before.agentId !== before.learnedBy) this.db.run('UPDATE memories SET agent_id = ? WHERE id = ?', before.learnedBy, memoryId)
       // Corrected into something sensitive («ya no debe nada… debe 3000 al banco»): kept back from then on.
       const topic = before.sensitive ? undefined : sensitiveCategory(patch.content, patch.kind ?? before.kind)
       if (topic) this.db.run("UPDATE memories SET sensitivity = 'sensitive', sensitive_category = ? WHERE id = ?", topic, memoryId)
-      // What it said before, and what it says now, leave what every agent reads.
-      if (topic || bank > before.bank) (this.leaveShared(before, { wasShared: !before.agentId && !before.audience }), this.leaveShared({ id: memoryId, content: patch.content }))
+      // What it said before, and what it says now, leave what every chat reads.
+      if (topic || bank > before.bank) (this.leaveShared(before, { wasShared: !before.agentId }), this.leaveShared({ id: memoryId, content: patch.content }))
       this.vectors = undefined
       this.embedSoon()
     }
@@ -1411,7 +1244,7 @@ export class MemoryService {
 
   /**
    * Forgetting for real: the row and its history go, and every place that repeats it is cleaned — per-turn contexts,
-   * tool results and tool-call arguments, what agents passed each other when there was a team, what is in hand,
+   * tool results and tool-call arguments, what one agent passed another in old chats, what is in hand,
    * summaries, frozen prompts, notebooks, skills, notices, questions, checks, proposals, approvals, the Bitácora,
    * people cards, briefs and the profile (one list:
    * memory/forget.ts). A delicate one also takes the lines that reword it. A tombstone (hashed words and delicate
@@ -1676,7 +1509,7 @@ export class MemoryService {
   // ── Search and recall ──
 
   /**
-   * `agentId`: what that agent sees on its own; `owner`: exactly whose (null = the person's). `bank`: only what carries
+   * `agentId`: what Faro knows (visibleTo); `owner`: exactly whose (null = the person's). `bank`: only what carries
    * at most `upTo` of her bank data, or more than `over` (recall fills its places with the first, and counts the rest).
    */
   search(text: string, opts: { agentId?: string; owner?: string | null; limit?: number; bank?: { upTo?: number; over?: number } } = {}): Memory[] {
@@ -1696,7 +1529,7 @@ export class MemoryService {
       ...bank.map(([, n]) => n),
       opts.limit ?? 10,
     )
-    return this.bankKnown(opts.agentId, rows.map(toMemory).filter(m => !opts.agentId || safeStoredMemory(m)))
+    return rows.map(toMemory).filter(m => !opts.agentId || safeStoredMemory(m))
   }
 
   /** Exact cosine over in-memory vectors (same embedding model only). `remote`: as for queryVector. */
@@ -1710,8 +1543,8 @@ export class MemoryService {
       if (c >= 0.5) scored.push([mid, c])
     }
     scored.sort((a, b) => b[1] - a[1])
-    // The top is taken among what the asking agent may read and is true now: another agent's private memories, or one
-    // that expired since the map was loaded, never take a place from the ones that count.
+    // The top is taken among what it may read and is true now: one that expired since the map was loaded never takes a
+    // place from the ones that count.
     const v = scope.agentId ? this.visibleTo(scope.agentId) : undefined
     for (let at = 0; at < scored.length && out.size < limit; at += 50) {
       const batch = scored.slice(at, at + 50)
@@ -1776,9 +1609,9 @@ export class MemoryService {
       const semanticR = cos === undefined ? 0 : clamp((cos - 0.5) / 0.3)
       const r = Math.max(semanticR, lexicalCoverage(query, mt, known))
       if (r < 0.35) continue
-      // Sensitive memories need a run and an agent that may know them, and strong evidence: the strict lexical
+      // Sensitive memories need a run that may know them, and strong evidence: the strict lexical
       // measure, or a close meaning.
-      if (m.sensitive && (!this.mayKnowSensitive(agentId, m, !!opts.sensitive) || Math.max(semanticR, lexicalCoverage(query, mt)) < 0.6)) continue
+      if (m.sensitive && (!opts.sensitive || Math.max(semanticR, lexicalCoverage(query, mt)) < 0.6)) continue
       const i = (m.importance - 1) / 4
       const a = Math.min(1, Math.log(1 + m.usefulCount) / Math.log(10))
       const d = ageDays(m.lastConfirmedAt ?? m.updatedAt)
@@ -1816,24 +1649,24 @@ export class MemoryService {
     for (const p of picked) this.db.run('UPDATE memories SET use_count = use_count + 1, last_used_at = ? WHERE id = ?', ts, p.memory.id)
     const out = picked.map((p) => p.memory)
     // The few delicate things that decide how to help her are in view in every clean chat, not by lexical luck: a
-    // delicate memory has no vector when the main agent's provider does no embeddings.
+    // delicate memory has no vector when Faro's provider does no embeddings.
     if (opts.sensitive) for (const m of this.essentials(agentId, [...exclude, ...out.map((x) => x.id)], cap)) out.push({ ...m, essential: true })
-    return this.bankKnown(agentId, out)
+    return out
   }
 
   /**
-   * Delicate memories this agent may know that matter in every conversation (importance ≥ 4: a diagnosis, a debt
-   * that limits what to buy), at most 3, newest first. Only for a clean chat (recall's `sensitive`), once per window.
-   * One that carries her bank data only for an agent she lets receive it, in a turn that may take in that much (`bank`):
-   * it enters every turn whatever its topic, so where it may not it is not even named (recall names it when it is related).
+   * Delicate memories that matter in every conversation (importance ≥ 4: a diagnosis, a debt that limits what to buy),
+   * at most 3, newest first. Only for a clean chat (recall's `sensitive`), once per window. One that carries her bank data
+   * only in a turn that may take in that much (`bank`): it enters every turn whatever its topic, so where it may not it is
+   * not even named (recall names it when it is related).
    */
   essentials(agentId: string, exclude: Iterable<string> = [], bank = 2): Memory[] {
     const skip = new Set(exclude)
     const v = this.visibleTo(agentId)
     return this.db
-      .all(`SELECT * FROM memories WHERE ${this.live()} AND sensitivity = 'sensitive' AND bank <= ? AND importance >= 4 AND ${v.sql} ORDER BY importance DESC, COALESCE(last_confirmed_at, updated_at) DESC LIMIT 20`, now(), Math.min(bankLevel(bank), bankAccess(this.db, agentId)), ...v.params)
+      .all(`SELECT * FROM memories WHERE ${this.live()} AND sensitivity = 'sensitive' AND bank <= ? AND importance >= 4 AND ${v.sql} ORDER BY importance DESC, COALESCE(last_confirmed_at, updated_at) DESC LIMIT 20`, now(), bankLevel(bank), ...v.params)
       .map(toMemory)
-      .filter((m) => safeStoredMemory(m) && !skip.has(m.id) && m.content.length <= 300 && this.mayKnowSensitive(agentId, m, true))
+      .filter((m) => safeStoredMemory(m) && !skip.has(m.id) && m.content.length <= 300)
       .slice(0, 3)
   }
 
@@ -1841,8 +1674,7 @@ export class MemoryService {
    * An agent's own rules for its work with her («nada de más de 50 € sin preguntarme», «los pedidos, los sábados»):
    * its own instructions, preferences and routines, never delicate, at most 8. They go in its frozen prompt, so they
    * hold in every chat and every task it is given, not only when a recall happens to find them. `bank`: what the
-   * conversation carries of her bank data; a rule that carries more, or more than she lets this agent receive, waits
-   * for one that does (services/bank-context.ts).
+   * conversation carries of her bank data; a rule that carries more waits for one that does (services/bank-context.ts).
    */
   rules(agentId: string, limit = 8, bank = 0): Memory[] {
     return this.db
@@ -1851,7 +1683,7 @@ export class MemoryService {
          ORDER BY importance DESC, updated_at DESC LIMIT ?`,
         now(),
         agentId,
-        Math.min(bankLevel(bank), bankAccess(this.db, agentId)),
+        bankLevel(bank),
         limit,
       )
       .map(toMemory).filter(safeStoredMemory)
@@ -1898,7 +1730,7 @@ export class MemoryService {
    */
   async find(text: string, agentId?: string, limit = 10, owner?: string | null, opts: { remote?: boolean; forModel?: boolean } = {}): Promise<Memory[]> {
     const semantic = await this.semantic(text, limit, undefined, { agentId, owner }, opts.remote !== false && this.remoteOk(agentId))
-    // Search only after the remote work: a result captured before it may no longer exist or belong to this reader.
+    // Search only after the remote work: a result captured before it may no longer exist.
     const lexical = this.search(text, { agentId, limit, owner })
     const rows = new Map(lexical.map((m) => [m.id, m]))
     const extra = [...semantic.keys()].filter((k) => !rows.has(k))
@@ -1916,24 +1748,23 @@ export class MemoryService {
     for (const list of [lexical.map((m) => m.id), [...semantic].sort((a, b) => b[1] - a[1]).map(([k]) => k)])
       list.forEach((k, i) => place.set(k, (place.get(k) ?? 0) + 1 / (30 + i)))
     const best = [...rows.values()].sort((a, b) => (place.get(b.id) ?? 0) - (place.get(a.id) ?? 0))
-    return this.bankKnown(agentId, best.filter(m => !(opts.forModel ?? !!agentId) || safeStoredMemory(m)).slice(0, limit))
+    return best.filter(m => !(opts.forModel ?? !!agentId) || safeStoredMemory(m)).slice(0, limit)
   }
 
   /**
    * Pinned memories: the only ones that belong in the stable part of every prompt. `bank`: as for rules(), one that
-   * carries more of her bank data than the conversation, or than she lets this agent receive, waits for one that does.
+   * carries more of her bank data than the conversation waits for one that does.
    */
   core(agentId: string, limit = 20, bank = 0): Memory[] {
     const v = this.visibleTo(agentId)
     return this.db
-      .all(`SELECT * FROM memories WHERE ${this.live()} AND pinned = 1 AND sensitivity != 'sensitive' AND bank <= ? AND ${v.sql} ORDER BY updated_at DESC LIMIT ?`, now(), Math.min(bankLevel(bank), bankAccess(this.db, agentId)), ...v.params, limit)
+      .all(`SELECT * FROM memories WHERE ${this.live()} AND pinned = 1 AND sensitivity != 'sensitive' AND bank <= ? AND ${v.sql} ORDER BY updated_at DESC LIMIT ?`, now(), bankLevel(bank), ...v.params, limit)
       .map(toMemory).filter(safeStoredMemory)
   }
 
-  /** Whether an agent may be told of something said in a conversation: the same rule as a memory it learned there. */
-  mayKnowTalk(agent: string | Reader, said: { agentId: string; conversationId: string; sensitive: boolean; sensitiveCategory: SensitiveTopic | null }, clean: boolean): boolean {
-    // It carries what its conversation read of her bank data (services/bank-context.ts).
-    return this.mayKnowSensitive(agent, { sensitive: said.sensitive, sensitiveCategory: said.sensitiveCategory, audience: null, agentId: null, learnedBy: said.agentId, conversationId: said.conversationId, bank: bankCarried(this.db, said.conversationId) }, clean)
+  /** Whether something said in a conversation may be told: the same rule as a memory learned there (services/credential-sources.ts). */
+  mayKnowTalk(_agentId: string, said: { agentId: string; conversationId: string; sensitive: boolean; sensitiveCategory: SensitiveTopic | null }, clean: boolean): boolean {
+    return this.mayKnowSensitive(said, clean)
   }
 
   // ── People and places ──
@@ -2012,14 +1843,12 @@ export class MemoryService {
   }
 
   /**
-   * A card: who or what it is, facts true now (with date and origin) and what was true before. With `agentId`, as that
-   * agent may see it: its own memories and, by its memory_access, the person's; and the person's people cards only with
-   * full access. Without it (the app), all.
+   * A card: who or what it is, facts true now (with date and origin) and what was true before. With `agentId`, as Faro
+   * may read it; without it (the app), all.
    */
   about(name: string, agentId?: string): { entity?: Entity; facts: Memory[]; past: Memory[] } {
     const v = agentId ? this.visibleTo(agentId) : undefined
-    const cards = !agentId || this.seesPersonMemories(agentId)
-    const entity = cards ? this.findEntity(name) : undefined
+    const entity = this.findEntity(name)
     // Two people with that name: what is known of each is told, and each memory says whose it is.
     const others = entity ? this.findEntities(name).filter((e) => e.id !== entity.id).map((e) => e.id) : []
     const nowIso = now()
@@ -2037,7 +1866,7 @@ export class MemoryService {
     const elsewhere = (m: Memory) => !!entity && !!m.subjectId && m.subjectId !== entity.id && !others.includes(m.subjectId)
     for (const m of this.search(words, { limit: 10, agentId })) if (!seen.has(m.id) && !elsewhere(m) && containedIn(terms(entity?.name ?? name), terms(m.content)) > 0) facts.push(m)
     const visibleEntity = entity && agentId ? { ...entity, name: withoutAuthenticationAnswers(entity.name), relation: entity.relation ? withoutAuthenticationAnswers(entity.relation) : entity.relation, card: withoutAuthenticationAnswers(entity.card), aliases: entity.aliases.filter(x => !detectStoredSecret(x)) } : entity
-    return { entity: visibleEntity, facts: this.bankKnown(agentId, facts.filter(m => !agentId || safeStoredMemory(m))), past: this.bankKnown(agentId, past.filter(m => !agentId || safeStoredMemory(m))) }
+    return { entity: visibleEntity, facts: facts.filter(m => !agentId || safeStoredMemory(m)), past: past.filter(m => !agentId || safeStoredMemory(m)) }
   }
 
   // ── Background spend (reflection, consolidation): a hard daily cap ──

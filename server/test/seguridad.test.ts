@@ -186,7 +186,7 @@ test('erase: what was deleted is not left in the database file or its search ind
   cleanup()
 })
 
-test('memory_search: sensitive memories (health) only reach the main agent in a run that read nothing untrusted', async () => {
+test('memory_search: sensitive memories (health) only come in a run that read nothing untrusted', async () => {
   const { db, dir, cleanup } = fresh()
   const ts = new Date().toISOString()
   db.insert('agents', { id: 'agt_1', name: 'Faro', glyph: 'g', color: '#000', provider: 'deepseek', model: 'm', created_at: ts, updated_at: ts })
@@ -196,11 +196,10 @@ test('memory_search: sensitive memories (health) only reach the main agent in a 
   db.insert('memories', { id: 'mem_n', kind: 'fact', content: 'Toma café cada mañana', created_at: ts, updated_at: ts })
   const app = { db, conversations, memory: new MemoryService(db) }
   const search = tool('memory_search')
-  const seen = async (role: string, tainted: boolean) => (await search.run({ query: 'cada mañana' }, ctxWith({ app, tainted, conversationId, agent: { id: 'agt_1', role } }))).content
-  assert.match(await seen('main', false), /sertralina/)
-  assert.doesNotMatch(await seen('main', true), /sertralina/)
-  assert.doesNotMatch(await seen('specialist', false), /sertralina/)
-  assert.match(await seen('specialist', false), /café/)
+  const seen = async (tainted: boolean) => (await search.run({ query: 'cada mañana' }, ctxWith({ app, tainted, conversationId, agent: { id: 'agt_1' } }))).content
+  assert.match(await seen(false), /sertralina/)
+  assert.doesNotMatch(await seen(true), /sertralina/)
+  assert.match(await seen(true), /café/)
   cleanup()
 })
 

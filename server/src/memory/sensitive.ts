@@ -1,19 +1,17 @@
 /*
- * Who should know a new memory, decided in code (pure: no database, no imports from memory.ts).
+ * Where a new memory belongs, decided in code (pure: no database, no imports from memory.ts).
  *
- * Every memory has one of three scopes (memory.ts canSee reads them):
- *  - Compartido: hers, for all her agents — who she is (name, where she lives, language), her people, general tastes
- *    and routines. Stored as the person's memory (agent_id NULL) with no audience.
- *  - Solo de un agente: what an agent learns doing its own job («que los pedidos lleguen los sábados» for Compras).
- *    Stored as that agent's own memory (agent_id = it). The person may also keep one of hers for a chosen set.
- *  - Sensible: health, money, beliefs, sexuality, legal matters and family conflicts. Only the main agent and the
- *    agents she lets know that topic, and only in a chat that read nothing untrusted; never between agents.
+ *  - Hers (agent_id NULL): who she is, her people, her tastes and routines. Her profile is made of these.
+ *  - Faro's own (agent_id = Faro): what it learns of how to do its work for her («que los pedidos lleguen los
+ *    sábados»). Its rules in the prompt are made of these (memory.ts rules).
+ *  - Sensitive: health, money, beliefs, sexuality, legal matters and family conflicts. Always hers, and known only in
+ *    a chat that read nothing untrusted.
  * Passwords, cards and codes are never memories at all (memory.ts, detectSecret).
  */
 
 export const SENSITIVE_CATEGORIES = ['salud', 'dinero', 'creencias', 'sexualidad', 'legal', 'familia'] as const
 export type SensitiveCategory = (typeof SENSITIVE_CATEGORIES)[number]
-/** A sensitive memory whose topic is unknown: only the main agent ever knows it. */
+/** `otro`: a sensitive memory whose topic is unknown. */
 export type SensitiveTopic = SensitiveCategory | 'otro'
 
 export const CATEGORY_LABEL: Record<SensitiveTopic, string> = {
@@ -48,7 +46,7 @@ const TOPICS: [SensitiveCategory, RegExp][] = [
   ],
   [
     'dinero',
-    // Third person (a memory) and first person (her own words, which the guard between agents reads too).
+    // Third person (a memory) and first person (her own words).
     /\b(deudas?|debe dinero|debe \d+|debo dinero|debo \d+|le debo|les debo|endeudad[oa]s?|hipoteca\w*|prestamos?|credito personal|sueldo|salario|nomina|sus ingresos|mis ingresos|cuenta bancaria|tarjeta de credito|embargo|bancarrota|quiebra|impagos?|moros[oa]|patrimonio|gana \d+|cobra \d+|gano \d+|cobro \d+|prest(o|aron|ado|ada|a|an) \d+|prest(o|aron|ado|ada) dinero|me (presto|prestaron|ha prestado|han prestado)|le (presto|prestaron|ha prestado|han prestado)|en paro|desemplead[oa]s?|sin trabajo|en el paro|fin de mes|a plazos|en cuotas|voy just[oa]|va just[oa]|ando just[oa]|anda just[oa])\b/,
   ],
   [
@@ -235,9 +233,8 @@ export function sensitiveTopics(text: string): SensitiveCategory[] {
 }
 
 /*
- * Her words decide three things in code, the same way everywhere (reflection, memory_remember, the guard between
- * agents): whether she asked to keep something delicate, whether she took back what she just said, and whether she
- * asked that another agent know it.
+ * Her words decide two things in code, the same way everywhere (reflection, memory_remember): whether she asked to
+ * keep something delicate, and whether she took back what she just said.
  */
 
 /** «Recuérdalo», «para que lo sepas», «tenlo en cuenta», «que no se te olvide» / English equivalents. */
@@ -353,60 +350,39 @@ export function sameWho(asked: string, line: string): boolean {
   return /\b(?:mi|mis|my)\b/.test(plain(asked)) ? !said.length : true
 }
 
-/** Who she is and her people: shared with every agent even when a specialist learned it. */
+/** Who she is and her people. */
 const IDENTITY =
   /^(se llama|su nombre|le llaman|le dicen|prefiere que le llamen|vive en|vivia en|nacio|es de [a-z]|es originari[oa]|habla|su idioma|su lengua|cumple anos|su cumpleanos|tiene \d+ anos|su (pareja|esposa|esposo|marido|mujer|novia|novio|hija|hijo|hijos|hijas|hermana|hermano|madre|padre|mama|papa|abuela|abuelo|mejor amig[oa]|perro|perra|gato|gata|mascota|familia))\b/
-const PEOPLE_AND_PLACES = new Set(['person', 'place', 'routine'])
 
 export function isIdentity(content: string): boolean {
   return IDENTITY.test(plain(content))
 }
 
-export type ScopeHint = 'todos' | 'agente'
-
 export interface ScopeInput {
   content: string
   kind?: string
-  /** The agent that learned it; none = the person wrote it in the app. */
-  agent?: { id: string; role: string }
-  /** The model's guess (reflection): useful to every agent («todos») or only to this one's work («agente»). */
-  hint?: unknown
-  /** The agent asked to keep it for itself (memory_remember para: mí). */
-  onlyMe?: boolean
-  /** She asked, in her own words, that the other agents know it. */
-  shareAsked?: boolean
+  /** Faro, when it learned it; none = the person wrote it in the app. */
+  agent?: { id: string }
+  /** It only helps with its own work (the reflection's guess, or memory_remember para: mí). */
+  own?: boolean
   sensitive?: boolean
   category?: unknown
 }
 
 export interface ScopeDecision {
-  /** Owner: null = hers (Compartido, or Sensible); an agent id = only that agent. */
+  /** Owner: null = hers; Faro's id = its own. */
   agentId: string | null
   sensitive: boolean
   category: SensitiveTopic | null
 }
 
-/**
- * Where a new memory belongs. Sensitive → hers, kept back by topic. From the main agent's chat → hers, unless the
- * model says it only helps the main agent's own work. From a specialist's chat → hers when it is who she is or
- * her people (or she asked to share it, or the model says it helps everyone); otherwise that specialist's own.
- */
+/** Where a new memory belongs: hers, unless it only helps Faro's own work. */
 export function decideScope(input: ScopeInput): ScopeDecision {
   // The model's «no» never overrides the words: label or words, either one makes it delicate.
   const detected = sensitiveCategory(input.content, input.kind)
   const sensitive = input.sensitive === true || input.kind === 'health' || !!detected
   const category: SensitiveTopic | null = sensitive ? (isCategory(input.category) ? input.category : (detected ?? 'otro')) : null
-  const agent = input.agent
-  const hers = (): ScopeDecision => ({ agentId: null, sensitive, category })
-  const its = (): ScopeDecision => ({ agentId: agent!.id, sensitive, category })
-  if (!agent) return hers()
-  // Something delicate is always hers, kept back by topic: never an agent's own, where nobody (not even that agent)
-  // could ever know it. In a task it is not stored at all: memory_remember refuses it there.
-  if (sensitive) return hers()
-  if (input.onlyMe) return its()
-  const hint = input.hint === 'todos' || input.hint === 'agente' ? input.hint : undefined
-  if (agent.role === 'main') return hint === 'agente' ? its() : hers()
-  if (input.shareAsked || hint === 'todos') return hers()
-  if (hint === 'agente') return its()
-  return PEOPLE_AND_PLACES.has(input.kind ?? '') || isIdentity(input.content) ? hers() : its()
+  // Something delicate is always hers, kept back by topic. In a task it is not stored at all: memory_remember refuses
+  // it there.
+  return { agentId: input.own && !sensitive ? (input.agent?.id ?? null) : null, sensitive, category }
 }

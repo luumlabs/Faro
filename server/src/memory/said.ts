@@ -32,8 +32,8 @@ export interface Scope {
 }
 
 /**
- * The conversations a search covers: this agent's own, never an incognito one, a delegation (another agent's order) nor
- * a room of Faro on Screen (it is erased as it closes). Of the one asked from, whatever it is, what is out of its view.
+ * The conversations a search covers: Faro's own, never an incognito one nor a room of Faro on Screen (it is erased as
+ * it closes). Of the one asked from, whatever it is, what is out of its view.
  */
 const covered = (o: Scope) => ({
   sql: `c.agent_id = ? AND CASE WHEN c.id = ? THEN m.seq <= ? ELSE c.incognito = 0 AND c.kind IN ('chat', 'task') AND c.id NOT LIKE 'cmp\\_%' ESCAPE '\\' END${o.only ? ' AND c.id = ?' : ''}`,
@@ -261,8 +261,8 @@ const REMOTE_DAYS = 365
 
 /**
  * Reads for their meaning the exchanges that have not been yet: the new ones first, then back through the older ones, a
- * few at a time. The same rules as her memories (services/side-providers.ts embedPolicy): what an agent on the Mac was
- * told, what carries her bank data and what is private never reach a remote model. Returns how many it read.
+ * few at a time. The same rules as her memories (services/side-providers.ts embedPolicy): what Faro was told while it
+ * thought on the Mac, what carries her bank data and what is private never reach a remote model. Returns how many it read.
  */
 export async function embedSaid(app: Pick<App, 'db' | 'providers'>, embedder: Embedder | undefined, limit = 48): Promise<number> {
   const { db } = app
@@ -299,7 +299,6 @@ export async function embedSaid(app: Pick<App, 'db' | 'providers'>, embedder: Em
   }
   const found = new Map<number, { x: Exchange; text: string }>()
   for (const r of rows) {
-    if (policy.onDeviceAgents.includes(r.agent_id)) continue
     const x = exchangeAt(db, r.conversation_id, r.seq)
     if (!x?.his || found.has(x.seq)) continue
     // Answered on the Mac: its words stay on the Mac, even if she has chosen another service since.
