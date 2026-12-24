@@ -61,7 +61,7 @@ export function toolWords(name: string): string {
   return name.replace(/^API[-_]/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase() || name
 }
 
-// The skill tools sit right after the core ones: their place in this order is part of every agent's cached prefix.
+// The skill tools sit right after the core ones: their place in this order is part of the cached prefix.
 const STATIC: Tool[] = [...coreTools, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentResult, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
 
 export { pluginTier }
@@ -353,7 +353,7 @@ export function missingToolNote(app: App, agent: Agent, name: string, tool: Pick
  */
 export function switchedOffNote(app: App, agent: Agent, tool: Pick<Tool, 'name' | 'group'>): string | undefined {
   const disabled = new Set(app.db.setting<string[]>('capabilities.disabled', []))
-  // An agent that is not a team member's row (a stand-in) has no groups to compare: only her switch counts.
+  // Without a row of its own (a stand-in) it has no groups to compare: only her switch counts.
   const had = agent.tools ?? []
   let now = { ...agent, tools: had }
   try {

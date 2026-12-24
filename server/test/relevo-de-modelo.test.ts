@@ -15,9 +15,9 @@ import { join } from 'node:path'
  *   - her own model is asked again later (an hour; ten minutes when it was only saturated), without telling her
  *     twice if it is still out, and at once if the stand-in is no longer connected;
  *   - a model she picks herself ends the stand-in, and a turn that started before she picked it follows her pick
- *     instead of moving the team again; her own spending caps are never a reason to change model;
- *   - a stand-in that fails its first call was no relief: the next one is tried, or the team goes back to hers;
- *     but only the turn that put it in place takes it back — one that merely followed the team moves nothing, and
+ *     instead of changing it again; her own spending caps are never a reason to change model;
+ *   - a stand-in that fails its first call was no relief: the next one is tried, or Faro goes back to hers;
+ *     but only the turn that put it in place takes it back — one that merely followed the change moves nothing, and
  *     once a stand-in has answered, what fails later is said as what it is;
  *   - a private chat thinks with her own model even while another stands in, and never starts a relief;
  *   - with nothing else connected, the turn ends as before, saying what happened to her model;
@@ -160,7 +160,7 @@ test('her model runs out: the turn goes on with the one that last answered her, 
     const reply = await say('sigue')
     assert.equal(reply.content, 'hola desde el relevo')
     assert.equal(reply.provider, 'fake-relevo')
-    assert.equal(now(), 'fake-relevo', 'the team thinks with it from now on')
+    assert.equal(now(), 'fake-relevo', 'Faro thinks with it from now on')
     assert.deepEqual(lines(), ['El Suyo se quedó sin cupo por ahora. Sigo con El Relevo (m).'])
     assert.equal(said().filter((m) => m.source === 'error').length, 0, 'no error is left in the chat')
     // The line is for her: the model never reads it (two assistant messages in a row would break some providers).
@@ -258,7 +258,7 @@ test('only saturated: she reads that, and her own model is asked again in ten mi
   }
 })
 
-test('a model she picks herself ends the stand-in, and a turn that began before her pick follows it instead of moving the team again', async () => {
+test('a model she picks herself ends the stand-in, and a turn that began before her pick follows it instead of changing it again', async () => {
   const { app, c, say, now, relief, timeUp, warm, use } = await fresh(['fake-suyo', 'fake-relevo', 'fake-tercero'])
   try {
     await warm('fake-tercero', 'fake-relevo')
@@ -286,7 +286,7 @@ test('a model she picks herself ends the stand-in, and a turn that began before 
     assert.equal(app.conversations.messages(c.id).at(-1)!.content, 'hola desde el tercero')
     assert.equal(now(), 'fake-tercero', 'her pick stands')
     assert.equal(relief(), null, 'and nothing will put her old model back')
-    // Said directly: a stand-in is only written while the team still thinks with what ran out.
+    // Said directly: a stand-in is only written while Faro still thinks with what ran out.
     assert.equal(standIn(app, A, B, 'out'), false)
     assert.equal(now(), 'fake-tercero')
 
@@ -306,7 +306,7 @@ test('a routine finds out first: nobody is told then, and she reads the line the
   try {
     await warm('fake-relevo')
     use('fake-suyo')
-    // What a background turn does when her model runs out: the team moves, and there is nobody to tell.
+    // What a background turn does when her model runs out: another takes over, and there is nobody to tell.
     assert.equal(standIn(app, A, B, 'out'), true)
     assert.equal(app.db.setting<any>('model.relief', null).told, false)
     assert.equal(lines().length, 0)
@@ -320,7 +320,7 @@ test('a routine finds out first: nobody is told then, and she reads the line the
   }
 })
 
-test('a stand-in that fails its first call was no relief: the next one is tried, or the team goes back to her own model', async () => {
+test('a stand-in that fails its first call was no relief: the next one is tried, or Faro goes back to her own model', async () => {
   const { app, say, now, relief, lines, warm, use } = await fresh(['fake-suyo', 'fake-relevo', 'fake-tercero'])
   try {
     await warm('fake-tercero', 'fake-relevo')
@@ -333,7 +333,7 @@ test('a stand-in that fails its first call was no relief: the next one is tried,
     assert.deepEqual([relief().from, relief().to], [A, C], 'her own model is still the one remembered')
     assert.equal(lines().length, 1)
 
-    // With no other left, she reads what happened to her own model, and the team is not left on a broken stand-in.
+    // With no other left, she reads what happened to her own model, and Faro is not left on a broken stand-in.
     third.fails = () => new ProviderError('Incorrect API key provided', 401)
     app.db.run("DELETE FROM settings WHERE key IN ('model.relief', 'health.parts')")
     use('fake-suyo')
@@ -348,7 +348,7 @@ test('a stand-in that fails its first call was no relief: the next one is tried,
   }
 })
 
-test('a turn that only followed the team moves nothing: another chat’s working stand-in stays, and so does her own pick', async () => {
+test('a turn that only followed the change moves nothing: another chat’s working stand-in stays, and so does her own pick', async () => {
   const { app, c, main, say, said, now, relief, lines, warm, use } = await fresh(['fake-suyo', 'fake-relevo', 'fake-tercero'])
   try {
     await warm('fake-tercero', 'fake-relevo')
@@ -367,7 +367,7 @@ test('a turn that only followed the team moves nothing: another chat’s working
     hers.gate = undefined
     assert.equal((await say('hola', second.id)).content, 'hola desde el relevo')
     assert.deepEqual(relief().to, B)
-    // The first turn finds out now, follows the team, and the stand-in fails it once for a reason of its own.
+    // The first turn finds out now, follows the change, and the stand-in fails it once for a reason of its own.
     other.next = [down()]
     open()
     await ended(c.id, before)
@@ -401,7 +401,7 @@ test('a turn that only followed the team moves nothing: another chat’s working
   }
 })
 
-test('a turn takes back only the stand-in it put in place, and only while the team is still on it', async () => {
+test('a turn takes back only the stand-in it put in place, and only while Faro is still on it', async () => {
   for (const meanwhile of ['another turn chained to a third', 'she picked a third'] as const) {
     const { app, c, main, say, said, now, relief, warm, use } = await fresh(['fake-suyo', 'fake-relevo', 'fake-tercero'])
     try {
@@ -425,7 +425,7 @@ test('a turn takes back only the stand-in it put in place, and only while the te
         assert.equal((await say('hola', app.conversations.create(main.id).id)).content, 'hola desde el tercero')
         assert.deepEqual([relief().from, relief().to], [A, C])
       }
-      // El Relevo fails this turn; it follows the team, and El Tercero fails it once for a reason of its own.
+      // El Relevo fails this turn; it follows the change, and El Tercero fails it once for a reason of its own.
       other.fails = noBalance
       third.next = [new ProviderError('upstream error', 500)]
       other.gate = undefined
@@ -434,7 +434,7 @@ test('a turn takes back only the stand-in it put in place, and only while the te
       const reply = said().filter((m) => m.source !== 'relief').at(-1)!
       assert.equal(reply.content, 'El Tercero tuvo un problema y no respondió.', meanwhile)
       assert.equal(reply.provider, 'fake-tercero')
-      assert.equal(now(), 'fake-tercero', `${meanwhile}: the team stays where it is`)
+      assert.equal(now(), 'fake-tercero', `${meanwhile}: Faro stays where it is`)
       if (meanwhile === 'she picked a third') assert.equal(relief(), null)
       else assert.deepEqual([relief().from, relief().to], [A, C])
     } finally {
@@ -546,7 +546,7 @@ test('a private chat never starts a relief, and thinks with her own model even w
     assert.equal(now(), 'fake-suyo')
     assert.equal(relief(), null)
 
-    // Another chat moves the team to the stand-in. The private one still goes to hers, and to nothing else.
+    // Another chat puts the stand-in in place. The private one still goes to hers, and to nothing else.
     await say('sigue')
     assert.equal(now(), 'fake-relevo')
     const seen = { hers: hers.calls, other: other.calls }
@@ -555,7 +555,7 @@ test('a private chat never starts a relief, and thinks with her own model even w
     hers.fails = undefined
     assert.equal((await say('¿ya?', secret.id)).content, 'hola desde el suyo')
     assert.equal(other.calls, seen.other)
-    assert.equal(now(), 'fake-relevo', 'the team stays where it was')
+    assert.equal(now(), 'fake-relevo', 'Faro stays where it was')
   } finally {
     await app.stop().catch(() => undefined)
   }

@@ -122,8 +122,8 @@ const TYPES = /^(?:browser_(?:type|actions)|mac_(?:set_text|keyboard|actions))$/
 const TYPED = new Set(['text', 'value', 'para_que'])
 
 /**
- * A code sent to her leaves through no other tool: not in a message, a search, an address, a command, a note, nor a
- * job for another agent. One she wrote in this conversation herself is hers to pass on. Why not, for the agent.
+ * A code sent to her leaves through no other tool: not in a message, a search, an address, a command nor a note. One
+ * she wrote in this conversation herself is hers to pass on. Why not, for the agent.
  */
 export function codeLeaves(ctx: ToolContext, tool: string, args: unknown): string | undefined {
   const typing = TYPES.test(tool)

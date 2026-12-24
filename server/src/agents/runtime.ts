@@ -1688,14 +1688,14 @@ export class Runtime {
 
   /**
    * The model this turn thinks with cannot answer (it ran out, or it is a stand-in that failed at its first call):
-   * what the turn goes on with, if anything. A team that already moved meanwhile (another turn found out first, or
-   * she picked a model) is simply followed; otherwise another model she has connected takes over for the whole
-   * team (agents/relief.ts). `ranOut` grows with every provider that was out or could not be used.
+   * what the turn goes on with, if anything. A model that already changed meanwhile (another turn found out first, or
+   * she picked one) is simply followed; otherwise another one she has connected takes over (agents/relief.ts). `ranOut`
+   * grows with every provider that was out or could not be used.
    */
   private async relieve(agent: Agent, ranOut: Set<string>, why: 'out' | 'busy', background: boolean): Promise<{ agent: Agent; cfg: ProviderConfig; placed: boolean } | undefined> {
     const app = this.app
     ranOut.add(agent.provider)
-    // Bounded: each round either follows the team, puts a stand-in in place, or rules one provider out.
+    // Bounded: each round either follows the change, puts a stand-in in place, or rules one provider out.
     for (let round = 0; round < 8; round++) {
       const now = app.agents.get(agent.id)
       const moved = !ranOut.has(now.provider)
@@ -1703,7 +1703,7 @@ export class Runtime {
       if (!to) return undefined
       try {
         const cfg = await app.providers.config(to.provider)
-        // The team moved while this was being looked up (her pick, another turn): look again, and follow it.
+        // It changed while this was being looked up (her pick, another turn): look again, and follow it.
         if (!moved && !standIn(app, now, to, why)) continue
         return { agent: app.agents.get(agent.id), cfg, placed: !moved }
       } catch (e: any) {
@@ -1720,11 +1720,10 @@ export class Runtime {
    * anything; never what it said. Until then only passes were written down (services/pass.ts backgroundRun, which
    * still writes its own), and what else Faro spent by itself was in no count at all.
    *
-   * Whoever starts such work says what it is (`opts.alone`: a routine, the morning summary, work handed to another
-   * agent by one of those), and it travels with the work: a turn that goes on with
-   * it later (past the step ceiling, a result coming back, a step nobody answered) is `more` — cost of the same
-   * work, not another time Faro woke. Where a turn runs says nothing: what she writes in a routine's conversation
-   * is hers, and so is what follows a step she approved or a question she answered.
+   * Whoever starts such work says what it is (`opts.alone`: a routine, the morning summary), and it travels with the
+   * work: a turn that goes on with it later (past the step ceiling, a result coming back, a step nobody answered) is
+   * `more` — cost of the same work, not another time Faro woke. Where a turn runs says nothing: what she writes in a
+   * routine's conversation is hers, and so is what follows a step she approved or a question she answered.
    *
    * Returns how to close the row (once), or undefined for a turn that is hers.
    */
@@ -2353,7 +2352,7 @@ export class Runtime {
             if (readOutsideThisTurn(ctx)) ctx.readOutside = true
             ctx.humanMessageId = human; ctx.paymentIntentId = human; opts.paymentIntentId = human; opts.humanMessageId = human; this.keepInstructionLink(conversationId, human, human)
           }
-          // The newly read message can start a fresh, read-only team. A
+          // The newly read message can start its own read-only helpers. A
           // superseded instruction and its payment intent stay revoked.
           const latestInput = taken?.corrected ?? human
           if (replyingDuringWork && !helpers?.started && !taken?.files && latestInput) {
@@ -2712,7 +2711,7 @@ export class Runtime {
               const relieved = await this.relieve(agent, ranOut, why ?? 'out', !!opts.background)
               if (relieved) {
                 log.warn(`${label} could not answer in ${conversationId}; going on with ${relieved.agent.provider}/${relieved.agent.model}`)
-                // Only a stand-in this turn put in place is its to take back; a team that had already moved is followed.
+                // Only a stand-in this turn put in place is its to take back; one that was already there is followed.
                 untried = relieved.placed ? { placed: { provider: relieved.agent.provider, model: relieved.agent.model }, first: untried?.first ?? failed } : undefined
                 await thinkWith(relieved.agent, relieved.cfg)
                 if (hers) safely(() => this.tellRelief(conversationId))
@@ -3490,7 +3489,7 @@ export class Runtime {
     // tool would run to its end on a signal nobody can stop. Before anything is marked as acting: it did not start.
     if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('Detenido')
     // A previous approval does not override a later Never rule or a capability switched off while
-    // the step waited in the queue, for its browser page, or for another agent. Do not ask a second time.
+    // the step waited in the queue or for its browser page. Do not ask a second time.
     if (grant?.approvalId) {
       const disabled = switchedOffNote(app, ctx.agent, tool)
       const latest = app.policy.evaluate(ctx.agent.id, action, ctx.tainted)
@@ -4383,8 +4382,8 @@ export class Runtime {
           // outside (shared/her-words.ts).
           meta: { routineOrder: true, ...(task.createdBy === 'agent' && task.tainted ? { taintedOrder: true } : {}) },
         },
-        // A task scheduled for another agent keeps the capability of whoever scheduled it; one scheduled from an
-        // incognito chat keeps nothing of what it does.
+        // A task keeps the tools of the run that scheduled it; one scheduled from an incognito chat keeps nothing of
+        // what it does.
         opts: { depth: 0, falls: this.fell.get(task.id), routineRef: routineRef(task), ...(news && once ? { watchOnce: once } : {}), background: true, tainted: task.tainted || woken, cap: task.cap ?? undefined, incognito: task.incognito || undefined, alone: task.id === app.db.setting<string | null>('morningBrief.taskId', null) ? 'brief' : 'routine' },
         // Going on: what it is told to go on with, and the options of the run it continues (its taint, its round);
         // with what a look found since, it has read content from outside too.

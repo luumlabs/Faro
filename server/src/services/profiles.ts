@@ -33,7 +33,7 @@ export interface ProfileSite {
   cookies: number
 }
 
-/** The agent's profile; the first time anyone asks, the old shared profile is bound to the main agent. */
+/** The agent's profile; the first time anyone asks, the old shared profile is bound to Faro. */
 export function jarFor(db: Db, agentId: string, mainId: string | undefined): Jar {
   let legacy = db.setting<string | null>(LEGACY_JAR, null)
   if (!legacy) {
@@ -153,8 +153,8 @@ export class BrowserProfiles {
   }
 
   /**
-   * «Borrar todo»: every agent's profile (the old shared one with its owner) is wiped — sign-ins, cookies, stored
-   * page data and cache — now if the Mac app is connected, else as soon as it connects. The bindings stay: each agent
+   * «Borrar todo»: every profile there is, those of agents of older versions included, is wiped — sign-ins, cookies,
+   * stored page data and cache — now if the Mac app is connected, else as soon as it connects. The binding stays: Faro
    * keeps browsing in its own, now empty, profile.
    */
   wipeAll(): number {

@@ -562,7 +562,7 @@ test('the same look waiting to come back on a row that ended goes with the look 
   assert.match(agenda.find((l) => l.includes(alone.id))!, /^- \([^)]+\) [^·]+ · cada día · 3 miradas, 0 con algo que decirle: Si contestó el taller Ruedas Lentas$/)
   assert.equal((await plan.run({ cancelar: alone.id }, ctx())).content, 'Quitada: ya no miraré «Si contestó el taller Ruedas Lentas». Ya no se repite.')
   assert.doesNotMatch(V.ownAgenda(app, agent.id, chat.id), /Ruedas Lentas/)
-  // Another agent's waiting look is never in this one's agenda, and is in Ajustes with its name.
+  // Another agent's waiting look is never in this one's agenda.
   const helper = app.agents.create({ template: 'research', provider: 'fake-repite', model: 'm' } as any)
   const theirs = daily(app, helper.id, null, { what: 'Las notas del curso de cerámica' })
   app.db.update('checks', theirs.id, { status: 'failed', ran_at: new Date().toISOString() })

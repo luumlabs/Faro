@@ -257,7 +257,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     unread: app.notifications.unread(),
     // Who runs this base: the Mac app, or Faro Server on its own, with no browser and no Mac to drive (App.host).
     host: app.host,
-    // Who holds each agent's window: an app that (re)connects replaces what it had (a handback it missed).
+    // Who holds each window: an app that (re)connects replaces what it had (a handback it missed).
     browser: { connected: app.bridge.connected, control: app.bridge.controls() },
     // …and the conversation she holds the Mac in, if any (services/native-live.ts).
     computer: { held: nativeViewState(app).held ?? null, control: nativeControlView(app), ...(guestSocket() ? { guestDesktop: true } : {}) },

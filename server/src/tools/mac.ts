@@ -237,7 +237,7 @@ const shellRun = defineTool<{ command: string; cwd?: string; network?: boolean; 
     return { tool: 'shell_run', category: 'shell', tier: 2, title: say('macTools.ejecutarUnComandoEnLa'), details }
   },
   async run(a, ctx) {
-    // «Pregúntame antes», the box: writes only in this agent's folder (other agents' folders are closed), secrets and
+    // «Pregúntame antes», the box: writes only in Faro's own folder (any other base's are closed), secrets and
     // Faro's data never, the network only when asked for and never towards this Mac, no apps.
     // Automatic mode (her choice: the whole Mac): reads and writes anywhere in her home, Faro's data folder included,
     // except what would corrupt Faro or ask for her Mac password (faroClosed); opens and scripts apps; with network,

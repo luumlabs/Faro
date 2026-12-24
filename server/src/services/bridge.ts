@@ -37,12 +37,12 @@ import { sanitizeInput, type RemoteInput } from './remote-input.ts'
  *   handback {sessionKey, controlId}  → {ok, controlId} («Listo, sigue» from the rendered live view)
  *   release {sessionKey}              → {ok}   (the handoff ended without her: Stop; the window goes back to the agent)
  *   control {sessionKey}              → {holder}
- *   forget {agentId, legacy}          → {ok}   (an agent was deleted, or «Borrar todo su navegador»: its profile is wiped)
+ *   forget {agentId, legacy}          → {ok}   («Borrar todo su navegador»: its profile is wiped)
  *   profile {agentId, legacy}         → {sites: [{site, signedIn, cookies}]}   («Su navegador»: domains only)
  *   signout {agentId, legacy, site}   → {ok, cookies}   («Cerrar sesión en este sitio»)
  *
- * `open` also carries {agentId, legacy}: each agent browses in its own profile (services/profiles.ts says which,
- * and owns wiping it when the agent is deleted, even if the desktop is away then).
+ * `open` also carries {agentId, legacy}: the profile it browses in (services/profiles.ts says which, and owns wiping
+ * it, even if the desktop is away then).
  *
  * Who drives a window. The desktop reports it with {type: 'control', sessionKey, holder: 'person', reason:
  * 'handoff' | 'person'} and {type: 'control', sessionKey, holder: 'agent', how: 'done' | 'released' | 'gone' |

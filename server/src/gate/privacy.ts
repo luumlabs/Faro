@@ -220,7 +220,7 @@ export function exportHead(db: Db) {
       reminder: !!t.reminder,
       createdAt: t.created_at,
     })),
-    // Each agent's skills: the SKILL.md as written (agentskills.io), files, versions.
+    // Faro's skills: the SKILL.md as written (agentskills.io), files, versions.
     skills: exportSkills(db),
     calendar: db.all<{ payload: string }>('SELECT payload FROM faro_calendar_records ORDER BY revision').map((r) => parseJson(r.payload, null)).filter((r: any) => r && !r.deleted),
     // What she told Faro to do from now on (her words and the sentence they came from), and what her settings were before each change.
@@ -302,7 +302,7 @@ export const ERASED_TABLES = [
   // What her settings were before each change (her name, her city, how she set Faro up).
   'settings_history',
   // Conversations and what waited in their queues; memory (what is in hand and Faro's notes on it, people cards, forgotten-fact hashes, profile) and
-  // each agent's skills (their files, their ledger, the hashes of what she deleted).
+  // Faro's skills (their files, their ledger, the hashes of what she deleted).
   'run_queue', 'vault_create_requests', 'said_vectors', 'folder_notes', 'folders', 'matters', 'messages', 'conversations', 'memory_categories', 'memory_scope_changes', 'memory_evidence', 'memories', 'entities', 'memory_tombstones', 'profile',
   'skill_files', 'skill_events', 'skill_tombstones', 'skills',
   // What was done and asked: briefs, routines, rules, approvals, notices, the Bitácora, payments, one-time nonces.
@@ -428,12 +428,12 @@ const ERASED_SETTINGS_WHERE = `key IN (${ERASED_SETTINGS.map(() => '?').join(', 
 const ERASED_SETTINGS_ARGS = [...ERASED_SETTINGS, ...ERASED_SETTING_PREFIXES.flatMap((p) => [p, p])]
 
 /**
- * Deletes what Faro knows and did: every table in ERASED_TABLES, the agents' notebooks and the sensitive topics
- * each may know, and the files that hold the same: images, screenshots and attached documents (media/), the logs
- * (logs/), the icons of visited sites (favicons/), the page previews (previews/), the backups of faro.db (backups/), the
- * copies of what agents uploaded to a page (runtimes/subidas), what plugins saved in their data/ folders and — when
- * given — the agents' work folder (~/Faro/Trabajo). Agents, providers, the vault (with which agent may use each item) and paired devices
- * stay: they are set-up, not memory, and the privacy page says so. Each agent's browser is wiped by eraseAll().
+ * Deletes what Faro knows and did: every table in ERASED_TABLES, its notebook, and the files that hold the same:
+ * images, screenshots and attached documents (media/), the logs (logs/), the icons of visited sites (favicons/), the
+ * page previews (previews/), the backups of faro.db (backups/), the copies of what Faro uploaded to a page
+ * (runtimes/subidas), what plugins saved in their data/ folders and — when given — the work folder (~/Faro/Trabajo).
+ * Faro itself, providers, the vault (with who may use each item) and paired devices stay: they are set-up, not memory,
+ * and the privacy page says so. The browser is wiped by eraseAll().
  */
 export function eraseData(db: Db, dataDir: string, opts: { workDir?: string } = {}): EraseResult {
   const count = (table: string) => Number(db.get(`SELECT COUNT(*) AS n FROM ${table}`)?.n ?? 0)
@@ -444,7 +444,7 @@ export function eraseData(db: Db, dataDir: string, opts: { workDir?: string } = 
     for (const table of ERASED_TABLES) db.run(`DELETE FROM ${table}`)
     db.setSetting('calendar.erased', true)
     db.setSetting('calendar.apple.enabled', false)
-    // Notebooks, and which sensitive topics (health, money…) each agent may know: both say something about her.
+    // The notebook, and the sensitive topics (health, money…) an older version kept beside it: both say something about her.
     db.run("UPDATE agents SET notes = '', notes_bank = '{}', sensitive_ok = '[]'")
     db.run(`DELETE FROM settings WHERE ${ERASED_SETTINGS_WHERE}`, ...ERASED_SETTINGS_ARGS)
   })
@@ -511,9 +511,8 @@ function removeFiles(dir: string, which: (name: string) => boolean) {
 
 /**
  * «Borrar todo», start to end: nothing running or queued goes on writing, a reflection in flight writes nothing,
- * every table and file in eraseData goes (with the agents' work folder), and each agent's browser profile
- * is wiped (sign-ins, cookies, cache, stored pages: now, or as soon as the Mac app connects). Each agent then says
- * hello again.
+ * every table and file in eraseData goes (with the agents' work folder), and the browser's profile is wiped
+ * (sign-ins, cookies, cache, stored pages: now, or as soon as the Mac app connects). Faro then says hello again.
  */
 export async function eraseAll(app: App, opts: { workDir?: string } = { workDir: workRoot() }): Promise<EraseResult> {
   let erased: EraseResult

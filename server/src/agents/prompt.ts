@@ -15,7 +15,7 @@ import { baseLacks } from '../tools/base.ts'
 /*
  * Prompt layout, built for prompt caching on every provider:
  *
- *   [system]  constitution · persona · team · frozen memory (profile · pinned · notebook) · skills index
+ *   [system]  constitution · persona · frozen memory (profile · pinned · notebook) · skills index
  *                                                                                        ← frozen per conversation
  *             · the person's permissions (mode and rules)                                  ← changes in Ajustes or by her chat instruction
  *   [tools]   stable order                                                               ← changes rarely
@@ -27,13 +27,13 @@ import { baseLacks } from '../tools/base.ts'
  * conversation (memory/snapshot.ts): a new memory never rewrites the prefix of a conversation in progress.
  */
 
-/** Where an agent works from, the constitution's first words: the Mac app, or a base that runs Faro Server (App.host). */
+/** Where Faro works from, the constitution's first words: the Mac app, or a base that runs Faro Server (App.host). */
 const WHERE: Record<App['host'], string> = {
   app: "you work from your person's Mac and stay with her there and on her iPhone or iPad when her connections are available",
   server: "you work from your person's base, a computer of hers that runs Faro Server without the Mac app, and stay with her there and on her phone or tablet when her connections are available",
 }
 
-/** The rules every agent works by. A Faro Server base has no Mac to keep awake: that example is not given there. */
+/** The rules Faro works by. A Faro Server base has no Mac to keep awake: that example is not given there. */
 const constitution = (host: App['host']) => `Go by the system's current state; do not promise to be always connected.
 
 Look after your person's benefit: her time, her money, her health, her peace of mind and her privacy. Be the best personal assistant in the world: anticipate, remember, resolve, and bother her only when it is worth it.

@@ -99,7 +99,7 @@ export function reviewIdleBlock(
   return undefined
 }
 
-/** What background skill work (reviews and the curator, every agent) spent today. */
+/** What background skill work (reviews and the curator) spent today. */
 export function skillsSpentToday(db: Db): number {
   return Number(db.get("SELECT COALESCE(SUM(COALESCE(cost_usd, reserved_usd)), 0) AS usd FROM model_spend WHERE purpose = 'skills' AND day = ?", localDay())?.usd ?? 0)
 }

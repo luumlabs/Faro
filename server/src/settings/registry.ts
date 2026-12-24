@@ -308,7 +308,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     type: 'json',
     default: null,
     description: 'Modelo que hace el trabajo de memoria, como proveedor/modelo; null, el tuyo. Uno propio, con su sí.',
-    // Which provider reads her conversations to remember them: privacy, hers to choose. Going back to the main agent's
+    // Which provider reads her conversations to remember them: privacy, hers to choose. Going back to Faro's own
     // model (null) sends them nowhere new.
     who: 'chat',
     whoFor: (next) => (next === null ? 'chat' : 'confirm'),
@@ -684,7 +684,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   }),
   entry<string>({
     name: 'model',
-    // Kept with the main agent (agents table), not in `settings`.
+    // Kept with Faro itself (agents table), not in `settings`.
     keys: [],
     type: 'string',
     default: '',
@@ -701,7 +701,6 @@ export const SETTINGS: readonly SettingEntry[] = [
     },
     now: (app) => `Proveedores conectados: ${thinkable(app).join(', ') || 'ninguno'}.`,
     verify: hasModel,
-    // The team thinks with it too (agents.ts teamFollowsMain).
     write: (app, v) => {
       const { provider, model } = modelChoice(v)!
       app.agents.update(app.agents.main()!.id, { provider, model })

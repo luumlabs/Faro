@@ -99,7 +99,7 @@ export function sayAll(key: Key, params?: Params): string[] {
 const LANGUAGE_IN_SPANISH: Record<Lang, string> = { es: 'español', en: 'inglés (English)' }
 
 /**
- * The «# Idioma» section of every agent's system prompt (agents/prompt.ts): what she reads is written in her
+ * The «# Idioma» section of the system prompt (agents/prompt.ts): what she reads is written in her
  * language; in the chat it answers in the language she writes in.
  */
 export function languageSection(lang: Lang = current.lang): string {

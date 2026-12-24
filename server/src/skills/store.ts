@@ -601,7 +601,7 @@ function blocks(text: string): string[] {
   return out
 }
 
-/** Every skill of the agents still on the team, as export carries it: the SKILL.md as written, files and versions. */
+/** Every skill of Faro's, as export carries it: the SKILL.md as written, files and versions. */
 export function exportSkills(db: Db) {
   return db
     .all('SELECT s.* FROM skills s JOIN agents a ON a.id = s.agent_id AND a.archived = 0 ORDER BY s.agent_id, s.name')

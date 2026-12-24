@@ -9,12 +9,12 @@ import { join } from 'node:path'
  *
  * Tools that act only on her own untainted request (faro_configure, proton_connect) used to look for what the turn
  * read after her words: the results of its tools. But outside content also arrives WITH her words — a document
- * attached to her message travels inside it, and a tainted notice from another agent or a board in its <contexto> —
+ * attached to her message travels inside it, and a tainted notice in its <contexto> —
  * and then a PDF someone sent her could change a setting or disconnect Proton. Pinned here, against the real
  * runtime:
  *
- *  - the runtime marks such a turn (a document on her message, on one taken in while it worked, a tainted notice, a
- *    tainted board post), and a tool that returned outside content too;
+ *  - the runtime marks such a turn (a document on her message, on one taken in while it worked, a tainted notice),
+ *    and a tool that returned outside content too;
  *  - her words alone do not, in a long chat that read a page turns ago either («háblame en inglés» still works);
  *  - every family of guard sees it: the two that ask «this turn», and the ones that refuse on a tainted conversation.
  */
@@ -226,7 +226,7 @@ test('every guard that acts only on her own untainted request sees a turn born w
   const c = app.conversations.create(agent.id)
   const says = (content: string, extra: Record<string, unknown> = {}) => app.conversations.add(c.id, { role: 'user', content, source: 'mac', ...extra } as any)
   const base = { app, agent, conversationId: c.id, runId: 'run_1', depth: 0, signal: new AbortController().signal }
-  // As the runtime builds it for a turn born with a document, a notice or a board post.
+  // As the runtime builds it for a turn born with a document or a notice.
   const born = (humanMessageId: string): ToolContext => ({ ...base, humanMessageId, tainted: true, readOutside: true })
 
   // The two that ask about this turn: the mark alone is enough (nothing was read through a tool)…

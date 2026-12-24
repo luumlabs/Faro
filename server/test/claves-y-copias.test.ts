@@ -111,7 +111,7 @@ test('what the agent brings to provider_connect is held to no new shape (a Gemin
   assert.equal(KEY_SHAPE.google, undefined)
 })
 
-test('typing into an app or a page and passing to another agent keep detectSecret\'s own list, the wider one is only for what is kept', () => {
+test('typing into an app or a page keeps detectSecret\'s own list, the wider one is only for what is kept', () => {
   for (const [name, text] of Object.entries(FAKE_KEYS)) assert.equal(detectSecret(text), undefined, `${name}: detectSecret is as it was`)
   assert.equal(detectSecret('la clave es sk-abcdEFGH12345678'), 'una clave de acceso', 'the shapes it knew are still caught')
 })

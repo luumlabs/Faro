@@ -14,7 +14,7 @@ import { refsSaid } from '../services/refs.ts'
  * your person>»: a GET carries data in its address, and nothing about it is "sending" in the person's words. So
  * once a run has read untrusted content, an address the agent opens must have reached it from outside exactly as it
  * is (in the person's own words, or in what a tool read: a search result, a page's link, an email), never first in
- * the agent's own words (its text, its reasoning, its tool arguments, or another agent's instructions), where it
+ * the agent's own words (its text, its reasoning, its tool arguments), where it
  * could carry anything. The home page of a site that already came up carries nothing either.
  *
  * Nothing is asked: the step is refused with what to do instead, and the person sees it in the activity.
@@ -59,6 +59,7 @@ function argumentsText(raw: string): string {
 
 export { isPersonSaid }
 
+/** Tools of an older version that brought another agent's answer: an old chat may keep what they said. */
 const AGENT_ANSWERS = new Set(['agent_collaborate', 'agent_collaboration_status', 'agent_ask'])
 
 /**
@@ -379,7 +380,7 @@ function said(m: any): Said {
     const direct = herWord(m) && src !== 'agenda' && src !== 'task'
     return { origin: 'person', text: herText(m), ...(direct ? { her: true as const } : {}) }
   }
-  // Instructions and results from another agent are an agent's words, whatever it read before writing them.
+  // So is what another agent sent, in an old chat, whatever it read before writing it.
   if (String(m.source ?? '').startsWith('agent:')) return { origin: 'agent', text: String(m.content ?? '') }
   return { origin: 'read', text: String(m.content ?? '') }
 }

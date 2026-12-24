@@ -294,7 +294,7 @@ export interface MacEngineInfo {
  * (cancelled, locked, unlocked, handback).
  *
  * The helper answers one request at a time, in order. A request's clock starts when it reaches the front of that
- * queue: a quick read queued behind a long action (another agent typing a page of text) neither times out for the
+ * queue: a quick read queued behind a long action (another conversation typing a page of text) neither times out for the
  * wait nor, timing out, kills the action in progress.
  *
  * The live view's pictures go beside that queue when the helper says it can (its `ready`: liveLane). They share

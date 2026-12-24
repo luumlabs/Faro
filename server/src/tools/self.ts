@@ -175,7 +175,7 @@ const OWN_TOOL = /^(faro_|proton_connect$|provider_connect$|memory_|preference_|
  * call, it is hers; if it read a page, an email or a connector first, the instruction may be theirs.
  *
  * Outside content does not only come from tools: a document attached to her message travels inside that message, and
- * a tainted notice from another agent or a board in its <contexto>. The runtime marks a turn born that way
+ * a tainted notice in its <contexto>. The runtime marks a turn born that way
  * (ToolContext.readOutside); her message's own files are read here too, for a context built without the runtime.
  *
  * Inside one turn the answer only goes from no to yes: a message of hers taken in while the turn works becomes the

@@ -9,7 +9,7 @@ import { autonomyOf, type Action, type Verdict } from './policy.ts'
  * So, in code, a pass may: read and look anywhere (tier 0, and page or app steps whose declared effect is navegar,
  * buscar, escribir or entrar, plus signing in with a saved password to read), and do Faro's own bookkeeping (tell
  * her, ask her, its memory, its checks). Anything else — deleting, sending, paying, organizing her things, creating
- * events, reminders, notes or drafts, scheduling routines, handing work to another agent — is not run, even with a general grant.
+ * events, reminders, notes or drafts, scheduling routines — is not run, even with a general grant.
  * Taking back a one-off follow-up this same agent scheduled is its own bookkeeping; her routines are not. And a pass never puts an approval card
  * in front of her. In Autonomous, don't turn a skipped step into a permission request through ask_person either.
  */

@@ -329,7 +329,7 @@ const spelled = (path: string) => path.normalize('NFC').toLowerCase()
 /**
  * A local macOS image for `show_image` / `gallery` / `show_slides`: strictly rejects `..`, intermediate and leaf
  * symlinks (via segment-by-segment `lstatSync` + `O_NOFOLLOW_ANY`), hardlinks (`nlink > 1`), dotfiles, the secret
- * folders (`HOME_SECRETS`, `CONNECTOR_SECRETS`, `faroClosed`, other agents' work dirs), `~/Library`, anything outside
+ * folders (`HOME_SECRETS`, `CONNECTOR_SECRETS`, `faroClosed`, other bases' work dirs), `~/Library`, anything outside
  * home/tmp/work, image magic bytes, bounded fd reads, and `cleanImage`. Returns only its conversation `img_…` id
  * (never leaking any local path).
  *

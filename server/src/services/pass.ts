@@ -19,7 +19,7 @@ import { looked } from './sources.ts'
 
 /*
  * A pass: a turn Faro takes by itself, with nobody in front of it, to look at something (what came in, a look it
- * planned, one of the things it follows). It runs in a conversation nobody sees, one at a time for each agent, and only
+ * planned, one of the things it follows). It runs in a conversation nobody sees, one at a time, and only
  * looks: it reads, tells or asks (gate/background.ts), in a dozen steps and with a ceiling of tokens (agents/runtime.ts).
  *
  * It begins on a clean page and leaves none: what it found is kept as a note (memory/folders.ts), what it told or asked
@@ -36,7 +36,7 @@ export function noNewsResult(text: string): boolean {
 
 // ── Its conversation ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Conversations where an agent's passes run (never shown as a chat). */
+/** The conversation its passes run in (never shown as a chat). */
 export function isBackgroundConversation(db: Db, conversationId: string): boolean {
   return Object.values(db.setting<Record<string, string>>('vigia.conversations', {})).includes(conversationId)
 }
@@ -87,8 +87,7 @@ export function handOver(app: Pick<App, 'conversations'>, conversationId: string
 export type PassKind = 'vigia' | 'check' | 'look'
 /**
  * What a turn Faro started by itself is, and so what its row in the ledger says (background_runs; agents/runtime.ts
- * unattended): a pass, a routine, the morning summary, work handed to another agent;
- * or `more`, a later turn that goes on with one of those.
+ * unattended): a pass, a routine, the morning summary, or `more`, a later turn that goes on with one of those.
  */
 export type UnattendedKind = PassKind | 'routine' | 'brief' | 'more'
 

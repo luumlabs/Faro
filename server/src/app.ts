@@ -147,7 +147,7 @@ export class App {
   readonly bridge: BrowserBridge
   /** The live human verification lease (v2): document/step it covers, TTL, single use, verdict. */
   readonly challenge: ChallengeSessions
-  /** Each agent's own browser profile: which one, what it is signed in to, wiping it. */
+  /** The browser's profile: which one, what it is signed in to, wiping it. */
   readonly profiles: BrowserProfiles
   readonly mcp: McpHub
   readonly runtimes: Runtimes
@@ -159,7 +159,7 @@ export class App {
   readonly reflection: Reflection
   /** Short titles for her chats, and her own names for them (agents/titles.ts). */
   readonly titles: Titles
-  /** Each agent's own skills, learned and tidied on their own. */
+  /** Faro's skills, learned and tidied on their own. */
   readonly skills: SkillService
   /** The places for the short readers of a turn, shared by every conversation (agents/readings.ts). */
   readonly readings: Readings
@@ -174,7 +174,7 @@ export class App {
   private unwatchForgets?: () => void
   /** The routines launched and not yet finished (working, or waiting their turn in a queue), with when each began. */
   private runningTasks = new Map<string, number>()
-  /** The embedder chosen last, with what it was chosen for: her main agent's provider, its setup and the Mac's model as they stood. */
+  /** The embedder chosen last, with what it was chosen for: Faro's provider, its setup and the Mac's model as they stood. */
   private embedder?: { at: number; value: Embedder | undefined; main: string | undefined; setup: number; mac: string }
 
   readonly options: AppOptions
@@ -266,8 +266,8 @@ export class App {
       for (const seq of rows.messages ?? []) {
         const id = this.db.get<{ id: string }>('SELECT id FROM messages WHERE seq = ?', seq)?.id
         const m = id ? this.conversations.message(id) : undefined
-        // A hidden one (a mark: another agent's answer, a permission's line) shows no words: there is nothing to tell,
-        // and «hidden» would read on a screen as taken back, and take the mark off.
+        // A hidden one (a mark: a permission's line) shows no words: there is nothing to tell, and «hidden» would read
+        // on a screen as taken back, and take the mark off.
         if (m && !m.hidden) bus.publish({ type: 'message.updated', message: publicMessage(m) })
       }
       for (const id of rows.conversations ?? []) {
@@ -277,7 +277,7 @@ export class App {
       if (rows.notifications?.length) bus.publish({ type: 'notification.seen', ids: rows.notifications.map(String) })
       if (rows.activity?.length) bus.publish({ type: 'activity' })
     }
-    // Forgetting reaches her agents' skills too: the lines that say what she forgot leave them.
+    // Forgetting reaches Faro's skills too: the lines that say what she forgot leave them.
     this.memory.scrubMore = (says, memoryId, content, o) => this.skills.store.scrub(says, memoryId, content, o)
     // A forget during a turn is owed to that turn: when it ends, what the agent wrote meanwhile is cleaned too, and the
     // reasoning blocks a provider needed until then go (memory/memory.ts settleTurn).
@@ -518,8 +518,8 @@ export class App {
   }
 
   /**
-   * What embeds her memories now (memory/embeddings.ts resolveEmbedder): her main agent's provider, the Mac's model she
-   * turned on, or nothing. Kept five minutes, and never past a change of the main agent's provider, of its setup (a key,
+   * What embeds her memories now (memory/embeddings.ts resolveEmbedder): Faro's provider, the Mac's model she turned
+   * on, or nothing. Kept five minutes, and never past a change of Faro's provider, of its setup (a key,
    * an address, «En pausa» or on again) or of the Mac's model (turned on or off, ready, failed): her memories go to the
    * one she has now.
    */

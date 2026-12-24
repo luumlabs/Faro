@@ -10,7 +10,7 @@ import { languageLine, say } from '../i18n/index.ts'
 
 /*
  * The first run on the Mac. The person says their name and city once, and Faro writes them where it will
- * look later: settings for the screens, the profile for every agent's prompt. Then a hidden "first look"
+ * look later: settings for the screens, the profile for Faro's prompt. Then a hidden "first look"
  * turn reads the day (Calendar and Reminders; the first read is when macOS asks for permission) and the main
  * agent speaks first: a greeting by name, the day in three lines and two or three concrete offers.
  */
@@ -33,7 +33,7 @@ export function person(app: App): Person {
   return { name: app.db.setting('user.name', ''), city: app.db.setting('user.city', '') }
 }
 
-/** Saves who the person is once, so no screen and no agent has to ask again. */
+/** Saves who the person is once, so nobody has to ask again. */
 export function savePerson(app: App, input: { name?: unknown; city?: unknown }): Person {
   const name = clean(input.name, 60)
   const city = clean(input.city, 80)
@@ -47,7 +47,7 @@ export function savePerson(app: App, input: { name?: unknown; city?: unknown }):
 }
 
 /**
- * The profile every agent reads (and the person sees in Memoria) speaks to the person: «Te llamas Ana y vives
+ * The profile Faro reads (and the person sees in Memoria) speaks to the person: «Te llamas Ana y vives
  * en Madrid.» under «Sobre ti», replacing older lines, including the old third-person ones. (Not «Quién eres»:
  * that heading is the agent's own identity in its prompt.) Lives with the rest of the profile's voice.
  */
@@ -110,7 +110,7 @@ export function firstLookPrompt(p: Person, day: DayLook, opts: { weather: boolea
   return parts.join('\n\n')
 }
 
-/** Whether the main agent has a tool that knows the weather. */
+/** Whether Faro has a tool that knows the weather. */
 function seesWeather(app: App, agent: Agent): boolean {
   try {
     return toolsFor(app, agent).some((t) => /clima|weather|tiempo/i.test(t.name))
@@ -120,7 +120,7 @@ function seesWeather(app: App, agent: Agent): boolean {
 }
 
 /**
- * Starts the first turn of the main agent and resolves once its instruction is stored and hidden, so the
+ * Starts Faro's first turn and resolves once its instruction is stored and hidden, so the
  * chat that opens next shows Faro speaking first. If the turn fails, a plain greeting by name stands in.
  */
 export async function firstLook(app: App, opts: { calendar: boolean; look?: () => Promise<DayLook> }): Promise<{ conversationId: string; permission: DayLook['permission']; events: number }> {

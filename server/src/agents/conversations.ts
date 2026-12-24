@@ -270,8 +270,8 @@ export const PICTURES_LEFT_OUT = (n: number) => `(${n === 1 ? 'Una imagen antigu
 /** Where her own typed or dictated messages come from (the Mac and the iPhone): payment-trust.ts directHuman. */
 export const HUMAN_SOURCES = ['mac', 'iphone']
 /**
- * Hidden entries that open a new stretch of a turn in the chat (a decided permission, another agent's answer, a
- * question answered, the browser handed back, a «Rehacer»): sent to the apps as marks, without their words.
+ * Hidden entries that open a new stretch of a turn in the chat (a decided permission, a question answered, the browser
+ * handed back, a «Rehacer», another agent's answer in an old one): sent to the apps as marks, without their words.
  */
 export const MARK_SOURCES = ['approval', 'ask', 'vault-edit-receipt', 'browser', 'retry']
 export const isMark = (m: Pick<Message, 'role' | 'source' | 'hidden'>) => m.hidden && m.role === 'user' && (MARK_SOURCES.includes(m.source) || m.source.startsWith('agent:'))

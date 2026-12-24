@@ -342,9 +342,9 @@ export function reviewSchedule(db: Db, at: Date, cfg = vigiaConfig(db)) {
 /**
  * What Faro did by itself today, without content: «Miré 5 veces hoy, te escribí 1». Every turn that was not hers
  * is in the ledger (agents/runtime.ts unattended), and all of them are in the cost; a time it looked is one that
- * began something: not the turns that went on with it (`more`), the work it handed another agent (`task`), nor the
- * glance that says whether a pass is worth it (`glance`). One cut by a quit or a crash is `abandoned`: it did happen
- * and its cost, if any, is counted, but it is never one still in progress.
+ * began something: not the turns that went on with it (`more`) nor the glance that says whether a pass is worth it
+ * (`glance`). One cut by a quit or a crash is `abandoned`: it did happen and its cost, if any, is counted, but it is
+ * never one still in progress.
  */
 export function passesToday(db: Db, at = new Date()) {
   const start = new Date(at)

@@ -40,7 +40,7 @@ import { SKILL_MANAGE_ACTION, SKILL_TOOLS } from './tools.ts'
 import { languageLine } from '../i18n/index.ts'
 
 /*
- * Habilidades: each agent's own procedures, created, improved, merged and archived on its own, after Hermes Agent's
+ * Habilidades: Faro's own procedures, created, improved, merged and archived on its own, after Hermes Agent's
  * skills (https://github.com/NousResearch/hermes-agent, MIT, © 2025 Nous Research).
  *
  *  - In a turn the agent reads its index and loads, fixes and saves skills with three tools (skills/tools.ts).

@@ -573,7 +573,7 @@ function rhythmLabel(r: WorkRhythm): string {
 /**
  * The work rhythm of this conversation (agents/work-rhythm.ts): the agent's own note of how it shares out a day of a
  * job it carries at a person's pace, and with it the clock the runtime keeps for it, which it cannot feel. It is
- * the conversation's: a background pass and a task another agent handed over keep none.
+ * the conversation's: a background pass keeps none.
  * What it reads here are facts, not rules (reported 11 Dec 2026: pacing is to feel like something the model does,
  * not a rule put on it, and its usual speed is its own). So the description says what the tool is for and how it
  * works (the clock is told, stopping is the agent's, with `wait`), not who may ask for it nor what is to be done

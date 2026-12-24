@@ -16,9 +16,8 @@ export { outOfQuota, runsOut } from '../providers/types.ts'
  * caps apply to the stand-in as to any model. A private chat, and work born in one, keeps thinking with her own
  * model while another stands in: its words do not go to another service because hers ran out (runtime.ts).
  *
- * One model for the whole team (agents.ts teamFollowsMain), so the stand-in is the main agent's. Several turns can
- * be running when it happens: each one finds out by itself, and the ones that come later follow where the team
- * already went instead of moving it again.
+ * Several turns can be running when it happens: each one finds out by itself, and the ones that come later go on with
+ * the stand-in already in place instead of looking for another.
  *
  * Why: when a provider runs out of balance or reaches its plan's limit, the turn used to stop, and the person had to
  * change the model by hand and ask for the answer again.
@@ -87,9 +86,9 @@ export async function reliefFor(app: App, out: Choice, tried: ReadonlySet<string
 }
 
 /**
- * `to` takes over from `out` for the whole team, and her own choice is remembered. Only while `out` is still what
- * the team thinks with: a turn that started before the team moved (to a stand-in, or to a model she picked) writes
- * nothing. False when nothing was written.
+ * `to` takes over from `out`, and her own choice is remembered. Only while `out` is still what Faro thinks with: a
+ * turn that started before the change (to a stand-in, or to a model she picked) writes nothing. False when nothing was
+ * written.
  */
 export function standIn(app: App, out: Choice, to: Choice, why: Relief['why']): boolean {
   const main = app.agents.main()
@@ -154,9 +153,9 @@ export function backToHers(app: App) {
 }
 
 /**
- * The stand-in `placed` could not be used after all and nothing else could: the team is back on her own model.
- * Only while the team still thinks with that very stand-in: one another turn chained to, or a model she picked
- * meanwhile, is not this turn's to take back. False when nothing was undone.
+ * The stand-in `placed` could not be used after all and nothing else could: Faro is back on her own model. Only while
+ * it still thinks with that very stand-in: one another turn chained to, or a model she picked meanwhile, is not this
+ * turn's to take back. False when nothing was undone.
  */
 export function undoRelief(app: App, placed: Choice): boolean {
   const relief = kept(app)

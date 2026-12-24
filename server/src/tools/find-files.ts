@@ -14,7 +14,7 @@ import { fileStamp, rememberSelection } from './request-scope.ts'
 /*
  * The person's files, found by words, kind and how recent: to show one in the chat (show_chart, `files`) or hand it
  * on. Read only, over the home folder, and never what tools/browser.ts agentFile would refuse (Faro's data, keys,
- * mail, browsers, another agent's work), nor Library (but iCloud Drive), hidden folders or a project's downloaded
+ * mail, browsers, another base's work), nor Library (but iCloud Drive), hidden folders or a project's downloaded
  * packages. On a Mac, Spotlight (mdfind) looks at names, titles and text. The Mac app also looks in the Photos
  * library (tools/photos.ts), where the iPhone's photos go and Spotlight does not reach; those come named «fotos:…»,
  * which show_chart takes as a path. Without Spotlight (Linux, Docker), the names under the home folder and the
@@ -225,7 +225,7 @@ async function inSpotlight(ctx: ToolContext, query: string, kind: FileKind, days
     throw new ToolError(`No encuentro su carpeta personal (${given}): no hay dónde buscar.`)
   })
   const own = await realpath(agentWorkDir(ctx.agent.id)).catch(() => undefined)
-  // Every base's agents' work is closed but this agent's own folder, which lies inside one of those roots.
+  // The work of every base is closed but Faro's own folder, which lies inside one of those roots.
   const closed = [...await protectedPathsAsync(ctx.app.options.dataDir, home, workRoots(home), true)]
   let unfinished = false
   const ask = async (anyWord: boolean) => {
@@ -376,7 +376,7 @@ async function walkNames(ctx: ToolContext, given: string, home: string, mounts: 
   const real = (path: string) => (asks(mounts, path) ? calls.on(path, () => realpath(path).catch(() => undefined)) : Promise.resolve(undefined))
   const config = join(home, '.config')
   const named = asks(mounts, config) ? await calls.on(config, () => readFile(join(config, 'user-dirs.dirs'), 'utf8').catch(() => '')) : ''
-  // Every base's agents' work is closed. The agent's own folder, inside one of those roots, is walked by itself, under
+  // The work of every base is closed. Faro's own folder, inside one of those roots, is walked by itself, under
   // the real path of its root: a home reached through a link still has it.
   const closed = await protectedPathsAsync(ctx.app.options.dataDir, home, [join(home, 'Library'), ...workRoots(home)], true, real)
   const work = join((await real(workRoot())) ?? workRoot(), relative(workRoot(), agentWorkDir(ctx.agent.id)))

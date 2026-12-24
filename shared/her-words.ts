@@ -1,7 +1,7 @@
 /*
  * Whose words a message in a conversation carries. Her messages and several things Faro writes itself are stored
- * the same way (role «user»): a note about a step she approved, the order of a routine, what a watch found, the
- * result another agent hands back. Everything that needs «what she said» (what authorizes a step, what a memory
+ * the same way (role «user»): a note about a step she approved, the order of a routine, what a watch found, what
+ * another agent sent in an old chat. Everything that needs «what she said» (what authorizes a step, what a memory
  * quotes as evidence, what a skill learns from, the title of a chat, the bubble on her screen) asks here.
  *
  * Until 12 Nov 2026 there were three predicates and seven filters written by hand, each with its own list: what a

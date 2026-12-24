@@ -125,7 +125,7 @@ export interface SandboxPolicy {
   readable?: string[]
   /** Exceptions Faro grants inside protected folders: a plugin's code, the runtimes connectors need. */
   inner?: { path: string; write: boolean }[]
-  /** More protected folders on top of the defaults (another agent's work folder). */
+  /** More protected folders on top of the defaults (another base's work folders). */
   protect?: string[]
   /** false leaves writes open (Faro's own bundled connectors); reads, network and the Keychain stay closed. */
   confineWrites?: boolean
@@ -656,10 +656,10 @@ export function agentWorkDir(agentId: string): string {
 const defaultWorkRoots = (home: string) => [join(home, 'Faro', 'Trabajo'), join(home, 'Faro Server', 'Work')]
 
 /**
- * Every folder where a base on this computer keeps its agents' work: this one's, and the defaults of the Mac app and
- * of Faro Server in a Mac's terminal (cli/faro-server.ts), which can share a home, or that FARO_WORK_DIR moved away
- * from with agents' folders still in them. Another agent's work is not this agent's to look through or hand on; its
- * own folder, inside one of them, is excepted where these are closed.
+ * Every folder where a base on this computer keeps its work: this one's, and the defaults of the Mac app and of Faro
+ * Server in a Mac's terminal (cli/faro-server.ts), which can share a home, or that FARO_WORK_DIR moved away from with
+ * folders still in them. Another base's work is not this one's to look through or hand on; Faro's own folder, inside
+ * one of them, is excepted where these are closed.
  */
 export function workRoots(home = homedir()): string[] {
   return [...new Set([workRoot(), ...defaultWorkRoots(home)].map((p) => resolve(p)))]
@@ -667,9 +667,8 @@ export function workRoots(home = homedir()): string[] {
 
 /**
  * Checked at start (main.ts): this base's work root may not lie inside another base's (FARO_WORK_DIR set to
- * ~/Faro/Trabajo/servidor). That root is closed to this base's agents, so each agent's own folder would be in a closed
- * one, which the box refuses to open (assertOwnWork): outside «Automático», every command of their terminal would be
- * refused.
+ * ~/Faro/Trabajo/servidor). That root is closed to this base, so Faro's own folder would be in a closed one, which the
+ * box refuses to open (assertOwnWork): outside «Automático», every command of its terminal would be refused.
  */
 export function assertWorkRootApart(home = homedir()): void {
   const own = workRoot()

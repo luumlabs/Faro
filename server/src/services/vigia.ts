@@ -39,7 +39,7 @@ import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
  *    20 pending each). When one is due, the agent gets what to look at and the reason, and decides whether to plan
  *    the next one. The person sees them in Ajustes («Lo que tengo pensado mirar») and may remove them; they are
  *    never notices.
- *  - The vigía: while she is awake, a review of the main agent's sources every hour or three, and between two of them code
+ *  - The vigía: while she is awake, a review of Faro's sources every hour or three, and between two of them code
  *    that sees what is new within minutes. The pass itself, with all its tools, is taken only when there is something
  *    for it (services/glance.ts). Never in her quiet hours (a check the agent planned may still run then).
  *  - The round (services/round.ts): the rest of the time, day and night, it takes up what the two have in hand one
@@ -66,7 +66,7 @@ export const MAX_PENDING_CHECKS = 20
 const LATE_CHECK_MS = 6 * 3_600_000
 /** …unless it is this late, or bound to its hour: then it is skipped, visibly (Ajustes shows why). */
 const STALE_CHECK_MS = 48 * 3_600_000
-/** Checks of the main agent due this close to a vigía pass are folded into it (one look, not two). */
+/** Checks due this close to a vigía pass are folded into it (one look, not two). */
 export const FOLD_MS = 30 * 60_000
 /** A follow-up at the same moment (± this) about the same thing as another is a duplicate. */
 const CLASH_MS = 15 * 60_000
@@ -619,9 +619,9 @@ function sourceGone(db: Db, source: CheckSource | null): boolean {
  * lease, its moment gone by, the vigía that took it in. The row that ended hands its repetition on and keeps none,
  * so this can run at every beat. If the agent planned a look at the same thing itself, that one carries it on (a
  * sooner look is an extra one: the hours it repeats at stay where they were).
- * Not while proactivity is off (it waits, and goes on when she turns it back on), not for an agent that is gone, not
- * for one whose appointment was deleted (the look that change started was its last) and not for one she removed (its
- * row is gone). Of its looks that ended it keeps the last KEPT_LOOKS: the numbers of all of them ride on the one to come.
+ * Not while proactivity is off (it waits, and goes on when she turns it back on), not for one whose appointment was
+ * deleted (the look that change started was its last) and not for one she removed (its row is gone). Of its looks that
+ * ended it keeps the last KEPT_LOOKS: the numbers of all of them ride on the one to come.
  */
 export function repeatChecks(app: Pick<App, 'db'>, at = new Date()): number {
   if (proactivityMode(app.db) === 'off') return 0
