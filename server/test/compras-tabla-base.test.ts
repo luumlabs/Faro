@@ -250,7 +250,6 @@ PROVIDERS.push({
 
 const dir = mkdtempSync(join(tmpdir(), 'faro-tabla-base-'))
 const app = new App({ dataDir: dir }) as any
-app.db.setSetting('memory.reflectDelayMs', 3_600_000)
 app.db.setSetting('skills.reviewDelayMs', 3_600_000)
 app.db.setSetting('autonomy', 'auto')
 let agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-tabla-base', model: 'm', reasoning: 'off' } as any)

@@ -51,7 +51,6 @@ type Answer = object | number | ((event: Event, res: ServerResponse, rpc: any) =
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mcp-reliability-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const cursors: (string | undefined)[] = []
   const calls: string[] = []
@@ -785,7 +784,6 @@ test('private URL components stay in secrets across connection, restart and back
 test('anonymous-200 OAuth MCP servers (like Gmail/Google) trigger OAuth upfront, complete finishOAuth, and recover on retry', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-mcp-proactive-oauth-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   let validToken = 'good-token-1'
   let tokenBehavior: 'ok' | 'invalid_client' = 'ok'

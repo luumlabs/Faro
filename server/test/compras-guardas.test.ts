@@ -211,7 +211,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-compras-'))
   dirs.push(dir)
   const app = new App({ dataDir: dir }) as AppT
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   let agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-compras', model: 'm', reasoning: 'off' } as any)

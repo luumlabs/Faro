@@ -62,7 +62,6 @@ function setup() {
   titleReply = () => 'Un título'
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-nombra', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('titles.delayMs', 0)
   app.titles.start()

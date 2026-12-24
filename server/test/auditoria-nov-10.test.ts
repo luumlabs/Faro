@@ -127,7 +127,6 @@ function setup(opts: { provider?: string; model?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-auditoria-'))
   dirs.push(dir)
   const app = new App({ dataDir: dir, realMac: false }) as AppT
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   let agent = app.agents.create({ template: 'main', role: 'main', provider: opts.provider ?? 'fake-auditoria', model: opts.model ?? 'm', reasoning: 'off' } as any)

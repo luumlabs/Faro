@@ -99,7 +99,6 @@ function setup(dir = tmp()) {
   script = () => ({ text: 'ok' })
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-rel', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   // A skill review must not take this test's scripted answers (skills/index.ts).
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-rel', model: 'm', reasoning: 'off' } as any)

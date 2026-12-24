@@ -76,7 +76,6 @@ const ANSWERS: Record<string, string> = {
 function fixture(t: { after(fn: () => unknown): void }) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-finanzas-conector-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   const main = app.agents.create({ template: 'main', role: 'main', name: 'Faro', provider: 'fake-finanzas-conector', model: 'm', reasoning: 'off' } as any)

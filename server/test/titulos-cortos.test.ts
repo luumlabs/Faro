@@ -84,7 +84,6 @@ function setup() {
   reflectReply = () => '{"facts":[]}'
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-titulos', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('titles.delayMs', 0)
   // What App.start() does for titles, without the rest of a running Faro.

@@ -47,7 +47,6 @@ function boot() {
   dirs.push(d)
   const app = new App({ dataDir: d })
   app.db.setSetting('memory.model', { provider: 'fake-corte', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const main = app.agents.list().find((a: any) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-corte', model: 'm', reasoning: 'off' } as any)
   app.agents.update(main.id, { provider: 'fake-corte', model: 'm', reasoning: 'off' } as any)

@@ -17,7 +17,6 @@ test('a forget cleans a chat\'s task progress, and the cleaned copy is newer tha
   const dir = mkdtempSync(join(tmpdir(), 'faro-rev-progreso-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('skills.enabled', false)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   t.after(async () => {
     app.skills.stop()
     app.reflection.erased()

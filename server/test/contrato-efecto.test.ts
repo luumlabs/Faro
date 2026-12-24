@@ -31,7 +31,6 @@ PROVIDERS.push({
 function setup(t: any) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-efecto-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fixture-efecto', model: 'm' } as any)
   const chat = app.conversations.create(agent.id)

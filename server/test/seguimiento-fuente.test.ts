@@ -84,7 +84,6 @@ function setup(t: any, dataDir?: string, existing = false) {
   script.calls = 0
   const dir = dataDir ?? mkdtempSync(join(tmpdir(), 'faro-seguimiento-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = existing ? app.agents.main()! : app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuente', model: 'm' } as any)
   quietNow(app, false)
@@ -204,7 +203,6 @@ test('a restart between revisions keeps the checkpoint: the change already seen 
     script.calls = 0
     // First process: she plans the follow-up and syncs once with the revision it already saw.
     const first = new App({ dataDir: dir, realMac: false })
-    first.db.setSetting('memory.reflectDelayMs', 3_600_000)
     first.db.setSetting('skills.reviewDelayMs', 3_600_000)
     const agent = first.agents.create({ template: 'main', role: 'main', provider: 'fake-fuente', model: 'm' } as any)
     quietNow(first, false)
@@ -219,7 +217,6 @@ test('a restart between revisions keeps the checkpoint: the change already seen 
     // Second process, same database: the same revision does not wake it; a new one does, once.
     const second = new App({ dataDir: dir, realMac: false })
     try {
-      second.db.setSetting('memory.reflectDelayMs', 3_600_000)
       second.db.setSetting('skills.reviewDelayMs', 3_600_000)
       quietNow(second, false)
       assert.equal(V.runChecksForSource(second, 'calendar', event.id, revision), 0)

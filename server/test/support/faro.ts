@@ -38,7 +38,6 @@ export async function boot(t: { after: (f: () => Promise<void>) => void }) {
   model.reply = () => 'Vale.'
   const dir = mkdtempSync(join(tmpdir(), 'faro-prueba-'))
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   await app.providers.configure('fake-faro', { enabled: true })
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-faro', model: 'm', reasoning: 'off' } as any)

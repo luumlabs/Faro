@@ -57,7 +57,6 @@ async function inAChatThatReadAPage(ops: unknown[]) {
   requests.length = 0
   const app = new App({ dataDir: dir, realMac: false })
   app.db.setSetting('memory.model', { provider: 'fake-fijar', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('turn.burstMs', 0)
   const agent = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-fijar', model: 'm', reasoning: 'off' } as any)

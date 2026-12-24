@@ -97,7 +97,6 @@ test('runtime compacts before continuing a full window below its estimate; store
   let compactions = 0
   t.mock.method(app.reflection, 'compact', async () => { compactions++ })
   t.mock.method(app.reflection, 'compactSoon', () => {})
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: fake.id, model: 'm', reasoning: 'off' } as any)
   const c = app.conversations.create(agent.id), big = 'documento '.repeat(20_000)

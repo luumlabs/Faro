@@ -84,7 +84,6 @@ function scene() {
     rmSync(dir, { recursive: true, force: true })
   })
   app.db.setSetting('memory.model', { provider: 'fake-senalado', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-senalado', model: 'm', reasoning: 'off' } as any)
   const pages: Record<string, { body: string; final?: string }> = { [DAILY]: { body: article('El faro de Hércules vuelve a encenderse') }, [MOVED]: { body: article('Los faros de Hércules'), final: LANDED } }

@@ -14,7 +14,7 @@ const remember: import('../src/tools/types.ts').Tool = coreTools.find(t => t.nam
 function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'faro-learning-corrector-'))
   let app = new App({ dataDir: directory, realMac: false })
-  const setup = () => { app.memory.embedPending = async () => 0; app.db.setSetting('skills.enabled', false); app.db.setSetting('memory.reflectDelayMs', 3_600_000) }
+  const setup = () => { app.memory.embedPending = async () => 0; app.db.setSetting('skills.enabled', false) }
   setup()
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' } as any)
   const chat = app.conversations.create(agent.id)

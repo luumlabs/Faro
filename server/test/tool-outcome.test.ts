@@ -30,7 +30,6 @@ function fixture(t: any) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-result-'))
   const app = new App({ dataDir: dir, realMac: false })
   app.db.setSetting('autonomy', 'auto')
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'audit-result', model: 'fake' })
   const chat = app.conversations.create(agent.id)

@@ -104,7 +104,6 @@ function setup() {
   script = () => ({ text: 'ok' })
   const dir = mkdtempSync(join(tmpdir(), 'faro-jornada-'))
   const app = new App({ dataDir: dir }) as AppT
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   let agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-jornada', model: 'm', reasoning: 'off' } as any)

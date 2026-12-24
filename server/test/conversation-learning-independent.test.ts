@@ -16,7 +16,6 @@ function fixture(t: TestContext) {
   const app = new App({ dataDir: directory, realMac: false })
   app.memory.embedPending = async () => 0
   app.db.setSetting('skills.enabled', false)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'fixture' } as any)
   const chat = app.conversations.create(agent.id)
   t.after(async () => { app.skills.stop(); app.reflection.erased(); app.backups.stop(); await app.skills.idle(); app.db.close(); rmSync(directory, { recursive: true, force: true }) })

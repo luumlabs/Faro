@@ -39,7 +39,6 @@ async function until(check: () => boolean) {
 function fixture(t: any) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-agent-retirement-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'ask')
   const make = (name: string, role = 'specialist') => app.agents.create({ template: 'research', name, role, provider: 'retirement-test', model: 'synthetic', tools: [] })

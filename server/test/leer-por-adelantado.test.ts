@@ -22,7 +22,6 @@ async function faro(t: TestContext) {
   const { app } = f
   const main = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'local', model: 'casa:8b' } as any)
   const agent = app.agents.update(main.id, { provider: 'local', model: 'casa:8b', reasoning: 'auto' })
-  app.db.setSetting('memory.reflectDelayMs', 20 * 86_400_000)
   const chat = app.conversations.create(agent.id)
   const asked = () => f.sent('POST /api/chat').filter((b) => b.tools?.length)
   return {

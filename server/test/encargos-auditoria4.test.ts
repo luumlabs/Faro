@@ -20,7 +20,7 @@ function fixture(t: any) {
   requests.length = 0; respond = () => ({ content: 'Done' }); setLanguage('es')
   const dir = mkdtempSync(join(tmpdir(), 'faro-audit4-tasks-'))
   let app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000); app.db.setSetting('skills.reviewDelayMs', 3_600_000)
+  app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'audit4-tasks', model: 'fake' })
   const chat = app.conversations.create(agent.id)
   t.after(async () => { await app.stop(); rmSync(dir, { recursive: true, force: true }); setLanguage('es') })

@@ -40,7 +40,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-modelo-privado-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-memoria', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const faro = app.agents.create({ template: 'main', role: 'main', name: 'Faro', provider: 'fake-suya', model: 'm', reasoning: 'off' } as any)
   const enLaMac = app.agents.create({ template: 'researcher', name: 'En la Mac', provider: 'local', model: 'm', reasoning: 'off' } as any)

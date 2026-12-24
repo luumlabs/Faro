@@ -85,7 +85,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-fuera-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-fuera', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fuera', model: 'm', reasoning: 'off' } as any)
   cleanup.push(() => {

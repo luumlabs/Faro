@@ -109,7 +109,6 @@ async function fresh(connected: string[] = ['fake-suyo', 'fake-relevo']) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-relevo-'))
   dirs.push(dir)
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   for (const id of connected) await app.providers.configure(id, { enabled: true })
   const main = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-relevo', model: 'm', reasoning: 'off' } as any)

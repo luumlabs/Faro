@@ -73,7 +73,6 @@ function setup(provider = 'fake-priv') {
   const dir = tmp()
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-priv', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   // A skill review must not take this test's scripted answers (skills/index.ts).
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider, model: 'm', reasoning: 'off' } as any)

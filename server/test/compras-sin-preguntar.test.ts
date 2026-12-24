@@ -48,7 +48,6 @@ function setup(el: Record<string, unknown>, others: Record<string, Record<string
   const dir = mkdtempSync(join(tmpdir(), 'faro-sin-preguntar-'))
   dirs.push(dir)
   const app = new App({ dataDir: dir }) as any
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   let agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-sin-preguntar', model: 'm', reasoning: 'off' } as any)

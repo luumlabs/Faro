@@ -17,7 +17,6 @@ test('a forget tells the open screens about the steps, the title, the notice and
   const dir = mkdtempSync(join(tmpdir(), 'faro-olvido-pantallas-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('skills.enabled', false)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   t.after(async () => {
     app.skills.stop()
     app.reflection.erased()

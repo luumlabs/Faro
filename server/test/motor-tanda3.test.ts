@@ -54,7 +54,6 @@ function setup(dir = mkdtempSync(join(tmpdir(), 'faro-mt3-'))) {
   script = () => ({ text: 'Vale' })
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-mt3', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const mk = (template: string, extra: any = {}) => app.agents.create({ template, provider: 'fake-mt3', model: 'm', reasoning: 'off', ...extra } as any)
   const faro = app.agents.list().find((a) => a.role === 'main') ?? mk('main', { role: 'main' })

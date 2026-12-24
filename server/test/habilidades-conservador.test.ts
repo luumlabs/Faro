@@ -58,7 +58,6 @@ function setup() {
   fake.curator = []
   const dir = mkdtempSync(join(tmpdir(), 'faro-cur-'))
   let app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   // Off unless she turns it on: these tests are about the pass once she has (the default is checked below).
   app.db.setSetting('skills.curator.enabled', true)

@@ -71,7 +71,6 @@ async function fixture(t: any, opts: { paused?: boolean } = {}) {
   const app = new App({ dataDir: dir, realMac: false })
   app.db.setSetting('ui.language', 'es')
   setLanguage('es')
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'ask')
   if (opts.paused) app.db.setSetting('paused', true)

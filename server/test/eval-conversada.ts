@@ -76,7 +76,6 @@ async function world() {
   const app = new App({ dataDir: dir, realMac: true })
   await app.providers.configure(provider, { apiKey: key, enabled: true })
   app.db.setSetting('memory.model', { provider, model })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('proactivity', 'off')
   app.db.setSetting('user.name', 'Marta')

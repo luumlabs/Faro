@@ -57,7 +57,6 @@ const said = (req: ChatRequest) => req.messages.map((m) => m.content).join('\n')
 async function boot() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-conversaciones-'))
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   await app.providers.configure('fake-conversaciones', { enabled: true })
   const main = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-conversaciones', model: 'm', reasoning: 'off' } as any)

@@ -1018,7 +1018,6 @@ test('in a real turn the question is Faro’s, word for word, and the last thing
     const { app } = f
     app.db.setSetting('autonomy', mode)
     app.db.setSetting('memory.model', { provider: 'fake-proton', model: 'm' })
-    app.db.setSetting('memory.reflectDelayMs', 3_600_000)
     app.db.setSetting('skills.reviewDelayMs', 3_600_000)
     const conversation = app.conversations.create(f.main.id)
     const idle = () => until(() => !app.runtime.isRunning(conversation.id))

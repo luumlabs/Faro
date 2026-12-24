@@ -130,7 +130,6 @@ function listen(server: Server): Promise<number> {
 async function boot(dir: string, desktop = new FakeDesktop()) {
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-vivo', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const auth = new Auth(app.db, tokens)
   const handle = createApi(app, auth, { get: () => null, set() {} })

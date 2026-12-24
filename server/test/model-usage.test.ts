@@ -40,7 +40,6 @@ function makeApp() {
   dirs.push(dir)
   clearModelUsageCache()
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   return app
 }

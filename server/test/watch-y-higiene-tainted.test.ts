@@ -74,7 +74,6 @@ function setup(t: { after: (fn: () => void) => void }) {
     else process.env.FARO_WORK_DIR = workBefore
   })
   const app = new App({ dataDir: dir, realMac: true })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const main = app.agents.create({ template: 'main', role: 'main', provider: 'fake-c5', model: 'm', reasoning: 'off' } as any)
   const chat = app.conversations.create(main.id)

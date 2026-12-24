@@ -47,7 +47,6 @@ function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-skills-inflight-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   // These tests exercise the real curator and writes, without a separate embedding provider.
   app.skills.vectors.pairs = async () => []
   const agent = app.agents.create({ template: 'main', role: 'main', provider: providerId, model: 'm', reasoning: 'off' } as any)

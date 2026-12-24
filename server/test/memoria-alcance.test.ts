@@ -58,7 +58,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-scope-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-scope', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   // A skill review must not take this test's scripted answers (skills/index.ts).
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const mk = (template: string, extra: Partial<Agent> = {}) => app.agents.create({ template, provider: 'fake-scope', model: 'm', reasoning: 'off', ...extra } as any)

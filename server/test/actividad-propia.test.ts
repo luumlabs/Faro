@@ -201,7 +201,6 @@ test('a page’s own words in a step’s result (an option it lists in a refusal
   const dir = mkdtempSync(join(tmpdir(), 'faro-lo-tuyo-bucle-'))
   const app = new App({ dataDir: dir }) as any
   t.after(async () => { await app.stop(); rmSync(dir, { recursive: true, force: true }) })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', 'auto')
   const made = app.agents.create({ template: 'main', role: 'main', provider: 'actividad-propia', model: 'm', reasoning: 'off' })

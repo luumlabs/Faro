@@ -27,7 +27,6 @@ function boot() {
   const d = mkdtempSync(join(tmpdir(), 'faro-fallo-'))
   dirs.push(d)
   const app = new App({ dataDir: d })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const main = app.agents.create({ template: 'main', role: 'main', provider: 'fake-fallo', model: 'm', reasoning: 'off' } as any)
   return { app, main }

@@ -67,7 +67,6 @@ function fresh() {
   dirs.push(dir)
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-compra', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const main = app.agents.list().find((a) => a.role === 'main') ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-compra', model: 'm', reasoning: 'off' } as any)
   app.agents.update(main.id, { provider: 'fake-compra', model: 'm', reasoning: 'off', tools: [...new Set([...app.agents.get(main.id).tools, 'payments', 'browser'])] } as any)

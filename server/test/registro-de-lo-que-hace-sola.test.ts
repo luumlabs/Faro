@@ -71,7 +71,6 @@ function setup(t: { after: (fn: () => void | Promise<void>) => void }) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-registro-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-ledger', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const mk = (template: string, extra: Record<string, unknown> = {}) => app.agents.create({ template, provider: 'fake-ledger', model: 'm', reasoning: 'off', ...extra } as any)
   const faro = mk('main', { role: 'main' })

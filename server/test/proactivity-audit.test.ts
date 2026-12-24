@@ -36,7 +36,6 @@ function setup(t: TestContext, live = false) {
   app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
   app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db, at).quiet, at))
   app.db.setSetting('vigia.lastRunAt', prior)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const queued: QueueItem[] = []
   if (!live) {

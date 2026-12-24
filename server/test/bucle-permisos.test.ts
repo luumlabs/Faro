@@ -194,7 +194,6 @@ function setup(opts: { autonomy?: 'ask' | 'auto'; dir?: string } = {}) {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), 'faro-bucle-'))
   if (!opts.dir) dirs.push(dir)
   const app = new App({ dataDir: dir }) as AppT
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.db.setSetting('autonomy', opts.autonomy ?? 'auto')
   let agent = app.agents.list().find((a) => a.role === 'main')

@@ -27,7 +27,6 @@ const notify = () => coreTools.find((x) => x.name === 'notify_user')! as any
 function setup(t: any, dataDir?: string, existing = false) {
   const dir = dataDir ?? mkdtempSync(join(tmpdir(), 'faro-hecho-'))
   const app = new App({ dataDir: dir, realMac: false })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   // Midday, away from the default quiet hours (the test may run at any hour).
   app.db.setSetting('rhythm.quiet', { start: '01:00', end: '02:00' })

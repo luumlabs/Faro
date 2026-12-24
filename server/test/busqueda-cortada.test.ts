@@ -43,7 +43,6 @@ function world(t: TestContext, searching = false) {
   const agent = app.agents.create({ template: 'main', role: 'main', provider: provider.id, model: 'qa', reasoning: 'off' })
   app.db.setSetting('turn.burstMs', 0)
   app.db.setSetting('skills.enabled', false)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   const room = app.conversations.create(agent.id).id
   const results = (from: App) => from.db.all<{ content: string; meta: string | null }>(
     "SELECT content, meta FROM messages WHERE conversation_id = ? AND role = 'tool' AND tool_call_id = ?", room, call.id)

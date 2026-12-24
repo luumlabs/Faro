@@ -80,7 +80,6 @@ function setup(env: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-recoger-'))
   const app = new App({ dataDir: dir, realMac: true })
   app.db.setSetting('autonomy', 'auto')
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-recoger', model: 'm', reasoning: 'off' } as any)
   const engine = new Spy({ FAKE_RUNNING: 'Notas', MACCTL_SECURE_TYPING: '1', ...env })

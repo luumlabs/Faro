@@ -65,7 +65,6 @@ function setup() {
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-foto', model: 'camera' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-foto', model: 'camera', reasoning: 'off' } as any)
   cleanup.push(() => {

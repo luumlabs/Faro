@@ -80,7 +80,6 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'faro-prof-'))
   const app = new App({ dataDir: dir })
   app.db.setSetting('memory.model', { provider: 'fake-prof', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 0)
   const mk = (template: string, extra: Partial<Agent> = {}) => app.agents.create({ template, provider: 'fake-prof', model: 'm', reasoning: 'off', ...extra } as any)
   const faro = mk('main', { role: 'main' })

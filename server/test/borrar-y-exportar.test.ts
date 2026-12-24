@@ -57,7 +57,6 @@ async function until(cond: () => boolean, ms = 5000) {
 function setup() {
   const dir = tmp()
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider: 'fake-borrar', model: 'm', reasoning: 'off' } as any)
   return { app, agent, dir }

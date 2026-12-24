@@ -36,7 +36,6 @@ after(async () => {
 test('what an app reads on its return says when each turn at work began, and whose it is', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faro-inicio-'))
   const app = new App({ dataDir: dir })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const auth = new Auth(app.db, { admin: ADMIN, strong: 's'.repeat(32), bridge: 'b'.repeat(32), proxy: 'k'.repeat(43) })
   const handle = createApi(app, auth, { get: () => null, set() {} })

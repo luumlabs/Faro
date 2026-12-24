@@ -475,7 +475,6 @@ test('in a real turn the key is stored nowhere as it came, the question is Faroâ
   const { app } = f
   app.agents.update(f.main.id, { provider: 'fake-config', model: 'm' })
   app.db.setSetting('memory.model', { provider: 'fake-config', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   const conversation = app.conversations.create(f.main.id)
   const idle = () => until(() => !app.runtime.isRunning(conversation.id))
@@ -581,7 +580,6 @@ test('a rule of hers that asks first never leaves a call with a key waiting on a
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
   app.agents.update(f.main.id, { provider: 'fake-config', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   app.policy.addRule({ effect: 'ask', category: 'memory', tool: '*', agentId: null, conditions: {}, note: 'pregÃºntame todo' })
   const conversation = app.conversations.create(f.main.id)
@@ -1002,7 +1000,6 @@ test('a screenshot a step takes together with the call that offers the key is no
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
   app.agents.update(f.main.id, { provider: 'fake-config', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   browserAt(f, 'https://console.groq.com/keys')
   const tool = coreTools.find((x) => x.name === 'notify_user')!
@@ -1044,7 +1041,6 @@ test('the screenshots of a turn that saw the key stay in front of the model unti
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
   app.agents.update(f.main.id, { provider: 'fake-config', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   browserAt(f, 'https://console.groq.com/keys')
   const shots = shotTool()
@@ -1074,7 +1070,6 @@ test('a turn stopped after the key was seen leaves no mark behind: the next turn
   const f = fresh({ agent: { provider: 'fake-config', model: 'm' } })
   const { app } = f
   app.agents.update(f.main.id, { provider: 'fake-config', model: 'm' })
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   app.db.setSetting('skills.reviewDelayMs', 3_600_000)
   browserAt(f, 'https://console.groq.com/keys')
   const shots = shotTool()

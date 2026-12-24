@@ -15,7 +15,6 @@ function fixture(t: TestContext, provider = 'local') {
   const app = new App({ dataDir: directory, realMac: false })
   app.memory.embedPending = async () => 0
   app.db.setSetting('skills.enabled', false)
-  app.db.setSetting('memory.reflectDelayMs', 3_600_000)
   const agent = app.agents.create({ template: 'main', role: 'main', provider, model: 'fixture' } as any)
   const source = app.conversations.create(agent.id)
   const task = app.conversations.create(agent.id, 'task', 'Propuesta violeta')
