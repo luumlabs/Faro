@@ -16,6 +16,11 @@ export const REFUSED_SHARE = 0.8
 const LEAST_CARRIED = 4_000
 /** In a window smaller than this no single tool result takes more than a quarter of it. */
 const SMALL_WINDOW = 100_000
+/**
+ * The share of what a conversation may send of itself that stays as it was said when its older part is folded, at most.
+ * With all of a long piece of work left in, another summary was needed a minute and a half after the first (24 Dec 2026).
+ */
+export const FOLD_LEAVES = 1 / 3
 /** How many times in a row the older part of a conversation is folded for a request its model cannot read whole. */
 export const FOLDS_TO_FIT = 3
 
@@ -61,6 +66,13 @@ export function storedTokens(messages: Message[]): number {
     images += m.images?.length ?? 0
   }
   return Math.ceil(chars / 4) + images * IMAGE_TOKENS
+}
+
+/** How many of these messages, from the first, have to go for the rest to weigh no more than `room` tokens. */
+export function overRoom(messages: Message[], room: number): number {
+  let from = messages.length
+  while (from > 0 && (room -= storedTokens([messages[from - 1]!])) >= 0) from--
+  return from
 }
 
 /**

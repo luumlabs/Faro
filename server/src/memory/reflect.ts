@@ -1,6 +1,7 @@
 import type { App } from '../app.ts'
 import type { Agent } from '../agents/agents.ts'
 import { readingOrder, type Conversation, type Message } from '../agents/conversations.ts'
+import { contextBudget, FOLD_LEAVES, overRoom } from '../agents/window.ts'
 import type { ChatRequest, Usage } from '../providers/types.ts'
 import { bus } from '../bus.ts'
 import { jsonObjectIn, localNow, log, now, truncate } from '../util.ts'
@@ -1126,13 +1127,14 @@ export class Reflection {
     await this.betweenTurns(conversationId, hurry)
     // Paused, Faro asks its model nothing; its next turn asks for this again.
     if (!hurry.aborted && (app.runtime.isPaused() || app.runtime.isClosing())) return false
+    const info = await app.providers.modelInfo(agent.provider, agent.model).catch(() => undefined)
     const conversation = app.conversations.find(conversationId)
     if (!conversation) return false
     const generation = this.revision()
     const continuityRevision = app.db.setting('memory.continuity.revision', 0)
     const truncation = app.conversations.truncationOf(conversationId)
     const messages = authenticationSafeWindow(app.db, conversationId, app.conversations.messages(conversationId, { afterSeq: conversation.summaryUntil, includeHidden: true }))
-    const cut = compactionCut(messages, before)
+    const cut = compactionCut(messages, before, overRoom(messages, contextBudget(info) * FOLD_LEAVES / app.runtime.weighs(agent)))
     if (cut === undefined) return false
     const old = messages.slice(0, cut)
     const firstSeq = old[0]?.seq
@@ -1234,12 +1236,14 @@ function droppedReasons(dropped: { reason: string }[]): string {
 /**
  * Where to cut history for a summary: roughly two thirds in, never between a tool call and its result.
  * A person's message is the best boundary; in one long agentic turn, any point where every call has its answer.
+ * `heavy`: how many messages have to go for the rest to be light enough (agents/window.ts overRoom): no boundary before
+ * that is taken while there is one after it.
  * Never past a message of hers that still waits its turn (`queued`: she wrote it while the agent worked and an
  * approved step goes first): summarised away, the model would never read her words when their turn came.
  * `before`: cut right before the message with that seq instead (or as near before it as a cut may fall), whatever
  * is left after it.
  */
-export function compactionCut(messages: { seq?: number; role: string; source: string; toolCalls?: { id: string }[]; toolCallId?: string; meta?: Record<string, unknown> }[], before?: number): number | undefined {
+export function compactionCut(messages: { seq?: number; role: string; source: string; toolCalls?: { id: string }[]; toolCallId?: string; meta?: Record<string, unknown> }[], before?: number, heavy = 0): number | undefined {
   const pending = new Set<string>()
   const safe: boolean[] = []
   for (let i = 0; i < messages.length; i++) {
@@ -1274,11 +1278,11 @@ export function compactionCut(messages: { seq?: number; role: string; source: st
     for (let i = end; i >= 1; i--) if (cutOk(i)) return i
     return undefined
   }
-  const start = Math.min(Math.floor(messages.length * 0.66), end)
-  const isUser = (i: number) => cutOk(i) && messages[i]!.role === 'user'
-  for (const ok of [isUser, cutOk]) {
+  const start = Math.min(Math.max(Math.floor(messages.length * 0.66), heavy), end)
+  const near = (ok: (i: number) => boolean, least: number) => {
     for (let i = start; i <= end; i++) if (ok(i)) return i
-    for (let i = start - 1; i >= 4; i--) if (ok(i)) return i
+    for (let i = start - 1; i >= least; i--) if (ok(i)) return i
+    return undefined
   }
-  return undefined
+  return near((i) => cutOk(i) && messages[i]!.role === 'user', Math.max(4, heavy)) ?? near(cutOk, 4)
 }

@@ -4,6 +4,8 @@ import { boot, model, sent, turns } from './support/faro.ts'
 import { until } from './support/wait.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 
+const { compactionCut } = await import('../src/memory/reflect.ts')
+
 /*
  * A long chat with a model of hers (memory/reflect.ts). Its older part becomes a summary, and what is said after it
  * is read again from there. On an engine of hers both used to be waited for: the summary was read apart, from one
@@ -123,4 +125,37 @@ test('what is under way in the chat goes with the question, and paused it asks n
   await f.say(f.chat, '¿Sigues?')
   await f.folded()
   assert.match(last(f.summaries()[0]!), /Llamar al camión/)
+})
+
+test('a long piece of work is summarized once on its way: what stays as it was said leaves room to go on', async (t) => {
+  const f = await boot(t)
+  // Some short talk, and then one message that takes 45 steps, each with 4,000 tokens of its own.
+  const chat = f.chat('Mudanza', Array.from({ length: 30 }, (_, i) => `Caja ${i}`))
+  const step = (n: number) => `Paso ${n}. ${'x'.repeat(16_000)}`
+  let steps = 0
+  model.reply = (r) => (summary(r) ? SAID : ++steps <= 45 ? { text: step(steps), calls: [{ name: 'task_list' }] } : 'Listo.')
+  const weighs = (r: ChatRequest) => sent(r).length / 4
+  f.app.runtime.send(chat, { text: 'Ordena las cajas', source: 'mac' })
+  await until(() => steps > 45, 20_000, 'the last step')
+  const work = turns()
+  const asked = work.findIndex(summary)
+  assert.equal(work.filter(summary).length, 1)
+  assert.ok(weighs(work[asked - 1]!) > 140_000 && weighs(work[asked + 1]!) < 60_000, `${weighs(work[asked - 1]!)} → ${weighs(work[asked + 1]!)}`)
+  // Her words are in view after it, and so are the latest steps.
+  const after = sent(work[asked + 1])
+  assert.match(after, /<sigue_a_la_vista>[\s\S]*Ordena las cajas/)
+  assert.ok(after.includes(step(asked)))
+})
+
+test('the cut leaves what fits from her words on; with a longer piece of work after them, the latest of it', () => {
+  const user = { role: 'user', source: 'mac' }
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => [{ role: 'assistant', source: 'agent', toolCalls: [{ id: `c${i}` }] }, { role: 'tool', source: 'tool', toolCallId: `c${i}` }]).flat()
+  const messages = [user, ...steps(5), user, ...steps(20)] // Her second message is the twelfth; there are 52.
+  assert.equal(compactionCut(messages), 11)
+  assert.equal(compactionCut(messages, undefined, 11), 11)
+  assert.equal(compactionCut(messages, undefined, 12), 34, 'with her words it would be too much')
+  assert.equal(compactionCut(messages, undefined, 41), 42, 'and never between a call and its result')
+  // The last ones stay, whatever they weigh.
+  assert.equal(compactionCut(messages, undefined, messages.length), 46)
+  assert.equal(compactionCut([...messages, user], undefined, 60), 46)
 })
