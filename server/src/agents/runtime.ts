@@ -614,7 +614,7 @@ export function friendlyProviderError(e: any, label: string, model: string, home
   if (status === 429 || /rate.?limit|too many requests/i.test(m)) return say('runtime.providerBusy', { label, model, message: m.slice(0, 200) })
   if (status === 404 || /model.*(not found|does not exist|no endpoints)/i.test(m)) return home ? say('runtime.modelNotThere', { label }) : say('runtime.providerModelGone', { label, model, message: m.slice(0, 200) })
   // Why her own program could not is something she can put right.
-  if (home && status >= 500) return say('runtime.providerUnknown', { label, model, message: m.slice(0, 200) })
+  if (home && (status >= 500 || e?.code === 'stream_busy')) return say('runtime.providerUnknown', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_busy') return say('runtime.providerStreamBusy', { label, model, message: m.slice(0, 200) })
   if (e?.code === 'stream_idle') return say('runtime.providerStreamIdle', { label, model, message: m.slice(0, 200) })
   if (streamBroke(e) || /terminated|other side closed|UND_ERR|socket hang up|se cortó/i.test(m)) return say('runtime.providerDisconnected', { label, model, message: m.slice(0, 200) })

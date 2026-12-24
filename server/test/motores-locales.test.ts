@@ -6,6 +6,7 @@ import { BIG, engine, GB, K, ollama, type Answer } from './support/engines.ts'
 
 const { roomFor } = await import('../src/providers/local-engines.ts')
 const { contextTooLong } = await import('../src/agents/window.ts')
+const { friendlyProviderError } = await import('../src/agents/runtime.ts')
 
 /*
  * What each engine says of its models on a route of its own (providers/local-engines.ts), and what Faro does with it:
@@ -250,6 +251,20 @@ test('LM Studio: of what Faro loaded, what nothing of hers thinks with goes when
   f.app.agents.create({ name: 'Otro', provider: 'local', model: 'casa-24b', reasoning: 'auto' } as any)
   await f.chat({ model: 'casa-24b' })
   assert.deepEqual(Object.keys(held), ['suya', 'casa-14b', 'casa-24b'])
+})
+
+test('LM Studio: a model that falls over halfway is asked again; one with no room for what it was sent is not', async (t) => {
+  const routes = lmStudio({ held: { 'casa-8b': 20_000 } })
+  const f = await engine(t, routes)
+  await f.models()
+  const says = async (message: string) => {
+    routes['POST /v1/chat/completions'] = () => ({ events: [{ choices: [{ delta: { content: 'Ho' } }] }, { error: { message } }] })
+    return f.chat({ model: 'casa-8b' }).then(() => undefined, (e) => e)
+  }
+  const crashed = await says('The model has crashed without additional information.')
+  assert.equal(crashed.code, 'stream_busy')
+  assert.match(friendlyProviderError(crashed, 'Casa 8B', 'casa-8b', { program: 'LM Studio' } as any), /has crashed/)
+  assert.ok(contextTooLong(await says('The number of tokens to keep from the initial prompt is greater than the context length')))
 })
 
 // ── llama.cpp, and whoever says nothing ──────────────────────────────────────────────────────────────────

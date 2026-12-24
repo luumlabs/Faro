@@ -188,7 +188,8 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
     // Some providers report failures inside an HTTP 200 stream.
     if (chunk.error) {
       const status = chunk.error.code ?? chunk.error.status
-      throw streamError(new ProviderError(errorMessage(chunk, 'Error del proveedor'), status), `${chunk.error.type} ${status}`)
+      // One at home whose model fell over says so in words alone.
+      throw streamError(new ProviderError(errorMessage(chunk, 'Error del proveedor'), status), `${chunk.error.type ?? (quirks.atHome && !status ? 'server_error' : '')} ${status}`)
     }
     if (chunk.usage || chunk.cost != null) {
       reported ??= {}
