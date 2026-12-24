@@ -157,7 +157,10 @@ function decode(samples, vad) {
       for (let i = 0; i < samples.length; i++) samples[i] *= gain
     }
   }
-  const parts = (vad || samples.length > LONG_SECONDS * RATE ? pieces(samples, vad) : [samples]).map(transcribe).filter((part) => part.text)
+  // The panel's detector only says whether anybody spoke. What is read then is all of it: with the edges cut off, and
+  // no room around, a short order is heard worse.
+  const cuts = vad || samples.length > LONG_SECONDS * RATE ? pieces(samples, vad) : [samples]
+  const parts = (vad && cuts.length ? [samples] : cuts).map(transcribe).filter((part) => part.text)
   const lang = parts[0]?.lang ?? ''
   // Chinese, Japanese and Cantonese are written without spaces between sentences.
   return { text: parts.map((part) => part.text).join(/^(zh|ja|yue)$/.test(lang) ? '' : ' '), lang }

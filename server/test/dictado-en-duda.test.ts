@@ -36,6 +36,8 @@ after(() => {
 interface Script {
   alone: { text: string; ys_log_probs: number[] }
   led?: [token: string, at: number, sure: number][]
+  /** Where the detector finds a voice: from which second, and for how long. */
+  speech?: [from: number, seconds: number]
 }
 /** The sentence's own words, and its full stop, which comes a moment after it. */
 const SENTENCE: Script['led'] = [['▁A', 0.1, -0.9], ['▁ver', 0.3, -0.9], ['▁esto', 0.8, -0.9]]
@@ -48,7 +50,14 @@ writeFileSync(join(worker, '../node_modules/sherpa-onnx-node.js'), `
   const { appendFileSync } = require('node:fs')
   const { script, log, wave } = JSON.parse(process.env.STAND_IN)
   exports.readWave = () => { if (!wave) throw new Error('not a wave'); return { sampleRate: wave.rate, samples: new Float32Array(wave.rate * wave.seconds).fill(0.5) } }
-  exports.Vad = class { reset() {} }
+  exports.Vad = class {
+    acceptWaveform() {}
+    flush() { this.found = script.speech && { start: script.speech[0] * 16000, samples: { length: script.speech[1] * 16000 } } }
+    isEmpty() { return !this.found }
+    front() { return this.found }
+    pop() { this.found = undefined }
+    reset() {}
+  }
   exports.OfflineRecognizer = class {
     createStream() { return { acceptWaveform({ samples }) { this.samples = samples.slice() } } }
     decode() {}
@@ -61,8 +70,8 @@ writeFileSync(join(worker, '../node_modules/sherpa-onnx-node.js'), `
   }
 `)
 
-/** One second of voice at that level, as a dictation: what comes back, and each reading that was made. */
-async function hear(script: Script, { level = 0.25, wave = { rate: 16000, seconds: 1 } as object | null, lead = true } = {}) {
+/** One second of voice at that level, as a dictation or for the panel: what comes back, and each reading that was made. */
+async function hear(script: Script, { level = 0.25, wave = { rate: 16000, seconds: 1 } as object | null, lead = true, panel = false } = {}) {
   const log = join(folder(), 'readings.jsonl')
   const child = spawn(process.execPath, [worker, '--kind', 'parakeet', ...(lead ? ['--lead', 'lead.wav'] : []), '--companion', 'yes'], {
     env: { ...process.env, STAND_IN: JSON.stringify({ script, log, wave }) }, stdio: ['pipe', 'pipe', 'inherit'],
@@ -73,10 +82,11 @@ async function hear(script: Script, { level = 0.25, wave = { rate: 16000, second
     const pcm = Buffer.alloc(32000)
     for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(level * 32768, i)
     const header = Buffer.alloc(4)
-    header.writeUInt32LE(pcm.length + 2 ** 31)
+    header.writeUInt32LE(pcm.length + (panel ? 0 : 2 ** 31))
     child.stdin.write(Buffer.concat([header, pcm]))
     const { text } = JSON.parse((await lines.next()).value!) as { text: string }
-    return { text, readings: readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { seconds: number; first: number; hers: number }) }
+    const readings = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+    return { text, readings: readings.map((l) => JSON.parse(l) as { seconds: number; first: number; hers: number }) }
   } finally {
     child.kill('SIGKILL')
   }
@@ -124,6 +134,16 @@ test('without the sentence, or with one that is not a sound of the right kind, e
     assert.equal(text, 'Yame me me.')
     assert.equal(readings.length, 1, JSON.stringify(how))
   }
+})
+
+test('the panel reads all of a phrase in which its detector hears a voice, and nothing where it hears none', async () => {
+  const alone = { text: 'Sí, dale.', ys_log_probs: [-0.01] }
+  const spoken = await hear({ alone, speech: [0.4, 0.3] }, { panel: true })
+  assert.equal(spoken.text, 'Sí, dale.')
+  // The whole second and the silence a short take is given, not the third of a second that was voice.
+  assert.deepEqual(spoken.readings.map((r) => r.seconds), [1.9])
+  const knock = await hear({ alone }, { panel: true })
+  assert.deepEqual(knock, { text: '', readings: [] })
 })
 
 // ── The sentence ──
