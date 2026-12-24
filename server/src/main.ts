@@ -82,7 +82,9 @@ async function openData(): Promise<App> {
   if (base) return new App({ dataDir, host: 'server', secrets: base.secrets })
   const held = holdData(dataDir)
   process.once('exit', () => held.close())
-  return new App({ dataDir })
+  // Said at the first change, whatever comes of the rest: the version before can no longer open the data, and the
+  // desktop stops offering to go back to it.
+  return new App({ dataDir, onMigrated: () => process.send?.({ type: 'data:migrated' }) })
 }
 const app = await openData().catch(cannotStart)
 await tellDesktop({ type: 'starting', phase: 'services' })
@@ -93,8 +95,6 @@ const preferredPort = Number.isInteger(savedPort) && savedPort >= 1024 && savedP
 const port = rememberPort ? preferredPort : Number(process.env.FARO_PORT ?? 47820)
 let retryWithFreePort = preferredPort !== 0
 const auth = new Auth(app.db, tokens)
-// The version before can no longer open the data: the desktop stops offering to go back to it.
-if (app.db.migrated) process.send?.({ type: 'data:migrated' })
 let network: unknown = null
 function setNetwork(status: unknown) {
   network = status

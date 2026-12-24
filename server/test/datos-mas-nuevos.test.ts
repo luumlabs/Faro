@@ -70,34 +70,42 @@ test('a database from before the first public release is left as it was, with wo
   assert.deepEqual(backupsOf(dir), [])
 })
 
-test('the server tells the app that started it whether this start brought the data to its own format', async () => {
+test('the server tells the app that started it when it brings the data to its own format: at the first step, even if a later one fails', async () => {
   const dir = tmp()
-  const last = MIGRATIONS.pop()!
+  const last = MIGRATIONS.splice(-2)
+  let db: InstanceType<typeof Db>
   try {
-    new Db(dir).close()
+    db = new Db(dir)
   } finally {
-    MIGRATIONS.push(last)
+    MIGRATIONS.push(...last)
   }
+  db.raw.exec(`CREATE TRIGGER no_room BEFORE UPDATE ON schema_version WHEN NEW.version = ${MIGRATIONS.length} BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+  db.close()
   const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, FARO_DATA_DIR: dir, FARO_SECRETS: 'file', FARO_PORT: '0' }
   const start = async () => {
     const child = fork(new URL('../src/main.ts', import.meta.url).pathname, { env, silent: true, execArgv: [] })
     try {
-      return await new Promise((resolve, reject) => {
-        let migrated = false
+      return await new Promise((resolve) => {
+        let migrated = 0
         child.on('message', (m: any) => {
-          if (m?.type === 'data:migrated') migrated = true
-          if (m?.type === 'ready') resolve(migrated)
+          if (m?.type === 'data:migrated') migrated++
+          if (m?.type === 'ready') resolve({ migrated })
         })
-        child.on('exit', (code) => reject(new Error(`it exited with ${code}`)))
+        child.on('exit', (exit) => resolve({ migrated, exit }))
       })
     } finally {
-      child.removeAllListeners('exit')
-      child.kill('SIGKILL')
-      await new Promise((resolve) => child.once('exit', resolve))
+      if (child.exitCode === null) {
+        child.kill('SIGKILL')
+        await new Promise((resolve) => child.once('exit', resolve))
+      }
     }
   }
-  assert.equal(await start(), true, 'the version before can no longer open it')
-  assert.equal(await start(), false)
+  assert.deepEqual(await start(), { migrated: 1, exit: 1 }, 'the version before can no longer open it')
+  const raw = new DatabaseSync(join(dir, 'faro.db'))
+  raw.exec('DROP TRIGGER no_room')
+  raw.close()
+  assert.deepEqual(await start(), { migrated: 1 })
+  assert.deepEqual(await start(), { migrated: 0 })
 })
 
 test('a database at the schema this build knows opens as always', () => {

@@ -103,6 +103,8 @@ export interface AppOptions {
   /** Whether this server may drive the Mac it runs on (realMacAllowed decides when not given; never on Faro Server). */
   realMac?: boolean
   secrets?: SecretStore
+  /** Called as soon as this start has changed the format of the data (db.ts). */
+  onMigrated?: () => void
 }
 
 const ENV_KEYS: Record<string, string> = {
@@ -192,7 +194,7 @@ export class App {
     this.host = options.host ?? 'app'
     this.realMac = this.host === 'server' ? false : (options.realMac ?? realMacAllowed(options.dataDir))
     this.realHome = realHomeAllowed(this.host, this.realMac)
-    this.db = new Db(options.dataDir)
+    this.db = new Db(options.dataDir, options.onMigrated)
     // Her language (Ajustes › Tú › Idioma): what the server says to her, and what agents are told to write in.
     setLanguage(this.db.setting<string>('ui.language', 'auto'))
     this.secrets = options.secrets ?? createSecretStore(options.dataDir)

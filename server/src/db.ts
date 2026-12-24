@@ -1333,7 +1333,8 @@ export class Db {
    */
   messageEdits = 0
 
-  constructor(dataDir: string) {
+  /** `onMigrated`: called once if this start changes the format of data that was there, as soon as it has. */
+  constructor(dataDir: string, onMigrated?: () => void) {
     mkdirSync(dataDir, { recursive: true })
     const file = join(dataDir, 'faro.db')
     let raw: DatabaseSync | undefined
@@ -1359,7 +1360,7 @@ export class Db {
       if (!this.recovered && !raw.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
         this.tx(() => this.initialize(dataDir))
       } else {
-        this.initialize(dataDir)
+        this.initialize(dataDir, onMigrated)
       }
     } catch (e) {
       // Release the handle even if setup fails after the numbered migrations.
@@ -1370,8 +1371,8 @@ export class Db {
     }
   }
 
-  private initialize(dataDir: string) {
-    this.migrate(dataDir)
+  private initialize(dataDir: string, onMigrated?: () => void) {
+    this.migrate(dataDir, onMigrated)
     // The first time, the index of what was said is made from the conversations there already are.
     const indexed = !!this.raw.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'said_fts'").get()
     this.tx(() => {
@@ -1402,7 +1403,7 @@ export class Db {
     }
   }
 
-  private migrate(dataDir?: string) {
+  private migrate(dataDir: string, onMigrated?: () => void) {
     this.raw.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)')
     const row = this.raw.prepare('SELECT version FROM schema_version').get() as Row | undefined
     let version = row ? Number(row.version) : 0
@@ -1412,16 +1413,18 @@ export class Db {
     if (version > 0 && version < FIRST) throw new Error(`los datos de Faro son de antes de su primera versión pública (esquema ${version}): ábrelos una vez con Faro 0.3.2 y después con esta`)
     if (!row) this.raw.prepare('INSERT INTO schema_version (version) VALUES (0)').run()
     // Migrations change the only copy: one is taken first (an existing database only).
-    if (version > 0 && version < MIGRATIONS.length) {
-      if (dataDir) snapshotSync(this.raw, dataDir, `antes-v${version + 1}`)
-      this.migrated = true
-    }
+    const existing = version > 0
+    if (existing && version < MIGRATIONS.length) snapshotSync(this.raw, dataDir, `antes-v${version + 1}`)
     while (version < MIGRATIONS.length) {
       this.tx(() => {
         this.raw.exec(MIGRATIONS[version]!)
         this.raw.prepare('UPDATE schema_version SET version = ?').run(version + 1)
       })
       version++
+      if (existing && !this.migrated) {
+        this.migrated = true
+        onMigrated?.()
+      }
     }
   }
 
