@@ -299,7 +299,7 @@ function shop(opts: { text?: string; auth?: any } = {}) {
       auth = undefined
     },
   }
-  const ctx: any = { app: { bridge, vault, activity: { add() {} } }, agent: { id: 'agt_1', name: 'Faro' }, conversationId: 'cnv_shop', signal: new AbortController().signal, tainted: true }
+  const ctx: any = { app: { bridge, vault, activity: { payment() {} } }, agent: { id: 'agt_1', name: 'Faro' }, conversationId: 'cnv_shop', signal: new AbortController().signal, tainted: true }
   return { ctx, marks }
 }
 

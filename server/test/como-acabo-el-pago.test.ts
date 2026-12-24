@@ -26,16 +26,16 @@ async function shop(t: TestContext) {
   app.db.setSetting('autonomy', 'auto')
   app.agents.update(f.agent.id, { tools: ['browser', 'credentials', 'payments', 'tasks', 'memory', 'notify'] } as any)
   const agent = app.agents.get(f.agent.id)
-  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', url: CHECKOUT, lost: false }
+  const page = { text: 'Tu pedido\nEl faro, de Lucía Mar 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', button: 'Pagar', url: CHECKOUT, lost: false }
   const pressed: string[] = []
   ;(app.bridge as any).call = async (op: string, p: any) => {
-    if (op === 'describe') return { ref: p.ref, tag: 'button', type: 'submit', role: 'button', label: 'Pagar', submit: true, sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
+    if (op === 'describe') return { ref: p.ref, tag: 'button', type: 'submit', role: 'button', label: page.button, submit: true, sensitive: false, url: page.url, frameUrl: page.url, frameUrls: [page.url] }
     if (op === 'click') {
       pressed.push(p.ref)
       if (page.lost) throw new Error('la ventana se cerró')
       return { url: page.url, title: 'Pago' }
     }
-    if (op === 'snapshot') return { url: page.url, title: 'Pago', text: page.text, elements: '[e1] button "Pagar"' }
+    if (op === 'snapshot') return { url: page.url, title: 'Pago', text: page.text, elements: `[e1] button "${page.button}"` }
     return { url: page.url, title: 'Pago', text: page.text, password: false }
   }
   let n = 0
@@ -56,8 +56,19 @@ async function shop(t: TestContext) {
     const out = await step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' }, over)
     return { entry, out }
   }
+  /** A purchase with no authorization: she approves its press on the page. */
+  const buy = async (conversationId: string, button = 'Comprar') => {
+    page.button = button
+    const before = pressed.length
+    await step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Comprar el libro' }, { conversationId })
+    const card = app.approvals.list('pending')[0]!
+    app.approvals.decide(card.id, 'approve', { by: 'desktop', strong: true })
+    await until(() => pressed.length > before, 5000, 'the press')
+    await f.idle()
+    return app.vault.ledger().find((e) => e.approvalId === card.id)
+  }
   const day = () => doneForYou(app.activity.said(SAID_TOOLS), 20).filter((d) => d.kind === 'payment').map((d) => d.text.replace(/\u00a0/g, ' '))
-  return { ...f, agent, page, pressed, conversation, step, read, pay, day }
+  return { ...f, agent, page, pressed, conversation, step, read, pay, buy, day }
 }
 
 test('a payment sent is told as sent; once the shop confirms it, with its order', async (t) => {
@@ -158,17 +169,32 @@ test('a purchase she approved on the page itself is told and written down the sa
   for (const lost of [false, true]) {
     f.page.lost = lost
     const conversationId = f.chat(`Compra ${lost}`, [])
-    await f.step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Comprar el libro' }, { conversationId })
-    const card = f.app.approvals.list('pending')[0]!
-    f.app.approvals.decide(card.id, 'approve', { by: 'desktop', strong: true })
-    const bought = () => f.app.vault.ledger().find((e) => e.approvalId === card.id)
-    await until(() => !!bought(), 5000, 'the purchase to be in the ledger')
-    await f.idle()
-    assert.deepEqual([bought()!.status, bought()!.amountCents], ['submitted', 3490], `lost: ${lost}`)
+    const bought = await f.buy(conversationId)
+    assert.deepEqual([bought?.status, bought?.amountCents], ['submitted', 3490], `lost: ${lost}`)
     const told = f.app.conversations.messages(conversationId, { includeHidden: true }).map((m) => m.content).join('\n')
     assert.match(told, /payment_result/)
   }
   assert.deepEqual(f.day(), Array(2).fill('Envié el pago de 34,90 € en libros.example, sin confirmar'))
+})
+
+test('an order that takes two presses is one payment, for what it came to in the end; the next order is another', async (t) => {
+  const f = await shop(t)
+  const conversationId = f.chat('Compra', [])
+  const kept = () => f.app.vault.ledger().map((e) => [e.amountCents, e.status]).sort()
+  f.page.text = 'El faro, de Lucía Mar\n34,90 €'
+  await f.buy(conversationId, 'Comprar ya')
+  f.page.text = 'Revisa tu pedido\nEl faro, de Lucía Mar\nTotal 39,80 €'
+  await f.buy(conversationId, 'Realizar pedido')
+  assert.deepEqual(kept(), [[3980, 'submitted']])
+  assert.deepEqual(f.day(), ['Envié el pago de 39,80 € en libros.example, sin confirmar'])
+  await f.step('payment_result', { resultado: 'confirmado' }, { conversationId })
+  assert.deepEqual(f.day(), ['Pagué 39,80 € en libros.example'])
+  // The shop has answered that one. What costs less is not it going on either, and her limits count both.
+  f.page.text = 'El faro, de Lucía Mar\nTotal 39,80 €'
+  await f.buy(conversationId, 'Comprar otra vez')
+  f.page.text = 'Un marcapáginas\nTotal 5,00 €'
+  await f.buy(conversationId, 'Añadir y pagar')
+  assert.deepEqual(kept(), [[3980, 'confirmed'], [3980, 'submitted'], [500, 'submitted']])
 })
 
 test('from an incognito chat it is written in the ledger and nowhere in her day', async (t) => {

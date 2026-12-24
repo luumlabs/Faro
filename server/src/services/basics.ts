@@ -40,14 +40,13 @@ export class ActivityLog {
     return item
   }
 
-  /** What the shop said of a payment already told is told on its own row, never as one more payment. False when there is none. */
-  settlePayment(ledgerId: string, outcome: { status: string; orderNumber?: string }): boolean {
-    const r = this.db.get("SELECT * FROM activity WHERE kind = 'payment' AND json_extract(detail, '$.ledgerId') = ? AND json_extract(detail, '$.status') IS NOT NULL ORDER BY seq DESC LIMIT 1", ledgerId)
-    if (!r) return false
-    const item: ActivityItem = { id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: { ...parseJson<Record<string, unknown>>(r.detail, {}), ...outcome }, createdAt: r.created_at }
-    this.db.update('activity', item.id, { detail: JSON.stringify(item.detail) })
+  /** A payment is one row: what is known of it later (its total, what the shop said) goes on that same one. */
+  payment(agentId: string, title: string, detail: { ledgerId: string } & Record<string, unknown>) {
+    const r = this.db.get("SELECT * FROM activity WHERE kind = 'payment' AND json_extract(detail, '$.ledgerId') = ? AND json_extract(detail, '$.status') IS NOT NULL ORDER BY seq DESC LIMIT 1", detail.ledgerId)
+    if (!r) return void this.add(agentId, 'payment', title, detail)
+    const item: ActivityItem = { id: r.id, agentId: r.agent_id, kind: r.kind, title, detail: { ...parseJson<Record<string, unknown>>(r.detail, {}), ...detail }, createdAt: r.created_at }
+    this.db.update('activity', item.id, { title, detail: JSON.stringify(item.detail) })
     bus.publish({ type: 'activity', item })
-    return true
   }
 
   list(limit = 200, agentId?: string): ActivityItem[] {

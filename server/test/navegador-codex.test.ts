@@ -38,7 +38,7 @@ function fake() {
     },
   }
   const ctx: any = {
-    app: { bridge, vault: { activeAuthorization: () => undefined }, options: { dataDir: '/nonexistent/faro-data' }, activity: { add() {} } },
+    app: { bridge, vault: { activeAuthorization: () => undefined }, options: { dataDir: '/nonexistent/faro-data' }, activity: { payment() {} } },
     agent: { id: 'agt_web', name: 'Web' },
     conversationId: 'cnv_web',
     signal: new AbortController().signal,

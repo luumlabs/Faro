@@ -39,7 +39,7 @@ function fresh(t: any) {
   let url = 'https://www.bestbuy.com/checkout'
   let dispatches = 0
   let dispatchError = false
-  const app: any = { db, policy, approvals, vault, conversations, installId: 'test', agents: { list: () => [agent] }, activity: { add: () => {} },
+  const app: any = { db, policy, approvals, vault, conversations, installId: 'test', agents: { list: () => [agent] }, activity: { add: () => {}, payment: () => {} },
     bridge: { call: async (method: string) => {
       if (method === 'location') return { url }
       if (method === 'focused') return { url, frameUrl: url, label: 'Pay' }

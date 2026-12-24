@@ -43,6 +43,8 @@ export const PASS_BRAND = 'Proton Pass'
 const PASS_ID = /^[A-Za-z0-9_=-]{1,200}$/
 /** Entries deleted from the chat whose secret is still to be deleted (Vault.forget, Vault.purge): ids only. */
 const PURGE = 'vault.purge'
+/** The next press of an order comes this soon: she sees its page, and says yes to it, right after the one before. */
+const SAME_ORDER_MS = 10 * 60_000
 
 export interface VaultItem {
   id: string
@@ -631,22 +633,33 @@ export class Vault {
   /**
    * A purchase she approved on a page without a Faro authorization (a card saved on the site, a plan change): it
    * counts in the ledger and her budgets. The amount is the one price the page showed, if there was exactly one;
-   * otherwise it stays 0 and the description says the amount was not checked.
+   * otherwise it stays 0 and the description says the amount was not checked. An order can take several presses
+   * («Comprar ya», then «Realizar pedido»): one soon after another that the shop has not answered is that same payment,
+   * which counts for the higher amount (the shipping and the taxes come last).
    */
   recordPurchase(input: { agentId: string; conversationId: string; approvalId: string; merchant: string; domain?: string; prices?: string; amountCents?: number; currency?: string; description: string }): LedgerEntry {
     const seen = (input.prices ?? '').split(' · ').map((p) => p.trim()).filter(Boolean)
     const parsed = input.amountCents !== undefined ? { cents: input.amountCents, currency: input.currency ?? 'EUR' } : seen.length === 1 ? priceOf(seen[0]!) : undefined
-    const entryId = id('pay')
-    this.db.insert('ledger', {
-      id: entryId,
-      agent_id: input.agentId,
+    const merchant = input.merchant || input.domain || ''
+    const domain = normalizeDomain(input.domain) ?? null
+    const paid = {
       approval_id: input.approvalId,
-      rule_id: null,
-      merchant: input.merchant || input.domain || '',
-      domain: normalizeDomain(input.domain) ?? null,
       amount_cents: parsed?.cents ?? 0,
       currency: (parsed?.currency ?? input.currency ?? 'EUR').toUpperCase(),
       description: parsed ? input.description : `${input.description} (importe sin comprobar${seen.length ? `: ${seen.join(' · ')}` : ''})`,
+    }
+    const same = this.sentPayments(input.conversationId, SAME_ORDER_MS).find((p) =>
+      p.status === 'submitted' && (p.domain ?? p.merchant) === (domain ?? merchant) &&
+      (!p.amountCents || !paid.amount_cents || (p.currency === paid.currency && p.amountCents <= paid.amount_cents)))
+    const entryId = same?.id ?? id('pay')
+    if (same && paid.amount_cents > same.amountCents) this.db.update('ledger', same.id, paid)
+    else if (!same) this.db.insert('ledger', {
+      id: entryId,
+      agent_id: input.agentId,
+      rule_id: null,
+      merchant,
+      domain,
+      ...paid,
       status: 'submitted',
       vault_item: null,
       conversation_id: input.conversationId,
@@ -680,6 +693,11 @@ export class Vault {
     const r = this.db.get('SELECT * FROM ledger WHERE id = ?', entryId)
     if (!r) throw new UserError(say('vault.autorizacionDePagoNo'), 404)
     return toLedger(r)
+  }
+
+  /** The payments of a conversation that went out, or may have, in the last `ms`: the newest first, none that was only authorized. */
+  sentPayments(conversationId: string, ms: number): LedgerEntry[] {
+    return this.db.all("SELECT * FROM ledger WHERE conversation_id = ? AND status IN ('filled', 'submitted', 'confirmed', 'declined') AND created_at >= ? ORDER BY created_at DESC, rowid DESC", conversationId, new Date(Date.now() - ms).toISOString()).map(toLedger)
   }
 
   /** The last payment of a conversation that went out, or may have. */
