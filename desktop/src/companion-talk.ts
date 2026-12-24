@@ -202,14 +202,14 @@ export class CompanionTalk {
     return r.stopped === true
   }
 
-  /** The panel closes. What she had said still arrives, and what Faro does goes on. */
-  close(): Promise<unknown> {
+  /** The panel closes, `byHer` or by itself. What she had said still arrives, and what Faro does goes on. */
+  close(byHer = false): Promise<unknown> {
     this.over = true
     clearInterval(this.speaking)
     this.hearing.mute()
     this.eyes.close()
     return this.tail = this.tail.then(async () => {
-      if (this.entered && !this.replaced) await this.host.call('POST', PANEL + 'leave', {})
+      if (this.entered && !this.replaced) await this.host.call('POST', PANEL + 'leave', { byHer })
     }).catch(() => {})
   }
 }

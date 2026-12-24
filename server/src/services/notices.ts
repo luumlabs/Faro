@@ -21,7 +21,7 @@ import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
 import { tellable } from '../memory/tellable.ts'
 import { bankCarried } from './bank-context.ts'
-import { isBeside, wasPromised } from './companion-there.ts'
+import { panelOn, wasPromised } from './companion-there.ts'
 
 /** Where in Ajustes a notice sends her, as the app names it. */
 const TXT = {
@@ -45,6 +45,8 @@ const TXT = {
 
 /** A run longer than this, started by the person's own message, ends with a notice wherever she is: she may have looked away. */
 export const LONG_RUN_MS = 30_000
+/** Two minutes without a sign of her, and what the Mac may take to say so (desktop notifications.ts): she was not there. */
+const GONE_MS = 155_000
 /**
  * Her request stops waiting for its answer when the run that ends began this long after it (a handoff she never came
  * back to). Never for the time the work itself took: a job that worked the whole day still tells her it is done.
@@ -62,13 +64,15 @@ function awaited(app: App): string[] {
 }
 
 /** Watches the bus for answers the person waited for and connections to sign in to. Returns the unsubscribe. */
-export function watchNotices(app: App): () => void {
+export function watchNotices(app: App, goneMs = GONE_MS): () => void {
   const waiting = new Map<string, number>()
+  /** Answers on the panel over her screen, by chat, until it is known whether she was there. */
+  const onPanel = new Map<string, NodeJS.Timeout>()
   const goesOn = () => {
     for (const id of awaited(app)) waiting.set(id, Date.now())
   }
   goesOn()
-  return bus.subscribe((e: FaroEvent) => {
+  const off = bus.subscribe((e: FaroEvent) => {
     try {
       if (e.type === 'activity') {
         // (Without an item, only the screens have something to look at again.)
@@ -79,6 +83,7 @@ export function watchNotices(app: App): () => void {
         if (m?.role !== 'user' || (m.source !== 'mac' && m.source !== 'iphone') || !m.conversationId) return
         if (waiting.size > 200) waiting.clear()
         waiting.set(m.conversationId, Date.parse(m.createdAt ?? '') || Date.now())
+        clearTimeout(onPanel.get(m.conversationId))
         // She is in that chat, writing: the answer that waited there waits no more (it leaves every device).
         const read = app.db.all<{ id: string }>('SELECT id FROM notifications WHERE thread = ? AND read = 0', answerThread(m.conversationId)).map((r) => r.id)
         reacted(app, read, 'opened')
@@ -93,12 +98,20 @@ export function watchNotices(app: App): () => void {
         waiting.delete(conversationId)
         const promised = wasPromised(app, conversationId)
         if (late) return
-        // She has it in front of her, on the panel over her screen.
-        if (isBeside(app, conversationId) && pushService(app).macInUse()) return
         // A quick answer with her at one of her devices is seen on screen, unless she closed the panel it was for.
         if (Date.now() - since < LONG_RUN_MS && !promised && pushService(app).present()) return
-        if (e.error || e.stopped) return leftHalfway(app, conversationId, since)
-        answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
+        const tell = () => e.error || e.stopped ? leftHalfway(app, conversationId, since) : answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
+        const panel = panelOn(app, conversationId), at = performance.now()
+        if (!panel || !pushService(app).macInUse()) return tell()
+        // She has it in front of her, on the panel over her screen, unless there is no sign of her from then on.
+        onPanel.set(conversationId, setTimeout(() => {
+          onPanel.delete(conversationId)
+          try {
+            if (panel.her < at && !pushService(app).macInUse()) tell()
+          } catch (err: any) {
+            log.warn('notice watcher:', err?.message ?? err)
+          }
+        }, goneMs).unref())
       } else if (e.type === ('mcp.auth' as FaroEvent['type'])) {
         connectorNeedsSignIn(app, String(e.serverId ?? ''))
       } else if (e.type === 'network.updated') {
@@ -108,6 +121,10 @@ export function watchNotices(app: App): () => void {
       log.warn('notice watcher:', err?.message ?? err)
     }
   })
+  return () => {
+    off()
+    for (const timer of onPanel.values()) clearTimeout(timer)
+  }
 }
 
 /** A step of this conversation waits for her permission, or she holds what it handed her, a window or the Mac: the work goes on when she is done. */

@@ -7,7 +7,7 @@ import type { App } from '../app.ts'
 
 export interface There {
   chat: string
-  /** The last sign of her: she called it, spoke to it or touched a window beside it. */
+  /** The last sign of her: she called it, spoke to it, touched a window beside it or closed it herself. */
   her: number
 }
 
@@ -23,14 +23,20 @@ export function panelOpened(app: App, there: There) {
   promised.delete(app)
 }
 
-export function panelClosed(app: App) {
-  const chat = open.get(app)?.chat
+export function panelClosed(app: App, byHer: boolean) {
+  const there = open.get(app)
   open.delete(app)
-  if (chat && app.runtime.isRunning(chat)) promised.set(app, chat)
+  if (!there) return
+  if (byHer) there.her = performance.now()
+  if (app.runtime.isRunning(there.chat)) promised.set(app, there.chat)
 }
 
-/** Whether she has the panel open on this chat, whatever its turn began with. */
-export const isBeside = (app: App, conversationId: string) => open.get(app)?.chat === conversationId
+/** The panel, while she has it open on this chat, whatever its turn began with. */
+export function panelOn(app: App, conversationId: string): There | undefined {
+  const there = open.get(app)
+  return there?.chat === conversationId ? there : undefined
+}
+export const isBeside = (app: App, conversationId: string) => !!panelOn(app, conversationId)
 
 /** She is at this Mac, talking to the panel, though she may not touch a key. */
 export const atPanel = (app: App) => performance.now() - (open.get(app)?.her ?? -Infinity) < THERE_MS

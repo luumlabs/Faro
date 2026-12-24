@@ -226,7 +226,7 @@ export class CompanionWindow {
     }
     this.host.menus()
     this.host.left(how === 'hers')
-    await talk.close()
+    await talk.close(how === 'hers')
   }
 
   private hide() {

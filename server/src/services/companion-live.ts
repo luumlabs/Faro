@@ -128,12 +128,12 @@ const state = (app: App, panel: Panel) => ({
   ...(macContextLine(app, app.agents.main()) && { needs: 'accessibility' as const }),
 })
 
-/** She closed it, or the Mac locked. What Faro was doing goes on, as in any chat. */
-export function leavePanel(app: App) {
+/** She closed it (`byHer`), it went by itself or the Mac locked. What Faro was doing goes on, as in any chat. */
+export function leavePanel(app: App, byHer = false) {
   const panel = panels.get(app)
   if (!panel) return
   panels.delete(app)
-  panelClosed(app)
+  panelClosed(app, byHer)
   if (panel.born) lastChat.set(app, panel.chat)
   panel.gone.abort()
   stopEyes(app)

@@ -653,8 +653,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('POST', '/api/companion/listen', ({ body }) => listenPanel(app, body), panel)
   on('POST', '/api/companion/say', ({ body }) => sayPanel(app, body), panel)
   on('POST', '/api/companion/stop', ({ body }) => stopPanel(app, body), panel)
-  on('POST', '/api/companion/leave', () => {
-    leavePanel(app)
+  on('POST', '/api/companion/leave', ({ body }) => {
+    leavePanel(app, body.byHer === true)
     return { ok: true }
   }, panel)
   on('POST', '/api/companion/eyes', () => openEyes(app), panel)

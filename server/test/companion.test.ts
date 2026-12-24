@@ -499,6 +499,37 @@ test('how it ended is told to her once she has closed the panel on it, however s
   assert.equal(told().length, 1)
 })
 
+test('an answer that came to the panel with nobody there is told later, and not when she closed it or went on', async (t) => {
+  const f = await panelFixture(t)
+  const push = pushService(f.app), off = watchNotices(f.app, 100)
+  t.after(() => { off(); push.stop() })
+  const told = () => f.app.notifications.list().map((n) => n.body)
+  const date = Date.now, moment = performance.now.bind(performance)
+  let later = 0
+  t.mock.method(Date, 'now', () => date() + later)
+  t.mock.method(performance, 'now', () => moment() + later)
+  /** After a minute of work, and what she does then; whether it is told once two more minutes have gone by. */
+  const answered = async (words: string, then: () => Promise<unknown>) => {
+    let ends!: () => void
+    const held = new Promise<void>((r) => (ends = r)), from = f.requests.length
+    await f.panel.open()
+    f.script.push(async () => { await held; return reply(words) })
+    await f.panel.say('Haz el informe')
+    await until(() => f.requests.length > from)
+    later += 60_000
+    ends()
+    await f.panel.done()
+    assert.ok(!told().includes(words), 'it is in front of her')
+    await then()
+    later += 120_000
+    await settle(200)
+    return told().includes(words)
+  }
+  assert.equal(await answered('Ya está el primero.', () => f.panel.leave()), true)
+  assert.equal(await answered('Ya está el segundo.', () => f.http('companion/leave', { byHer: true })), false)
+  assert.equal(await answered('Ya está el tercero.', async () => { await f.panel.say('Gracias'); await f.panel.done(); await f.panel.leave() }), false)
+})
+
 test('opened again while its work goes on, what she says reaches that work', async (t) => {
   const f = await panelFixture(t)
   await f.panel.open()
