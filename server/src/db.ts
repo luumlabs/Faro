@@ -1418,7 +1418,7 @@ export class Db {
     // From before the first public release: the steps it needs are not here, so it is left as it is too.
     if (version > 0 && version < FIRST) throw new Error(`los datos de Faro son de antes de su primera versión pública (esquema ${version}): ábrelos una vez con Faro 0.3.2 y después con esta`)
     if (!row) this.raw.prepare('INSERT INTO schema_version (version) VALUES (0)').run()
-    // Migrations change the only copy: one is taken first (an existing database only).
+    // Migrations change the only copy: one is taken first (an existing database only), and with no room for it nothing is changed.
     const existing = version > 0
     if (existing && version < MIGRATIONS.length) snapshotSync(this.raw, dataDir, `antes-v${version + 1}`)
     while (version < MIGRATIONS.length) {

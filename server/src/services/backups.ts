@@ -408,9 +408,33 @@ export function syncPath(path: string) {
   }
 }
 
+class LowSpace extends Error {
+  readonly code = 'ENOSPC'
+}
+
+/** Free bytes in a folder's disk; undefined when the system cannot say. */
+function freeIn(dir: string): number | undefined {
+  try {
+    const f = statfsSync(dir)
+    return Number(f.bavail) * Number(f.bsize)
+  } catch {
+    return undefined
+  }
+}
+
+/** What would fill the disk is not started: Faro's own writes (and other apps') would fail with it. */
+function assertRoom(free: number | undefined, need: number) {
+  if (free !== undefined && free < need) throw new LowSpace(`falta espacio en el disco: hacen falta unos ${Math.ceil(need / 1e6)} MB libres y hay ${Math.floor(free / 1e6)} MB`)
+}
+
+/** A little for Faro besides what a copy takes. */
+const SPARE = 50_000_000
+
 /**
  * A synchronous copy before migrations change the only one (the database is not in use yet). Made under a dot name and
  * given its own only after it is scrubbed and checked, like backup(): a quit half-way leaves nothing that looks like a copy.
+ * With no room for it and for what the migrations write, it throws: the data stays as it was, the version before still
+ * opens it, and she can make room. For any other reason the update goes on without it, or she would have no Faro at all.
  */
 export function snapshotSync(raw: DatabaseSync, dataDir: string, label: string): string | undefined {
   const dir = backupDir(dataDir)
@@ -418,6 +442,7 @@ export function snapshotSync(raw: DatabaseSync, dataDir: string, label: string):
   const tmp = join(dir, `.${name}.tmp`)
   const dest = join(dir, name)
   try {
+    assertRoom(freeIn(dir), 2 * sizeOf(join(dataDir, 'faro.db')) + SPARE)
     raw.prepare('VACUUM INTO ?').run(tmp)
     scrub(tmp)
     if (!checkFile(tmp)) throw new Error('la copia no pasó la comprobación de integridad')
@@ -430,6 +455,7 @@ export function snapshotSync(raw: DatabaseSync, dataDir: string, label: string):
     return dest
   } catch (e: any) {
     for (const suffix of ['', ...SIDECARS]) rmSync(tmp + suffix, { force: true })
+    if (isTransientWrite(e) || e?.code === 'ENOSPC') throw e
     log.warn(`no pude hacer la copia antes de actualizar la base: ${e?.message ?? e}`)
     return undefined
   }
@@ -497,8 +523,6 @@ function prune(dataDir: string, keep = KEEP, keepFile?: string) {
   }
 }
 
-class LowSpace extends Error {}
-
 /** How long a quit waits for a copy that is being made before it cuts it (what it leaves is swept at the next start). */
 const STOP_WAIT_MS = 3_000
 
@@ -549,15 +573,8 @@ export class Backups {
     return { dir: join(this.dataDir, BACKUP_DIR), count: files.length, bytes: files.reduce((n, f) => n + f.bytes, 0), newest: files[0]?.at.toISOString() ?? null }
   }
 
-  /** Free bytes where the copies go (a test replaces it); undefined when the system cannot say. */
-  freeSpace: (dir: string) => number | undefined = (dir) => {
-    try {
-      const f = statfsSync(dir)
-      return Number(f.bavail) * Number(f.bsize)
-    } catch {
-      return undefined
-    }
-  }
+  /** A test replaces it. */
+  freeSpace = freeIn
   private lowSpaceSaid = false
 
   /** The copy itself, and (when an incognito chat has to come out of it) the room a VACUUM takes, plus a little for Faro. */
@@ -570,7 +587,7 @@ export class Backups {
     try {
       vacuum = !!this.db.get('SELECT 1 FROM conversations WHERE incognito = 1 LIMIT 1')
     } catch {}
-    return size * (vacuum ? 3 : 1) + 50_000_000
+    return size * (vacuum ? 3 : 1) + SPARE
   }
 
   /** One online copy now (one at a time). Returns its path, or undefined if it could not be made. */
@@ -585,10 +602,7 @@ export class Backups {
       const tmp = join(dir, `.${name}.tmp`)
       this.current = { tmp }
       try {
-        // A copy that would fill the disk is not started: Faro's own writes (and other apps') would fail with it.
-        const need = this.spaceNeeded()
-        const free = this.freeSpace(dir)
-        if (free !== undefined && free < need) throw new LowSpace(`falta espacio en el disco: hacen falta unos ${Math.ceil(need / 1e6)} MB libres y hay ${Math.floor(free / 1e6)} MB`)
+        assertRoom(this.freeSpace(dir), this.spaceNeeded())
         const copy = async () => {
           await sqliteBackup(this.db.raw, tmp)
           if (generation !== this.generation) throw new Error('se borró todo mientras se copiaba')

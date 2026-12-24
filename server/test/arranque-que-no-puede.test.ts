@@ -2,9 +2,11 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MIGRATIONS } from '../src/db.ts'
 import { defaultDataDir, developmentDataDir } from '../src/host-paths.ts'
 
 /*
@@ -72,6 +74,28 @@ test('a disk with no room is told by its name, opening the data and after it', a
     App.prototype.start = async () => { throw Object.assign(new Error('database or disk is full'), { errcode: 13 }) }`)
   assert.deepEqual(after.told, ['database', 'services', 'ENOSPC'])
   assert.equal(after.child.exitCode, 1)
+})
+
+test('an update with no room for the copy it makes first changes nothing and says so; with room, it goes on', async (t) => {
+  const { root, start } = starts(t)
+  const dir = join(root, 'data')
+  mkdirSync(dir)
+  const raw = new DatabaseSync(join(dir, 'faro.db'))
+  raw.exec(['CREATE TABLE schema_version (version INTEGER NOT NULL)', 'INSERT INTO schema_version VALUES (53)', ...MIGRATIONS.slice(0, 53)].join(';\n'))
+  raw.close()
+  const now = () => {
+    const db = new DatabaseSync(join(dir, 'faro.db'), { readOnly: true })
+    const { version } = db.prepare('SELECT version FROM schema_version').get() as { version: number }
+    db.close()
+    return [version, readdirSync(join(dir, 'backups')).filter((n) => n.endsWith('-antes-v54.db')).length]
+  }
+  const full = await start({ FARO_DATA_DIR: dir }, `import fs from 'node:fs'
+    import { syncBuiltinESMExports } from 'node:module'
+    fs.statfsSync = () => ({ bavail: 10_000, bsize: 4096 })
+    syncBuiltinESMExports()`)
+  assert.deepEqual([full.told, full.child.exitCode, now()], [['database', 'ENOSPC'], 1, [53, 0]])
+  const roomy = await start({ FARO_DATA_DIR: dir })
+  assert.deepEqual([roomy.told.at(-1), now()], ['ready', [MIGRATIONS.length, 1]])
 })
 
 test('a server started by hand keeps its data apart from the installed Faro’s', async (t) => {
