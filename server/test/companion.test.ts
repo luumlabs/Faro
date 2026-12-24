@@ -217,6 +217,28 @@ test('nothing is pressed on half a sentence; a cough lets it go on, new words ar
   assert.match(read(f.requests.at(-1)!), /Crea otro/, 'and the work it had is not lost')
 })
 
+test('while she goes on for long, writing or speaking, that step is left and the work goes on', async (t) => {
+  const f = await panelFixture(t)
+  const now = performance.now.bind(performance)
+  let later = 0
+  t.mock.method(performance, 'now', () => now() + later)
+  await f.panel.open()
+  let answers!: () => void
+  const writing = new Promise<void>((done) => (answers = done))
+  f.script.push(async () => { await writing; return reply(click(12)) }, reply('Te espero.'))
+  await f.panel.say('Crea uno nuevo')
+  await until(() => f.requests.length === 1)
+  await f.panel.listen(true)
+  answers()
+  await settle(200)
+  later = 61_000
+  await f.panel.listen(true)
+  await f.panel.done()
+  assert.equal(f.mac.did('act').length, 0)
+  assert.match(read(f.requests.at(-1)!), /No hice este paso/)
+  assert.equal(f.panel.last(), 'Te espero.')
+})
+
 test('her hands on the window hold the step, elsewhere they do not, and it goes on by itself', async (t) => {
   const f = await panelFixture(t, { windows: [textEdit(), browser()] })
   await f.panel.open()

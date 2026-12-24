@@ -3359,8 +3359,16 @@ export class Runtime {
     // does not start before the model has read her message. Reading and looking go on.
     const holdForCorrection = () => action.tier >= 1 && !!herMessageWaits?.()
     const deferred = () => ({ content: say('runtime.stepWaitsForMessage'), outcome: 'blocked' as const, effect: 'none' as const, next: 'none' as const })
-    // Nor on half a sentence of hers, while she says it beside her window.
-    if (action.tier >= 1) await settled(app, ctx)
+    // Nor on half a sentence of hers, while she says it beside her window. When that takes long, this step is not
+    // done and the work goes on.
+    if (action.tier >= 1) {
+      try {
+        await settled(app, ctx)
+      } catch (e: any) {
+        if (ctx.signal.aborted) throw e
+        return { content: e.message, outcome: 'blocked', effect: 'none' }
+      }
+    }
     if (holdForCorrection()) return deferred()
     // Reading the current page may yield. A correction can arrive before this step gets permission.
     const again = this.repeated(ctx.conversationId, action, args, await pageState(ctx, action))
