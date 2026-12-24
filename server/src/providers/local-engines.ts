@@ -124,17 +124,40 @@ async function lmStudio(root: string, memory?: number): Promise<Cards> {
   return cards
 }
 
-/** Loads it with the room it needs, unless it is in memory with enough. What it has now, or nothing when that is not known. */
-async function loadInLmStudio(root: string, model: string, room: number): Promise<number | undefined> {
-  const m = (await lmStudioModels(root)).find((x) => x.key === model || list(x.loaded_instances).some((i) => i.id === model))
-  if (!m) return undefined
+/** What the service remembers for this (service.ts). */
+export interface Loads {
+  /** What Faro has loaded itself: each instance, by its engine and its id, with the room it was given. */
+  mine(): Record<string, number>
+  keep(mine: Record<string, number>): void
+  /** Whether something of hers thinks with that model. */
+  used(model: string): boolean
+}
+
+/** Loads it with the room it needs, unless it is in memory with enough. What it has now, or nothing when it could not be given any. */
+async function loadInLmStudio(root: string, model: string, room: number, loads: Loads): Promise<number | undefined> {
+  const models = await lmStudioModels(root)
+  const m = models.find((x) => x.key === model || list(x.loaded_instances).some((i) => i.id === model))
+  if (!m) throw new Error('it is not in its list')
   const loaded = list(m.loaded_instances)[0]
   const has = count(loaded?.config?.context_length)
   if (has >= Math.min(LEAST_ROOM, room)) return has
-  if (loaded) await getJson(`${root}/api/v1/models/unload`, {}, LOAD_MS, { instance_id: loaded.id })
+  const unload = (instance_id: string) => getJson(`${root}/api/v1/models/unload`, {}, LOAD_MS, { instance_id })
+  if (loaded) await unload(loaded.id)
+  // LM Studio lets go by itself of what a request brought into memory, never of what it was asked to load
+  // (lmstudio.ai/docs/developer/core/ttl-and-auto-evict). Of that, what Faro loaded and nothing of hers uses goes now.
+  const before = loads.mine()
+  const mine: Record<string, number> = {}
+  for (const other of models) for (const { id, config } of list(other.loaded_instances)) {
+    const name = `${root} ${id}`
+    const held = count(config?.context_length)
+    if (other === m || before[name] !== held) continue
+    if (loads.used(other.key) || loads.used(id)) mine[name] = held
+    else await unload(id).catch((e) => log.warn(`LM Studio did not let go of ${id}:`, e.message))
+  }
   for (const context_length of new Set([room, Math.min(room, LEAST_ROOM)])) {
     try {
-      await getJson(`${root}/api/v1/models/load`, {}, LOAD_MS, { model: m.key, context_length })
+      const { instance_id } = await getJson(`${root}/api/v1/models/load`, {}, LOAD_MS, { model: m.key, context_length })
+      loads.keep({ ...mine, [`${root} ${instance_id ?? m.key}`]: context_length })
       return context_length
     } catch (e) {
       log.warn(`LM Studio did not load ${model} with room for ${context_length} tokens:`, (e as Error).message)
@@ -151,17 +174,25 @@ const settling = new Map<string, { until: number; has: Promise<number | undefine
  * Sees that a model has its room before a request goes to it, where that is not said in the request itself. How much
  * it has now, when that is known. Nothing here stops the request: at worst the engine does with it as it would by itself.
  */
-export function settled(cfg: ProviderConfig, model: string, card: EngineCard | undefined): Promise<number | undefined> {
+export function settled(cfg: ProviderConfig, model: string, card: EngineCard | undefined, loads: Loads): Promise<number | undefined> {
   if (card?.localEngine !== 'lmstudio' || !card.context) return Promise.resolve(undefined)
   const root = engineRoot(cfg)
   const key = `${root} ${model}`
   const known = settling.get(key)
   if (known && Date.now() < known.until) return known.has
+  const look = loadInLmStudio(root, model, card.context, loads)
   // Whoever comes while it is being loaded waits for the same.
-  const one = { until: Infinity, has: loadInLmStudio(root, model, card.context).catch((e) => void log.warn(`could not see to the room of ${model}:`, (e as Error).message)) }
+  const one = { until: Infinity, has: look.catch((e) => void log.warn(`could not see to the room of ${model}:`, (e as Error).message)) }
   settling.set(key, one)
-  void one.has.finally(() => { one.until = Date.now() + SETTLED_MS })
+  // A look that could not be made says nothing of the model: the next request looks.
+  look.then(() => { one.until = Date.now() + SETTLED_MS }, () => settling.delete(key))
   return one.has
+}
+
+/** What was seen of a model holds while it answers. When it does not (its program was closed, it was let go of), the next request looks again. */
+export function unsettle(cfg: ProviderConfig, model: string): void {
+  const key = `${engineRoot(cfg)} ${model}`
+  if (settling.get(key)?.until !== Infinity) settling.delete(key)
 }
 
 // ── Ollama ───────────────────────────────────────────────────────────────────────────────────────────────

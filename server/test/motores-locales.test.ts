@@ -167,24 +167,25 @@ test('what her memory learns and what Faro judges by himself is thought over; a 
 
 // ── LM Studio ────────────────────────────────────────────────────────────────────────────────────────────
 
-function lmStudio(over: { loaded?: number; refuses?: (context: number) => boolean } = {}) {
-  let loaded = over.loaded ? [{ id: 'casa-8b', config: { context_length: over.loaded } }] : [] as any[]
+/** `held`: what it has in memory, each with its room. */
+function lmStudio(over: { held?: Record<string, number>; names?: string[]; refuses?: (context: number) => boolean } = {}): Record<string, (body: any) => Answer | Promise<Answer>> {
+  const { held = {}, names = ['casa-8b'] } = over
   return {
-    'GET /v1/models': () => ({ json: { data: [{ id: 'casa-8b', object: 'model' }] } }),
-    'GET /api/v1/models': () => ({ json: { models: [{ type: 'llm', key: 'casa-8b', size_bytes: 5 * GB, max_context_length: 131_072, loaded_instances: loaded, capabilities: { vision: true, trained_for_tool_use: true } }, { type: 'embedding', key: 'numeros' }] } }),
-    'POST /api/v1/models/unload': () => { loaded = []; return { json: { instance_id: 'casa-8b' } } },
-    'POST /api/v1/models/load': async (body: any) => {
+    'GET /v1/models': () => ({ json: { data: names.map((id) => ({ id, object: 'model' })) } }),
+    'GET /api/v1/models': () => ({ json: { models: [...names.map((key) => ({ type: 'llm', key, size_bytes: 5 * GB, max_context_length: 131_072, loaded_instances: held[key] ? [{ id: key, config: { context_length: held[key] } }] : [], capabilities: { vision: true, trained_for_tool_use: true } })), { type: 'embedding', key: 'numeros' }] } }),
+    'POST /api/v1/models/unload': ({ instance_id }) => { delete held[instance_id]; return { json: { instance_id } } },
+    'POST /api/v1/models/load': async ({ model, context_length }) => {
       await new Promise((r) => setTimeout(r, 40))
-      if (over.refuses?.(body.context_length)) return { status: 500, json: { error: { message: 'insufficient system resources' } } }
-      loaded = [{ id: 'casa-8b', config: { context_length: body.context_length } }]
-      return { json: { instance_id: 'casa-8b', status: 'loaded' } }
+      if (over.refuses?.(context_length)) return { status: 500, json: { error: { message: 'insufficient system resources' } } }
+      held[model] = context_length
+      return { json: { instance_id: model, status: 'loaded' } }
     },
     'POST /v1/chat/completions': () => ({ events: [{ choices: [{ delta: { content: 'Hola.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }] }),
   }
 }
 
 test('LM Studio: a model with too little room is loaded again with what Faro needs, once', async (t) => {
-  const f = await engine(t, lmStudio({ loaded: 4096 }))
+  const f = await engine(t, lmStudio({ held: { 'casa-8b': 4096 } }))
   const [model] = await f.models()
   const room = here({ trained: 131_072, bytes: 5 * GB })
   assert.deepEqual([model!.context, model!.vision], [room, true])
@@ -198,7 +199,7 @@ test('LM Studio: a model with too little room is loaded again with what Faro nee
 })
 
 test('LM Studio: one she loaded with room enough is left as it is', async (t) => {
-  const f = await engine(t, lmStudio({ loaded: 20_000 }))
+  const f = await engine(t, lmStudio({ held: { 'casa-8b': 20_000 } }))
   assert.equal((await f.models())[0]!.context, 20_000)
   await f.chat({ model: 'casa-8b' })
   assert.equal(f.sent('POST /api/v1/models/load').length, 0)
@@ -210,6 +211,45 @@ test('LM Studio: when so much does not fit, less; and Faro knows what the model 
   await f.chat({ model: 'casa-8b' })
   assert.deepEqual(f.sent('POST /api/v1/models/load').map((b) => b.context_length), [...new Set([room, 16 * K])])
   assert.equal((await f.app.providers.modelInfo('local', 'casa-8b'))!.context, 16 * K)
+})
+
+test('LM Studio: what was seen of a model holds only if it could be seen, and while the model answers', async (t) => {
+  const held: Record<string, number> = {}
+  const routes = lmStudio({ held })
+  const f = await engine(t, routes)
+  await f.models()
+  // It has just been opened, and does not say yet what it has.
+  const list = routes['GET /api/v1/models']!
+  routes['GET /api/v1/models'] = () => ({ status: 500, json: {} })
+  await f.chat({ model: 'casa-8b' })
+  assert.deepEqual(held, {})
+  routes['GET /api/v1/models'] = list
+  await f.chat({ model: 'casa-8b' })
+  const room = held['casa-8b']!
+  assert.ok(room >= 16 * K)
+  // Closed and opened again, it has nothing in memory.
+  delete held['casa-8b']
+  const answer = routes['POST /v1/chat/completions']!
+  routes['POST /v1/chat/completions'] = () => ({ status: 400, json: { error: { message: 'n_ctx: 4096' } } })
+  await assert.rejects(f.chat({ model: 'casa-8b' }))
+  routes['POST /v1/chat/completions'] = answer
+  await f.chat({ model: 'casa-8b' })
+  assert.deepEqual(held, { 'casa-8b': room })
+})
+
+test('LM Studio: of what Faro loaded, what nothing of hers thinks with goes when another comes; never what she loaded', async (t) => {
+  const held: Record<string, number> = { suya: 20_000 }
+  const f = await engine(t, lmStudio({ held, names: ['casa-8b', 'casa-14b', 'casa-24b', 'suya'] }))
+  await f.models()
+  const main = f.app.agents.create({ template: 'main', provider: 'local', model: 'casa-8b', reasoning: 'auto' })
+  await f.chat({ model: 'casa-8b' })
+  f.app.agents.update(main.id, { model: 'casa-14b' })
+  await f.chat({ model: 'casa-14b' })
+  assert.deepEqual(Object.keys(held), ['suya', 'casa-14b'])
+  // Two agents, each with its own: both stay.
+  f.app.agents.create({ name: 'Otro', provider: 'local', model: 'casa-24b', reasoning: 'auto' } as any)
+  await f.chat({ model: 'casa-24b' })
+  assert.deepEqual(Object.keys(held), ['suya', 'casa-14b', 'casa-24b'])
 })
 
 // ── llama.cpp, and whoever says nothing ──────────────────────────────────────────────────────────────────

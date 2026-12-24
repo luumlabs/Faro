@@ -1,7 +1,7 @@
 import { recordTurn, finishReason } from '../services/turn-signals.ts'
 import { ReadingPressure } from './reading-pressure.ts'
 import { localModelName } from '../../../shared/model-name.ts'
-import { settled } from './local-engines.ts'
+import { settled, unsettle, type Loads } from './local-engines.ts'
 import { LocalTurns, standingOf } from './local-turns.ts'
 import { isOnThisComputer } from '../services/side-providers.ts'
 import type { Db } from '../db.ts'
@@ -57,6 +57,12 @@ export class ProviderService {
   /** One per engine: her memory's model may run on another machine than her chat's. */
   private readonly localTurns = new Map<string, LocalTurns>()
   private readonly readingPressure = new ReadingPressure()
+  private readonly loads: Loads = {
+    mine: () => this.db.setting('model.loaded', {}),
+    keep: (mine) => this.db.setSetting('model.loaded', mine),
+    used: (model) => this.db.setting<{ model: string } | null>('memory.model', null)?.model === model
+      || !!this.db.get("SELECT 1 FROM agents WHERE provider = 'local' AND archived = 0 AND model = ?", model),
+  }
 
   /** Consult only a catalog we already fetched. Local endpoints without
    * confirmed continuous batching retain their ordinary scheduler. */
@@ -496,11 +502,16 @@ export class ProviderService {
 
   /** In its turn, once its model has room for it (providers/local-engines.ts). */
   private async *sent(p: Provider, req: ChatRequest, cfg: ProviderConfig, info?: ModelInfo): AsyncGenerator<StreamEvent> {
-    const has = p.id === 'local' ? await settled(cfg, req.model, info) : undefined
+    const has = p.id === 'local' ? await settled(cfg, req.model, info, this.loads) : undefined
     if (has && info) info.context = has
     req.signal?.throwIfAborted()
     const limit = req.withinMs ? AbortSignal.timeout(req.withinMs) : undefined
-    yield* this.metered(p, limit ? { ...req, signal: req.signal ? AbortSignal.any([req.signal, limit]) : limit } : req, cfg, info)
+    try {
+      yield* this.metered(p, limit ? { ...req, signal: req.signal ? AbortSignal.any([req.signal, limit]) : limit } : req, cfg, info)
+    } catch (e) {
+      if (has && !req.signal?.aborted) unsettle(cfg, req.model)
+      throw e
+    }
   }
 
   /** Eligibility only: producers can pause before claiming an attempt. No credential is read. */
