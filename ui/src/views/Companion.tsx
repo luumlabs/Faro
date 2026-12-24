@@ -23,7 +23,7 @@ import { returnMac } from '../components/chat/live.ts'
 import { pendingHandoff } from '../components/chat/steps.ts'
 import type { ChatMessage } from '../components/chat/turn.ts'
 import type { LineNow } from '../components/chat/work.ts'
-import { askedSince, CLOSED, glassOf, READ_MS, readsFor, staysFor, THINKS_MS, told, type Glass, type Mic, type Say } from '../components/companion.ts'
+import { askedSince, CLOSED, glassOf, NOTE_MS, READ_MS, readsFor, staysFor, THINKS_MS, told, type Glass, type Mic, type Panel, type Say } from '../components/companion.ts'
 import { guardOf, quickTurn } from '../components/quick.ts'
 import { ScreenMic } from '../components/screen-mic.ts'
 import { ScreenVoice } from '../components/screen-voice.ts'
@@ -333,12 +333,15 @@ export function Companion() {
 
   const id = p.said?.id
   const read = useLater(READ_MS, id), thought = useLater(THINKS_MS, id), silent = useLater(SILENT_MS, `${p.open} ${p.hearing} ${id}`)
+  const noted = useLater(NOTE_MS, p.note)
+  const [covered, setCovered] = useState<{ note?: Panel['note']; answer?: string }>({})
+  if (covered.note !== p.note) setCovered({ note: p.note, answer: turn?.answers.at(-1) })
   /** The words of hers whose answer she has had time to read: what it had asked leave for before them is back. */
   const [answered, setAnswered] = useState<string>()
   const now = glassOf(p, {
     turn, need, mic, paused: settings?.paused === true,
     waits: !!before && (!turn?.answers.length || answered === latest?.id),
-    since: thought ? THINKS_MS : read ? READ_MS : 0, silent: silent && !p.hearing && !writing,
+    since: thought ? THINKS_MS : read ? READ_MS : 0, silent: silent && !p.hearing && !writing, noted, covered: covered.answer,
   })
   const glass: Glass | undefined = p.open ? now : going === 'goodbye' ? { kind: 'say', say: 'goodbye' } : undefined
   const card = glass?.kind === 'permission' ? approval ?? before : undefined

@@ -15,7 +15,7 @@ const thinking = turn({ working: true, line: { key: 't', text: 'Pensando', state
 const doing = (state: LineNow['state']) => turn({ working: true, line: { key: 's0', text: 'Abriendo el calendario', state, row: {} as LineNow['row'] } })
 const step = doing('running')
 const answer = (text: string, writing = false) => turn({ answers: [text], writing })
-const see = (p: Panel, a: Partial<Parameters<typeof glassOf>[1]> = {}): Glass | undefined => glassOf(p, { mic: 'on', paused: false, waits: false, since: 60_000, silent: false, ...a })
+const see = (p: Panel, a: Partial<Parameters<typeof glassOf>[1]> = {}): Glass | undefined => glassOf(p, { mic: 'on', paused: false, waits: false, since: 60_000, silent: false, noted: false, ...a })
 const open: PanelEvent = { open: true }
 const said: PanelEvent = { said: 'Abre la agenda', id: 'r1', spoken: true }
 
@@ -58,6 +58,24 @@ test('what it needs from her comes before what it does, and what has just happen
   assert.deepEqual(see(told(told(p, { stopped: true }), said), { since: 0 }), { kind: 'hers', text: 'Abre la agenda', said: true })
   assert.deepEqual(see(p, { turn: turn({ failed: 'No hay saldo.' }) }), { kind: 'say', say: 'failed', text: 'No hay saldo.' })
   assert.deepEqual(see(p, { paused: true, turn: answer('De antes.') }), { kind: 'say', say: 'paused' }, 'and nothing will be done while it is on hold')
+})
+
+test('a note about the microphone is read, and then covers nothing that Faro needs of her, does or answers', () => {
+  const lost = { kind: 'say', say: 'lost', text: undefined }
+  for (const note of [{ lost: true }, { deaf: 'failed' }, { deaf: 'idle' }] satisfies PanelEvent[]) {
+    const p = after(open, said, note), noted = true
+    assert.equal(see(p, { turn: step })?.kind, 'say', 'she corrected it, and was not heard')
+    assert.deepEqual(see(p, { noted, turn: step }), { kind: 'work', line: step.line })
+    for (const need of ['permission', 'question', 'handoff'] as const) assert.deepEqual(see(p, { noted, need, turn: step }), { kind: need })
+    assert.deepEqual(see(p, { noted, waits: true, turn: answer('Es a las 10.') }), { kind: 'permission' })
+    assert.deepEqual(see(p, { noted, turn: turn({ failed: 'No hay saldo.' }) }), { kind: 'say', say: 'failed', text: 'No hay saldo.' })
+    assert.deepEqual(see(p, { noted, turn: answer('Hecho.') }), { kind: 'answer', text: 'Hecho.', writing: false })
+    assert.deepEqual(see(p, { paused: true }), { kind: 'say', say: 'paused' })
+    assert.deepEqual(see(told(p, { eyes: 'ask', to: 'Cloud' }), { noted }), { kind: 'eyes', to: 'Cloud' })
+  }
+  const p = after(open, said, { lost: true })
+  assert.deepEqual(see(p, { noted: true, covered: 'De antes.', turn: answer('De antes.') }), lost, 'an answer she had already is no answer to what was lost')
+  assert.deepEqual(see(told(p, { stopped: true }), { noted: true, turn: step }), { kind: 'say', say: 'stopped', text: undefined })
 })
 
 test('leave for a step gives way to what she says next, and comes back once there has been time to read its answer', () => {

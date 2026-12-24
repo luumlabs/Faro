@@ -73,6 +73,8 @@ export type Say = NonNullable<Panel['note']>['say'] | 'refused' | 'failed' | 'aw
 export const READ_MS = 1100
 /** While Faro only thinks, her words say more than «Pensando». */
 export const THINKS_MS = 3200
+/** A note about the microphone is hers to read at least this long: that a correction of hers was not heard, above all. */
+export const NOTE_MS = 4000
 
 export function glassOf(p: Panel, a: {
   turn?: QuickTurn
@@ -84,6 +86,9 @@ export function glassOf(p: Panel, a: {
   paused: boolean
   /** How long ago she said her last words. */
   since: number
+  /** She has had time to read the note; and the answer it came over, which is not news. */
+  noted: boolean
+  covered?: string
   /** It has been open for a moment, and she has not said anything. */
   silent: boolean
 }): Glass | undefined {
@@ -94,14 +99,18 @@ export function glassOf(p: Panel, a: {
   const answer = turn?.answers.at(-1) ?? ''
   const under = !!need || !!turn?.failed || (turn?.working ? !!turn.line?.row : !!answer)
   if (p.said && a.since < (under ? READ_MS : THINKS_MS)) return { kind: 'hers', text: p.said.text, said: true }
-  if (p.note) return { kind: 'say', say: p.note.say, text: p.note.why }
+  const note: Glass | undefined = p.note && { kind: 'say', say: p.note.say, text: p.note.why }
+  // About the microphone, it then gives way to what Faro needs of her, does or answers. On hold, not hearing is no news.
+  const passes = p.note?.say !== 'stopped' && p.note?.say !== 'occupied' && (a.noted || a.paused)
+  if (note && !passes) return note
   if (a.paused) return { kind: 'say', say: 'paused' }
   if (need) return { kind: need }
   if (turn?.failed) return { kind: 'say', say: 'failed', text: turn.failed }
-  if (turn?.working) return turn.line && { kind: 'work', line: turn.line }
+  if (turn?.working) return turn.line ? { kind: 'work', line: turn.line } : note
   if (a.waits) return { kind: 'permission' }
-  if (answer) return { kind: 'answer', text: answer, writing: turn!.writing }
+  if (answer && !(note && answer === a.covered)) return { kind: 'answer', text: answer, writing: turn!.writing }
   if (p.asks) return { kind: 'eyes', to: p.asks }
+  if (note) return note
   if (p.needs) return { kind: 'say', say: 'needs' }
   if (a.mic === 'denied' || a.mic === 'none') return { kind: 'say', say: a.mic }
   if (a.mic === 'lost') return { kind: 'say', say: 'micLost' }
