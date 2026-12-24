@@ -337,15 +337,16 @@ export const KEPT_TABLES: Record<string, string> = {
 
 /**
  * Settings that say something about her: her name and city, the first run, the brief, the titles of profile
- * sections she wrote («Mi divorcio»), the sites she opened with agents (browser.herHosts, browser.handoffSites, browser.handoffNewSites), the time zone her Mac was last in (system.zone), her rhythm (rhythm.*), the vigía's notes and
- * when Faro last tidied her memory. The defaults come back.
+ * sections she wrote («Mi divorcio»), the sites she opened with agents (browser.herHosts, browser.handoffSites, browser.handoffNewSites), the time
+ * zones her Mac and her phone were last in (system.zone, person.zone), her rhythm (rhythm.*), the vigía's notes and when
+ * Faro last tidied her memory. The defaults come back.
  */
 export const ERASED_SETTINGS = [
   'user.name', 'user.city', 'onboarding', 'morningBrief.taskId', 'memory.profileLocked',
   'vigia.firstDueAt', 'vigia.lastRunAt', 'vigia.lastAttemptAt', 'vigia.retryAt', 'vigia.conversations', 'digest.lastAt', 'memory.consolidatedAt', 'backup.recovered',
   'automations.routineAskedFor', 'checks.removedByHer',
   'skills.curator.lastRunAt', 'skills.curator.lastRun', 'skills.curator.consolidated', 'skills.curator.pending', 'skills.diagnostics',
-  'browser.herHosts', 'browser.handoffSites', 'browser.handoffNewSites', 'system.zone',
+  'browser.herHosts', 'browser.handoffSites', 'browser.handoffNewSites', 'system.zone', 'person.zone',
   // The per-chat browser synchronization debt is replaced by whole-profile wipes in eraseAll.
   'browser.privatePending', 'browser.privatePendingNotified',
   // How far the messages were read for the search by meaning (memory/said.ts).
