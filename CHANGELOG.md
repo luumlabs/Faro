@@ -3,6 +3,72 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.1] - 2026-12-24 · Mac early access
+
+A darker night, a quicker chat with a model on your own computer, and Faro in one language from end to end. Your data keeps
+the format of 0.4.0.
+
+- **A darker night.** In dark mode the paper, the cards and the writing field go a step down, to a deep charcoal that is not
+  black. On iPhone and iPad it comes with their new app.
+- **A model on your computer answers sooner.** Faro no longer makes it read a long conversation again each time a page or a
+  step changes. It lightens the chat in one go, and sums it up between two answers. When there is a lot to read, the words
+  “Reading the conversation” fill with ink as it goes, with Splash and llama.cpp.
+- **Faro’s own work does not get stuck in the line.** If your engine keeps leaving it for last, Faro asks again beside the
+  rest, one thing at a time. Your chat still goes first.
+- **It goes on learning.** With fifty skills Faro had no room for another. Now, once a week and while you are away, it puts in
+  order what it learned by itself: it joins what repeats and archives what it has not used in a month. What you taught it
+  stays as it is, and everything can be brought back.
+- **One language.** With Faro in English, some permission cards came out in Spanish, and so did your spending cap, a
+  connection that failed, when a task runs and part of what Faro knows about you. Now they are all in yours.
+- **One name for each thing.** The two modes, the ephemeral chat and every page of Settings are called the same wherever Faro
+  names them.
+- **On the phone**, the switch of your Mac’s calendar only turns it off. macOS asks for that permission on the Mac, so turning
+  it on from afar always failed.
+- **Providers with their own prices.** With OpenRouter, Faro looks after your things as often as with the others. When a
+  provider says until when there is no more, Faro waits until then.
+- **Look around first.** `npm run demo` opens the real Faro in your browser with an invented week. It needs no model and no
+  key, and sends nothing anywhere.
+- **Guides read again against the code**, and a third shorter. The [privacy page](docs/privacy.md) used to say that a private
+  window of your browser stays out of what Faro sees of your screen. It never did, and now the page says so.
+- **Gone.** What was left of the team of agents, a lookup of your balance at OpenRouter and DeepSeek that no screen showed,
+  and other pieces that nobody could reach.
+
+Early access: the local engines and Reddit have been tried against stand-ins, not in every version of the real thing.
+[Tell us what fails](https://github.com/luumlabs/Faro/issues/new).
+
+### En español · 0.4.1 · 2026-12-24
+
+Una noche más oscura, un chat más ágil con un modelo en tu propio ordenador, y Faro en un solo idioma de principio a fin. Tus
+datos siguen en el formato de la 0.4.0.
+
+- **Una noche más oscura.** En modo oscuro, el papel, las tarjetas y el campo de escribir bajan un tono, hasta un carbón
+  profundo que no llega a negro. En el iPhone y el iPad viene con su app nueva.
+- **Un modelo en tu ordenador contesta antes.** Faro ya no le hace releer una conversación larga cada vez que cambia una
+  página o un paso. Aligera el chat de una sola vez y lo resume entre dos respuestas. Cuando hay mucho que leer, las palabras
+  «Leyendo la conversación» se llenan de tinta a medida que avanza, con Splash y llama.cpp.
+- **Lo que Faro hace por su cuenta no se queda atascado en la cola.** Si tu motor lo deja siempre para el final, Faro vuelve a
+  pedirlo a la par de lo demás, una cosa cada vez. Tu chat sigue yendo primero.
+- **Sigue aprendiendo.** Con cincuenta habilidades, a Faro ya no le cabía otra. Ahora, una vez por semana y mientras no estás,
+  pone en orden lo que aprendió por su cuenta: junta lo que se repite y archiva lo que no usó en un mes. Lo que le enseñaste
+  tú se queda como está, y todo se puede recuperar.
+- **Un solo idioma.** Con Faro en inglés, algunas tarjetas de permiso salían en español, y también el tope de gasto, una
+  conexión que fallaba, cuándo corre una tarea y parte de lo que Faro sabe de ti. Ahora sale todo en el tuyo.
+- **Un nombre para cada cosa.** Los dos modos, el chat efímero y cada página de Ajustes se llaman igual en todas partes donde
+  Faro los nombra.
+- **En el móvil**, el interruptor del calendario de tu Mac solo lo apaga. macOS pide ese permiso en la Mac, así que encenderlo
+  desde lejos fallaba siempre.
+- **Proveedores con precios propios.** Con OpenRouter, Faro cuida de tus cosas tan a menudo como con los demás. Cuando un
+  proveedor dice hasta cuándo no hay más, Faro espera hasta entonces.
+- **Echar un vistazo antes.** `npm run demo` abre el Faro de verdad en tu navegador, con una semana inventada. No necesita
+  modelo ni llave, y no envía nada a ningún sitio.
+- **Guías releídas frente al código**, y un tercio más cortas. La [página de privacidad](docs/privacy.es.md) decía que una
+  ventana privada de tu navegador queda fuera de lo que Faro ve de tu pantalla. Nunca fue así, y ahora la página lo dice.
+- **Lo que se va.** Lo que quedaba del equipo de agentes, una consulta de tu saldo en OpenRouter y DeepSeek que ninguna
+  pantalla enseñaba, y otras piezas a las que nadie podía llegar.
+
+Acceso anticipado: los motores locales y Reddit se han probado con imitaciones, no con todas las versiones de los de
+verdad. [Cuéntanos qué falla](https://github.com/luumlabs/Faro/issues/new).
+
 ## [0.4.0] - 2026-12-23 · Mac early access
 
 Faro looks after your things all day by itself, and it is made first for a model on your own computer. The panel over
