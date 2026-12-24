@@ -284,6 +284,24 @@ test('she asks it to look now: it does not wait its turn nor its hour', async (t
   assert.match(sent(looks().at(-1)), /Pintar el salón/)
 })
 
+test('only what she asked for goes ahead: what the round does not go over any more lets nothing else through', async (t) => {
+  const f = await faro(t)
+  const mine = inHand(f, 'Hotel de Lisboa')
+  inHand(f, 'Paquete perdido')
+  model.reply = after([], 'NADA')
+  f.app.db.setSetting('proactivity', 'off')
+  // It could not begin at once, and that matter was closed meanwhile.
+  f.app.db.setSetting('paused', true)
+  lookNow(f.app, f.app.folders.begin(mine))
+  f.app.db.setSetting('paused', false)
+  f.app.matters.set(mine.id, { status: 'done' })
+  assert.equal(await go(f), undefined)
+  // Her tomorrow is only prepared at night.
+  assert.equal(await lookNow(f.app, f.app.folders.standing(f.agent.id, 'day')), undefined)
+  assert.equal(await go(f, HOUR), undefined)
+  assert.equal(looks().length, 0)
+})
+
 test('what gives nothing is looked at less and less; what cannot be looked at is tried again, later each time', async (t) => {
   const f = await faro(t)
   const m = inHand(f, 'Paquete perdido')

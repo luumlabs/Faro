@@ -181,6 +181,15 @@ const askedFor = new WeakMap<App, Set<string>>()
 /** She asked for it and it has not begun: it goes first, once what Faro is on ends. */
 export const isNext = (app: App, folderId: string): boolean => !!askedFor.get(app)?.has(folderId)
 
+/** The first of those. What the round does not go over (a matter closed since then, her tomorrow by day) is not waited for: only what she asked for goes ahead of the rest. */
+function firstAsked(app: App, agentId: string, at: Date): Subject | undefined {
+  if (!askedFor.has(app)) return undefined
+  const first = waiting(app, agentId, at)[0]
+  if (first?.folder && isNext(app, first.folder.id)) return first
+  askedFor.delete(app)
+  return undefined
+}
+
 /** Whether it goes round by itself: her proactivity is on «Autónomo», the vigía is not off, and its model can look at things. */
 export const goesRound = (app: App): boolean => proactivityMode(app.db) === 'auto' && vigiaConfig(app.db).enabled && canLook(app, app.agents.main())
 
@@ -218,14 +227,14 @@ export function nextLook(app: App, at = new Date()): NextLook | undefined {
 export function roundTick(app: App, at = new Date()): Promise<BackgroundResult> | undefined {
   const agent = app.agents.main()
   if (!agent || looking.has(app) || app.runtime.isPaused() || app.runtime.isRunning(backgroundConversation(app, agent.id))) return undefined
-  const hers = !!askedFor.get(app)?.size
+  const hers = firstAsked(app, agent.id, at)
   if (!hers) {
     if (!goesRound(app)) return undefined
     const room = gap(app, agent, at)
     // Neither the first time nor a clock put back stops it.
     if (room === undefined || Math.abs(at.getTime() - Date.parse(app.db.setting(LAST, ''))) < room) return undefined
   }
-  const next = waiting(app, agent.id, at)[0]
+  const next = hers ?? waiting(app, agent.id, at)[0]
   if (!hers && !next?.presses && savesBattery(app, agent)) return undefined
   const far = !hers && !next?.presses && horizonDue(app, agent, at)
   // Asked where a look would really begin: reaching the day's cap is told her once.
