@@ -467,7 +467,7 @@ test('a wait whose time ran out while a slow step was looked at ends at once, an
 test('her words end a pause of her own turn, and it reads them at its next step', async () => {
   const { app, agent, sent } = setup()
   const c = app.conversations.create(agent.id)
-  script = (_req, n) => (n === 1 ? { calls: [{ name: 'wait', args: { minutos: 30, motivo: 'descanso' } }] } : { text: 'Entendido: por Chrome.' })
+  script = (_req, n) => (n === 1 ? { calls: [{ name: 'wait', args: { minutos: 30, motivo: 'descanso' } }] } : n === 2 ? { text: 'Entendido: por Chrome.' } : { text: 'FIN' })
   app.runtime.send(c.id, { text: 'Haz la jornada con sus pausas', source: 'iphone' })
   await until(() => app.conversations.messages(c.id, { includeHidden: true }).some((m) => m.toolCalls?.some((call) => call.name === 'wait')))
   await sleep(120)
@@ -476,9 +476,9 @@ test('her words end a pause of her own turn, and it reads them at its next step'
   await until(() => app.runtime.running().length === 0)
   const all = app.conversations.messages(c.id, { includeHidden: true })
   assert.match(all.find((m) => m.role === 'tool' && m.toolName === 'wait')!.content, new RegExp(String.raw`^Esperaste \d+ s de 30 min: tu persona escribió\. Son las ${HOUR}\.$`))
-  assert.equal(requests.length, 2, 'the same turn went on: no round of its own for it')
+  assert.equal(requests.length, 3, 'the same turn went on: no round of its own for it')
   assert.ok(sent(requests[1]!).includes('Usa Chrome, no tu navegador'))
-  assert.equal(all.at(-1)!.content, 'Entendido: por Chrome.')
+  assert.equal(all.filter((m) => !m.hidden).at(-1)!.content, 'Entendido: por Chrome.')
   assert.ok(!all.some((m) => /tu pausa terminó para dar paso/.test(m.content)))
 })
 

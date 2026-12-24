@@ -138,12 +138,13 @@ export class TurnHelpers {
     return true
   }
 
+  /** How they stand, for whoever leads them. */
   workingStatus(): string {
     const states = this.views()
     const pending = states.filter(view => activeHelper(view.phase)).length
     const pages = new Set([...this.jobs.values()].flatMap(job => job.pages.map(page => page.url))).size
     const count = (phase: HelperPhase) => states.filter(view => view.phase === phase).length
-    return `Sigues en el mismo chat. Equipo de trabajo (${states.length}). En curso, ${pending}. Completados, ${count('done')}. Parciales, ${count('partial')}. Detenidos, ${count('stopped')}. Fallidos, ${count('failed')}. Páginas distintas leídas por el equipo, ${pages}. El encargo sigue en curso y lo entregaré por separado.`
+    return `Tus ayudantes (${states.length}): en curso, ${pending}; completados, ${count('done')}; parciales, ${count('partial')}; detenidos, ${count('stopped')}; fallidos, ${count('failed')}. Páginas distintas leídas por ellos: ${pages}.`
   }
 
   /** Snapshot before the model request. A result arriving during generation must still be reviewed. */

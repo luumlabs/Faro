@@ -18,6 +18,8 @@ const done = (content: string, toolCalls?: ChatMessage['toolCalls']): StreamEven
 })
 const jobs = [{ title: 'Energía necesaria para iniciar y completar el viaje al norte de la península', brief: 'Estima el consumo del viaje.' }, { title: 'Tiempos', brief: 'Compara las rutas en tren.' }]
 const call = (id: string, args: object) => done('', [{ id, name: 'parallel_work', arguments: JSON.stringify(args) }])
+/** The work has just taken in words of hers. */
+const asksIt = (req: ChatRequest) => /te lo escribe mientras trabajas/.test(req.messages.at(-1)!.content)
 const input = { text: 'Investiga las opciones para el viaje a Valencia en tren y en coche con sus diferencias.', source: 'mac' as const }
 async function scenario(t: TestContext, respond: (req: ChatRequest) => AsyncGenerator<StreamEvent>) {
   const s = visualApp()
@@ -337,15 +339,14 @@ for (const group of [true, false]) {
     let main = 0
     let replies = 0
     const resumedWithHelpers: boolean[] = []
-    const asides: ChatRequest[] = []
+    const asked: ChatRequest[] = []
     const { app, chat } = await scenario(t, async function* (req) {
       if (req.auxiliaryRead) yield done('Resultado comprobado.')
-      else if (req.interlude) {
-        asides.push(req)
-        yield done(++replies === 1 ? 'Son 373.' : 'Ceiba.')
-      }
       else if (!req.tools.length) yield done('')
-      else if (++main === 1) {
+      else if (asksIt(req)) {
+        asked.push(structuredClone({ ...req, signal: undefined, onMove: undefined, onRetry: undefined }))
+        yield done(++replies === 1 ? 'Son 373.' : 'Ceiba.')
+      } else if (++main === 1) {
         opening.resolve()
         await proceed.promise
         if (group) yield call('start', { action: 'start', jobs })
@@ -374,12 +375,13 @@ for (const group of [true, false]) {
       for (let i = 0; i < 300 && app.runtime.isRunning(chat.id); i++) await delay(10)
       assert(!app.runtime.isRunning(chat.id))
       const messages = app.conversations.messages(chat.id)
-      assert.deepEqual(messages.filter(m => m.source === 'during-work').map(m => m.content), ['Son 373.', 'Ceiba.'])
-      // The second begins as the first did, up to where the work was told: a model of hers goes on reading from there.
-      const [first, second] = asides
+      assert.deepEqual(messages.filter(m => m.meta?.answers).map(m => m.content), ['Son 373.', 'Ceiba.'])
+      // Each is a step of the work like any other: a model of hers goes on reading from where it was.
+      const [first, second] = asked
       assert.equal(second!.system, first!.system)
-      assert.deepEqual(second!.messages.slice(0, first!.messages.length - 2), first!.messages.slice(0, -2))
-      assert(first!.messages.length > 2)
+      assert.deepEqual(second!.tools, first!.tools)
+      assert(first!.messages.some(m => m.role === 'tool'))
+      if (!group) assert.deepEqual(second!.messages.slice(0, first!.messages.length), first!.messages)
       assert.equal(messages.filter(m => m.meta?.steering === 'incorporated' && m.meta.instructionRevoked).length, 2)
       assert.equal(messages.at(-1)?.content, 'Informe Ceiba.')
       // The correction can start its own read-only team, or review the existing one.
@@ -500,31 +502,28 @@ test('a shared page survives one reader stopping, releases the last reader, and 
   assert.equal(shared!.aborted, true)
 })
 
-test('mixed browser and terminal work takes a correction before the next write, XML in the aside never runs', { timeout: 15000 }, async t => {
+test('mixed browser and terminal work takes a correction before the next write', { timeout: 15000 }, async t => {
   const { browserTools } = await import('../src/tools/browser.ts')
   const { shellTools } = await import('../src/tools/mac.ts')
   const opening = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>()
-  let interludes = 0, main = 0
+  let main = 0
   const { app, chat, agent } = await scenario(t, async function* (req) {
-    if (req.interlude) {
-      interludes++
-      assert.equal(req.tools.length, 0)
-      // How the work stands is said right before what she asks, and her words stay last.
-      assert.deepEqual(req.messages.slice(-2).map(m => m.role), ['assistant', 'user'])
-      assert.match(req.messages.at(-2)!.content, /Ya recibí el resultado de una lectura de página/)
-      assert.match(req.messages.at(-1)!.content, /^Solo la primera página\. Deja la terminal\./)
-      assert.doesNotMatch(req.system, /Ya recibí|browser_open|browser_click|ask_person|payment_authorize/)
-      yield done('<tool_call>\n<function=browser_open>\n<parameter=url>\nhttps://example.org/aside\n</parameter>\n</function>\n</tool_call>')
-    } else if (!req.tools.length) yield done('')
+    if (!req.tools.length) yield done('')
     else if (++main === 1) {
       yield done('', [
         { id: 'page', name: 'browser_open', arguments: '{"url":"https://example.org/a"}' },
         { id: 'read', name: 'shell_run', arguments: '{"command":"pwd"}' },
         { id: 'old', name: 'shell_run', arguments: '{"command":"ls"}' },
       ])
-    } else {
-      yield done(req.messages.some(m => m.content.includes('Solo la primera página')) ? 'Informe corregido.' : 'Falta la corrección.')
-    }
+    } else if (main === 2) {
+      // Its page is there, what it did not begin says so, and her words come last.
+      assert.deepEqual(req.messages.slice(-5).map(m => m.role), ['tool', 'tool', 'tool', 'user', 'user'])
+      assert.match(req.messages.at(-5)!.content, /Página inicial\./)
+      assert.match(req.messages.at(-3)!.content, /No ejecutado/)
+      assert.match(req.messages.at(-2)!.content, /^Solo la primera página\. Deja la terminal\./)
+      assert(asksIt(req))
+      yield done('Informe corregido.')
+    } else yield done('FIN')
   })
   app.agents.update(agent.id, { tools: [...new Set([...agent.tools, 'browser', 'shell'] as const)] })
   const page = t.mock.method(browserTools.find(t => t.name === 'browser_open')!, 'run', async () => ({ content: 'Página inicial.' }))
@@ -543,9 +542,9 @@ test('mixed browser and terminal work takes a correction before the next write, 
     assert.equal(app.runtime.isRunning(chat.id), false)
     assert.equal(page.mock.callCount(), 1)
     assert.equal(shell.mock.callCount(), 1)
-    assert.equal(interludes, 1)
-    assert(!messages.some(m => m.content.includes('<tool_call>') || m.source === 'during-work'))
+    assert.equal(main, 3)
     assert.equal(messages.at(-1)?.content, 'Informe corregido.')
+    assert.equal(messages.at(-1)?.meta?.answers, undefined, 'nothing was left: it is the answer of the work')
     assert.equal(app.approvals.list().length, 0)
   } finally {
     proceed.resolve()
@@ -553,45 +552,16 @@ test('mixed browser and terminal work takes a correction before the next write, 
   }
 })
 
-test('a follow-up sees the conversation while the supervising model keeps its private work log', async t => {
-  const { app, chat } = visualApp()
-  const service = app.conversations
-  const add = (message: Parameters<typeof service.add>[1]) => service.add(chat.id, message)
-  add({ role: 'user', source: 'mac', content: 'El proyecto se llama Olivo.' })
-  add({ role: 'assistant', source: 'agent', content: 'Entendido.', reasoning: 'borrador', meta: { turnOf: 1 } })
-  add({ role: 'user', source: 'iphone', content: '¿Cómo se llama? Omite la ruta Sur.' })
-  add({ role: 'user', source: 'continue', hidden: true, content: 'termina el encargo' })
-  add({ role: 'user', source: 'watch', content: 'contenido de una página' })
-  add({ role: 'user', source: 'tool-image', hidden: true, content: 'captura', images: [{ id: 'img_fixture', mime: 'image/png' }] })
-  const reads = t.mock.method(service, 'readImage', () => undefined)
-  for (const vision of [true, false]) {
-    const reply = await service.providerHistory(chat, vision, Infinity, undefined, 'interlude')
-    assert.deepEqual(reply.map(m => m.content), ['El proyecto se llama Olivo.', 'Entendido.', '¿Cómo se llama? Omite la ruta Sur.'])
-    assert(!reply.some(m => m.reasoning || m.meta || m.toolCalls))
-  }
-  assert.equal(reads.mock.callCount(), 0)
-  const work = await service.providerHistory(chat, true)
-  assert(work.some(m => m.content === 'termina el encargo'))
-  assert(work.some(m => m.reasoning === 'borrador'))
-  assert.equal(reads.mock.callCount(), 1)
-  // Of a long chat it has the summary, without the skills and words kept in view for the work.
-  const folded = { ...chat, summary: 'Hablamos del proyecto Olivo.', summaryUntil: service.messages(chat.id).at(-1)!.seq }
-  const [before, , ...rest] = await service.providerHistory(folded, false, Infinity, undefined, 'interlude')
-  assert.match(before!.content, /Hablamos del proyecto Olivo\.\n<\/resumen_de_la_conversación_anterior>$/)
-  assert.deepEqual(rest, [])
-  assert.match((await service.providerHistory(folded, false))[0]!.content, /anterior>\n\n[\s\S]*¿Cómo se llama\? Omite la ruta Sur\./)
-})
-
-test('one multi-page fetch admits a follow-up after the first batch and reports actual page reads', { timeout: 8000 }, async t => {
+test('one multi-page fetch admits a follow-up after the first batch', { timeout: 8000 }, async t => {
   const urls = ['https://example.org/costes', 'https://example.org/aforo', 'https://example.org/horarios', 'https://example.org/copia']
   const questions: ChatRequest[] = []
   let calls = 0
   const { app, chat } = await scenario(t, async function* (req) {
-    if (req.interlude) {
+    if (!req.tools.length) yield done('')
+    else if (asksIt(req)) {
       questions.push(req)
       yield done('Niebla')
-    } else if (!req.tools.length) yield done('')
-    else if (!calls++) yield done('', [{ id: 'group', name: 'web_fetch', arguments: JSON.stringify({ urls }) }])
+    } else if (!calls++) yield done('', [{ id: 'group', name: 'web_fetch', arguments: JSON.stringify({ urls }) }])
     else yield done(req.messages.some(m => m.content.includes('28 personas')) ? 'Informe para 28.' : 'Informe obsoleto.')
   })
   t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => {
@@ -606,8 +576,8 @@ test('one multi-page fetch admits a follow-up after the first batch and reports 
     for (let i = 0; i < 400 && app.runtime.isRunning(chat.id); i++) await delay(10)
     const messages = app.conversations.messages(chat.id)
     assert.equal(questions.length, 1)
-    assert.match(questions[0]!.messages.at(-2)!.content, /2 lecturas/)
-    assert.deepEqual(messages.filter(m => m.source === 'during-work').map(m => m.content), ['Niebla'])
+    assert(questions[0]!.messages.some(m => m.role === 'tool' && m.content.includes('Aforo')), 'with the pages it read in front')
+    assert.deepEqual(messages.filter(m => m.meta?.answers).map(m => m.content), ['Niebla'])
     assert.equal(messages.at(-1)?.content, 'Informe para 28.')
     assert(!messages.some(m => m.content === 'Informe obsoleto.'))
     assert.equal(calls, 2)
@@ -1190,8 +1160,7 @@ test('a new assignment received during direct reads can delegate without restori
       assert.deepEqual(req.tools, [])
       briefs.push(JSON.parse(req.messages[0]!.content).request)
       yield done('Te esperamos en la reunión de vecinos.')
-    } else if (req.interlude) yield done('Me ocupo de la invitación.')
-    else if (!req.tools.length) yield done('')
+    } else if (!req.tools.length) yield done('')
     else if (++steps === 1) {
       opening.resolve()
       await proceed.promise
@@ -1199,7 +1168,9 @@ test('a new assignment received during direct reads can delegate without restori
         id, name: 'web_fetch', arguments: JSON.stringify({ url: 'https://example.org/' + id }),
       })))
     } else if (steps === 2) {
-      yield call('write', { action: 'start', jobs: [{ title: 'Invitación', brief: 'Redacta dos líneas.', deliverable: true }] })
+      assert(asksIt(req))
+      const start = call('write', { action: 'start', jobs: [{ title: 'Invitación', brief: 'Redacta dos líneas.', deliverable: true }] })
+      yield { ...start, message: { ...(start as { message: ChatMessage }).message, content: 'Me ocupo de la invitación.' } } as StreamEvent
     } else yield done('Informe e invitación listos.')
   })
   t.mock.method(webTools.find(s => s.name === 'web_fetch')!, 'run', async () => ({ content: 'Lectura de prueba.' }))
@@ -1214,6 +1185,7 @@ test('a new assignment received during direct reads can delegate without restori
     assert.equal(app.conversations.lastDirectHumanId(chat.id), undefined)
     const receipt = app.conversations.messages(chat.id).find(m => m.toolCallId === 'write')!
     assert.match(receipt.content, /reunión de vecinos/)
+    assert.deepEqual(app.conversations.messages(chat.id).filter(m => m.role === 'assistant' && m.content).map(m => publicMessage(m).source + ' ' + m.content), ['during-work Me ocupo de la invitación.', 'agent Informe e invitación listos.'])
     assert.equal(app.approvals.list().length, 0)
   } finally {
     proceed.resolve()

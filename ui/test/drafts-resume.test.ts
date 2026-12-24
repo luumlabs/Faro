@@ -25,6 +25,8 @@ test('a conversation we had nothing for gets its draft too, and background passe
   const out = resumeDrafts({}, server, ['c2', 'bg'], NOW, (id) => id === 'bg')
   assert.deepEqual(Object.keys(out), ['c2'])
   assert.equal(out.c2?.text, 'nuevo')
+  const hers = { c2: { ...server.c2, answers: true } }
+  assert.equal(resumeDrafts({}, hers, ['c2'], NOW).c2?.answers, true, 'and that it answers what she wrote at work')
 })
 
 test('a server that sends no drafts leaves ours alone; a malformed draft is not shown as text', () => {

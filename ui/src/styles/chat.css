@@ -270,6 +270,9 @@
   overflow-wrap: anywhere;
   animation: appear var(--calm) var(--ease) both;
 }
+.prose[data-there] {
+  animation: none;
+}
 /* A row whose drawing broke (chat/Thread.tsx `Plain`): its words as they are, line breaks kept. */
 .prose.plain {
   white-space: pre-wrap;

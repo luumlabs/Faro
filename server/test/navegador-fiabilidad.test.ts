@@ -116,6 +116,31 @@ test('the browser\'s error page reads as a load that failed, never as «está ca
   assert.doesNotMatch(r.content, /todavía carga/)
 })
 
+test('her words end a wait on a page, as they end a pause: what it waited for that did come is still said', async () => {
+  const never = () => new Promise((done) => setTimeout(done, 4000, { url: PAGE, title: 'Entrada', met: false, waited: 4000 }).unref())
+  const page = { url: PAGE, title: 'Entrada', text: 'Nuria escribe…', elements: '' }
+  const written = async (args: Record<string, unknown>, answers: Record<string, any>) => {
+    const { ctx, calls } = fake({ snapshot: page, ...answers })
+    const start = Date.now()
+    ctx.waitsBehind = () => (Date.now() - start > 200 ? 'her' : undefined)
+    const r = await tool('browser_wait').run(args, ctx)
+    return { ...r, ms: Date.now() - start, ops: calls.map((c) => c.op) }
+  }
+  for (const [args, answers] of [
+    [{ texto: 'Tu mesa llega', segundos: 30 }, { wait: never() }],
+    [{ segundos: 30 }, { wait: { url: PAGE, title: 'Entrada', met: true, waited: 100 } }],
+    [{}, { wait: never() }],
+  ] as const) {
+    const r = await written(args, answers)
+    assert.ok(r.ms < 1500, `${JSON.stringify(args)}: ${r.ms} ms`)
+    // With the page as it is now, so that it can tell her.
+    assert.match(r.content, /^Dejé de esperar a los 1 s: tu persona escribió\.\n\n[\s\S]*Nuria escribe…/)
+    assert.equal(r.outcome, undefined)
+  }
+  const came = await written({ texto: 'Tu mesa llega' }, { wait: new Promise((done) => setTimeout(done, 300, { url: PAGE, title: 'Entrada', met: true, waited: 300 })) })
+  assert.match(came.content, /^Apareció «Tu mesa llega»/)
+})
+
 test('browser_wait with seconds and no text waits them out; a text, or no seconds, comes back when the page says', async () => {
   const { ctx, calls } = fake({ wait: { url: PAGE, title: 'Entrada', met: true, waited: 200 }, snapshot: { url: PAGE, title: 'Entrada', text: 'Hola', elements: '' } })
   const timed = async (args: Record<string, unknown>) => {

@@ -7,6 +7,8 @@ export interface LiveDraft {
   text: string
   reasoning: string
   tools: string[]
+  /** It answers what she wrote in the middle of the work. */
+  answers?: boolean
 }
 
 /** A draft is words on a screen, not a transcript: past this a reply that long keeps only its end for a late app. */
@@ -36,6 +38,7 @@ export class LiveDrafts {
         d = { messageId: e.messageId, text: '', reasoning: '', tools: [] }
         this.drafts.set(e.conversationId, d)
       }
+      if (e.answers) d.answers = true
       const delta = typeof e.delta === 'string' ? e.delta : ''
       if (e.kind === 'text') d.text = (d.text + delta).slice(-MAX_CHARS)
       else if (e.kind === 'reasoning') d.reasoning = (d.reasoning + delta).slice(-MAX_CHARS)

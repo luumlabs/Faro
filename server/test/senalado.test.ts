@@ -28,6 +28,7 @@ const { LinkPreviews } = await import('../src/services/link-preview.ts')
 const { extractArticle } = await import('../src/services/article.ts')
 const { refsBlock, refNonce, refsLine, REFS_NOTE } = await import('../src/services/refs.ts')
 const { checkOutboundUrl, keptLimits, urlOrigin } = await import('../src/tools/provenance.ts')
+import { asksWhatIsLeft, nothingLeft, writtenMeanwhile } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
 import type { Fetcher } from '../src/services/link-preview.ts'
@@ -42,6 +43,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push(req)
     const r = script(req, requests.length)
     if (r.hold) await r.hold
@@ -450,7 +452,7 @@ test('taint: pointed to while Faro works, it is taken in at the next step, and t
   assert.equal((await call('POST', `/api/conversations/${c.id}/messages`, { text: 'y mira esto', refs: [{ kind: 'card', message: visual, ref: 0 }] })).json.queued, true)
   release()
   await until(() => !app.runtime.isRunning(c.id))
-  assert.match(lastUser(requests[1]!), /y mira esto[\s\S]*<señalado tipo="artículo"/)
+  assert.match(writtenMeanwhile(requests[1]!).content, /y mira esto[\s\S]*<señalado tipo="artículo"/)
   const refused = app.conversations.messages(c.id, { includeHidden: true }).find((m) => m.role === 'tool' && m.toolName === 'web_fetch')
   assert.match(refused!.content, /No abro esa dirección: esta conversación ya leyó contenido de fuera/)
 })

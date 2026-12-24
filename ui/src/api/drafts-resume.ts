@@ -11,6 +11,7 @@ export interface ResumedDraft {
   text: string
   reasoning: string
   tools: string[]
+  answers?: boolean
   note?: string
   retries?: number
   at?: number
@@ -41,7 +42,7 @@ export function resumeDrafts(
     if (skip(id)) continue
     const d = Object.hasOwn(sent, id) ? sent[id] : undefined
     if (d && typeof d === 'object' && typeof d.messageId === 'string') {
-      out[id] = { messageId: d.messageId, text: str(d.text), reasoning: str(d.reasoning), tools: Array.isArray(d.tools) ? d.tools.filter((t: unknown): t is string => typeof t === 'string') : [], at: now }
+      out[id] = { messageId: d.messageId, text: str(d.text), reasoning: str(d.reasoning), tools: Array.isArray(d.tools) ? d.tools.filter((t: unknown): t is string => typeof t === 'string') : [], ...(d.answers === true ? { answers: true } : {}), at: now }
     } else if (running.includes(id)) {
       out[id] = { text: '', reasoning: '', tools: [], at: local[id]?.at ?? now }
     }

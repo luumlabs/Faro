@@ -186,6 +186,8 @@ export interface Draft {
   text: string
   reasoning: string
   tools: string[]
+  /** It answers what she wrote in the middle of the work (components/chat/thread.ts readStretch). */
+  answers?: boolean
   note?: string
   /** How many times the model was asked again in a row (the line says «Reconectando…», then «tarda»). */
   retries?: number
@@ -1360,6 +1362,7 @@ function applyDeltas(previous: State['drafts'], list: readonly any[]): State['dr
     next.at = e.at ?? Date.now()
     next.read = e.kind === 'reading' && e.read < 1 ? e.read : undefined
     if (e.kind === 'reading') next.readAt = next.at
+    if (e.answers) next.answers = true
     if (e.kind === 'text' || e.kind === 'tool_call') {
       if (e.kind === 'text') next.text += e.delta
       else next.tools = [...next.tools, e.delta]

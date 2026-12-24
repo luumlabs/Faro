@@ -23,13 +23,12 @@ import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
 import type { Quotation, ResearchSource, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
 import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type TaskProgress } from '../../../shared/task-progress.ts'
-import { herWord } from '../../../shared/her-words.ts'
 import { inViewRoom, stillInView } from './in-view.ts'
 import { lighter } from './lighter.ts'
 import { withoutPictures, type VisualPayload } from '../tools/visual-schema.ts'
 import { ERASE } from '../services/erase.ts'
 
-type HistoryPurpose = 'work' | 'learning' | 'interlude'
+type HistoryPurpose = 'work' | 'learning'
 
 export interface Conversation {
   id: string
@@ -203,6 +202,8 @@ export function publicMessage(m: Message) {
     out.source = 'note' // Older clients already display Faro's own notes.
     out.watchConfirmation = true
   }
+  // What it answered her in the middle of its work: shown whole, and not as the answer the work ends with.
+  if (m.role === 'assistant' && typeof meta?.answers === 'string') out.source = 'during-work'
   if (m.role === 'tool' && (m.toolName === 'parallel_work' || m.toolName === 'web_search' || m.toolName === 'web_fetch') && Array.isArray(meta?.researchSources)) {
     const allowed = new Set(Array.isArray(meta.searchUrls) ? meta.searchUrls : [])
     const sources: ResearchSource[] = []
@@ -1260,12 +1261,15 @@ export class ConversationService {
     // A code she gave for a page (source `code`, services/codes.ts) is a masked bubble on her screen, never the model's to read.
     let window = readingOrder(this.messages(conversation.id, { afterSeq: conversation.summaryUntil, includeHidden: true }).filter((m) => m.seq <= throughSeq && m.source !== 'error' && m.source !== 'intro' && m.source !== 'stop' && m.source !== 'relief' && m.source !== 'code'))
     if (purpose === 'learning') window = authenticationSafeWindow(this.db, conversation.id, window)
-    // A short follow-up can land just before the supervisor adds a clock note, a
-    // tool screenshot or a helper report. None of those is a new question. Filter
-    // before loading images, allocating document space or estimating the model budget.
-    const interlude = purpose === 'interlude'
-    if (interlude) window = window.filter(m => !m.hidden && (herWord(m) ||
-      (m.role === 'assistant' && !m.toolCalls?.length && !!m.content.trim())))
+    // What it answered her beside a step is kept apart from it (runtime.ts), and read where it was written.
+    const beside = new Map<string, string>()
+    const steps = new Set(window.flatMap((m) => (m.toolCalls?.length ? [m.id] : [])))
+    window = window.filter((m) => {
+      const step = m.role === 'assistant' ? m.meta?.step : undefined
+      if (typeof step !== 'string' || !steps.has(step)) return true
+      beside.set(step, m.content)
+      return false
+    })
     // Attached files' text, newest message first, up to the window's share; an older message's files are then only
     // named. What a stored message shows changes only when a newer one brings files of its own.
     const attached = new Map<string, string>()
@@ -1289,7 +1293,7 @@ export class ConversationService {
     for (const m of window) {
       // Where her message is read, the key her screen sent it with, what she pointed to and the reader's pictures are
       // Faro's own bookkeeping, not something a provider replays. (`progressNotes`: what earlier versions left.)
-      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, ...replay } = m.meta ?? {}
+      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, answers: _answers, step: _step, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, ...replay } = m.meta ?? {}
       const images: ImagePart[] = []
       let unreadable = 0
       let removed = 0
@@ -1308,7 +1312,7 @@ export class ConversationService {
           if (file && pictures && /^image\/hei[cf]$/i.test(file.mime)) pictures.pending.set(img.id, file)
         }
       }
-      const body = m.role === 'tool' && ['memory_search', 'memory_open', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : shownContent(m)
+      const body = m.role === 'tool' && ['memory_search', 'memory_open', 'skill_view'].includes(m.toolName ?? '') ? withoutAuthenticationAnswers(m.content) : beside.get(m.id) ?? shownContent(m)
       // A task that was done when this message was written says nothing about the turns after it (shared/task-progress.ts).
       const context = m.context ? withoutClosedProgress(m.context) : ''
       let content = context ? `${body}\n\n${withoutAuthenticationAnswers(context)}` : body
@@ -1325,11 +1329,11 @@ export class ConversationService {
         role: m.role,
         content,
         images: images.length ? images : undefined,
-        reasoning: interlude ? undefined : m.reasoning || undefined,
+        reasoning: m.reasoning || undefined,
         toolCalls: m.toolCalls,
         toolCallId: m.toolCallId,
         toolName: m.toolName,
-        meta: !interlude && Object.keys(replay).length ? replay : undefined,
+        meta: Object.keys(replay).length ? replay : undefined,
       })
       if (m.seq > lightUntil) asRead.add(out.at(-1)!)
     }
@@ -1340,8 +1344,7 @@ export class ConversationService {
     const safeSummary = withoutAuthenticationAnswers(conversation.summary)
     if (!safeSummary.trim()) return kept
     // After the summary, what is not left to it: her words, a routine's order and the loaded skills, as they were (in-view.ts).
-    // An aside has no tools to use them with, and somebody waits while they are read.
-    const inView = interlude ? '' : stillInView(this.db, conversation, inViewRoom(budget))
+    const inView = stillInView(this.db, conversation, inViewRoom(budget))
     const summary: ChatMessage[] = [{ role: 'user', content: `<resumen_de_la_conversación_anterior>\n${safeSummary}\n</resumen_de_la_conversación_anterior>${inView ? `\n\n${inView}` : ''}` }]
     // Roles must alternate: the acknowledgement is only needed when the window opens with a person's message.
     if (kept[0]?.role !== 'assistant') summary.push({ role: 'assistant', content: 'Entendido, tengo presente lo anterior.', reasoning: '' })

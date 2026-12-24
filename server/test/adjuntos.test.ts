@@ -38,6 +38,7 @@ const { toolsFor } = await import('../src/tools/registry.ts')
 const { eraseData, endIncognito, exportData } = await import('../src/gate/privacy.ts')
 const { UserError } = await import('../src/util.ts')
 
+import { asksWhatIsLeft, nothingLeft, writtenMeanwhile } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
 import type { StoredFile } from '../src/services/attachments.ts'
@@ -53,6 +54,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push(req)
     const n = requests.length
     const r = script(req, n)
@@ -902,7 +904,7 @@ test('taint: a document sent while the agent works is read at its next step, and
   release()
   await until(() => !app.runtime.isRunning(c.id))
   assert.deepEqual(taintedAt, [false, true, true])
-  assert.match(lastUser(requests[1]!), /y mira esto[\s\S]*Texto que llega a mitad/)
+  assert.match(writtenMeanwhile(requests[1]!).content, /y mira esto[\s\S]*Texto que llega a mitad/)
   // The run itself knew (not only the conversation): the address was refused before anything was fetched.
   const refused = app.conversations.messages(c.id, { includeHidden: true }).find((m) => m.role === 'tool' && m.toolName === 'web_fetch')
   assert.match(refused!.content, /No abro esa dirección: esta conversación ya leyó contenido de fuera/)

@@ -1,7 +1,7 @@
 import type { Guard } from './private-input.ts'
 import { t as tx } from '../i18n/index.ts'
 import type { ToolName } from './chat/steps.ts'
-import { readStretch, threadRows, type DraftLike, type Row } from './chat/thread.ts'
+import { readStretch, threadRows, type DraftLike, type Row, type StretchView } from './chat/thread.ts'
 import type { ChatMessage } from './chat/turn.ts'
 import { liveLine, stepRows, workSummary, type LineNow } from './chat/work.ts'
 
@@ -164,15 +164,17 @@ export function quickTurn({ conversationId, messages, after, requestId, running,
     const did = stretches.map((s, i) => workSummary(s.messages, { live: live && i === last }).text).filter(Boolean)
     if (did.length) line = { key: 'sum', text: did.join(' · '), state: 'done' }
   }
+  // What it answered her as it worked is an answer here too.
+  const meanwhile = (s: StretchView) => s.plain.filter((m) => m.source === 'during-work')
   return {
     question,
     queued: false,
-    answers: stretches.map((s) => s.reading.answer).filter((a) => a.trim()),
-    writing: now.writing,
+    answers: stretches.flatMap((s) => [...meanwhile(s).map((m) => m.content), s.reading.answer]).filter((a) => a.trim()),
+    writing: now.writing || (!!now.inFlight && now.plain.includes(now.inFlight)),
     working,
     line,
     needs,
-    more: stretches.some((s) => s.plain.length > 0 || s.visuals.length > 0 || s.pictures.length > 0),
+    more: stretches.some((s) => s.plain.length > meanwhile(s).length || s.visuals.length > 0 || s.pictures.length > 0),
     failed,
   }
 }

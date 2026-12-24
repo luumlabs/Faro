@@ -579,7 +579,7 @@ test('while it waits for a model that does not answer, her words are read at onc
     const down = () => Object.assign(new Error('fetch failed'), { retryable: true })
     const c = app.conversations.create(agent.id)
     let up = false
-    script = (_req, n) => (n === 1 ? { calls: [{ name: 'task_list', args: {} }] } : up ? { text: 'Aquí sigo.' } : { fail: down() })
+    script = (_req, n) => (n === 1 ? { calls: [{ name: 'task_list', args: {} }] } : n > 3 ? { text: 'FIN' } : up ? { text: 'Aquí sigo.' } : { fail: down() })
     app.runtime.send(c.id, { text: 'Trabaja en esto', source: 'iphone' })
     await until(() => all(c.id).some((m) => m.source === 'relief'))
     assert.equal(requests.length, 2)
@@ -588,9 +588,9 @@ test('while it waits for a model that does not answer, her words are read at onc
     app.runtime.send(c.id, { text: '¿Sigues ahí?', source: 'iphone' })
     await until(() => app.runtime.running().length === 0)
     assert.ok(Date.now() - before < 5000, 'not after the half minute that wait had left')
-    assert.equal(requests.length, 3)
-    assert.match(lastUser(requests[2]!), /¿Sigues ahí\?/, 'asked again with her words in')
-    assert.equal(all(c.id).at(-1)!.content, 'Aquí sigo.')
+    assert.equal(requests.length, 4, 'once with her words in, and once to know whether anything is left')
+    assert.match(requests[2]!.messages.at(-2)!.content, /¿Sigues ahí\?/, 'asked again with her words in')
+    assert.equal(all(c.id).filter((m) => !m.hidden).at(-1)!.content, 'Aquí sigo.')
     assert.deepEqual(all(c.id).filter((m) => m.source === 'relief').map((m) => m.hidden), [true])
     // Still down when she writes: it tried at once, and waits again without asking in a loop for words it already read.
     const d = app.conversations.create(agent.id)

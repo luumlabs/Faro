@@ -409,7 +409,7 @@ export async function* readingSpelledCalls(events: AsyncIterable<StreamEvent>, r
       continue
     }
     // Prefer the provider's structured calls. An echo in the text channel
-    // must never perform the same action twice. An interlude has no tools.
+    // must never perform the same action twice. A closing reply calls nothing.
     // A block surrounded by prose can be an example in an explanation.
     if (calling && s.qwen.length && !ev.message.toolCalls?.length && !s.calls.length && !visible.trim()) {
       for (const block of s.qwen) {

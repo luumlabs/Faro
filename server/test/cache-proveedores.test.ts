@@ -349,11 +349,9 @@ test('each provider gets the cache parameter it documents, and none it does not'
     assert.deepEqual(last.content.at(-1).cache_control, hour)
     assert.equal(marks(anthropic), 3)
     assert.ok(marks(anthropic) <= 4)
-    // What nobody waits for, and an aside with its own short instructions: their newest message is not read again later.
-    for (const unattended of [{ interactive: false }, { interlude: true }]) {
-      const { body } = await wire('anthropic', 'claude-sonnet-5', { ...req, ...unattended })
-      assert.deepEqual([body.tools.at(-1).cache_control, body.system.at(-1).cache_control, body.messages.at(-1).content.at(-1).cache_control], [hour, hour, { type: 'ephemeral' }])
-    }
+    // What nobody waits for: its newest message is not read again later.
+    const { body } = await wire('anthropic', 'claude-sonnet-5', { ...req, interactive: false })
+    assert.deepEqual([body.tools.at(-1).cache_control, body.system.at(-1).cache_control, body.messages.at(-1).content.at(-1).cache_control], [hour, hour, { type: 'ephemeral' }])
 
     // Gemini: implicit. System instruction and declarations first, the same every time; nothing else to set.
     const gemini = sent.Gemini!.body

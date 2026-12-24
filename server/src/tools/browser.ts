@@ -1903,6 +1903,22 @@ const browserScreenshot = defineTool<{}>({
 /** `arrived`: files were on their way when the wait began, and they came. */
 interface WaitedPage { url: string; title: string; met: boolean; waited: number; arrived?: boolean }
 
+const sheWrote = (ctx: ToolContext) => ctx.waitsBehind?.() === 'her'
+
+/** `waiting`, or nothing once she writes: her words end a wait, as they end a pause (tools/core.ts wait). */
+async function untilSheWrites<T>(ctx: ToolContext, waiting: Promise<T>): Promise<T | undefined> {
+  let over = false
+  const wrote = async () => {
+    while (!over && !sheWrote(ctx)) await sleep(500, ctx.signal)
+    return undefined
+  }
+  try {
+    return await Promise.race([waiting, wrote()])
+  } finally {
+    over = true
+  }
+}
+
 /**
  * browser_wait on a password manager: the desktop's own wait looks for the text in the page as it is, and would say
  * whether a guess is inside a revealed secret. Here the page is looked at as the model reads it, secrets hidden: a
@@ -1915,7 +1931,7 @@ async function waitReadable(ctx: ToolContext, text: string, gone: boolean, secon
   for (;;) {
     const shown = await ctx.app.bridge.call<{ url: string; text?: string }>('text', { sessionKey: ctx.conversationId, ...quiet }, { signal: ctx.signal })
     met = says(hideVaultSecrets(shown.url, shown.text ?? ''), text) !== gone
-    if (met || Date.now() - started >= seconds * 1000) break
+    if (met || Date.now() - started >= seconds * 1000 || sheWrote(ctx)) break
     await sleep(400, ctx.signal)
   }
   const at = await ctx.app.bridge.call<{ url: string; title: string }>('location', { sessionKey: ctx.conversationId, ...quiet }, { signal: ctx.signal })
@@ -1939,15 +1955,20 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
     const text = String(a.texto ?? '').trim()
     const started = Date.now()
     const protectedPage = !!text && vaultHost(await currentUrl(ctx).catch(() => undefined))
-    const r = protectedPage
+    const quiet = ctx.browserNoReopen ? { noReopen: true } : {}
+    const waited = protectedPage
       ? await waitReadable(ctx, text, !!a.hasta_que_desaparezca, seconds)
-      : await ctx.app.bridge.call<WaitedPage>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...(ctx.browserNoReopen ? { noReopen: true } : {}) }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal })
+      : await untilSheWrites(ctx, ctx.app.bridge.call<WaitedPage>('wait', { sessionKey: ctx.conversationId, text, gone: !!a.hasta_que_desaparezca, seconds, ...quiet }, { timeoutMs: (seconds + 15) * 1000, signal: ctx.signal }))
     // With no text the desktop comes back as soon as the page is still (at once, on a page that already was): the
     // seconds the agent asked for are waited out here (a payment that settles, a code on its way), unless what was on
     // its way were files, and they came.
-    if (!text && asked && !r?.arrived) await sleep(seconds * 1000 - (Date.now() - started), ctx.signal)
-    const secs = Math.max(1, Math.round((!text && asked ? Date.now() - started : (r?.waited ?? 0)) / 1000))
-    const said = !text
+    if (!text && asked && !waited?.arrived) await untilSheWrites(ctx, sleep(seconds * 1000 - (Date.now() - started), ctx.signal))
+    const wrote = sheWrote(ctx) && !(text ? waited?.met : waited?.arrived)
+    const r = waited ?? await ctx.app.bridge.call<WaitedPage>('location', { sessionKey: ctx.conversationId, ...quiet }, { signal: ctx.signal })
+    const secs = Math.max(1, Math.round((wrote || (!text && asked) ? Date.now() - started : (r?.waited ?? 0)) / 1000))
+    const said = wrote
+      ? `Dejé de esperar a los ${secs} s: tu persona escribió.`
+      : !text
       ? asked
         ? `Esperé ${secs} s.`
         : `Esperé ${secs} s a que la página terminara.`
@@ -1959,10 +1980,11 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
           ? `«${text}» sigue ahí tras ${secs} s.`
           : `«${text}» no apareció en ${secs} s.`
     // Time that passed is all a wait for nothing in particular was for. A text that did not come is still awaited.
-    return afterAction(ctx, r, text ? 'mientras esperaba' : 'mientras esperaba, y eso no dice que lo de antes fallara ni que terminara', {
+    const looked = !text || wrote
+    return afterAction(ctx, r, looked ? 'mientras esperaba, y eso no dice que lo de antes fallara ni que terminara' : 'mientras esperaba', {
       prefix: `${said}\n\n`,
       viewObserved: !!text && !protectedPage && !a.hasta_que_desaparezca && r?.met === true,
-      looked: !text,
+      looked,
     })
   },
 })

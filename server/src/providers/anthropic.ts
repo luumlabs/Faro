@@ -83,7 +83,7 @@ export async function* anthropicChat(req: ChatRequest, cfg: { apiKey?: string; b
   const thinks = req.reasoning !== 'off'
   // Asked only of Anthropic itself: a gateway may not know `ttl`.
   const kept = opts.headers ? EPHEMERAL : HOUR
-  const newest = req.interactive && !req.interlude ? kept : EPHEMERAL
+  const newest = req.interactive ? kept : EPHEMERAL
   const payload: Record<string, any> = {
     model: req.model,
     system: [{ type: 'text', text: req.system, cache_control: kept }],

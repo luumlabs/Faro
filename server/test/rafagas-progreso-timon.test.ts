@@ -33,6 +33,7 @@ const { QueueStore } = await import('../src/agents/queue-store.ts')
 const { compactionCut } = await import('../src/memory/reflect.ts')
 const { readPending } = await import('../../shared/task-progress.ts')
 
+import { asksWhatIsLeft, nothingLeft, writtenMeanwhile } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 type Reply = { text?: string; preview?: string; calls?: { name: string; args: unknown }[]; hold?: Promise<unknown> }
@@ -46,6 +47,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push({ ...req, messages: [...req.messages] })
     const r = script(req, requests.length)
     if (r.preview) yield { type: 'text', delta: r.preview }
@@ -292,7 +294,7 @@ test('live steering between tool calls: steps that change something wait in the 
     assert.deepEqual(executed, ['task_list'], 'the steps that change something must NOT execute once she steered')
     assert.equal(requests.length, 2, 'model pivots immediately on the next step')
     assertPaired(requests[1]!.messages)
-    const lastUser = requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!
+    const lastUser = writtenMeanwhile(requests[1]!)
     assert.ok(lastUser.content.startsWith('usa Chrome'))
     // The steered message must be positioned AFTER all tool results of the interrupted batch.
     const at = requests[1]!.messages.indexOf(lastUser)

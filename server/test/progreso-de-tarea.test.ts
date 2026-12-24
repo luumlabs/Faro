@@ -35,6 +35,7 @@ const { REAL_MAC_GROUPS } = await import('../src/tools/registry.ts')
 const { LiveDrafts } = await import('../src/api/live-drafts.ts')
 const { publicMessage } = await import('../src/agents/conversations.ts')
 
+import { asksWhatIsLeft, nothingLeft, writtenMeanwhile } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { TaskProgress } from '../../shared/task-progress.ts'
 
@@ -49,6 +50,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push({ ...req, messages: [...req.messages] })
     const r = script(req, requests.length)
     if (r.hold) await r.hold
@@ -1273,7 +1275,7 @@ test('7: when she writes mid-turn the reads of the batch finish and the steps wi
     assert.match(results[2]!, /Lista de tareas leída/)
     assert.match(results[3]!, /No ejecutado/)
     // Her message is read after every result of the batch.
-    const lastUser = requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!
+    const lastUser = writtenMeanwhile(requests[1]!)
     assert.ok(lastUser.content.startsWith('usa Chrome'))
     assert.equal(requests[1]!.messages[requests[1]!.messages.indexOf(lastUser) - 1]!.role, 'tool')
     assert.equal(app.conversations.messages(c.id).at(-1)!.content, 'Entendido, cambio a Chrome ahora.')
@@ -1376,7 +1378,7 @@ test('7: what decides is what the call does, not its group: a status read runs w
     assertPaired(requests[1]!.messages)
     assert.deepEqual(requests[1]!.messages.filter((m) => m.role === 'tool').map((m) => m.content), ['Todo en calma.'])
     // Her message is read right after it, not instead of it.
-    assert.ok(requests[1]!.messages.filter((m) => m.role === 'user').at(-1)!.content.startsWith('una cosa más'))
+    assert.ok(writtenMeanwhile(requests[1]!).content.startsWith('una cosa más'))
   } finally {
     ;(directory as any).run = original
     app.db.close()

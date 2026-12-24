@@ -60,8 +60,6 @@ export interface ChatRequest {
   localReasoning?: boolean
   /** What the engine it runs on says of it (providers/local-engines.ts). Set by the provider service, never serialized. */
   engine?: Pick<ModelInfo, 'localEngine' | 'context' | 'tools' | 'thinks'>
-  /** Short conversational aside while the current job is still being supervised. */
-  interlude?: boolean
   /** A read-only helper stays within the parent turn's accounting and cancellation scope. */
   auxiliaryRead?: true
   model: string

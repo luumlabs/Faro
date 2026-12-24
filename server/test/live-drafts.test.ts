@@ -21,10 +21,13 @@ test('ready carries the reply in flight whole: an app that connects mid-reply do
 
 test('a new reply in the same conversation starts clean; other conversations are not touched', () => {
   const d = new LiveDrafts()
+  d.note({ ...(delta('c1', 'm0', 'text', 'Sí, ya está.') as object), answers: true } as unknown as FaroEvent)
+  assert.equal(d.snapshot().c1?.answers, true, 'an app that comes back in the middle of what it answers her knows it is that')
   d.note(delta('c1', 'm1', 'text', 'uno'))
   d.note(delta('c2', 'x1', 'text', 'otro chat'))
   d.note(delta('c1', 'm2', 'text', 'dos'))
   assert.equal(d.snapshot().c1?.text, 'dos')
+  assert.equal(d.snapshot().c1?.answers, undefined)
   assert.equal(d.snapshot().c1?.messageId, 'm2')
   assert.equal(d.snapshot().c2?.text, 'otro chat')
 })

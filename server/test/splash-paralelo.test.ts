@@ -60,7 +60,7 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
       const i = readers.push(req)
       await finish.promise
       yield completion('Resultado ' + i)
-    } else if (req.interactive && req.toolChoice === 'none') {
+    } else if (req.tools.length && /te lo escribe mientras trabajas/.test(req.messages.at(-1)!.content)) {
       direct.push(req)
       yield completion(direct.length === 1 ? 'Cuarenta y cinco.' : 'París.')
     } else if (req.tools.length) {
@@ -71,25 +71,25 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
     } else yield completion('')
   })
   const messages = () => app.conversations.messages(chat.id)
-  const replies = () => messages().filter(m => m.source === 'during-work')
+  const replies = () => messages().filter(m => m.meta?.answers)
   app.runtime.send(chat.id, { text: 'Compara rutas de tren y autobús a Valencia.', source: 'mac', delivery: 'queue' })
   try {
     await eventually(() => readers.length === 3 && main >= 2)
     for (const [i, text] of ['¿Cuánto es 17 más 28?', '¿Capital de Francia?'].entries()) {
       app.runtime.send(chat.id, { text, source: 'iphone', delivery: 'queue' })
-      await eventually(() => replies().length === i + 1 && main >= i + 3)
-      assert.deepEqual(direct[i]!.tools, [])
-      assert(direct[i]!.messages.every(m => !m.toolCalls && m.role !== 'tool' && !m.meta?.resumeHelpers))
-      assert(direct[i]!.messages.at(-1)?.content.includes(text))
-      // How the work stands is told right before her question, also where Faro's last answer already was.
-      assert.match(direct[i]!.messages.at(-2)!.content, i ? /^Cuarenta y cinco\.\n\nSigues en el mismo chat\. Equipo de trabajo \(3\)/ : /^Sigues en el mismo chat\. Equipo de trabajo \(3\)/)
+      await eventually(() => replies().length === i + 1)
+      // The work itself answers, with its tools and what it has done, and is told how its helpers stand.
+      assert(direct[i]!.tools.some(tool => tool.name === 'parallel_work'))
+      assert(direct[i]!.messages.some(m => m.role === 'tool'))
+      assert(direct[i]!.messages.at(-2)?.content.includes(text))
+      assert.match(direct[i]!.messages.at(-1)!.content, /^\(Tus ayudantes \(3\): en curso, 3; completados, 0;/)
       assert(app.runtime.isRunning(chat.id))
       assert(readers.every(req => !req.signal?.aborted))
     }
     assert.deepEqual(readers.map(req => req.splashPriority), ['normal', 'normal', 'normal'])
     assert.deepEqual(direct.map(req => req.splashPriority), ['foreground', 'foreground'])
     assert.deepEqual(replies().map(m => m.content), ['Cuarenta y cinco.', 'París.'])
-    assert(direct[1]!.messages.some(m => m.role === 'assistant' && m.content.startsWith('Cuarenta y cinco.')))
+    assert(direct[1]!.messages.some(m => m.role === 'assistant' && m.content === 'Cuarenta y cinco.'))
     assert(!readers.some(req => JSON.stringify(req.messages).includes('Francia')))
     finish.resolve()
     await eventually(() => !app.runtime.isRunning(chat.id))
@@ -113,42 +113,6 @@ test('Splash accepts three concurrent reads and several same-chat questions befo
   } finally {
     finish.resolve()
     if (app.runtime.isRunning(chat.id)) app.runtime.stop(chat.id)
-    await eventually(() => !app.runtime.isRunning(chat.id))
-  }
-})
-
-test('in Automatic an aside thinks little with any model of hers; a level she chose stands', async t => {
-  const { app, agent, chat } = visualApp()
-  const other = 'ejemplo-30b'
-  app.agents.update(agent.id, { model: other, tools: ['tasks', 'web'], reasoning: 'auto' })
-  await app.providers.configure('local', { baseUrl: endpoint, enabled: true })
-  t.mock.method(local, 'models', async () => [{ id: other, localEngine: 'splash', reasoning: true, reasoningLevels: ['off', 'low', 'high', 'xhigh'], reasoningDefault: 'xhigh' }])
-  t.mock.method(process, 'availableMemory', () => 4 * 1024 ** 3)
-  const finish = Promise.withResolvers<void>()
-  const asides: string[] = []
-  const steps: string[] = []
-  let helping = false
-  t.mock.method(local, 'chat', async function* (req: ChatRequest) {
-    if (req.auxiliaryRead) {
-      helping = true
-      await finish.promise
-      yield completion('Resultado')
-    } else if (req.interlude) {
-      asides.push(req.reasoning)
-      yield completion('Voy bien.')
-    } else if (req.tools.length) {
-      steps.push(req.reasoning)
-      yield steps.length === 1 ? completion('', start) : completion('Listo.')
-    } else yield completion('')
-  })
-  app.runtime.send(chat.id, { text: 'Compara rutas de tren y autobús a Valencia.', source: 'mac', delivery: 'queue' })
-  try {
-    await eventually(() => helping)
-    app.runtime.send(chat.id, { text: '¿Cómo vas?', source: 'iphone', delivery: 'queue' })
-    await eventually(() => asides.length === 1)
-    assert.deepEqual([asides[0], steps[0]], ['low', 'xhigh'], 'its work, as much as the model usually does')
-  } finally {
-    finish.resolve()
     await eventually(() => !app.runtime.isRunning(chat.id))
   }
 })

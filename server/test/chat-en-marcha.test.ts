@@ -25,6 +25,7 @@ const { createApi } = await import('../src/api/http.ts')
 const { createServer } = await import('node:http')
 const { bus } = await import('../src/bus.ts')
 
+import { asksWhatIsLeft, nothingLeft } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'
 
@@ -39,6 +40,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push({ ...req, messages: [...req.messages] })
     const r = script(req)
     if (r.hold) await r.hold

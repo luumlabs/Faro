@@ -105,11 +105,28 @@ function toMoment(e: MouseEvent) {
   void openMoment(ref)
 }
 
-/** `messageId`: the answer's own message, as `data-message`, so words she selects in it can say where they came from. */
-export const Prose = memo(function Prose({ text, writing = false, className = '', messageId, onClick }: { text: string; writing?: boolean; className?: string; messageId?: string; onClick?: (e: MouseEvent) => void }) {
+/** The replies whose words are on the page. */
+const onPage = new Map<string, number>()
+
+/**
+ * `messageId`: the answer's own message, as `data-message`, so words she selects in it can say where they came from.
+ * `of`: the reply these words are of. One that changes place in its turn, from an answer on the way to the last one or
+ * the other way round, is already on the page and does not appear again (chat.css `data-there`).
+ */
+export const Prose = memo(function Prose({ text, writing = false, className = '', messageId, of, onClick }: { text: string; writing?: boolean; className?: string; messageId?: string; of?: string; onClick?: (e: MouseEvent) => void }) {
   const parts = useMemo(() => splitProse(text), [text])
+  const [there] = useState(() => !!of && onPage.has(of))
+  useEffect(() => {
+    if (!of) return
+    onPage.set(of, (onPage.get(of) ?? 0) + 1)
+    return () => {
+      const left = onPage.get(of)! - 1
+      if (left) onPage.set(of, left)
+      else onPage.delete(of)
+    }
+  }, [of])
   return (
-    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId} onClick={(e) => (toMoment(e), onClick?.(e))}>
+    <div className={`prose selectable${className ? ` ${className}` : ''}`} data-message={messageId} data-there={there ? '' : undefined} onClick={(e) => (toMoment(e), onClick?.(e))}>
       {parts.map((part, i) => (
         // A reply cut mid-word never shows raw markers («**Los…»): what it left open is closed while it is written.
         <Part key={i} text={writing && i === parts.length - 1 ? closeMarkdown(part) : part} />

@@ -14,6 +14,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 
+import { asksWhatIsLeft, nothingLeft } from './support/left.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 
 type Reply = { text?: string; calls?: { name: string; args: unknown }[]; hold?: Promise<unknown> }
@@ -27,6 +28,7 @@ PROVIDERS.push({
   auth: 'none',
   defaultBaseUrl: 'http://fake.invalid',
   async *chat(req: ChatRequest): AsyncGenerator<StreamEvent> {
+    if (asksWhatIsLeft(req)) return yield* nothingLeft()
     requests.push(JSON.parse(JSON.stringify({ ...req, signal: undefined, onRetry: undefined })))
     const r = await script(req)
     if (r.hold) await r.hold

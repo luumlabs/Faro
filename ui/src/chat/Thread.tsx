@@ -220,7 +220,7 @@ const PieceBlock = memo(function PieceBlock({ piece, conversationId, live, moved
       <WorkLine conversationId={conversationId} view={piece} live={live} moved={moved} isLast={isLast} waiting={waiting} retries={draft?.retries} read={draft?.read} readAt={draft?.readAt} names={names} place={over} />
       {helpers && <HelperActivity receipt={helpers} live={live || moved} />}
       {piece.plain.map((m) => (
-        <Prose key={m.id} text={m.content} className="said his" />
+        <Prose key={m.id} of={m.id} text={m.content} writing={m === piece.inFlight} className="said his" />
       ))}
       {piece.visuals.map((m) => (
         <ShownVisual key={m.id} id={m.id} createdAt={m.createdAt} conversationId={m.conversationId} visual={m.visual} place={m === newest ? setOver : undefined} />
@@ -253,7 +253,7 @@ const StretchBlock = memo(function StretchBlock({ stretch, conversationId, live,
         return <PieceBlock key={i} piece={piece} conversationId={conversationId} live={live && last} moved={moved || (live && !last)} isLast={isLast && last} waiting={waiting && last} draft={last ? draft : undefined} names={names} />
       })}
       {/* The answer names its first stored reply; while it is still being written it names none (it is not kept yet). */}
-      {said && <Prose text={text} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} onClick={openQuote} />}
+      {said && <Prose of={view.reading.answerIds[0]} text={text} writing={view.writing} className="said his" messageId={view.writing ? undefined : view.reading.answerIds[0]} onClick={openQuote} />}
       {said && !live && sources && sources.length > 0 && <Sources sources={sources} />}
       {said && !live && <Listen text={answer} id={view.reading.answerIds[0] ?? stretch.messages[0]?.id ?? ''} conversationId={conversationId} />}
     </>

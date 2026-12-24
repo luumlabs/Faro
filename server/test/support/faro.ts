@@ -9,8 +9,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../../src/app.ts')
 const { PROVIDERS } = await import('../../src/providers/catalog.ts')
 
-/** `input`: the tokens its request is counted as. */
-export type Reply = string | { text?: string; calls?: { name: string; args?: unknown }[]; input?: number }
+/** `input`: the tokens its request is counted as. `atOnce`: nothing of it is seen until it is whole. */
+export type Reply = string | { text?: string; calls?: { name: string; args?: unknown }[]; input?: number; atOnce?: boolean }
 export const model = {
   calls: [] as ChatRequest[],
   reply: (_req: ChatRequest): Reply | Promise<Reply> => 'Vale.',
@@ -23,6 +23,10 @@ PROVIDERS.push({
     const out = await model.reply(req)
     const r = typeof out === 'string' ? { text: out } : out
     const toolCalls = 'calls' in r && r.calls ? r.calls.map((c) => ({ id: `call_${++made}`, name: c.name, arguments: JSON.stringify(c.args ?? {}) })) : undefined
+    if (!('atOnce' in r && r.atOnce)) {
+      for (const delta of r.text?.match(/[\s\S]{1,8}/g) ?? []) yield { type: 'text', delta }
+      for (const { id, name } of toolCalls ?? []) yield { type: 'tool_call', id, name }
+    }
     yield { type: 'done', finishReason: toolCalls ? 'tool_calls' : 'stop', usage: { input: ('input' in r && r.input) || 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: r.text ?? '', ...(toolCalls ? { toolCalls } : {}) } }
   },
   // The second reads so little that it carries the least there is of a chat (agents/window.ts).

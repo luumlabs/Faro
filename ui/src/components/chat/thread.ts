@@ -34,6 +34,8 @@ export interface DraftLike {
   text: string
   reasoning?: string
   tools: string[]
+  /** It answers what she wrote in the middle of the work (the base says so). */
+  answers?: boolean
 }
 
 export type Row = (
@@ -205,7 +207,7 @@ export function draftMessage(conversationId: string, draft: DraftLike, after: nu
     content: draft.text,
     reasoning: draft.reasoning ?? '',
     toolCalls: draft.tools.length ? draft.tools.map((name, i) => ({ id: `live${i}`, name, arguments: '' })) : undefined,
-    source: 'agent',
+    source: draft.answers && draft.text.trim() ? 'during-work' : 'agent',
     hidden: false,
     createdAt: '',
   }
@@ -223,7 +225,10 @@ export interface Piece {
   /** Its messages, with the reply in flight last while it is being written. */
   messages: Message[]
   reading: Reading
-  /** Saved lines that are not the agent's own voice (an introduction, a receipt of the Cofre): shown as they are. */
+  /**
+   * Shown as they are, apart from the answer: saved lines that are not the agent's own voice (an introduction, a receipt
+   * of the Cofre), and what it answered her in the middle of its work (`during-work`), also while it is written.
+   */
   plain: Message[]
   /** Charts, tables and decks a tool showed. */
   visuals: Message[]
@@ -503,6 +508,9 @@ function piecesOf(stretch: Stretch, live: boolean): Piece[] {
 export function readStretch(stretch: Stretch, conversationId: string, { live = false, draft }: { live?: boolean; draft?: DraftLike } = {}): StretchView {
   const saved = stretch.messages as Message[]
   const inFlight = live && draft && (draft.text || draft.tools.length) && !saved.some((m) => m.id === draft.messageId) ? draftMessage(conversationId, draft, saved[saved.length - 1]?.seq ?? 0) : undefined
+  // What it answers her in the middle of its work is drawn from its first word as it is kept (`during-work`): it is not
+  // taken back when the step it goes on with comes behind it.
+  const toHer = inFlight?.source === 'during-work'
   // Words in flight with no step after them yet are, while it works, mostly a remark on the way to one («Voy a abrir
   // la página.»). Drawn as the answer and taken back as the step came, they came and went under the picture, and the
   // picture with them. So they wait (`onTheWay`): they are the answer once stored without a step, or once they run
@@ -514,7 +522,7 @@ export function readStretch(stretch: Stretch, conversationId: string, { live = f
   const reading = readTurn(messages, { live, onTheWay: passing ? inFlight!.id : undefined })
   const pieces = piecesOf(stretch, live)
   const before = pieces.slice(0, -1)
-  const last = pieces.at(-1)!
+  const last = toHer ? { ...pieces.at(-1)!, plain: [...pieces.at(-1)!.plain, inFlight!] } : pieces.at(-1)!
   const told = new Set(before.flatMap((p) => p.reading.notes.map((n) => n.id)))
   return {
     saved,
@@ -522,7 +530,7 @@ export function readStretch(stretch: Stretch, conversationId: string, { live = f
     messages,
     reading,
     writing: !!inFlight && reading.answerIds.includes(inFlight.id),
-    plain: pieces.flatMap((p) => p.plain),
+    plain: [...before, last].flatMap((p) => p.plain),
     visuals: pieces.flatMap((p) => p.visuals),
     pictures: pieces.flatMap((p) => p.pictures),
     stopped: pieces.some((p) => p.stopped),

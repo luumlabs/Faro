@@ -171,6 +171,22 @@ test('before any step, one sentence in flight waits and says nothing on the line
   assert.equal(readStretch({ messages: [...stretch.messages, stored] }, 'c', { live: true }).reading.answer, '¡Hola! ¿En qué te ayudo?')
 })
 
+test('what it answers her in the middle of its work is drawn whole from its first word, and stays as the step it goes on with comes and as it is stored', () => {
+  const list = [hers('pide la mesa'), said('Voy a abrir la página.', ['browser_open']), hers('¿ya la pediste?', { readAfter: 0, steering: 'incorporated' })]
+  const turn = (more: ChatMessage[] = []) => agentRows(threadRows([...list, ...more], { running: true }).rows).at(-1)!
+  const words = 'Sí, para las nueve.'
+  const read = (text: string, tools: string[], more: ChatMessage[] = []) => readStretch(turn(more).stretches[0]!, 'c', { live: true, draft: { messageId: 'msg_a', text, tools, answers: true } })
+  const kept = [msg({ id: 'msg_a', role: 'assistant', source: 'during-work', content: words }), said('', ['browser_wait'])]
+  // One key and one place all along: nothing of it comes and goes.
+  const frames = [read('Sí,', []), read(words, []), read(words, ['browser_wait']), readStretch(turn(kept).stretches[0]!, 'c', { live: true })]
+  assert.deepEqual(frames.map((v) => v.plain.map((m) => `${m.id} ${m.content}`)), [['msg_a Sí,'], [`msg_a ${words}`], [`msg_a ${words}`], [`msg_a ${words}`]])
+  assert.deepEqual(frames.map((v) => v.pieces.at(-1)!.plain.length), [1, 1, 1, 1])
+  assert.ok(frames.every((v) => !v.reading.answer && !v.reading.notes.length), 'neither the answer of the work nor a remark for its line')
+  assert.equal(frames[2]!.messages.at(-1)!.toolCalls![0]!.name, 'browser_wait', 'the line still says what it goes on with')
+  // Only what the base says is her answer: a remark on the way to a step waits as always.
+  assert.deepEqual(readStretch(turn().stretches[0]!, 'c', { live: true, draft: { messageId: 'msg_a', text: words, tools: [] } }).plain, [])
+})
+
 test('when the reply in flight becomes a stored message, its words are said once and stay the same', () => {
   const b = said('', ['web_search'])
   const r = result(b)

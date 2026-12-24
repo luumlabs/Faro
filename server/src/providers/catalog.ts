@@ -379,7 +379,6 @@ function localBody(req: ChatRequest): Record<string, unknown> {
   return {
     ...(req.splashPriority ? { priority: req.splashPriority } : {}),
     ...(mine ? { return_progress: true } : {}),
-    ...(req.interlude && req.reasoning === 'off' && req.splashPriority === 'foreground' ? { stop: ['\n\n'] } : {}),
     ...effort,
     ...(Object.keys(template).length ? { chat_template_kwargs: template } : {}),
     ...(req.maxTokens ? {} : mine ? { max_tokens: MOST_WRITTEN } : isQwen4(req.model) ? { max_tokens: 16_384 } : {}),

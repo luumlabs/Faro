@@ -188,6 +188,23 @@ test('words still being written are the answer so far once past their first sent
   assert.equal(after2.writing, false)
 })
 
+test('what it answers her as it works is an answer here too, while it is written and after; the work’s own comes under it', () => {
+  const { list, after } = earlier()
+  const open = call('browser_open', { url: 'https://example.org' }, 'Voy a abrir la página.')
+  const begun = [...list, hers('pide la mesa'), open, result(open), hers('¿ya la pediste?', { readAfter: 0, steering: 'incorporated' })]
+  const writing = turnOf(begun, after, { running: true, draft: { messageId: 'a', text: 'Sí, para', tools: [], answers: true } })
+  assert.deepEqual(writing.answers, ['Sí, para'])
+  assert.equal(writing.writing, true)
+  assert.equal(writing.working, true, 'the errand goes on')
+  assert.equal(writing.more, false)
+  const wait = call('browser_wait')
+  const done = [...begun, msg({ id: 'a', role: 'assistant', source: 'during-work', content: 'Sí, para las nueve.' }), wait, result(wait), said('Confirmada: a las nueve.')]
+  const ended = turnOf(done, after)
+  assert.deepEqual(ended.answers, ['Sí, para las nueve.', 'Confirmada: a las nueve.'])
+  assert.equal(ended.writing, false)
+  assert.equal(ended.more, false)
+})
+
 test('a turn of Faro’s that ends after `after` but before her question is not its answer', () => {
   const first = hers('ordena mis facturas')
   const working = call('files_list')
