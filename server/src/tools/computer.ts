@@ -299,7 +299,8 @@ export interface MacEngineInfo {
  *
  * The live view's pictures go beside that queue when the helper says it can (its `ready`: liveLane). They share
  * its main thread with the actions, so an action under way (a page of text being typed) holds them back: their clock
- * runs only while the queue is empty, and one held back is never the reason an action is cut short.
+ * runs only while the queue is empty, and one held back is never the reason an action is cut short. So does what the
+ * panel asks (`companion`), the light above all, and it is never the reason to end the helper either.
  */
 export class MacEngine extends EventEmitter {
   private proc?: ChildProcess
@@ -422,9 +423,12 @@ export class MacEngine extends EventEmitter {
     return false
   }
 
-  /** A picture for the live view, taken beside this process's queue rather than in its turn (macctl Live.observe). */
+  /**
+   * Taken beside this process's queue rather than in its turn: a picture for the live view (macctl Live.observe), and
+   * what the panel asks (Light.handle).
+   */
   private beside(p: Pending) {
-    return p.cmd === 'live_capture' && p.proc === this.proc && this.info.liveLane === true
+    return p.proc === this.proc && (p.cmd === 'companion' || (p.cmd === 'live_capture' && this.info.liveLane === true))
   }
 
   /** Something of this process's queue is in flight: an action, a read, a picture the helper took into it. */
@@ -434,7 +438,7 @@ export class MacEngine extends EventEmitter {
   }
 
   /**
-   * Starts the clock of the request at the front of this process's queue; with the queue empty, those of the pictures
+   * Starts the clock of the request at the front of this process's queue; with the queue empty, those of what is
    * beside it (`fresh`: from nothing, the queue having just emptied).
    */
   private arm(proc: ChildProcess, fresh = false) {
@@ -456,13 +460,14 @@ export class MacEngine extends EventEmitter {
   private timedOut(rid: string) {
     const p = this.pending.get(rid)
     if (!p) return
-    // A picture an action holds back is not late, and never a reason to cut that action short: it waits, and its clock
-    // starts again once the queue is empty.
+    // What an action holds back beside the queue is not late, and never a reason to cut that action short: it waits,
+    // and its clock starts again once the queue is empty.
     if (this.beside(p) && this.queueBusy(p.proc)) {
       p.timer = undefined
       return
     }
     this.pending.delete(rid)
+    if (p.cmd === 'companion') return p.reject(new ToolError('La app tarda en responder y no pude señalar ahí.'))
     p.reject(new ToolError(`La app no respondió a tiempo (${p.cmd}). Reinicié el control de la Mac; vuelve a leer la app.`))
     // A hung app (or helper) must not hold the next request hostage: the next call starts a fresh one.
     if (this.proc === p.proc) this.proc = undefined

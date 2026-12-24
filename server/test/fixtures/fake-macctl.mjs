@@ -185,10 +185,10 @@ if (process.env.FAKE_TERM_FILE) process.on('SIGTERM', () => {
   if (process.env.FAKE_TERM_IGNORE !== '1') process.exit(143)
 })
 createInterface({ input: process.stdin }).on('line', (line) => {
-  if (LANE) {
-    const { id, cmd, args = {} } = JSON.parse(line)
-    if (cmd === 'live_capture') return picture(id, args)
-  }
+  const { id, cmd, args = {} } = JSON.parse(line)
+  if (LANE && cmd === 'live_capture') return picture(id, args)
+  // What the panel asks goes beside the queue too (Light.handle). A light on the app «hang» never comes.
+  if (cmd === 'companion') return args.app !== 'hang' && setTimeout(() => send({ id, ok: true, result: { mark: 'm1' } }), 30)
   if (waiting.length || Date.now() < busyUntil) {
     waiting.push(line)
     if (waiting.length === 1) drain()

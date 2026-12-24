@@ -286,7 +286,11 @@ async function followGuide(app: App, panel: Panel, mark: string, pressed: boolea
 
 async function light(app: App, panel: Panel, at: LightAt, why: 'press' | 'show', guide?: { name: string; human?: string }): Promise<boolean> {
   if (panels.get(app) !== panel) return false
-  const shown = await helper(app, { op: 'mark', why, ...at })
+  const shown = await helper(app, { op: 'mark', why, ...at }).catch((e) => {
+    // Found later, it would be lit with nobody waiting for it.
+    helper(app, { op: 'clear' }).catch(() => undefined)
+    throw e
+  })
   if (why === 'show') panel.guide = shown?.mark && guide ? { mark: shown.mark, ...guide } : undefined
   if (typeof shown?.mark !== 'string') {
     lit()

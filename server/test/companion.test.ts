@@ -347,6 +347,14 @@ test('a mark that cannot be put there is said, and its guide does not wait', asy
   await f.panel.say('¿Dónde está crear?')
   await f.panel.done()
   assert.match(read(f.requests[1]!), /No se ve en la pantalla/)
+
+  // One that takes too long is not lit later either.
+  f.mac.before = async (_cmd, args) => { if (args.op === 'mark') throw new Error('La app tarda en responder') }
+  f.script.push(reply(call('mac_point', { element: 12 })), reply('No responde.'))
+  await f.panel.say('¿Y ahora?')
+  await f.panel.done()
+  assert.match(read(f.requests[3]!), /tarda en responder/)
+  assert.equal(f.mac.calls.findLast((c) => c.cmd === 'companion')!.args.op, 'clear')
 })
 
 test('«para» stops without a model, an «ajá» while it works changes nothing', async (t) => {

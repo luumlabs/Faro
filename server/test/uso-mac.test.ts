@@ -138,6 +138,17 @@ test('engine: a live view picture that an action holds back waits for it, and ne
   done()
 })
 
+test('engine: a light that an action holds back waits for it, and one that never comes ends nothing', async () => {
+  const { engine, done } = setup()
+  const first = await engine.call<any>('pid')
+  const light = engine.call<any>('companion', { op: 'mark' }, 250)
+  assert.equal((await engine.call<any>('act', { steps: [{ action: 'type', text: 'slow' }] }, 5000)).ok, true)
+  assert.equal((await light).mark, 'm1')
+  await assert.rejects(engine.call('companion', { op: 'mark', app: 'hang' }, 200), /tarda en responder/)
+  assert.equal((await engine.call<any>('pid')).pid, first.pid, 'the same helper')
+  done()
+})
+
 test('gate: a step is judged from what the agent declares it does, on the element the app reports', async () => {
   const { ctx, done } = setup()
   const click = tool('mac_click')
