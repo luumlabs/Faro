@@ -9,6 +9,7 @@ import type { Principal } from '../src/api/auth.ts'
 const { answerAsk, listAsks, withdrawAsk } = await import('../src/services/attention.ts')
 const { askSetting } = await import('../src/services/setting-asks.ts')
 const { readSettings, settingsHistory, SETTINGS, herQuestion } = await import('../src/settings/registry.ts')
+const { agrees, saysNo } = await import('../src/services/her-yes.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 
 type Faro = Awaited<ReturnType<typeof boot>>
@@ -129,15 +130,44 @@ test('a yes for something else changes nothing: one that speaks of another thing
     ['Lo tienes en pantalla.', 'Sí, mándalo'],
     ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'Sí'],
     ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'No'],
+    // Whatever is written around the other question, wherever it was said, and with a word of this one in it.
+    ['Lo tienes en pantalla. **¿Le mando ya el informe a Clara?** 📨', 'Sí'],
+    ['¿Le mando ya el informe a Clara?\n\nLo otro lo tienes en pantalla.', 'Sí'],
+    ['Lo tienes en pantalla. Dime si le mando ya el informe a Clara.', 'Vale'],
+    ['Lo tienes en pantalla. ¿Busco mientras un hotel en Lisboa?', 'Sí'],
+    ['Lo tienes en pantalla. ¿Busco mientras un hotel en Lisboa?', 'Sí, búscalo'],
+    ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'Sí, búscalo'],
+    ['Lo tienes en pantalla. ¿Vuelvo a buscar hoteles en Lisboa?', 'Sí, vuelve a buscar'],
+    ['Lo tienes en pantalla.', 'Sí, pero solo en DuckDuckGo'],
+    ['Lo tienes en pantalla.', 'Vale, déjalo'],
   ] as const) assert.match(await after(then, text), NOT_FOR_IT, `${then} · ${text}`)
   assert.deepEqual([isPrivate(), open(f).length], [true, 1], 'and the question is still there')
   for (const [then, text] of [
     ['Lo tienes en pantalla. ¿Busco entonces en todos?', 'Sí, claro'],
+    ['Lo tienes en pantalla. ¿Te parece bien?', 'Sí, sin problema'],
+    ['Lo tienes en pantalla. Mientras, [lo que hay](https://faro.example/?q=hoteles).', 'Sí'],
     ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'Sí, busca en todos los buscadores'],
   ] as const) {
     assert.match(await after(then, text), /Ya está cambiado: «privateSearchOnly» es false/, `${then} · ${text}`)
     f.app.db.setSetting('web.privateSearchOnly', true)
   }
+
+  // The other thing was asked before putting this one, in the same turn; or it is on another card.
+  for (const a of open(f)) withdrawAsk(f.app, a.id)
+  let step = 0
+  model.reply = (r): Reply => (r.tools.length && !step++ ? { text: '¿Le mando ya el informe a Clara?', calls: [{ name: 'faro_configure', args: { name: 'privateSearchOnly', value: 'false' } }] } : 'Lo otro lo tienes en pantalla.')
+  f.app.runtime.send(chat, { text: 'Vuelve a buscar en todas partes', source: 'mac' })
+  await f.idle()
+  const answers = async (text: string) => said((await says(f, chat, text, [{ name: 'ask_resolve', args: { id: open(f).find((a) => a.question.includes('buscadores'))!.id, respuesta: 'sí' } }])).at(-1)!).at(-1)!
+  assert.match(await answers('Sí'), NOT_FOR_IT)
+  assert.equal(isPrivate(), true)
+  for (const a of open(f)) withdrawAsk(f.app, a.id)
+  await says(f, chat, 'Vuelve a buscar en todas partes', [{ name: 'faro_configure', args: { name: 'privateSearchOnly', value: 'false' } }], { then: 'Lo tienes en pantalla.' })
+  askSetting(f.app, { name: 'readsReddit', value: true }, { agentId: f.app.agents.main()!.id, conversationId: chat, originConversationId: chat, origin: 'chat', hers: true, foreground: true, from: 'desktop' })
+  assert.equal(open(f).length, 2)
+  assert.match(await answers('Sí'), NOT_FOR_IT)
+  assert.deepEqual([isPrivate(), open(f).length], [true, 2])
+  for (const a of open(f)) withdrawAsk(f.app, a.id)
 
   // One that Faro's own work left in their chat.
   const own = f.chat('Cena', ['Reserva para cuatro', 'Hecho: a las nueve.'])
@@ -150,6 +180,57 @@ test('a yes for something else changes nothing: one that speaks of another thing
   assert.match(await left('Vale, sube a 9 al día'), NOT_FOR_IT, 'nor to another amount')
   assert.equal(readSettings(f.app).aloneDailyUsd, 2)
   assert.match(await left('Vale, sube a 5 al día'), /Ya está cambiado: «aloneDailyUsd» es 5/)
+})
+
+test('a yes is to the question as it was put: with another amount, a condition, only a part of it or anything it did not ask, it is a yes to something else', async (t) => {
+  const f = await boot(t)
+  f.app.db.setSetting('vigia.everyHours', 6)
+  f.app.db.setSetting('web.privateSearchOnly', true)
+  /** What she may answer in every one of them, and what is no answer to any. */
+  const EVERY = {
+    es: { yes: ['Sí', 'Vale', 'Dale', 'Claro que sí', 'Pues sí', 'Que sí', 'Sí, hazlo', 'Sí, sin problema', 'Sí, no hay problema', 'Te doy permiso', 'Por supuesto', 'Sí, cuando quieras'], no: ['Sí, mándalo', 'Vale, para', 'Vale, déjalo', 'Vale, déjalo así', 'Ok, luego lo miro', 'Vale, ya lo hago yo', 'Sí, pero solo hoy', 'Sí, contéstale', 'Sí, cuéntalo', 'Sí, si me avisas antes', '¿Sí?', 'Claro que no'] },
+    en: { yes: ['Yes', 'Sure', 'Of course', 'Go for it', 'Yes, do it', 'Yes, no problem', 'Sounds good', 'Yes, that’s fine'], no: ['Yes, send it', 'OK, I’ll do it', 'Yes, but only today', 'OK, later', 'OK, leave it', 'Yes, keep it as it is', 'Yes, unless it rains'] },
+  }
+  /** And what is one to this question only, or not to it: a verb of its own, its amount, what it asks for whole. */
+  const OF: [name: string, value: unknown, lang: 'es' | 'en', yes: string[], no: string[]][] = [
+    ['aloneDailyUsd', 5, 'es', ['Sí, súbelo', 'Sí, súbelo a 5', 'Vale, sube a cinco al día', 'Sí, 5 dólares'], ['Vale, a 3', 'Sí, 3 al día', 'Vale, sube a tres al día', 'Sí, a 2', 'Sí, el doble', 'Sí, 5 euros']],
+    ['aloneDailyUsd', 15, 'es', ['Sí, súbelo a 15'], ['Vale, sube a 5 al día', 'Sí, a 1']],
+    ['aloneDailyUsd', 5, 'en', ['Yes, raise it', 'Yes, $5', 'OK, five a day'], ['Yes, $3', 'Yes, to 2', 'Yes, double it']],
+    ['aloneDailyUsd', 0, 'es', ['Sí, quítalo'], ['Vale, a 5']],
+    ['reviewHours', 2, 'es', ['Sí, cada 2 horas', 'Sí, cada dos horas', 'Sí, repásalo'], ['Sí, cada 4 horas', 'Vale, cada hora', 'Sí, cada 6 horas', 'Sí, el correo']],
+    ['reviewHours', 1, 'es', ['Sí, cada hora'], ['Sí, cada 2 horas']],
+    ['reviewHours', 2, 'en', ['Yes, every two hours'], ['Yes, every 4 hours', 'Yes, every hour']],
+    ['privateSearchOnly', false, 'es', ['Sí, busca en todos', 'Sí, vuelve a buscar en todos los buscadores'], ['Sí, solo en DuckDuckGo', 'Sí, búscame un hotel', 'Vale, lo busco']],
+    ['readsReddit', true, 'es', ['Sí, léelo', 'Sí, léelo con mi cuenta'], ['Sí, lee el correo', 'Vale, lo leo']],
+    ['readsReddit', true, 'en', ['Yes, read it', 'Yes, with my account'], ['Yes, read my mail']],
+    ['useCodes', true, 'es', ['Sí, léelos'], ['Sí, por correo', 'Sí, los de Mensajes']],
+  ]
+  for (const [name, value, lang, yes, no] of OF) {
+    setLanguage(lang)
+    const { question } = herQuestion(f.app, name, value, 'desktop')!
+    for (const text of [...EVERY[lang].yes, ...yes]) assert.ok(agrees(text, question, value), `${question} · ${text}`)
+    for (const text of [...EVERY[lang].no, ...no]) assert.equal(agrees(text, question, value), undefined, `${question} · ${text}`)
+  }
+  // Of several places, one is not all of them.
+  const PLACES = ['¿Miro en Google Drive, Notion y Slack cuando trabajo por mi cuenta? Solo para leer.', 'Google Drive, Notion, Slack'] as const
+  assert.ok(agrees('Sí, mira en Google Drive, en Notion y en Slack', ...PLACES))
+  for (const text of ['Sí, en Notion', 'Sí, mira en Google', 'Sí, en Notion y en Slack']) assert.equal(agrees(text, ...PLACES), undefined, text)
+  for (const text of ['No', 'No, gracias', 'Ahora no', 'Por ahora no', 'No, déjalo así', 'Déjalo como está', 'Not now', 'No, leave it', 'I’d rather not']) assert.ok(saysNo(text), text)
+  for (const text of ['No sé', 'No, súbelo a 10', 'No hay problema', 'Déjalo en 5', 'Sí']) assert.equal(saysNo(text), false, text)
+})
+
+test('typed on the question itself it is read the same: another amount is no yes', async (t) => {
+  const f = await boot(t)
+  const chat = f.chat('Gasto', ['Hola', 'Hola.'])
+  await says(f, chat, 'Sube a 5 dólares al día lo que puedes gastar solo', [SPEND])
+  model.reply = () => 'Entonces a 3.'
+  answerAsk(f.app, open(f)[0]!.id, { text: 'Vale, a 3', plain: true }, new Date(), MAC)
+  await f.idle()
+  assert.equal(readSettings(f.app).aloneDailyUsd, 2)
+  await says(f, chat, 'Sube a 5 dólares al día lo que puedes gastar solo', [SPEND])
+  answerAsk(f.app, open(f)[0]!.id, { text: 'Sí, súbelo a 5', plain: true }, new Date(), MAC)
+  await f.idle()
+  assert.equal(readSettings(f.app).aloneDailyUsd, 5)
 })
 
 test('what cannot be asked where she is, is told; an incognito chat keeps no question', async (t) => {

@@ -4,13 +4,13 @@ import type { Message } from '../agents/conversations.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 import { applySetting, herQuestion, settingEntry } from '../settings/registry.ts'
-import { gist, sentencesOf } from '../memory/roots.ts'
+import { sentencesOf } from '../memory/roots.ts'
 import { rememberForOrder } from '../tools/request-scope.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { sha256, UserError } from '../util.ts'
 import { createAsk, type AskOption, type NewAsk } from './attention.ts'
 import { lookable } from './connector-looks.ts'
-import { besidesYes, saysNo, saysYes } from './her-yes.ts'
+import { agrees, asksAgain, saysNo, speaksOf } from './her-yes.ts'
 import { ownWorkNow } from './pass.ts'
 import { lookNow } from './round.ts'
 
@@ -77,38 +77,44 @@ export function settle(app: App, change: HerChange, who: Principal | undefined, 
   return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) ${(change.value && e!.then?.()) || 'Díselo en una línea; no hace falta que hagas nada más.'}`
 }
 
-/** The option her own words choose in one of these questions: a plain yes, a plain no, and nothing else. */
-export function inWords(options: AskOption[], text: string): AskOption | undefined {
-  const no = saysNo(text)
-  return no || saysYes(text) ? options.find((o) => o.set && !!o.set.no === no) : undefined
+/** The option her own words choose in one of these questions: a plain no, or a yes to what it asks, as it was put. */
+export function inWords(ask: Pick<Put, 'question' | 'options'>, text: string): AskOption | undefined {
+  const option = (no: boolean) => ask.options.find((o) => o.set && !!o.set.no === no)
+  if (saysNo(text)) return option(true)
+  const yes = option(false)
+  return yes && agrees(text, ask.question, yes.set!.value) ? yes : undefined
 }
 
 /** A question, and where it was put. */
 interface Put { conversationId: string; createdAt: string; question: string; origin: string | null; options: AskOption[] }
 
-/** The same said in the chat, where the question is: only with the first thing she wrote there since it was put, and when it is this that she answers. */
-export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefined): AskOption | undefined {
-  if (!m || m.conversationId !== ask.conversationId || m.createdAt < ask.createdAt) return undefined
-  const before = app.db.get(
-    "SELECT 1 FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone')", ask.conversationId, m.seq, ask.createdAt)
-  return before || !answersThis(app, ask, m) ? undefined : inWords(ask.options, m.content)
-}
+const HERS = "role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone')"
 
 /**
- * Whether her yes or her no is for this question, when they may have been speaking of something else. With more than
- * that in it, it has to speak of the question («sí, mándalo» does not). A bare one counts where nothing else was asked:
- * not for a question that Faro's own work left in their chat, nor when Faro asked her another thing after putting it.
+ * The same said in the chat, where the question is: only with the first thing she wrote there since it was put, and when
+ * it is this that she answers. Where Faro asked her another thing too, or put this one by itself in the middle of a
+ * chat, a bare yes may be for that: then it has to say what it is for, with two words of this question that the other
+ * has not.
  */
-function answersThis(app: Pick<App, 'db'>, ask: Put, m: Message): boolean {
-  const about = gist(ask.question)
-  // «Busca» speaks of «buscadores».
-  const speaksOfIt = (words: string[]) => words.some((w) => about.some((a) => a === w || (Math.min(a.length, w.length) >= 4 && (a.startsWith(w) || w.startsWith(a)))))
-  const more = besidesYes(m.content)
-  if (more.length) return speaksOfIt(more) && (m.content.match(/\d+/g) ?? []).every((n) => ask.question.includes(n))
-  if (ask.origin !== 'chat') return false
-  const after = app.db.get<{ content: string }>(
-    "SELECT content FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND role = 'assistant' AND hidden = 0 AND content != '' ORDER BY seq DESC LIMIT 1", ask.conversationId, m.seq, ask.createdAt)
-  return sentencesOf(after?.content ?? '').filter((s) => s.trimEnd().endsWith('?')).map(gist).every((q) => !q.length || speaksOfIt(q))
+export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefined): AskOption | undefined {
+  if (!m || m.conversationId !== ask.conversationId || m.createdAt < ask.createdAt) return undefined
+  if (app.db.get(`SELECT 1 FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND ${HERS}`, ask.conversationId, m.seq, ask.createdAt)) return undefined
+  const chosen = inWords(ask, m.content)
+  if (!chosen) return undefined
+  const others = alsoAsked(app, ask, m)
+  if (!others.length && ask.origin === 'chat') return chosen
+  const own = (agrees(m.content, ask.question, chosen.set!.value) ?? []).filter((w) => !others.some((q) => speaksOf(q, w)))
+  return own.length >= 2 ? chosen : undefined
+}
+
+/** What else Faro asked her since she last wrote there: in what it said, before or after putting this, and in its other questions. */
+function alsoAsked(app: Pick<App, 'db'>, ask: Put, m: Message): string[] {
+  const said = app.db.all<{ content: string }>(
+    `SELECT content FROM messages WHERE conversation_id = ? AND seq < ? AND seq > COALESCE((SELECT MAX(seq) FROM messages WHERE conversation_id = ? AND seq < ? AND ${HERS}), 0) AND role = 'assistant' AND hidden = 0 AND content != ''`,
+    ask.conversationId, m.seq, ask.conversationId, m.seq)
+  const open = app.db.all<{ question: string }>("SELECT question FROM asks WHERE conversation_id = ? AND status = 'open' AND question != ?", ask.conversationId, ask.question)
+  const asking = said.flatMap((r) => sentencesOf(r.content)).filter((s) => /¿|\?(?!\w)|\b(?:dime|av[ií]same|conf[ií]rmame|tell me|let me know)\b/i.test(s))
+  return [...asking, ...open.map((r) => r.question)].filter((q) => !asksAgain(q, ask.question))
 }
 
 /** Where a message of hers was written, as the change it makes keeps it. */

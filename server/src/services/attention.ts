@@ -1227,7 +1227,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   if (fresh.status !== 'open') throw new UserError(say('attention.questionClosed'), 409)
   const options = parseJson<AskOption[]>(fresh.options, [])
   const text = oneLine(body?.text, 1000)
-  const chosen = typeof body?.option === 'string' ? options.find((o) => o.id === body.option) : inWords(options, text)
+  const chosen = typeof body?.option === 'string' ? options.find((o) => o.id === body.option) : inWords({ question: fresh.question, options }, text)
   if (!chosen && !text) throw new UserError(say(typeof body?.option === 'string' ? 'attention.optionUnavailable' : 'attention.chooseAnswer'))
   const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
   // Before the card is closed: what cannot be changed from where she is leaves it open, and she is told why.
