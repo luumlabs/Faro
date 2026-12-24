@@ -48,6 +48,7 @@ import { withChoiceState } from '../tools/visuals.ts'
 import { baseGroups } from '../tools/registry.ts'
 import { rhythmView } from '../services/rhythm.ts'
 import { deleteCheck, listChecks, notePresence } from '../services/vigia.ts'
+import { followZone, noteZone } from '../services/zone.ts'
 import { noticeSummary, reportNoticePermission } from '../services/notices.ts'
 import { reacted } from '../services/reactions.ts'
 import { firstLook, savePerson } from '../services/onboarding.ts'
@@ -356,6 +357,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   // ── What Faro does on its own ──
   // A heartbeat: the app came to the front or is in use. Who it is comes from the token.
   on('POST', '/api/presence', ({ body, who }) => {
+    // Away with her phone while the Mac stayed at home: her night, her morning and her «today» are the ones there.
+    if (noteZone(app.db, body.zone)) followZone(app.db, app.tasks)
     const { ok, quiet, wake } = notePresence(app, { device: who.kind === 'desktop' ? 'mac' : who.deviceId, at: body.at, reason: body.reason })
     // Load weights in parallel with opening the chat, never audio. No additional
     // heartbeat, device permission, content or third-party call is involved.

@@ -30,6 +30,7 @@ const { toolsFor } = await import('../src/tools/registry.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { Briefs } = await import('../src/services/today.ts')
+const { resetZone, systemZone } = await import('../src/services/zone.ts')
 
 import type { App as AppType } from '../src/app.ts'
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -1090,7 +1091,7 @@ function listen(server: Server): Promise<number> {
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r((server.address() as any).port)))
 }
 
-test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', async () => {
+test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', async (t) => {
   const { app, agent, chat, stubResume, resumed, cleanup } = setup()
   stubResume()
   app.db.setSetting('rhythm.lastWakeDay', R.wakeDay(R.rhythm(app.db).quiet, todayAtNoon())) // she woke up today (at night «today's wake» would be tomorrow's)
@@ -1108,6 +1109,19 @@ test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', asy
   assert.equal(presence.status, 200)
   assert.deepEqual(Object.keys(presence.json).sort(), ['ok', 'quiet', 'wake'])
   assert.equal(app.db.get('SELECT device FROM presence')!.device, 'mac')
+  // Her phone, away from this Mac, says the zone of its clock with the same heartbeat; back here, this Mac's again.
+  const [tz, home] = [process.env.TZ, systemZone()!]
+  t.after(() => {
+    if (tz === undefined) delete process.env.TZ
+    else process.env.TZ = tz
+    resetZone()
+  })
+  const lives = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+  const away = home === 'Asia/Tokyo' ? 'America/Lima' : 'Asia/Tokyo'
+  assert.equal((await call('POST', '/api/presence', { device: 'iphone', reason: 'foreground', zone: away })).status, 200)
+  assert.equal(lives(), away)
+  await call('POST', '/api/presence', { device: 'iphone', reason: 'foreground', zone: home })
+  assert.equal(lives(), home)
   const rhythm = await call('GET', '/api/rhythm')
   assert.deepEqual(rhythm.json.quiet, { start: '23:00', end: '07:30' })
   assert.ok(rhythm.json.lastPresenceAt)

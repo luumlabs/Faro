@@ -16,7 +16,7 @@ import { fromIncognito } from './incognito.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
 import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
 import { alsoCalled, changed, hear, hearRows, heardOf, toldChanged } from './mac-readings.ts'
-import { childEnv, id, sleep, truncate } from '../util.ts'
+import { childEnv, id, macEnv, sleep, truncate } from '../util.ts'
 import { codeHost, personGave } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, onlySheTypes, secretMayBeTyped, sheTookOver, showsMoney } from './whole-mac.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
@@ -363,7 +363,7 @@ export class MacEngine extends EventEmitter {
     const bin = this.bin()
     if (!bin) throw new ToolError('El control de la Mac (macctl) no está instalado. Ejecuta native/macctl/build.sh.')
     if (!appInPlace()) throw new ToolError(APP_SWAPPED)
-    const p = spawn(bin, this.args, { env: childEnv({ ...this.env(this.mode), ...(this.privateStatePath ? { MACCTL_PRIVATE_STATE_PATH: this.privateStatePath } : {}), ...(this.lockPolicy ? { MACCTL_LOCK_POLICY: this.lockPolicy } : {}) }), stdio: ['pipe', 'pipe', 'ignore'] })
+    const p = spawn(bin, this.args, { env: macEnv({ ...this.env(this.mode), ...(this.privateStatePath ? { MACCTL_PRIVATE_STATE_PATH: this.privateStatePath } : {}), ...(this.lockPolicy ? { MACCTL_LOCK_POLICY: this.lockPolicy } : {}) }), stdio: ['pipe', 'pipe', 'ignore'] })
     this.proc = p
     this.startedMode = this.mode
     this.startedLanguage = language().lang

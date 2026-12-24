@@ -57,6 +57,8 @@ wait. The rest is in the **Logbook**.
 - **Quiet hours.** They go from 23:00 to 7:30 until Faro learns yours, or until you tell it others. What could wait
   arrives together in the morning. You can also quiet one subject: “Keep Paris updates quiet between 19:00 and 08:00.”
   Alarms you asked for still ring.
+- **When you travel and your Mac stays at home**, Faro goes by the hour of your phone. Open the phone app there once: the
+  quiet hours, the morning summary and everything that comes back each day move to that hour, and move back with you.
 - **How much it does on its own.** Ask it to propose things first, or to do only what you ask for. In *Settings ›
   Connections*, *Where I look on my own* says which connections it may read by itself.
 - **What it may spend.** With a model on your computer, nothing is counted. With one you pay for by use, Faro’s own work

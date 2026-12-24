@@ -8,7 +8,7 @@ import { defineTool, obj, str, num, bool, ToolError, type ToolContext, type Tool
 import { withRetryVerification } from './effects.ts'
 import { noteHerCodes } from './her-codes.ts'
 import type { Action } from '../gate/policy.ts'
-import { childEnv, shorten, truncate } from '../util.ts'
+import { macEnv, shorten, truncate } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
@@ -65,7 +65,7 @@ interface RunOpts {
 
 function exec(file: string, args: string[], o: RunOpts): Promise<{ stdout: string; stderr: string; error: (Error & { killed?: boolean }) | null }> {
   return new Promise((resolvePromise) => {
-    execFile(file, args, { timeout: o.timeoutMs, maxBuffer: 16 * 1024 * 1024, env: childEnv(), signal: o.signal }, (error, stdout, stderr) =>
+    execFile(file, args, { timeout: o.timeoutMs, maxBuffer: 16 * 1024 * 1024, env: macEnv(), signal: o.signal }, (error, stdout, stderr) =>
       resolvePromise({ stdout: String(stdout), stderr: String(stderr), error }),
     )
   })

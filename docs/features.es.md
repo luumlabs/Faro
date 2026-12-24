@@ -58,6 +58,8 @@ esperar. Lo demás queda en la **Bitácora**.
 - **Horas de silencio.** Van de las 23:00 a las 7:30 hasta que Faro aprende las tuyas o le dices otras. Lo que podía
   esperar llega junto por la mañana. También puedes silenciar un solo tema: «De 19:00 a 08:00, no me avises de París».
   Las alarmas que pediste siguen sonando.
+- **Cuando viajas y tu Mac se queda en casa**, Faro se guía por la hora de tu teléfono. Abre allí su app una vez: las horas
+  de silencio, el resumen de la mañana y todo lo que vuelve cada día pasan a esa hora, y regresan contigo.
 - **Cuánto hace por su cuenta.** Pídele que antes te lo proponga, o que haga solo lo que le pidas. En *Ajustes ›
   Conexiones*, *Dónde miro por mi cuenta* dice qué conexiones puede leer sin que se lo pidas.
 - **Lo que puede gastar.** Con un modelo en tu equipo no se cuenta nada. Con uno de pago por uso, lo que Faro hace por

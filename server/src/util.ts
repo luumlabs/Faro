@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { language, say } from './i18n/index.ts'
+import { macZone } from './mac-clock.ts'
 
 /**
  * How Faro opens a file it reads to hand on or to serve, at a path with no links in it (resolved, or found at start):
@@ -171,7 +172,9 @@ export function localNow(d = new Date()): string {
   const locale = language().locale
   const date = d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-  return `${date}, ${time} (${timeZone()})`
+  // She is away with her phone: a script of an app of the Mac still counts by the Mac's clock.
+  const mac = macZone()
+  return `${date}, ${time} (${timeZone()}${mac ? `; ${say('basics.relojDelEquipo', { zona: mac })}` : ''})`
 }
 
 /** An hour of her day as her clock shows it («14:32»). */
@@ -227,6 +230,12 @@ export function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) if (!/^FARO_(ADMIN|STRONG|BRIDGE)_TOKEN$/.test(k) && !/(API_KEY|SECRET|TOKEN|PASSWORD)$/i.test(k)) env[k] = v
   return { ...env, ...extra }
+}
+
+/** The same for a program that talks to the Mac's own apps: it works by this Mac's clock (mac-clock.ts). */
+export const macEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
+  const zone = macZone()
+  return childEnv(zone ? { ...extra, TZ: zone } : extra)
 }
 
 export class UserError extends Error {

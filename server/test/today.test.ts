@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Db, MIGRATIONS } from '../src/db.ts'
 import { Notifications, Tasks, type ActivityItem } from '../src/services/basics.ts'
-import { Agenda, Briefs, doneForYou, parseEvents, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
+import { Agenda, Briefs, doneForYou, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
 import { localDay } from '../src/util.ts'
 import type { App } from '../src/app.ts'
 import { sayIn, setLanguage } from '../src/i18n/index.ts'
@@ -237,20 +237,17 @@ test('working line: a short topic from what the person asked, whole words, no el
   }
 })
 
-test('agenda: calendar and reminder output, overdue collapsed, cached five minutes', async () => {
+test('agenda: the output of Reminders, overdue collapsed, cached five minutes', async () => {
   const day = localDay()
-  const events = parseEvents(`${day}T10:00:00 | Dentista | Casa | Calle Mayor 3\n${day}T00:00:00 | Cumple de Ana | Casa | missing value\nbasura`)
-  assert.equal(events.length, 2)
-  assert.equal(events[0]!.where, 'Calle Mayor 3')
-  assert.equal(events[1]!.allDay, true)
-  assert.equal(events[1]!.where, undefined)
-  const reminders = parseReminders(`2020-01-01T09:00:00 | Viejo\n2020-01-02T09:00:00 | Más viejo\n${day}T18:00:00 | Comprar pan`)
+  const reminders = parseReminders(`2020-01-01T09:00:00 | Viejo\n2020-01-02T09:00:00 | Más viejo\n${day}T18:00:00 | Comprar pan\n${day}T00:00:00 | Cumple de Ana\n${day}Tnada | Rota\nbasura`)
+  assert.equal(reminders.length, 3)
   assert.equal(reminders[0]!.overdue, true)
   assert.equal(reminders[0]!.title, '2 recordatorios vencidos')
   assert.equal(reminders[1]!.title, 'Comprar pan')
+  assert.deepEqual([reminders[2]!.allDay, reminders[2]!.at], [true, null])
 
   let calls = 0
-  const value: AgendaRead = { items: events, permission: 'granted' }
+  const value: AgendaRead = { items: reminders, permission: 'granted' }
   const cached = new Agenda(async () => (calls++, value))
   assert.equal((await cached.read()).value, value)
   await cached.read()

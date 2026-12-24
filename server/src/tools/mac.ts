@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path'
 import { getPriority, homedir } from 'node:os'
 import type { App } from '../app.ts'
 import { defineTool, obj, str, bool, ToolError, type Tool, type ToolResult } from './types.ts'
-import { childEnv, truncate } from '../util.ts'
+import { childEnv, macEnv, truncate } from '../util.ts'
+import { onMacClock } from '../mac-clock.ts'
 import { AppleTimeout, imessageSend, writeUnknown } from './apple.ts'
 import { calendarTools, appleCalendarTools } from './calendar.ts'
 import { LAUNCH_BLOCKED, agentWorkDir, closedList, faroClosed, launchBlockedHint, launcherIn, shellCommands, protectedPaths, realPath, sandboxed, within, workRoot, workRoots } from './seatbelt.ts'
@@ -107,7 +108,7 @@ function civilDay(value: string): Date | undefined {
 /** Runs constant AppleScript source (`on run argv`); what the person or the model wrote goes after `--`, as argv. */
 function osascript(script: string, argv: string[] = [], timeoutMs = 30_000): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    execFile('/usr/bin/osascript', ['-e', script, '--', ...argv], { timeout: timeoutMs }, (error, stdout, stderr) => {
+    execFile('/usr/bin/osascript', ['-e', script, '--', ...argv], { timeout: timeoutMs, env: macEnv() }, (error, stdout, stderr) => {
       if (error) {
         const msg = stderr.trim()
         // Killed at our limit: Reminders already had the event, so this is not a plain failure (AppleTimeout).
@@ -126,8 +127,8 @@ export const reminders = { run: osascript }
 /**
  * Constant source, never built from input (as tools/apple.ts): the title, the notes and the list's name arrive as
  * argv, so nothing a page, a mail or the model wrote can become AppleScript. argv: title, notes, list, then the due
- * date as year, month, day, hours, minutes (all empty for none), and «allday» last when it is a day with no hour. The day is set to 1 before the month: on the 31st,
- * «month 2» would otherwise roll over into March.
+ * date as year, month, day, hours, minutes on this Mac's clock (all empty for none), and «allday» last when it is a day
+ * with no hour. The day is set to 1 before the month: on the 31st, «month 2» would otherwise roll over into March.
  */
 export const REMINDER_SCRIPT = `on run argv
   set theTitle to item 1 of argv
@@ -168,7 +169,7 @@ export function reminderArgv(a: { title: string; due?: string; list?: string; no
     const civil = civilDay(a.due)
     const d = civil ?? new Date(a.due)
     if (Number.isNaN(d.getTime())) throw new ToolError(`Fecha inválida: ${a.due}`)
-    due = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(String)
+    due = (civil ? [d.getFullYear(), d.getMonth() + 1, d.getDate(), 0, 0] : onMacClock(d)).map(String)
     if (civil) due.push('allday')
   }
   return [String(a.title ?? ''), String(a.notes ?? ''), String(a.list ?? ''), ...due]

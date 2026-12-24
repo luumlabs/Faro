@@ -12,7 +12,8 @@ import { listAsks, todayDigest } from './attention.ts'
 import { answersWaiting } from './notices.ts'
 import { ownView } from './own-work.ts'
 import { containedIn, terms } from '../memory/memory.ts'
-import { id, localDay, money, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
+import { id, localDay, macEnv, money, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
+import { fromMacClock, onMacClock } from '../mac-clock.ts'
 import { listed, say, sayAll } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
@@ -196,18 +197,10 @@ export interface AgendaRead {
   permission: CalendarPermission
 }
 
-/** Lines of calendar_events: "2026-11-02T10:00:00 | Dentista | Casa | Calle Mayor 3" (local time). */
-export function parseEvents(text: string): AgendaItem[] {
-  const out: AgendaItem[] = []
-  for (const line of text.split('\n')) {
-    const [iso = '', title = '', , where = ''] = line.split(' | ').map((s) => s.trim())
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso) || !title) continue
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) continue
-    const allDay = /T00:00(:00)?$/.test(iso)
-    out.push({ kind: 'event', title, at: allDay ? null : d.toISOString(), allDay: allDay || undefined, where: where && where !== 'missing value' ? where : undefined })
-  }
-  return out
+/** The moment of a reminder as Reminders wrote it, on this Mac's clock; one with no hour is that day, wherever she is. */
+const moment = (iso: string) => {
+  const dateOnly = /T00:00(:00)?$/.test(iso)
+  return { d: dateOnly ? new Date(iso) : fromMacClock(iso), dateOnly }
 }
 
 /** Lines "2026-11-02T09:00:00 | Comprar pan". Older ones collapse into a single "N recordatorios vencidos". */
@@ -216,9 +209,9 @@ export function parseReminders(text: string, today = new Date()): AgendaItem[] {
   const rows: { d: Date; title: string; dateOnly: boolean }[] = []
   for (const line of text.split('\n')) {
     const [iso = '', title = ''] = line.split(' | ').map((s) => s.trim())
-    const d = new Date(iso)
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !title || Number.isNaN(d.getTime())) continue
-    rows.push({ d, title, dateOnly: /T00:00(:00)?$/.test(iso) })
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !title) continue
+    const { d, dateOnly } = moment(iso)
+    if (!Number.isNaN(d.getTime())) rows.push({ d, title, dateOnly })
   }
   const overdue = rows.filter((r) => r.d.getTime() < start)
   const items: AgendaItem[] = rows
@@ -235,16 +228,26 @@ export function comingReminders(text: string, today = new Date()): AgendaItem[] 
   const items: AgendaItem[] = []
   for (const line of text.split('\n')) {
     const [iso = '', title = ''] = line.split(' | ').map((s) => s.trim())
-    const d = new Date(iso)
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !title || Number.isNaN(d.getTime()) || d.getTime() < tomorrow.getTime()) continue
-    items.push({ kind: 'reminder', title, at: d.toISOString(), allDay: /T00:00(:00)?$/.test(iso) || undefined })
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !title) continue
+    const { d, dateOnly } = moment(iso)
+    if (!(d.getTime() >= tomorrow.getTime())) continue
+    items.push({ kind: 'reminder', title, at: d.toISOString(), allDay: dateOnly || undefined })
   }
   return items
 }
 
 /** Open reminders due by the end of today, or of the day `ahead` days from now. */
-const remindersScript = (ahead = 0) => `set endD to (current date) + (${Math.max(0, Math.round(ahead))} * days)
-set time of endD to 86399
+const remindersScript = (ahead = 0) => {
+  const last = startOfDay(new Date())
+  last.setDate(last.getDate() + Math.max(0, Math.round(ahead)) + 1)
+  // Her last minute of that day, as this Mac's clock shows it. The day is set after a safe first of the month.
+  const [y, m, d, h, min] = onMacClock(new Date(last.getTime() - 60_000))
+  return `set endD to current date
+set day of endD to 1
+set year of endD to ${y}
+set month of endD to ${m}
+set day of endD to ${d}
+set time of endD to ${h * 3600 + min * 60 + 59}
 set out to ""
 tell application "Reminders"
   repeat with r in (every reminder whose completed is false and due date ≤ endD)
@@ -252,9 +255,10 @@ tell application "Reminders"
   end repeat
 end tell
 return out`
+}
 
 function exec(file: string, args: string[], timeout: number): Promise<string> {
-  return new Promise((resolve, reject) => execFile(file, args, { timeout }, (e, stdout, stderr) => (e ? reject(new Error(stderr.trim() || e.message)) : resolve(stdout))))
+  return new Promise((resolve, reject) => execFile(file, args, { timeout, env: macEnv() }, (e, stdout, stderr) => (e ? reject(new Error(stderr.trim() || e.message)) : resolve(stdout))))
 }
 
 const isPermissionError = (message: string) => /-1743|not authori[sz]ed|no autorizado|permiso de Automatización/i.test(message)

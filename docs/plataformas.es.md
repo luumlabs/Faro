@@ -111,8 +111,8 @@ docker compose -f server/deploy/compose.yaml exec faro faro-server pair
   separado.
 - **Lo que no puede hacer.** Los plugins, los conectores que se ejecutan en la base, los vídeos de YouTube y el dictado en la propia base
   necesitan el [paquete de Debian](#instalar-faro-server-en-debian).
-- **Zona horaria.** Es la de tu ordenador. Si tu motor no tiene `/etc/localtime`, quita ese montaje del archivo y pon la zona en `TZ`, por
-  ejemplo `Europe/Madrid`.
+- **Zona horaria.** Es la de tu ordenador, o la de tu teléfono cuando su app va en otra hora. Si tu motor no tiene `/etc/localtime`, quita
+  ese montaje del archivo y pon la zona en `TZ`, por ejemplo `Europe/Madrid`.
 - **Idioma y región.** Vienen de la terminal donde ejecutas Compose. Si los cambias, ejecuta otra vez `up -d`.
 
 ### Modelos en el ordenador que ejecuta Docker

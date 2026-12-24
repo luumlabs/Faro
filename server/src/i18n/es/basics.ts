@@ -5,6 +5,7 @@ export default {
   suConversacion: 'su propia conversación',
   // A moment inside a sentence (util.ts momentWords).
   aLas: { one: 'a la {hora}', other: 'a las {hora}' },
+  relojDelEquipo: 'el reloj de este equipo va en {zona}',
   hoy: 'hoy {hora}',
   ayer: 'ayer {hora}',
   manana: 'mañana {hora}',

@@ -5,11 +5,18 @@ import { mobileLayout, platform } from './platform'
 /*
  * Presence: a heartbeat each time the person brings Faro to the front, and at most every 5 minutes while she uses it.
  * From these the server learns when she wakes and sleeps, and knows when to hand her what waited overnight. Nothing
- * about what she does: only that this device is in use now.
+ * about what she does: only that this device is in use now, and the time zone of its clock (never a place), so that Faro
+ * lives by her hour when she travels with the phone and the Mac stays.
  */
 
 const EVERY_MS = 5 * 60_000
 const device = platform === 'desktop' ? 'mac' : platform === 'mobile' ? 'iphone' : mobileLayout ? 'iphone-web' : 'web'
+/**
+ * Whose clock tells where she is: an app's, not a page's (a browser may say another zone on purpose). The Mac's window
+ * also comes to the front by itself, after an update for one, so there only her using it counts.
+ */
+const zone = (reason: 'foreground' | 'active') =>
+  platform === 'mobile' || (platform === 'desktop' && reason === 'active') ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
 
 let last = 0
 let sending = false
@@ -28,7 +35,7 @@ export function beat(reason: 'foreground' | 'active', min = EVERY_MS) {
   const at = new Date().toISOString()
   // → { ok, quiet, wake }. `wake`: this beat was her waking up; what waited all night arrives as its own notice.
   void api()
-    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason })
+    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason, zone: zone(reason) })
     .then(() => {
       last = Date.now()
     })

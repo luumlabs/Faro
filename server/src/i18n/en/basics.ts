@@ -4,6 +4,7 @@ export default {
   tareaAparte: '“{title}” now goes on in {place}. I’ll let you know when there’s something to tell you.',
   suConversacion: 'a conversation of its own',
   aLas: { one: 'at {hora}', other: 'at {hora}' },
+  relojDelEquipo: 'this computer’s clock runs on {zona}',
   hoy: 'today {hora}',
   ayer: 'yesterday {hora}',
   manana: 'tomorrow {hora}',

@@ -629,6 +629,8 @@ export class App {
     try {
       if (process.env.FARO_IMPORT_ENV_KEYS === '1') await this.importKeysFromEnv()
       this.seed()
+      // The hour where she is, before anything counts by it.
+      followZone(this.db, this.tasks)
       // Answers the person waited for and connections to sign in to become notices on every device.
       this.unwatchNotices ??= watchNotices(this)
       // Her messages and approvals count as presence; checks cut by a restart go back to pending.
@@ -759,7 +761,7 @@ export class App {
       const slept = sleepClock.check()
       if (slept) this.wokeUp(slept)
     })
-    // A Mac that changed time zone: quiet hours and daily routines follow it (services/zone.ts).
+    // A Mac that changed time zone, or her phone away from it: quiet hours and daily routines follow (services/zone.ts).
     step('time zone', () => followZone(this.db, this.tasks))
     step('approvals', () => this.approvals.expireDue())
     step('expired turns', () => this.runtime.pruneExpired())

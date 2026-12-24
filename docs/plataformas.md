@@ -108,8 +108,8 @@ docker compose -f server/deploy/compose.yaml exec faro faro-server pair
 - **Stop it**: `docker compose -f server/deploy/compose.yaml down`. Your data and the key to its credentials stay in two volumes, apart.
 - **What it cannot do.** Plugins, connectors that run on the base, YouTube videos and dictation on the base itself need the
   [Debian package](#install-faro-server-on-debian).
-- **Time zone.** It is the one of your computer. If your engine has no `/etc/localtime`, take that mount out of the file and give the zone in
-  `TZ`, for example `Europe/Madrid`.
+- **Time zone.** It is the one of your computer, or your phone’s when its app is on another hour. If your engine has no `/etc/localtime`, take
+  that mount out of the file and give the zone in `TZ`, for example `Europe/Madrid`.
 - **Language and region.** They come from the terminal where you run Compose. If you change them, run `up -d` again.
 
 ### Models on the computer that runs Docker
