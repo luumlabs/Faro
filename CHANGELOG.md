@@ -3,6 +3,54 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.8] - 2026-12-24 · Mac early access
+
+Dictation has a new model on the Mac, Cohere Transcribe 2. With noise around it makes a small part of the mistakes it
+used to, and it starts in an instant. The iPhone and iPad app is new too. Your data keeps the format of 0.4.0, and what
+leaves your Mac has not changed. [Privacy](docs/privacy.md)
+
+- **It understands you where there is noise.** In our test recordings, made with synthetic voices, one or two words in
+  a hundred come out wrong with noise around, where it used to be thirteen; in short orders, less than half as many as
+  before.
+- **It is there at once, and needs far less memory.** It is ready in a fifth of a second instead of nearly one, and
+  takes about 0.3 GB for itself instead of 2.5. On disk it takes 1.4 GB. Your words still appear as you speak.
+- **No words that nobody said.** A beep, a fan or a knock could come out written as “Thank you”. None of the 416 sounds
+  we tried does now.
+- **Cleaner text.** It leaves out the “um” and “uh”, and tells fourteen languages apart by itself.
+- **Everywhere you dictate:** in the chat, in Faro on Screen, and from your phone, which your Mac hears as before.
+- **If you already dictated with Parakeet or SenseVoice on your Mac,** the new model comes by itself and the old one
+  goes. You can see it arrive, or cancel it, in *Settings › How I work*, which is also where you install it if you had
+  none. Meanwhile your Mac’s own dictation hears you, so your voice still never leaves it.
+- **Faro on Screen understands short orders better.** It reads all of what you say once it hears a voice, instead of
+  only the stretch it took for one.
+- **Settings stays where you are.** On a slow connection, the page you had chosen could jump back to the first one.
+
+Faro Server for Linux keeps Parakeet, the faster of the two without a Mac’s graphics chip.
+
+### En español · 0.4.8 · 2026-12-24
+
+El dictado tiene un modelo nuevo en la Mac, Cohere Transcribe 2. Con ruido alrededor comete una pequeña parte de los
+errores de antes, y arranca al instante. La app de iPhone y iPad también es nueva. Tus datos siguen en el formato de la
+0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
+
+- **Te entiende donde hay ruido.** En nuestras grabaciones de prueba, hechas con voces sintéticas, salen mal una o dos
+  palabras de cada cien con ruido alrededor, donde antes eran trece; en las órdenes cortas, menos de la mitad que antes.
+- **Está listo al momento y necesita mucha menos memoria.** Tarda la quinta parte de un segundo, en vez de casi uno, y
+  ocupa unos 0,3 GB para él en vez de 2,5. En el disco son 1,4 GB. Tus palabras siguen apareciendo mientras hablas.
+- **Ninguna palabra que nadie dijo.** Un pitido, un ventilador o un golpe podían salir escritos como «Thank you». Ahora
+  no pasa con ninguno de los 416 sonidos que probamos.
+- **Texto más limpio.** Deja fuera los «eh» y «um», y distingue solo catorce idiomas.
+- **En todos los sitios donde dictas:** en el chat, en Faro en pantalla y desde el móvil, al que escucha tu Mac como
+  siempre.
+- **Si ya dictabas con Parakeet o SenseVoice en tu Mac,** el modelo nuevo llega solo y el viejo se va. Puedes verlo
+  llegar, o cancelarlo, en *Ajustes › Cómo trabajo*, que es también donde se instala si no tenías ninguno. Mientras tanto
+  te escucha el dictado de la propia Mac, así que tu voz sigue sin salir de ella.
+- **Faro en pantalla entiende mejor las órdenes cortas.** Cuando oye una voz lee todo lo que dices, en vez de solo el
+  trozo que tomaba por voz.
+- **Los Ajustes se quedan donde estás.** Con una conexión lenta, la página que habías elegido podía volver a la primera.
+
+Faro Server para Linux sigue con Parakeet, el más rápido de los dos sin el chip gráfico de una Mac.
+
 ## [0.4.7] - 2026-12-24 · Mac early access
 
 Dictation with Parakeet makes far fewer mistakes, and away from home you hardly wait for it. The iPhone and iPad app is
