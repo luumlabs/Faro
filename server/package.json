@@ -1,6 +1,6 @@
 {
   "name": "@faro/server",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Faro's server: the base that keeps your conversations and does the work, in the Mac app or as Faro Server.",
   "private": true,
   "license": "AGPL-3.0-only",
