@@ -19,7 +19,8 @@ import { agentPartitionDirs, reencryptCookies } from './cookie-crypt'
 import { Tailnet } from './tailnet'
 import { tailnetSignIn } from './tailnet-login'
 import { AgentBrowser } from './agent-browser'
-import { KeepAwake, startAtLoginByDefault } from './awake'
+import { KeepAwake } from './awake'
+import { openAtLogin } from './login-item'
 import { macAccess, openMicrophonePane, openPane, repairPane } from './mac-access'
 import { closeProtectedSetup, protectedSetup } from './protected-setup'
 import { paths } from './paths'
@@ -1559,7 +1560,8 @@ if (primary) {
     updater?.displayDuringUpdates(() => keepAwake?.displayHolding === true)
     // Notices outside the window: the main process follows the server itself (notifications.ts).
     notices.start()
-    startAtLoginByDefault(paths.data())
     refreshTray()
+    if (!process.mas && app.isPackaged && process.platform === 'darwin')
+      void openAtLogin(paths.data(), { get: () => app.getLoginItemSettings().openAtLogin, set: (on) => app.setLoginItemSettings({ openAtLogin: on }) }).then(refreshTray)
   })
 }

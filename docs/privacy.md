@@ -127,8 +127,8 @@ API keys and sign-ins of that folder. A copy of the folder alone opens with your
    time: that is when [your keychains go along](https://support.apple.com/guide/keychain-access/copy-keychains-to-another-mac-kyca1121/mac).
    It can also read a Time Machine backup of the old one.
 3. Do not open Faro on the old Mac again. Both would do the same work, and your phone would find two bases that say they are the same one.
-4. Open Faro on the new Mac, give it its permissions again in *Settings › This Mac*, and turn on *Open at Login* from its icon in the
-   menu bar.
+4. Open Faro on the new Mac and give it its permissions again in *Settings › This Mac*. From then on it opens by itself, as it did
+   on the old one.
 5. Before you erase the old Mac, check on the new one that a password of your Vault opens and that your phone connects.
 
 If Faro says it couldn’t open your secrets, the key did not come along. They are set aside, not lost: when the key is in the

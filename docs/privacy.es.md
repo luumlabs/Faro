@@ -129,8 +129,7 @@ el Cofre vacío.
    cuando [viajan tus llaveros](https://support.apple.com/es-es/guide/keychain-access/kyca1121/mac). También puede leer una copia de
    Time Machine de la de antes.
 3. No vuelvas a abrir Faro en la de antes. Las dos harían el mismo trabajo, y tu móvil encontraría dos bases que dicen ser la misma.
-4. Abre Faro en la nueva, dale otra vez sus permisos en *Ajustes › Esta Mac* y activa *Abrir al iniciar sesión* desde su icono de la
-   barra de menús.
+4. Abre Faro en la nueva y dale otra vez sus permisos en *Ajustes › Esta Mac*. Desde entonces se abre sola, como en la de antes.
 5. Antes de borrar la de antes, comprueba en la nueva que se abre una contraseña de tu Cofre y que tu móvil se conecta.
 
 Si Faro dice que no pudo abrir tus secretos, la llave no viajó. Están apartados, no perdidos: cuando la llave esté en el llavero,
