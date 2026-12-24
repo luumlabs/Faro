@@ -32,6 +32,12 @@
   align-items: center;
   gap: 6px;
 }
+/* What is not an answer goes together, also when there is only room for it on the next line. */
+.ask-rest {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: inherit;
+}
 /* Bajo los botones de «Te toca»: una línea para decírselo con sus palabras; se envía y devuelve el control. */
 .ask-say {
   display: flex;

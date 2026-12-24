@@ -606,7 +606,9 @@ button.aj-line:active {
 .aj-model-list {
   display: grid;
   max-height: 15.5rem;
-  margin-bottom: 8px;
+  /* What scrolls cuts at its edge: with this room the light of the chosen one stays whole. */
+  margin: 0 -14px 8px;
+  padding-inline: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;

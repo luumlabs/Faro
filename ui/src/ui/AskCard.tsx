@@ -261,14 +261,14 @@ function Answers({ ask }: { ask: Ask }) {
           </button>
         ))}
         {!buttonsOnly && !review && (
-          <>
+          <span className="ask-rest">
             <button type="button" className="btn quiet" autoFocus={left} disabled={busy} onClick={() => setWriting(true)}>
               {t('ui.otraCosa')}
             </button>
             <button type="button" className="btn quiet" disabled={busy || !live} onClick={() => void answer({ later: true })}>
               {t('ui.masTarde')}
             </button>
-          </>
+          </span>
         )}
       </div>
       {error && (
