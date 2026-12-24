@@ -2216,15 +2216,16 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
     }
     if (challenge && how !== 'timeout') await ctx.app.challenge?.cancel(ctx.conversationId, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
     if (captcha && how !== 'timeout') finishVerification(ctx)
-    if (how === 'gone') return { content: say('browserTools.handoffClosed'), outcome: 'unverified', endTurn: true }
-    if (how === 'released') return { content: say('browserTools.handoffReleased'), outcome: 'unverified', endTurn: true }
-    if (how === 'disconnected') return { content: say('browserTools.handoffDisconnected'), outcome: 'unverified', endTurn: true }
-    if (how === 'unconfirmed') return { content: say('browserTools.handoffUnconfirmed'), outcome: 'unverified', endTurn: true }
+    // Faro only gave her the window: the step is hers to finish, and nothing of Faro's is left to check.
+    const hers = { outcome: 'unverified', next: 'user_action', endTurn: true } as const
+    if (how === 'gone') return { content: say('browserTools.handoffClosed'), ...hers }
+    if (how === 'released') return { content: say('browserTools.handoffReleased'), ...hers }
+    if (how === 'disconnected') return { content: say('browserTools.handoffDisconnected'), ...hers }
+    if (how === 'unconfirmed') return { content: say('browserTools.handoffUnconfirmed'), ...hers }
     if (how === 'aborted') throw ctx.signal.reason ?? new Error('Detenido')
     return {
       content: 'Le pasaste el control a tu persona y todavía lo tiene. Termina tu turno ahora, sin más herramientas, con una frase corta: qué tiene que hacer y que pulse «Listo, sigue» al acabar. No toques la página ni vuelvas a avisarla: cuando lo pulse, seguirás donde lo dejó.',
-      outcome: 'unverified',
-      endTurn: true,
+      ...hers,
     }
   },
 })

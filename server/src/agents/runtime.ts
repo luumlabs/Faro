@@ -5149,10 +5149,11 @@ function stepDidNotRun(res: Pick<ToolResult, 'content' | 'outcome'>): boolean {
 
 /**
  * What a step that ended leaves in the task's progress: done (and its mark in «pending» gone), waiting for her yes,
- * or waiting to be checked. A step that was refused, blocked or failed leaves nothing but its count. Only a step that
- * showed an effect is the last one verified: one that merely returned without error is done, not verified.
+ * or waiting to be checked. A step that was refused, blocked or failed leaves nothing but its count, and so does one
+ * that is hers to finish. Only a step that showed an effect is the last one verified: one that merely returned without
+ * error is done, not verified.
  */
-function recordEnd(progress: TaskProgress, title: string, res: Pick<ToolResult, 'content' | 'outcome' | 'effect'>) {
+function recordEnd(progress: TaskProgress, title: string, res: Pick<ToolResult, 'content' | 'outcome' | 'effect' | 'next'>) {
   progress.steps++
   progress.currentStep = undefined
   progress.updatedAt = new Date().toISOString()
@@ -5161,7 +5162,7 @@ function recordEnd(progress: TaskProgress, title: string, res: Pick<ToolResult, 
   const askedPerm = /^Le pedí permiso a tu persona/.test(res.content)
   if (askedPerm) {
     if (!progress.pending.includes(waiting('approval'))) progress.pending.push(waiting('approval'))
-  } else if (unconfirmed(res)) {
+  } else if (unconfirmed(res) && res.next !== 'user_action') {
     if (!progress.pending.includes(waiting('verify'))) progress.pending.push(waiting('verify'))
   } else if (!res.outcome && !stepDidNotRun(res)) {
     progress.done.push(shorten(title, 100))

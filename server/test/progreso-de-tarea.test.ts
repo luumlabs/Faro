@@ -908,6 +908,22 @@ test('3: a run that goes on with a stopped task and writes nothing of its own en
 
 // ── 4 · her language, and no list of words to resume ─────────────────────────────────────────────────────────
 
+test('4: a window given to her and not taken leaves nothing of Faro’s to check', async () => {
+  const { app, agent } = setup()
+  const c = app.conversations.create(agent.id)
+  const restore = patchCoreTool('notify_user', async () => ({ content: 'Le pasaste el control.', outcome: 'unverified' as const, next: 'user_action' as const, endTurn: true }))
+  try {
+    script = () => ({ calls: [{ name: 'notify_user', args: { title: 'Entra tú', body: 'Hola' } }] })
+    app.runtime.send(c.id, { text: 'Entra en mi cuenta del club y mira la cuota', source: 'mac' })
+    await until(() => idle(app, c.id) && !!app.conversations.get(c.id).taskProgress?.steps)
+    const p = app.conversations.get(c.id).taskProgress!
+    assert.deepEqual([p.steps, p.pending, p.lastVerified], [1, [], undefined])
+  } finally {
+    restore()
+    app.db.close()
+  }
+})
+
 test('4: what she reads of a step waiting to be checked carries no Spanish label when Faro is in English', async () => {
   const { app, agent } = setup()
   setLanguage('en')

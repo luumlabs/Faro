@@ -48,6 +48,7 @@ test('a handoff rechecks the current site and pins the native acquisition to its
   assert.ok(f.calls.filter(c => ['location', 'snapshot'].includes(c.op)).every(c => c.args.noReopen === true))
   assert.equal(f.notices.length, 1)
   assert.equal(result.endTurn, true)
+  assert.equal(result.next, 'user_action')
   assert.match(result.content, /todavía lo tiene/)
 })
 
