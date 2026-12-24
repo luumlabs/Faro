@@ -240,6 +240,8 @@ async function main() {
     } catch (e: any) {
       results.push({ name, ok: false, detail: String(e?.message ?? e), ms: Date.now() - t0 })
       console.log(`FAIL ${name}: ${e?.message ?? e}`)
+      // Cut half-way, it leaves the window of its ephemeral chat open, and every scenario after it that counts windows would fail too.
+      await bridge.call('forgetIncognito', { keep: [] }).catch(() => undefined)
     }
   }
   const expect = (cond: unknown, msg: string) => {
@@ -689,14 +691,14 @@ async function main() {
       expect(!readdirSync(waiting).length, `quedaron ${readdirSync(waiting)}`)
       expect(!/descarg(ó|ando)/.test(await snap()), 'lo dijo otra vez')
     })
-    await scenario('descargas: ni de un gestor de contraseñas, ni en una conversación de incógnito, ni uno que lleva dentro un dato del Cofre; una dirección que es un archivo deja la página donde estaba', async () => {
+    await scenario('descargas: ni de un gestor de contraseñas, ni en una conversación efímera, ni uno que lleva dentro un dato del Cofre; una dirección que es un archivo deja la página donde estaba', async () => {
       await openPage(`${S}/descargas`)
       const direct = await open(`${S}/archivo?nombre=manual.pdf`)
       expect(direct.url === `${S}/descargas` && direct.downloads?.[0]?.state === 'whole', JSON.stringify(direct))
       const vault = await open(`https://pass.proton.me:${site.https}/archivo?nombre=claves.csv`)
       expect(vault.downloads?.[0]?.state === 'failed' && /gestor de contraseñas/.test(vault.downloads[0].why), JSON.stringify(vault))
       const incognito = await bridge.call<any>('open', { sessionKey: 'cnv_descarga_incognito', url: `${H}/archivo?nombre=extracto.csv`, agentId: 'harness-incognito', legacy: false, incognito: true }, 45_000)
-      expect(incognito.downloads?.[0]?.state === 'failed' && /incógnito/.test(incognito.downloads[0].why), JSON.stringify(incognito))
+      expect(incognito.downloads?.[0]?.state === 'failed' && /efímera/.test(incognito.downloads[0].why), JSON.stringify(incognito))
       await bridge.call('forgetIncognito', { keep: [] })
       await open(`${S}/app-login`)
       expect((await call('fill', { ref: ref(await snap(), /Contraseña/), value: 'S3creta!x', expectedDomain: 'shop.faro.test', kind: 'login' })).ok, 'contraseña')
