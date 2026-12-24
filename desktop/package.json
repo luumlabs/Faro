@@ -1,7 +1,7 @@
 {
   "name": "faro-desktop",
   "productName": "Faro",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Faro for Mac: the app that runs your base on your Mac.",
