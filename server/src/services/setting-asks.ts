@@ -4,12 +4,13 @@ import type { Message } from '../agents/conversations.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
 import { applySetting, herQuestion, settingEntry } from '../settings/registry.ts'
+import { gist, sentencesOf } from '../memory/roots.ts'
 import { rememberForOrder } from '../tools/request-scope.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { sha256, UserError } from '../util.ts'
 import { createAsk, type AskOption, type NewAsk } from './attention.ts'
 import { lookable } from './connector-looks.ts'
-import { saysNo, saysYes } from './her-yes.ts'
+import { besidesYes, saysNo, saysYes } from './her-yes.ts'
 import { ownWorkNow } from './pass.ts'
 import { lookNow } from './round.ts'
 
@@ -82,12 +83,32 @@ export function inWords(options: AskOption[], text: string): AskOption | undefin
   return no || saysYes(text) ? options.find((o) => o.set && !!o.set.no === no) : undefined
 }
 
-/** The same said in the chat, where the question is: only with the first thing she wrote there since it was put. */
-export function saidInChat(app: Pick<App, 'db'>, ask: { conversationId: string; createdAt: string; options: AskOption[] }, m: Message | undefined): AskOption | undefined {
+/** A question, and where it was put. */
+interface Put { conversationId: string; createdAt: string; question: string; origin: string | null; options: AskOption[] }
+
+/** The same said in the chat, where the question is: only with the first thing she wrote there since it was put, and when it is this that she answers. */
+export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefined): AskOption | undefined {
   if (!m || m.conversationId !== ask.conversationId || m.createdAt < ask.createdAt) return undefined
   const before = app.db.get(
     "SELECT 1 FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND role = 'user' AND hidden = 0 AND source IN ('mac', 'iphone')", ask.conversationId, m.seq, ask.createdAt)
-  return before ? undefined : inWords(ask.options, m.content)
+  return before || !answersThis(app, ask, m) ? undefined : inWords(ask.options, m.content)
+}
+
+/**
+ * Whether her yes or her no is for this question, when they may have been speaking of something else. With more than
+ * that in it, it has to speak of the question («sí, mándalo» does not). A bare one counts where nothing else was asked:
+ * not for a question that Faro's own work left in their chat, nor when Faro asked her another thing after putting it.
+ */
+function answersThis(app: Pick<App, 'db'>, ask: Put, m: Message): boolean {
+  const about = gist(ask.question)
+  // «Busca» speaks of «buscadores».
+  const speaksOfIt = (words: string[]) => words.some((w) => about.some((a) => a === w || (Math.min(a.length, w.length) >= 4 && (a.startsWith(w) || w.startsWith(a)))))
+  const more = besidesYes(m.content)
+  if (more.length) return speaksOfIt(more) && (m.content.match(/\d+/g) ?? []).every((n) => ask.question.includes(n))
+  if (ask.origin !== 'chat') return false
+  const after = app.db.get<{ content: string }>(
+    "SELECT content FROM messages WHERE conversation_id = ? AND seq < ? AND created_at >= ? AND role = 'assistant' AND hidden = 0 AND content != '' ORDER BY seq DESC LIMIT 1", ask.conversationId, m.seq, ask.createdAt)
+  return sentencesOf(after?.content ?? '').filter((s) => s.trimEnd().endsWith('?')).map(gist).every((q) => !q.length || speaksOfIt(q))
 }
 
 /** Where a message of hers was written, as the change it makes keeps it. */

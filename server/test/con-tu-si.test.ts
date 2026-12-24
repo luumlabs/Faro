@@ -6,7 +6,8 @@ import { boot, model, sent, turns, type Reply } from './support/faro.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 import type { Principal } from '../src/api/auth.ts'
 
-const { answerAsk, listAsks } = await import('../src/services/attention.ts')
+const { answerAsk, listAsks, withdrawAsk } = await import('../src/services/attention.ts')
+const { askSetting } = await import('../src/services/setting-asks.ts')
 const { readSettings, settingsHistory, SETTINGS, herQuestion } = await import('../src/settings/registry.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 
@@ -110,6 +111,45 @@ test('a plain yes written in the chat counts when it is the first thing she says
   assert.match(said(yes.at(-1)!).at(-1)!, /Ya está cambiado: «privateSearchOnly» es false/)
   assert.equal(readSettings(f.app).privateSearchOnly, false)
   assert.equal(open(f).length, 0)
+})
+
+test('a yes for something else changes nothing: one that speaks of another thing, one after another question, or a bare one where Faro asked by itself', async (t) => {
+  const f = await boot(t)
+  const chat = f.chat('Buscar', ['Hola', 'Hola.'])
+  f.app.db.setSetting('web.privateSearchOnly', true)
+  const isPrivate = () => readSettings(f.app).privateSearchOnly
+  /** The question is put and Faro ends with `then`; she writes `text`, and the agent takes it for her answer. What it is told. */
+  const after = async (then: string, text: string) => {
+    await says(f, chat, 'Vuelve a buscar en todas partes', [{ name: 'faro_configure', args: { name: 'privateSearchOnly', value: 'false' } }], { then })
+    const went = await says(f, chat, text, [{ name: 'ask_resolve', args: { id: open(f)[0]!.id, respuesta: 'sí' } }])
+    return said(went.at(-1)!).at(-1)!
+  }
+  const NOT_FOR_IT = /un sí o un no suyo, claro, dicho después de la pregunta y para ella/
+  for (const [then, text] of [
+    ['Lo tienes en pantalla.', 'Sí, mándalo'],
+    ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'Sí'],
+    ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'No'],
+  ] as const) assert.match(await after(then, text), NOT_FOR_IT, `${then} · ${text}`)
+  assert.deepEqual([isPrivate(), open(f).length], [true, 1], 'and the question is still there')
+  for (const [then, text] of [
+    ['Lo tienes en pantalla. ¿Busco entonces en todos?', 'Sí, claro'],
+    ['Lo tienes en pantalla. ¿Le mando ya el informe a Clara?', 'Sí, busca en todos los buscadores'],
+  ] as const) {
+    assert.match(await after(then, text), /Ya está cambiado: «privateSearchOnly» es false/, `${then} · ${text}`)
+    f.app.db.setSetting('web.privateSearchOnly', true)
+  }
+
+  // One that Faro's own work left in their chat.
+  const own = f.chat('Cena', ['Reserva para cuatro', 'Hecho: a las nueve.'])
+  const left = async (text: string) => {
+    for (const a of open(f)) withdrawAsk(f.app, a.id)
+    const { ask } = askSetting(f.app, { name: 'aloneDailyUsd', value: 5 }, { agentId: f.app.agents.main()!.id, conversationId: own, originConversationId: own, origin: 'background', hers: false, foreground: false, from: 'desktop' })!
+    return said((await says(f, own, text, [{ name: 'ask_resolve', args: { id: ask.id, respuesta: 'sí' } }])).at(-1)!).at(-1)!
+  }
+  assert.match(await left('Vale'), NOT_FOR_IT)
+  assert.match(await left('Vale, sube a 9 al día'), NOT_FOR_IT, 'nor to another amount')
+  assert.equal(readSettings(f.app).aloneDailyUsd, 2)
+  assert.match(await left('Vale, sube a 5 al día'), /Ya está cambiado: «aloneDailyUsd» es 5/)
 })
 
 test('what cannot be asked where she is, is told; an incognito chat keeps no question', async (t) => {

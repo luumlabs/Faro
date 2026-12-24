@@ -1,3 +1,5 @@
+import { gist } from '../memory/roots.ts'
+
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
 
 /** A yes to what she was asked. */
@@ -16,6 +18,12 @@ export function saysYes(text: string): boolean {
   if (!p || p.length > 400 || NOT_YET.test(p) || NO_INSIDE.test(p.replace(NO_THAT_IS_YES, ' '))) return false
   return YES_START.test(p) || YES_INSIDE.test(p)
 }
+
+/** Words of a yes that are about nothing (the rest of them, memory/roots.ts leaves out by itself). */
+const JUST_YES = /\b(sip|okey|dale|claro|perfecto|adelante|hazlo|listo|genial|supuesto|correcto|exacto|yep|yeah|sure|go|ahead|good|lgtm|course)\b/g
+
+/** What her reply is about, besides saying yes: nothing in «sí, claro», something in «sí, mándalo». */
+export const besidesYes = (text: string): string[] => gist(plain(text).replace(JUST_YES, ' '))
 
 /** A plain no, and nothing else. */
 export const saysNo = (text: string): boolean => /^\W*(?:no+|nop|nope|mejor no|que no|claro que no|ahora no|no thanks|no,? gracias)\W*$/.test(plain(String(text ?? '')).trim())

@@ -1303,8 +1303,8 @@ export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unk
   if (!text) throw new UserError('Di con qué palabras te respondió (respuesta), o retírala (retirar: true)')
   // What her yes changes is done by the code, with her own words as she wrote them and never those the agent passes.
   const options = parseJson<AskOption[]>(r.options, [])
-  const chosen = saidInChat(app, { conversationId: r.conversation_id ?? '', createdAt: r.created_at, options }, input.message)
-  if (!chosen && options.some((o) => o.set)) throw new UserError('Esa solo se cierra con un sí o un no suyo, claro y dicho después de la pregunta. Si pide otra cosa, hazla y retírala (retirar: true).')
+  const chosen = saidInChat(app, { conversationId: r.conversation_id ?? '', createdAt: r.created_at, question: r.question, origin: r.origin, options }, input.message)
+  if (!chosen && options.some((o) => o.set)) throw new UserError('Esa solo se cierra con un sí o un no suyo, claro, dicho después de la pregunta y para ella. Si hablaba de otra cosa, hazla: la pregunta sigue en su pantalla.')
   const did = chosen?.set && settle(app as App, chosen.set, writtenAt(input.message!))
   const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
   close(app, r, 'answered', answer)
