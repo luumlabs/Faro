@@ -921,12 +921,17 @@ export class ConversationService {
   /**
    * Takes out of her sight what a run wrote in her chat after `afterSeq` (a review that found nothing new:
    * agents/runtime.ts runTask); what it did stays in what the model reads. Not if she wrote while it ran: then it was
-   * a talk, and it stays.
+   * a talk, and it stays. Nor if it sent her a notice, which opens here.
    */
   hideRun(conversationId: string, afterSeq: number) {
-    const rows = this.db.all<{ id: string; role: string; source: string }>('SELECT id, role, source FROM messages WHERE conversation_id = ? AND seq > ? AND hidden = 0', conversationId, afterSeq)
-    if (rows.some((r) => r.role === 'user' && HUMAN_SOURCES.includes(r.source))) return
+    const rows = this.db.all<{ id: string; role: string; source: string; tool_name: string | null }>('SELECT id, role, source, tool_name FROM messages WHERE conversation_id = ? AND seq > ? AND hidden = 0', conversationId, afterSeq)
+    if (rows.some((r) => (r.role === 'user' && HUMAN_SOURCES.includes(r.source)) || r.tool_name === 'notify_user')) return
     for (const r of rows) if (r.role === 'assistant' || r.role === 'tool') this.updateMessage(r.id, { hidden: true })
+  }
+
+  /** Whether what was written there after `afterSeq` shows her something besides words: a chart, slides, a picture. */
+  showed(conversationId: string, afterSeq: number): boolean {
+    return !!this.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND role = 'tool' AND hidden = 0 AND (images IS NOT NULL OR json_extract(meta, '$.visual') IS NOT NULL) LIMIT 1", conversationId, afterSeq)
   }
 
   /**

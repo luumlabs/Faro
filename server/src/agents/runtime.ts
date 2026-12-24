@@ -226,22 +226,25 @@ export interface Said {
   continued?: boolean
 }
 
-/**
- * The answer of a turn (CH-A3, the same rule as the chat's answerOf): what it said after its last real step — the
- * last reply that called something other than a note — a reply cut by length joined to its continuation as it is.
- * A bare closing word («Listo.») is left out when there is more; if that is all, or nothing was said after the last
- * step, the answer is the last thing it said with other words. What it said before a step is a note on the way.
- */
-export function answerOf(said: Said[]): string {
-  let last = -1
-  said.forEach((s, i) => {
-    if (s.tools.some((t) => !NOTE_TOOLS.has(t))) last = i
-  })
+/** What it said after its last real step, the last reply that called something other than a note. */
+function sinceLastStep(said: Said[]): string[] {
+  const last = said.findLastIndex((s) => s.tools.some((t) => !NOTE_TOOLS.has(t)))
   const parts: string[] = []
   for (const s of said.slice(last + 1)) {
     if (s.continued && parts.length) parts[parts.length - 1] += s.text
     else if (s.text.trim()) parts.push(s.text)
   }
+  return parts
+}
+
+/**
+ * The answer of a turn (CH-A3, the same rule as the chat's answerOf): what it said after its last real step
+ * (sinceLastStep), a reply cut by length joined to its continuation as it is.
+ * A bare closing word («Listo.») is left out when there is more; if that is all, or nothing was said after the last
+ * step, the answer is the last thing it said with other words. What it said before a step is a note on the way.
+ */
+export function answerOf(said: Said[]): string {
+  const parts = sinceLastStep(said)
   const real = parts.filter((p) => !CLOSING.test(p.trim()))
   if (real.length) return real.join('\n\n')
   for (let i = said.length - 1; i >= 0; i--) {
@@ -2193,11 +2196,12 @@ export class Runtime {
     }
     if (progressPersisted) syncProgress()
     const routineId = this.active.get(conversationId)?.currentItem?.routineId
-    // Somebody reads its last words: her chat, or a task whose end she was promised and nothing has told her yet.
+    // Somebody reads its last words: her chat, or a task whose end she was promised and nothing has told her yet. Not a
+    // review's: it ends in silence when nothing changed (services/routine-receipt.ts).
     const readAtTheEnd = () => {
       if (tracksProgress) return true
       const task = routineId && !opts.watchOnce ? app.tasks.find(routineId) : undefined
-      return !!task?.notifyOnCompletion && !task.incognito && !waitsOnHer(app, conversationId) && !rangItself(app, conversationId, workBegan)
+      return !!task?.notifyOnCompletion && (task.schedule.type === 'once' || !!task.reminder) && !task.incognito && !waitsOnHer(app, conversationId) && !rangItself(app, conversationId, workBegan)
     }
     const canTakeIn = !opts.pass && !opts.background && !opts.alone && !opts.cap
     const active = this.active.get(conversationId)
@@ -2900,8 +2904,9 @@ export class Runtime {
           step--
           continue
         }
-        const wordless = !message.toolCalls?.length && !message.content.trim() && !ending && !inSight && !result.unread && !TRUNCATED.has(result.finishReason) && readAtTheEnd()
-        if (wordless && !askedForWords && step + 1 < maxSteps) {
+        const wordless = !message.toolCalls?.length && !message.content.trim() && !ending && !inSight && !result.unread && !TRUNCATED.has(result.finishReason) && !sinceLastStep(said).length
+        const owed = wordless && readAtTheEnd()
+        if (owed && !askedForWords && step + 1 < maxSteps) {
           askedForWords = true
           app.conversations.add(conversationId, { role: 'user', content: NO_WORDS, source: 'continue', hidden: true, meta: { turnOf } })
           continue
@@ -2947,11 +2952,11 @@ export class Runtime {
             markWatchPartial()
             app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.respuestaCortada'), source: 'error' })
           }
-          if (wordless) {
+          if (owed) {
             const { content } = app.conversations.add(conversationId, { role: 'assistant', content: say('runtime.sinPalabras'), source: 'error' })
             // Told as done, she would open it and find nothing.
             if (!tracksProgress) throw new Error(content)
-          }
+          } else if (wordless && routineId) said.length = 0 // What a review said on the way is not what it found.
           answered = true
           break
         }
@@ -4452,7 +4457,8 @@ export class Runtime {
             if (!once) safely(() => (unheard ? news?.failed?.() : news?.taken?.()))
             if (checkFirst) safely(() => this.checkedFirst(task.id))
             // The promised notice opens this task's conversation, wherever she is talking.
-            const quietReview = complete && !task.reminder && noNewsResult(result)
+            const silent = !result.trim() && task.schedule.type !== 'once' && !app.conversations.showed(conversation.id, from)
+            const quietReview = complete && !task.reminder && (silent || noNewsResult(result))
             if (complete && !once && task.notifyOnCompletion && !task.incognito && !quietReview) safely(() => followUpDone(app, conversation.id, task.agentId, began, task.id))
             // Repeated empty checks do not bury the last useful update in the task timeline.
             if (quietReview && linked && task.schedule.type !== 'once') safely(() => app.conversations.hideRun(conversation.id, from))
