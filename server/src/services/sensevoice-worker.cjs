@@ -9,6 +9,7 @@
  *
  * The second is Parakeet (a NeMo transducer: Spanish, English and other European languages, about 1.8 GB loaded):
  * the same take, pieces and answer, with the language left empty (the model writes it without saying which it is).
+ * With --lead <audio.wav>, a short sentence in Spanish, what it is in doubt about is read again after it.
  *
  * Prints {"text": "…", "lang": "en"} on stdout. The models are made for short takes: audio longer than LONG_SECONDS is
  * cut where she pauses (silero VAD) into pieces of about that length, and each piece is transcribed by itself.
@@ -42,14 +43,67 @@ function roomy(samples) {
   return out
 }
 
-function transcribe(heard) {
-  const samples = roomy(heard)
+/**
+ * Parakeet goes by what it hears to tell the language, and a couple of words, or a noisy room, are too little to go by:
+ * «Llama a mi mamá» came back as «Yame me me». After a sentence in Spanish it is not lost, so what it is in doubt about
+ * is read again right after one, said as loud as she spoke, and the reading it is surer of stays: English is not
+ * mistaken for Spanish.
+ */
+const lead = (() => {
+  if (!parakeet || !paths.lead) return
+  try {
+    const { samples, sampleRate } = sherpa.readWave(paths.lead)
+    if (sampleRate === RATE && samples.length < 6 * RATE && loudness(samples)) return samples
+  } catch { /* Without it, everything is read once. */ }
+})()
+/** Between that sentence and what she said. */
+const GAP = 0.5 * RATE
+/** How sure it is of a reading: the mean of its log probabilities. Speech it hears well stays above this. */
+const SURE = -0.05
+
+/** The voice in it, without the room: what is far below the loudest sound is left out. */
+function loudness(samples) {
+  let peak = 0
+  for (const sample of samples) peak = Math.max(peak, Math.abs(sample))
+  let energy = 0
+  let count = 0
+  for (const sample of samples) if (Math.abs(sample) > peak / 20) { energy += sample * sample; count++ }
+  return count ? Math.sqrt(energy / count) : 0
+}
+
+function read(samples) {
   const stream = recognizer.createStream()
   stream.acceptWaveform({ sampleRate: RATE, samples })
   recognizer.decode(stream)
-  const result = recognizer.getResult(stream)
+  return recognizer.getResult(stream)
+}
+
+function readAfterLead(heard) {
+  const samples = new Float32Array(lead.length + GAP + heard.length + GAP)
+  const gain = loudness(heard) / loudness(lead)
+  for (let i = 0; i < lead.length; i++) samples[i] = lead[i] * gain
+  samples.set(heard, lead.length + GAP)
+  const { tokens, timestamps, ys_log_probs: probs } = read(samples)
+  samples.fill(0)
+  // Its own full stop can come a moment late.
+  const from = timestamps.findIndex((at) => at > (lead.length + 0.3 * GAP) / RATE)
+  if (from < 0) return { text: '' }
+  return { text: tokens.slice(from).join('').replaceAll('▁', ' ').replace(/^[\s.,;:!?…]+/, '').trim(), sure: mean(probs.slice(from)) }
+}
+
+const mean = (numbers) => numbers.reduce((sum, n) => sum + n, 0) / numbers.length
+const wordless = (text) => !/[\p{L}\p{N}]/u.test(text)
+
+function transcribe(heard) {
+  const result = read(roomy(heard))
   // «<|en|>» → «en».
-  return { text: String(result.text ?? '').trim(), lang: String(result.lang ?? '').replace(/[^a-z]/gi, '') }
+  const said = { text: String(result.text ?? '').trim(), lang: String(result.lang ?? '').replace(/[^a-z]/gi, '') }
+  if (!lead) return said
+  const lost = wordless(said.text)
+  const sure = lost ? -Infinity : mean(result.ys_log_probs)
+  if (sure >= SURE) return said
+  const again = readAfterLead(heard)
+  return !wordless(again.text) && again.sure > sure ? { ...said, text: again.text } : said
 }
 
 function detector(minSpeechDuration) {

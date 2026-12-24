@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,8 +20,8 @@ import { downloadModelFile, type ModelFile } from './model-file.ts'
  *   - Parakeet (NVIDIA's parakeet-tdt-0.6b-v3 as post-trained by Moondream, «Ultra»): Spanish and English, and the
  *     other European languages it was trained on, with punctuation and capitals; it tells the language by itself.
  *     Measured on a recent Apple silicon Mac: it loads in 0.7 s and transcribes about thirty times faster than
- *     the audio (4 s of speech in 0.14 s); nothing for silence or a breath. A take under a second can be heard
- *     wrong, so the worker gives short takes a little silence around them.
+ *     the audio (4 s of speech in 0.14 s); nothing for silence or a breath. A take of a few words can be taken for
+ *     another language, so the worker gives it a little silence around and, in doubt, a sentence in Spanish before it.
  *   - SenseVoice Small (FunAudioLLM): English, Chinese, Japanese, Korean and Cantonese — not Spanish.
  *
  * Faro does not ship a model: she downloads it from where it is published (its sherpa-onnx export on Hugging
@@ -72,6 +72,15 @@ const MODELS: Record<LocalModelId, LocalModel> = {
   },
 }
 
+/**
+ * The sentence the worker puts before what Parakeet is in doubt about, said by one of this Mac's voices. In Spanish
+ * whatever language Faro is in: with little to go by, English is what the model leans to by itself.
+ */
+const LEAD = { voice: 'Mónica', text: 'A ver, quiero que hagas esto.' }
+const speakLead = (voice: string, text: string, file: string) => new Promise<void>((resolve, reject) => {
+  execFile('/usr/bin/say', ['-v', voice, '--file-format=WAVE', '--data-format=LEI16@16000', '-o', file, text], { timeout: 10_000 }, (error) => (error ? reject(error) : resolve()))
+})
+
 /** The worker's script: next to this file as source, next to the bundle once built (package.json `build`). */
 const WORKER = fileURLToPath(new URL('./sensevoice-worker.cjs', import.meta.url))
 /** Far more than any take needs (a minute of audio takes about a second and a half): past it the worker is stuck. */
@@ -98,6 +107,7 @@ export interface LocalSttOptions {
   files?: readonly ModelFile[]
   fetch?: typeof fetch
   worker?: string
+  speak?: typeof speakLead
   supported?: boolean
   timeoutMs?: number
   stallMs?: number
@@ -135,6 +145,8 @@ export class LocalStt {
   private files: readonly ModelFile[]
   private fetch: typeof fetch
   private worker: string
+  private speak?: typeof speakLead
+  private speaking = false
   private supported: () => boolean
   private timeoutMs: number
   private stallMs?: number
@@ -163,6 +175,7 @@ export class LocalStt {
     this.fetch = opts.fetch ?? fetch
     this.stallMs = opts.stallMs
     this.worker = opts.worker ?? WORKER
+    this.speak = opts.speak ?? (process.platform === 'darwin' && !opts.worker ? speakLead : undefined)
     // A missing sandbox may recover after startup. Recheck availability without ever falling back to an unboxed worker.
     const runtime = opts.supported ?? canRun(this.worker, this.model.id)
     this.supported = opts.supported === undefined && process.platform === 'linux'
@@ -317,8 +330,25 @@ export class LocalStt {
     return true
   }
 
+  /** The worker's --lead, once this Mac has said it: about a second the first time, and nobody waits for it. */
+  private lead(): string[] {
+    if (!this.speak || this.model.id !== 'parakeet') return []
+    const file = join(this.dir, 'lead.wav')
+    if (existsSync(file)) return ['--lead', file]
+    if (!this.speaking) {
+      this.speaking = true
+      this.speak(LEAD.voice, LEAD.text, file + '.part').then(() => renameSync(file + '.part', file))
+        .catch((e) => {
+          rmSync(file + '.part', { force: true })
+          log.warn('local dictation: this Mac could not say the leading sentence:', String(e?.code ?? e?.message))
+        })
+        .finally(() => { this.speaking = false })
+    }
+    return []
+  }
+
   private launchLive() {
-    const argv = [process.execPath, this.worker, ...this.model.args(this.dir), '--companion', 'yes']
+    const argv = [process.execPath, this.worker, ...this.model.args(this.dir), ...this.lead(), '--companion', 'yes']
     const spec = sandboxed(argv, {
       workDir: join(tmpdir(), 'faro-speech-' + randomUUID()), dataDir: this.dataDir,
       network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false,
@@ -415,7 +445,7 @@ export class LocalStt {
   }
 
   private launch(box: string, wait: boolean) {
-    const argv = [process.execPath, this.worker, ...this.model.args(this.dir), '--wav', join(box, 'audio.wav')]
+    const argv = [process.execPath, this.worker, ...this.model.args(this.dir), ...this.lead(), '--wav', join(box, 'audio.wav')]
     if (wait) argv.push('--wait', 'yes')
     const spec = sandboxed(argv, { workDir: box, dataDir: this.dataDir, network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false })
     let child!: ReturnType<typeof execFile>
