@@ -14,7 +14,7 @@ import { ownModel } from '../services/means.ts'
 import { log } from '../util.ts'
 import { credentialIn, lineTopic } from './guard.ts'
 import { applyOperations, type WriteContext } from './manage.ts'
-import { onlySkillTools } from './prompts.ts'
+import { NOBODY_SAID, onlySkillTools } from './prompts.ts'
 import { listText, viewSkill } from './tools.ts'
 
 /*
@@ -224,8 +224,8 @@ async function holdsDatum(app: App, agentId: string, datum: { query: string; lab
 
 /**
  * After a review writes a SKILL.md with «## Datos que necesita»: which of those data are not in this agent's memory
- * (by meaning: holdsDatum). The review then keeps one she said here (memory_remember, allowed in a review) or leaves
- * the step asking her once.
+ * (by meaning: holdsDatum). The review then keeps one she said here (memory_remember, allowed in a review) or says in
+ * the skill where to find it.
  */
 async function dataCheck(app: App, write: Omit<WriteContext, 'app'>, operations: unknown, canRemember = true): Promise<string> {
   if (!Array.isArray(operations)) return ''
@@ -238,8 +238,8 @@ async function dataCheck(app: App, write: Omit<WriteContext, 'app'>, operations:
   }
   if (!missing.length) return ''
   const list = [...new Set(missing)].map((m) => `«${m}»`).join(', ')
-  if (!canRemember) return `\nFalta una cosa. En tus recuerdos no encuentro: ${list}. Deja en el paso que lo necesite «si no está en la memoria, pregúntaselo una vez antes de empezar».`
-  return `\nFalta una cosa. En tus recuerdos no encuentro: ${list}. Si tu persona lo dio en esta conversación —aunque fuera de pasada, al pedir la tarea: la ciudad desde la que pidió volar, la tienda que nombró—, guárdalo AHORA con memory_remember (en esta revisión sí puedes usarla, solo para esto) como un hecho tal cual lo dijo, sin generalizar («Ha pedido vuelos saliendo de Barcelona», «Hace la compra en compra.ejemplo.es»). Así la próxima vez no tendrá que repetirlo. Si no lo dio, deja en el paso que lo necesite «si no está en la memoria, pregúntaselo una vez antes de empezar».`
+  if (!canRemember) return `\nFalta una cosa. En tus recuerdos no encuentro: ${list}. ${NOBODY_SAID}`
+  return `\nFalta una cosa. En tus recuerdos no encuentro: ${list}. Si tu persona lo dio en esta conversación —aunque fuera de pasada, al pedir la tarea: la ciudad desde la que pidió volar, la tienda que nombró—, guárdalo AHORA con memory_remember (en esta revisión sí puedes usarla, solo para esto) como un hecho tal cual lo dijo, sin generalizar («Ha pedido vuelos saliendo de Barcelona», «Hace la compra en compra.ejemplo.es»). Así la próxima vez no tendrá que repetirlo. ${NOBODY_SAID}`
 }
 
 /** Values that make a datum hers: numbers, web addresses, names written with a capital in the middle of a sentence. */

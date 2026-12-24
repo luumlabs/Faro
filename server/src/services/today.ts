@@ -43,15 +43,15 @@ export const MORNING_BRIEF = `Prepara el resumen de la mañana de tu persona. Es
 1. Reúne lo que tengas a mano, sin inventar: su agenda de hoy (calendar_events), sus recordatorios, el clima de su ciudad y el correo importante si puedes leerlo. Si no tienes cómo ver algo, sáltalo.
 2. Llama a brief_publish con:
    - headline: una frase cálida en segunda persona con lo más importante del día (máx. 120 caracteres).
-   - needs_you: solo lo que necesita su atención y no se decide con opciones (máx. 3). Lo que tenga que decidir (una alerta de seguridad, un cargo, alguien que espera respuesta), pregúntaselo con ask_person, nivel resumen, con sus opciones: Faro pone sus botones en el aviso del resumen. Nunca repitas aquí una pregunta que ya tiene abierta.
+   - needs_you: lo que necesita su atención (máx. 3): cuéntaselo, no se lo preguntes. Pregunta (ask_person, nivel resumen, con sus opciones: Faro pone sus botones en el aviso del resumen) solo lo que únicamente ella sabe o decide, como si un cargo es suyo. Nunca repitas aquí una pregunta que ya tiene abierta.
    - weather: el tiempo de hoy en una línea, si lo sabes.
 3. Después, un solo notify_user de una línea, p. ej. «Tu día: 3 citas, lluvia a las 17 h, 1 cosa te necesita» (si lo haces al despertar, Faro se lo envía junto con lo que esperó la noche).
 4. Tu último mensaje se lo escribes a ella: es el resumen que lee al abrirlo desde su Bitácora, y ahí mismo te contesta. Su día, lo que la necesita, el tiempo y lo que le propones, en pocas líneas.
 Si no hay nada importante, dilo así en el titular y no inventes relleno.`
 
-/** What it was told until 0.3.2. One she never changed takes the words of now at the next start (services/vigia.ts). */
-const EARLIER_BRIEF = 'd56d7c9d88d9c3ba'
-export const isEarlierBrief = (instructions: string) => sha256(instructions).startsWith(EARLIER_BRIEF)
+/** What it was told before, 0.3.2 first. One she never changed takes the words of now at the next start (services/vigia.ts). */
+const EARLIER_BRIEFS = ['d56d7c9d88d9c3ba', '9d626f42d042d331']
+export const isEarlierBrief = (instructions: string) => EARLIER_BRIEFS.includes(sha256(instructions).slice(0, 16))
 
 // ── Briefs ────────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -47,7 +47,7 @@ test('without words, what was last talked about; with dates, what was talked abo
   assert.match(then, /frenos nuevos/)
   assert.doesNotMatch(then, /Raúl/)
   await assert.rejects(async () => search({ since: 'ayer' }), /AAAA-MM-DD/)
-  assert.match((await search({ query: 'submarino amarillo' })).content, /No recuerdas nada de «submarino amarillo».*no lo inventes/)
+  assert.match((await search({ query: 'submarino amarillo' })).content, /No recuerdas nada de «submarino amarillo».*mira donde pueda estar .*no lo inventes: díselo/)
 })
 
 test('a long result is read a page at a time, found inside by its words, and marks the chat as having read from outside', async (t) => {

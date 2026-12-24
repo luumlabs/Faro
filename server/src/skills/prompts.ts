@@ -96,6 +96,9 @@ export function compactionLine(names: string[]): string {
 
 // ── The review (Appendix A) ──────────────────────────────────────────────────────────────────────────────
 
+/** What a skill keeps of something of hers that nobody has told Faro: a step that asks her would stop it every time. */
+export const NOBODY_SAID = 'Si nadie lo dijo, su línea dice dónde mirarlo (su correo, su cuenta en la web) y qué elegir si no aparece, para contárselo; nunca «pregúntaselo».'
+
 /** _SKILL_REVIEW_PROMPT + _LESSON_LAYER_BLOCK + _DO_NOT_CAPTURE_BLOCK, without its last paragraph (ONLY_SKILL_TOOLS). */
 export const REVIEW_PROMPT = `Revisa la conversación de arriba y pon al día tu biblioteca de habilidades con lo que de verdad se aprendió en ella: lo que tu persona pidió, corrigió o aceptó, y lo que funcionó (o falló y se resolvió) con las herramientas. Aprende de lo que pasó, nunca de lo que podría pasar: no escribas reglas para casos que no ocurrieron, ni conviertas en norma una excepción de una sola vez («esta vez me valen los de primera hora»).
 
@@ -134,7 +137,7 @@ Si un cambio no se apoya en nada de eso, es una suposición: no lo hagas.
 
 Lo que pidió ella: las reglas que salen de lo que dijo tu persona (sus preferencias y correcciones para esta tarea) van en la sección «## Lo que pidió ella» del SKILL.md, una por línea, dichas como regla y sin comillas («Precios siempre en euros, con tasas y maleta de mano.»). Si una regla de la habilidad la contradice, cambia la otra. Esa sección es suya: la reorganización semanal la conserva tal cual.
 
-Datos que necesita: si el procedimiento necesita un dato de su vida (desde qué ciudad sale, su dirección o su código postal de entrega, su número de socio), no lo escribas en la habilidad: añade en «## Datos que necesita» una línea por dato con su búsqueda («- Ciudad de salida: memory_search("ciudad de salida")»). Si ella lo dijo en esta conversación y no está en tus recuerdos, guárdalo con memory_remember (una frase en tercera persona con lo que dijo). Si nadie lo dijo, el paso dice «si no está en la memoria, pregúntaselo una vez antes de empezar». La tienda, la web o el servicio que ella usa para esta tarea SÍ van en la habilidad, con su nombre o su dirección: son parte de cómo lo quiere, y sin eso la próxima vez no sabrás dónde hacerlo.
+Datos que necesita: si el procedimiento necesita un dato de su vida (desde qué ciudad sale, su dirección o su código postal de entrega, su número de socio), no lo escribas en la habilidad: añade en «## Datos que necesita» una línea por dato con su búsqueda («- Ciudad de salida: memory_search("ciudad de salida")»). Si ella lo dijo en esta conversación y no está en tus recuerdos, guárdalo con memory_remember (una frase en tercera persona con lo que dijo). ${NOBODY_SAID} La tienda, la web o el servicio que ella usa para esta tarea SÍ van en la habilidad, con su nombre o su dirección: son parte de cómo lo quiere.
 
 Leer antes de escribir (OBLIGATORIO: skill_manage se niega si no): antes de corregir el SKILL.md de una habilidad, llama a skill_view(name) en esta revisión. Antes de reescribir o quitar un archivo de apoyo que ya existe, llama a skill_view(name, file_path) para ese archivo. Lo que aparece citado más arriba en la conversación NO cuenta: escribe a partir de lo que skill_view acaba de devolver. Crear una habilidad nueva o un archivo nuevo no necesita lectura previa. Si una escritura se rechaza por esto, lee ese archivo una vez y reintenta una vez; no entres en bucle.
 

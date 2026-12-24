@@ -164,9 +164,10 @@ test('run 1: a security notice from the night (notify_user, nivel resumen) leads
   assert.equal(digest.body.split('\n')[1], 'Dentista a las 10:00 y pilates a las 18:30.')
   assert.equal(digest.ask?.id, hotel.ask.id, 'the only buttons are those of a question the agent asked')
   assert.equal(app.db.get<{ digest_id: string | null }>('SELECT digest_id FROM notifications WHERE id = ?', notice.id)!.digest_id, digest.id)
-  // The brief read it with what waited all night: it may ask her, with its own options, if she must decide something.
+  // The brief read it with what waited all night, and it is to tell her: it asks only what she alone knows or decides.
   const briefInput = script.said.find((s) => s.startsWith('[Tarea programada «Resumen de la mañana»]'))!
   assert.match(briefInput, /Mientras dormía llegó esto[\s\S]*Microsoft[\s\S]*Hanói/)
+  assert.match(briefInput, /needs_you: [^\n]*cuéntaselo, no se lo preguntes[\s\S]*cuéntaselo en needs_you, sin preguntárselo/)
   cleanup()
 })
 

@@ -1545,8 +1545,8 @@ async function runWakeBrief(app: App, task: Task, at: Date): Promise<{ title: st
           ...nightNotes(found),
           open.length ? `Preguntas suyas ya abiertas, con botones en su pantalla (ya van en el aviso del resumen: no las repitas en needs_you):\n${open.join('\n')}` : '',
           // The night's mail, read or not: a check that ran at night has opened it (it no longer shows as unread).
-          hasMail ? `Antes de escribir, mira su correo. ${mailNote(app.db, at, mail, NIGHT_MS)} Lo de seguridad o dinero que no esté ya arriba, pregúntaselo.` : '',
-          'Lo que ella tenga que decidir y no esté ya preguntado (una alerta de seguridad, un cargo, alguien que espera respuesta), pregúntaselo con ask_person, nivel resumen, con sus opciones: Faro pone en el aviso del resumen los botones de la pregunta principal. needs_you es solo para lo que no se decide con opciones.',
+          hasMail ? `Antes de escribir, mira su correo. ${mailNote(app.db, at, mail, NIGHT_MS)} Lo de seguridad o dinero que no esté ya arriba, cuéntaselo.` : '',
+          'Lo que necesita su atención, cuéntaselo en needs_you, sin preguntárselo. Solo lo que únicamente ella sabe o decide (si un cargo es suyo, qué contestar a alguien) y no esté ya preguntado va con ask_person, nivel resumen, con sus opciones: Faro pone en el aviso del resumen los botones de la pregunta principal.',
           `Hazla ahora: hoy su día con Faro empieza a las ${localHour(at)}. Tu notify_user le llegará junto con lo de la noche, en un solo aviso: Faro pone primero lo de seguridad o dinero y después tu línea. Tu línea habla de su día y no contradice lo de arriba: si arriba hay algo, no digas «sin correos importantes» ni «correo limpio»; si arriba consta que algo llegó, no digas que sigue pendiente.`,
         ]
           .filter(Boolean)

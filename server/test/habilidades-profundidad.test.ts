@@ -606,6 +606,7 @@ test('the review keeps a datum she said (and only that), and is told which neede
   const toolResults = reviews().at(-1)!.messages.filter((m) => m.role === 'tool').map((m) => m.content)
   assert.match(toolResults[0]!, /no encuentro: «Ciudad de salida», «Número de socio de la aerolínea»/)
   assert.match(toolResults[0]!, /memory_remember \(en esta revisión sí puedes usarla, solo para esto\)/)
+  for (const told of [toolResults[0]!, REVIEW_PROMPT]) assert.match(told, /Si nadie lo dijo, su línea dice dónde mirarlo [^.]*nunca «pregúntaselo»/)
   assert.match(toolResults[1]!, /solo se guarda lo que tu persona dijo/)
   assert.match(toolResults[2]!, /^Guardado en tus recuerdos/)
   assert.match(toolResults[3]!, /tema delicado/)

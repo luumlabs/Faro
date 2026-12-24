@@ -300,7 +300,7 @@ const memorySearch = defineTool<{ query?: string; since?: string; until?: string
       parts.push(...(parts.length ? [''] : []), recollectionBlock(past.told)!)
       bank = Math.max(bank, ...past.told.map((t) => t.bank))
     }
-    if (!parts.length) return { content: `No recuerdas nada ${query ? `de «${query}»` : 'de esas fechas'}. Prueba con otras palabras; si no aparece, no lo inventes: pregúntaselo.` }
+    if (!parts.length) return { content: `No recuerdas nada ${query ? `de «${query}»` : 'de esas fechas'}. Prueba con otras palabras o mira donde pueda estar (su correo, su agenda); si no aparece, no lo inventes: díselo.` }
     return { content: parts.join('\n'), bank }
   },
 })
