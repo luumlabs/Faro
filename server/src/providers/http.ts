@@ -23,6 +23,8 @@ export interface SSEOptions {
   /** What is allowed before the first word instead, where it takes longer than a silence inside the reply; `begun` says it came. */
   startMs?: number
   begun?: () => boolean
+  /** The reply may call a tool: an engine at home (`startMs`) can keep a call to itself, however long, until it has written it whole. */
+  calls?: boolean
   /** Whether the reply has ended with what was read: from then on nothing that happens to the connection undoes it. */
   ended?: () => boolean
   /** Each line is an event, whole (Ollama's own route): one JSON object after another. */
@@ -49,7 +51,7 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, opts: SSEOption
   try {
     while (true) {
       const over = opts.ended?.()
-      const startMs = opts.begun?.() ? 0 : opts.startMs ?? 0
+      const startMs = opts.begun?.() && !opts.calls ? 0 : opts.startMs ?? 0
       const wait = over ? LAST_WORDS_MS - (Date.now() - lastEvent) : Math.min(Math.max(idleMs, startMs), Math.max(stallMs, startMs) - (Date.now() - lastEvent))
       let timer: NodeJS.Timeout | undefined
       const next = wait <= 0 ? TIMEOUT : await Promise.race([reader.read(), new Promise<typeof TIMEOUT>((resolve) => (timer = setTimeout(() => resolve(TIMEOUT), wait)))]).finally(() => clearTimeout(timer))

@@ -63,7 +63,7 @@ export async function* ollamaChat(req: ChatRequest, cfg: ProviderConfig, startMs
   let reasoning = ''
   const calls: ToolCall[] = []
   let last: Record<string, any> | undefined
-  for await (const line of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs, begun: () => !!(content || reasoning || calls.length), lines: true })) {
+  for await (const line of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs, begun: () => !!(content || reasoning || calls.length), calls: toolsOn, lines: true })) {
     const chunk = eventBody(line)
     if (!chunk) continue
     if (chunk.error) throw streamError(new ProviderError(errorMessage(chunk, 'Error del proveedor'), chunk.status_code), chunk.error)

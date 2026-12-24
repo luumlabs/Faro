@@ -178,7 +178,7 @@ export async function* openAICompatChat(req: ChatRequest, cfg: ProviderConfig, q
 
   const begun = () => !!(content || reasoning || calls.length)
 
-  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs: quirks.startMs, begun, ended: () => ended })) {
+  for await (const sse of readSSE(res.body, { signal: req.signal, idleMs: req.idleMs, startMs: quirks.startMs, begun, calls: toolsOn, ended: () => ended })) {
     if (sse.data === '[DONE]') {
       ended = true
       break

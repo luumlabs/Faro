@@ -78,6 +78,27 @@ test('a model on this computer may read for minutes before its first word; after
   await pass(90_000)
   await rest
 
+  // While it may be writing a call to a tool, which some give only when it is whole, it has what it had to begin; the
+  // connection closing is still known at once.
+  const tools = [{ name: 'show_table', description: '', parameters: { type: 'object', properties: {} } }]
+  for (const [localEngine, lines] of [[undefined, false], ['ollama', true]] as const) {
+    const writing = providerById('local')!.chat({ model: 'any', system: '', messages: [], tools, reasoning: 'off', cacheKey: 'test', userId: 'test', ...(localEngine ? { engine: { localEngine } } : {}) }, { baseUrl: url, extra: {} })
+    const send = (o: object) => feed.enqueue(new TextEncoder().encode(lines ? `${JSON.stringify(o)}\n` : `data: ${JSON.stringify(o)}\n\n`))
+    const said = writing.next()
+    await settle()
+    answer()
+    await settle()
+    send(lines ? { message: { content: 'Te la hago.' } } : { choices: [{ delta: { content: 'Te la hago.' } }] })
+    assert.deepEqual((await said).value, { type: 'text', delta: 'Te la hago.' })
+    const call = writing.next()
+    await pass(595_000)
+    send(lines ? { message: { tool_calls: [{ function: { name: 'show_table', arguments: {} } }] } } : { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'show_table', arguments: '{}' } }] } }] })
+    assert.equal((await call).value!.type, 'tool_call')
+    const cut = assert.rejects(writing.next(), { code: 'stream_cut' })
+    feed.error(new TypeError('terminated'))
+    await cut
+  }
+
   // An engine that hangs is asked twice, and given up after ten minutes in all.
   asked = 0
   const hung = assert.rejects(ask().next(), /fetch failed/)
