@@ -348,10 +348,7 @@ class Batch {
           'similar_meaning',
         )
       }
-      if (this.store.countLive(agent.id) >= LIVE_MAX && !this.makeRoom()) {
-        const least = this.idlest().slice(0, 5).map((s) => `«${s.name}»`).join(', ')
-        throw new OpError(`Ya tienes ${LIVE_MAX} habilidades: amplía una que exista${least && actor === 'turn' ? `, o archiva antes una que ya no uses (las que llevan más tiempo sin usarse: ${least})` : ''}.`, 'live_max')
-      }
+      if (!this.room()) throw this.full()
     }
     // One review learns one new class of task at most: the one done in this conversation, not umbrellas for
     // tasks that never happened («planificar un viaje» when she only asked for flights).
@@ -390,11 +387,18 @@ class Batch {
       .sort((a, b) => Number(isChore(a)) - Number(isChore(b)) || unusedSince(a).localeCompare(unusedSince(b)))
   }
 
+  private full() {
+    const least = this.idlest().slice(0, 5).map((s) => `«${s.name}»`).join(', ')
+    return new OpError(`Ya tienes ${LIVE_MAX} habilidades: amplía una que exista${least && this.ctx.actor === 'turn' ? `, o archiva antes una que ya no uses (las que llevan más tiempo sin usarse: ${least})` : ''}.`, 'live_max')
+  }
+
   /**
-   * With the library full, the skill that has gone unused the longest gives its place to the new one: archived with its
-   * files, never deleted (skill_manage restore, or the new task itself, brings it back).
+   * Whether there is place for one more. With the library full, the skill that has gone unused the longest gives its own:
+   * archived with its files, never deleted (skill_manage restore, or the new task itself, brings it back). An umbrella
+   * of the curator's takes the place of those it joins.
    */
-  private makeRoom(): boolean {
+  private room(): boolean {
+    if (this.ctx.actor === 'curator' || this.store.countLive(this.ctx.agent.id) < LIVE_MAX) return true
     const skill = this.idlest().find((s) => Date.now() - Date.parse(unusedSince(s)) >= (isChore(s) ? CHORE_IDLE_MS : IDLE_MS))
     if (!skill) return false
     const before = this.store.version(skill.id)
@@ -428,6 +432,8 @@ class Batch {
     const parsed = parseSkill(skill.content)
     this.guard({ before: '', after: skill.content, header: parsed, skillId: skill.id, declaredTopic: skill.declaredTopic ?? undefined, target: 'SKILL.md' })
     for (const [path, text] of Object.entries(before.files)) this.guard({ before: '', after: text, skillId: skill.id, declaredTopic: skill.declaredTopic ?? undefined, target: path })
+    // What she asks back comes back, room or not. What is learned again takes a place, like anything new.
+    if (!this.room() && (relearned || this.ctx.actor !== 'turn')) throw this.full()
     this.store.unarchive(skill.id, { used: true })
     this.store.event({ skill, actor: this.ctx.actor, action: 'restore', runId: this.ctx.runId, conversationId: this.ctx.conversationId, before, after: this.store.version(skill.id), note: relearned ? 'recuperada al volver a aprenderla' : '' })
     this.lines.push(relearned ? `Tenías «${skill.name}» archivada y la he recuperado con sus archivos: léela con skill_view y amplíala con patch.` : `Recuperada «${skill.name}» con sus archivos: léela con skill_view y amplíala con patch.`)

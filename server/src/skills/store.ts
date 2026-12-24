@@ -5,6 +5,7 @@ import { id, now, parseJson, sha256 } from '../util.ts'
 import { COMPACTIONS_KEPT, hashedSignature, LEDGER_MAX, renderIndex, type IndexEntry } from './format.ts'
 import { echoesSensitive, topicOf } from './guard.ts'
 import { BANK_NOT_HERE, bankLevel } from '../services/bank-context.ts'
+import { ENDED_ONCE } from '../services/basics.ts'
 import { SKILLS_DELTA_HEADING } from './prompts.ts'
 
 /*
@@ -197,9 +198,9 @@ export class SkillStore {
     return Number(this.db.get("SELECT COUNT(*) AS n FROM skills WHERE agent_id = ? AND state != 'archived'", agentId)?.n ?? 0)
   }
 
-  /** The routines there are. One that was deleted no longer holds on to the skills it used. */
+  /** The routines there are, paused ones too. One that was deleted, or was for once and is done, holds on to no skill. */
   routines(): Set<string> {
-    return new Set(this.db.all<{ id: string }>('SELECT id FROM tasks').map((r) => r.id))
+    return new Set(this.db.all<{ id: string }>(`SELECT id FROM tasks WHERE NOT ${ENDED_ONCE}`).map((r) => r.id))
   }
 
   files(skillId: string): { path: string; content: string }[] {
@@ -335,6 +336,11 @@ export class SkillStore {
       const run = this.uses.get(runId) ?? new Set<string>()
       this.uses.set(runId, run.add(skillId))
     }
+  }
+
+  /** A pass of Faro's loaded it. That is not her using it, but one that is needed every day is not idle. */
+  needed(skillId: string) {
+    this.db.run('UPDATE skills SET last_used_at = ? WHERE id = ?', now(), skillId)
   }
 
   finishRun(runId: string) { this.uses.delete(runId) }

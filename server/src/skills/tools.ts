@@ -93,8 +93,10 @@ export interface ViewInput {
   clean: boolean
   /** loop: where this read is marked, for «leer antes de escribir». */
   readMarks?: Map<string, string>
-  /** turn: nothing is counted (incognito, a vigía pass). */
+  /** turn: nothing is kept of it (incognito). */
   uncounted?: boolean
+  /** turn: Faro on its own, which is no use of hers: only when it was needed is kept. */
+  alone?: boolean
   /** turn: the run loading it (one use per run). */
   runId?: string | null
   archived?: boolean
@@ -178,10 +180,12 @@ export function viewSkill(v: ViewInput): string {
   const readHash = sha256(read.trim())
   v.onRead?.({ skillId: skill.id, path: path ?? 'SKILL.md', hash: readHash })
   // Successful use and content delivery are separate: an unchanged skill is still being used in this run.
-  // Count before the short-result path; private/background reads and supporting files never count.
-  if (!v.uncounted && !path && skill.state !== 'archived') {
+  // Count before the short-result path; private reads and supporting files never count.
+  const used = !v.uncounted && !path && skill.state !== 'archived'
+  if (used && v.alone) store.needed(skill.id)
+  else if (used) {
     const routine = v.conversationId ? app.db.get<{ id: string }>('SELECT id FROM tasks WHERE conversation_id = ? LIMIT 1', v.conversationId)?.id : undefined
-    app.skills.store.viewed(skill.id, routine, v.runId)
+    store.viewed(skill.id, routine, v.runId)
   }
   // Already loaded, unchanged, in what the model still sees (tools/skills_tool_dedup.py): a short note instead.
   if (v.conversationId) {
@@ -227,10 +231,10 @@ const skillView = defineTool<{ name: string; file_path?: string; archived?: bool
     return { tool: 'skill_view', category: 'memory', tier: 0, title: say('skillTools.cargarSuHabilidadSlice', { slice: String(a.name ?? '').slice(0, 64) }), details: {} }
   },
   async run(a, ctx) {
-    const uncounted = incognitoRun(ctx) || isBackgroundConversation(ctx.app.db, ctx.conversationId)
+    const kept = { uncounted: incognitoRun(ctx), alone: isBackgroundConversation(ctx.app.db, ctx.conversationId) }
     let skillRead: ToolResult['skillRead']
     let bank = 0
-    const content = viewSkill({ app: ctx.app, agent: ctx.agent, conversationId: ctx.conversationId, name: a.name, filePath: a.file_path, mode: 'turn', clean: cleanRun(ctx), uncounted, runId: ctx.runId, archived: a.archived, history: a.history, eventId: a.event_id, onRead: read => { skillRead = read }, onBank: n => { bank = Math.max(bank, n) } })
+    const content = viewSkill({ app: ctx.app, agent: ctx.agent, conversationId: ctx.conversationId, name: a.name, filePath: a.file_path, mode: 'turn', clean: cleanRun(ctx), ...kept, runId: ctx.runId, archived: a.archived, history: a.history, eventId: a.event_id, onRead: read => { skillRead = read }, onBank: n => { bank = Math.max(bank, n) } })
     return { content, ...(skillRead ? { skillRead } : {}), ...(bank ? { bank } : {}) }
   },
 })

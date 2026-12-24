@@ -25,6 +25,7 @@ const { verify, OBSERVE_SYSTEM } = await import('../src/skills/observe.ts')
 const { neededData } = await import('../src/skills/loop.ts')
 const { REVIEW_PROMPT } = await import('../src/skills/prompts.ts')
 const { curatorLists, needsConsolidation, phaseOne } = await import('../src/skills/curator.ts')
+const { backgroundConversation } = await import('../src/services/pass.ts')
 const { sha256, sleep } = await import('../src/util.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -360,11 +361,19 @@ test('with the library full, what Faro learned and has gone unused the longest g
   assert.equal(store.countLive(faro.id), 50)
   assert.ok(store.live(faro.id, 'tarea-0'), 'she taught it')
   assert.ok(store.live(faro.id, 'tarea-3'), 'saved in a chat with her')
+  // What she asks back comes back, room or not. What a review learns again takes a place, like anything new.
   assert.equal(asTurn(app, faro, [{ action: 'restore', name: 'tarea-7' }]).ok, true)
+  assert.equal(store.countLive(faro.id), 51)
+  store.archive(store.live(faro.id, 'tarea-8')!.id, 'curator')
+  const review = () => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: 'run_8', clean: false, readMarks: new Map() } as any, [{ action: 'create', name: 'tarea-8', content: md('tarea-8', 'Tarea 8.') }])
+  assert.match(review().text, /Ya tienes 50 habilidades/)
+  app.db.run("UPDATE skills SET created_at = ? WHERE name = 'tarea-9'", old)
+  assert.match(review().text, /Archivada «tarea-9»[\s\S]*Tenías «tarea-8» archivada/)
+  assert.equal(store.countLive(faro.id), 50)
   await cleanup()
 })
 
-test('with the library full, two weeks unused are enough, longer for a chore; what a review retouched or a deleted routine held is no use', async () => {
+test('with the library full, two weeks unused are enough, longer for a chore; what a review retouched is no use, nor what a routine held that is gone or done; what a pass loads is', async () => {
   const { app, faro, cleanup } = setup()
   const store = app.skills.store
   const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
@@ -377,12 +386,23 @@ test('with the library full, two weeks unused are enough, longer for a chore; wh
   learn('en-rutina', { born: ago(60), routines: [task.id] })
   learn('retocada', { born: ago(16), patched: ago(1) })
   learn('de-rutina-borrada', { born: ago(15), routines: ['tsk_que_ya_no_existe'] })
+  const once = (title: string) => app.tasks.create({ agentId: faro.id, title, instructions: 'Súbelo.', schedule: { type: 'once', at: new Date(Date.now() + 3_600_000).toISOString() } } as any)
+  const [done, waits] = [once('Subir el informe'), once('Subir el acta')]
+  app.tasks.ran(done.id, 'Hecho: subido.', app.tasks.get(done.id).conversationId!)
+  learn('de-una-hecha', { born: ago(14.5), routines: [done.id] })
+  learn('de-una-por-hacer', { born: ago(60), routines: [waits.id] })
+  // Her daily pass reads it and no chat ever did: it counts no use, and it is not idle.
+  learn('de-cada-pasada', { born: ago(60) })
+  const view = skillTools.find((t) => t.name === 'skill_view')!
+  await view.run({ name: 'de-cada-pasada' }, { app, agent: faro, conversationId: backgroundConversation(app, faro.id), runId: 'run_pass', signal: new AbortController().signal, depth: 0, tainted: false } as any)
+  assert.equal(store.live(faro.id, 'de-cada-pasada')!.useCount, 0)
   for (let i = store.countLive(faro.id); i < 50; i++) learn(`reciente-${i}`)
   const review = (name: string) => applyOperations({ app, actor: 'review', agent: faro, conversationId: null, runId: `run_${name}`, clean: false, readMarks: new Map() } as any, [{ action: 'create', name, content: md(name, `Cuando toque ${name}.`) }])
   assert.match(review('podar-rosal').text, /Archivada «retocada»/, 'nobody ever used it, whatever the reviews did to it')
   assert.match(review('afinar-piano').text, /Archivada «de-rutina-borrada»/)
+  assert.match(review('tejer-bufanda').text, /Archivada «de-una-hecha»/)
   assert.match(review('coser-toldo').text, /Ya tienes 50 habilidades/, 'the rest is recent, a chore or in a routine')
-  assert.ok(store.live(faro.id, 'mensual') && store.live(faro.id, 'en-rutina'))
+  assert.ok(['mensual', 'en-rutina', 'de-una-por-hacer', 'de-cada-pasada'].every((name) => store.live(faro.id, name)))
   app.db.run("UPDATE skills SET last_used_at = ? WHERE name = 'mensual'", ago(46))
   assert.match(review('coser-toldo').text, /Archivada «mensual»/)
   await cleanup()

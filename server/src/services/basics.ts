@@ -675,6 +675,9 @@ export function describeSchedule(s: Schedule): string {
   return s.once ? say('basics.hastaElPrimero', { resto }) : resto
 }
 
+/** One that was for once, ran and will not again: it stays on record. */
+export const ENDED_ONCE = `(enabled = 0 AND last_run_at IS NOT NULL AND COALESCE(last_outcome,'completed') IN ('completed','stopped') AND json_extract(schedule, '$.type') = 'once')`
+
 const TASK_ROWS = `SELECT t.*, EXISTS(SELECT 1 FROM detached_task_origins d WHERE d.task_id = t.id) AS origin_deleted FROM tasks t`
 
 function toTask(r: any): Task {
@@ -735,7 +738,7 @@ export class Tasks {
 
   /** Live tasks: completed one-offs stay on record and can be included explicitly in task_list. */
   live(): Task[] {
-    return this.db.all(`${TASK_ROWS} WHERE NOT (enabled = 0 AND last_run_at IS NOT NULL AND COALESCE(last_outcome,'completed') IN ('completed','stopped') AND json_extract(schedule, '$.type') = 'once') ORDER BY enabled DESC, next_run_at`).map(toTask)
+    return this.db.all(`${TASK_ROWS} WHERE NOT ${ENDED_ONCE} ORDER BY enabled DESC, next_run_at`).map(toTask)
   }
 
   /** One task by id, or none: a lookup, not a parse of every task there ever was. */
