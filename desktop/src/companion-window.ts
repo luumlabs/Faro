@@ -24,6 +24,10 @@ const SECOND_ESC_MS = 350
 /** After the light goes, before the panel returns to its place: the next one is often near. */
 const RETURN_MS = 2500
 const GLIDE_MS = 280
+/** The watcher of Esc is started again this long after it ends; one that lasts less than `LASTS_MS`, later each time. */
+const AGAIN_MS = 1000
+const AGAIN_MOST_MS = 60_000
+const LASTS_MS = 10_000
 
 interface Host {
   /** Its files are the ones that were signed, and Faro is not closing. */
@@ -241,13 +245,17 @@ export class CompanionWindow {
   }
 
   /** The native watcher reads only Esc, twice in a second and in any app. The end of its input ends it, even after a crash. */
-  private watchEsc() {
+  private watchEsc(again = AGAIN_MS) {
     if (!placeIntact()) return
+    const since = performance.now()
     const watcher = this.esc = spawn(paths.macctl(), ['companion-escape'], { stdio: ['pipe', 'pipe', 'ignore'] })
     watcher.on('error', () => {})
     watcher.stdin.on('error', () => {})
     watcher.stdout.on('data', () => { if (this.esc === watcher) void this.stop() })
-    watcher.on('exit', () => setTimeout(() => { if (this.esc === watcher) this.watchEsc() }, 1000))
+    watcher.on('exit', () => {
+      const wait = performance.now() - since < LASTS_MS ? again : AGAIN_MS
+      setTimeout(() => { if (this.esc === watcher) this.watchEsc(Math.min(wait * 2, AGAIN_MOST_MS)) }, wait)
+    })
   }
 
   // ── The keyboard ──

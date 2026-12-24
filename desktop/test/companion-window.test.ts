@@ -175,16 +175,25 @@ test('one Esc is only for what she was writing; twice, in any app, stops Faro, a
   assert.ok(!f.window.visible)
 })
 
-test('a watcher of Esc that dies is started again while the panel is open', async t => {
+test('a watcher of Esc that dies is started again while the panel is open, later each time if it does not last', async t => {
   const { f, companion } = panel(t)
   f.key()
-  f.esc[0]!.emit('exit', 1)
+  for (const wait of [1000, 2000, 4000]) {
+    const before = f.esc.length
+    f.esc.at(-1)!.emit('exit', 1)
+    f.pass(wait - 1)
+    assert.equal(f.esc.length, before)
+    f.pass(1)
+    assert.equal(f.esc.length, before + 1)
+  }
+  f.pass(60_000)
+  f.esc.at(-1)!.emit('exit', 1)
   f.pass(1000)
-  assert.equal(f.esc.length, 2)
+  assert.equal(f.esc.length, 5, 'one that lasted is back at once')
   void companion.close('now')
-  f.esc[1]!.emit('exit', 0)
-  f.pass(5000)
-  assert.equal(f.esc.length, 2)
+  f.esc.at(-1)!.emit('exit', 0)
+  f.pass(60_000)
+  assert.equal(f.esc.length, 5)
 })
 
 test('only what is drawn stops the pointer, and she can put the panel somewhere else', async t => {
