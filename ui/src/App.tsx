@@ -65,7 +65,7 @@ function Places({ place, onGo, waiting, working, dock = false }: { place: Place;
             }}
           >
             <span className="place-mark">
-              <PlaceArt place={p} size={24} working={atWork} />
+              <PlaceArt place={p} working={atWork} />
             </span>
             <span className="place-label">{label}</span>
             {count > 0 && <span className="place-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}

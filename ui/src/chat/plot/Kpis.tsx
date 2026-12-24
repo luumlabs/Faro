@@ -10,7 +10,7 @@ import { Trend } from './Trend.tsx'
  */
 export function Kpis({ c, locale }: { c: KpiChart; locale: string }) {
   return (
-    <dl className="vis-metrics plot-kpis">
+    <dl className="plot-kpis">
       {list(c.items)
         .filter((k) => k && typeof k === 'object')
         .map((k, i) => {

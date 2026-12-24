@@ -9,9 +9,11 @@ import './art.css'
  */
 export type PlaceName = 'bitacora' | 'faro'
 
-export function PlaceArt({ place, size = 34, working = false }: { place: PlaceName; size?: number; working?: boolean }) {
+const SIZE = 24
+
+export function PlaceArt({ place, working = false }: { place: PlaceName; working?: boolean }) {
   if (place === 'faro') return (
-    <svg className="place-art place-beacon" viewBox={MARK_BOX} width={size} height={size} aria-hidden="true"><Beacon animated working={working} /></svg>
+    <svg className="place-art place-beacon" viewBox={MARK_BOX} width={SIZE} height={SIZE} aria-hidden="true"><Beacon animated working={working} /></svg>
   )
-  return <InkStamp name="book" size={size} className="place-art" />
+  return <InkStamp name="book" size={SIZE} className="place-art" />
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Db } from '../src/db.ts'
 import { ChallengeSessions } from '../src/services/challenge-session.ts'
-import { challengeOutcomeText, verdictUnlocksAgent } from '../../shared/challenge-session.ts'
+import { challengeOutcomeText } from '../../shared/challenge-session.ts'
 
 /*
  * ChallengeSession / lease v2: issued here, tied to document+step, sliding TTL that does not time out while she
@@ -118,7 +118,6 @@ test('clear: the probe evidence is a verdict, the lease is redeemed once and the
   assert.equal(result.verdict?.state, 'clear')
   assert.equal(result.verdict?.why, 'barrier_gone')
   assert.equal(result.lease?.state, 'verified')
-  assert.equal(verdictUnlocksAgent(result.verdict), true)
   assert.match(challengeOutcomeText(result.verdict, 'jobs.example.test'), /quedó superada/)
   // Single use: the same lease cannot be completed again, nor redeemed by id.
   assert.equal((await f.challenge.complete('cnv_fixture_01')).ok, false)
@@ -137,7 +136,6 @@ test('unknown keeps the agent suspended and never claims the challenge was solve
   assert.equal(result.verdict?.state, 'unknown')
   assert.equal(result.verdict?.why, 'barrier_persists')
   assert.equal(result.lease?.state, 'unverified')
-  assert.equal(verdictUnlocksAgent(result.verdict), false)
   assert.match(challengeOutcomeText(result.verdict), /sigue suspendido/)
   // …and the lease is consumed even when unverified: a retry needs a new acquisition, never a silent reuse.
   assert.equal((await f.challenge.complete('cnv_fixture_01')).ok, false)
@@ -176,7 +174,6 @@ test('a probe that fails is unknown, not success, and still consumes the lease',
   assert.equal(result.verdict?.state, 'unknown')
   assert.equal(result.verdict?.why, 'probe_failed')
   assert.equal(result.lease?.state, 'unverified')
-  assert.equal(verdictUnlocksAgent(result.verdict), false)
   assert.equal(f.challenge.closed(lease.id)?.state, 'unverified')
 })
 

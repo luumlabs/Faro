@@ -114,7 +114,7 @@ function writeScale(v: number) {
  * column aside with `data-reading`). `reset`: what the chat shows changed (another conversation): the reader closes.
  * `foot`: what a sheet carries at its foot (the tray of selected words: the chat's field is behind the sheet).
  */
-export function ReaderHost({ scope, reset, foot, children, suspended = false }: { scope: RefObject<HTMLElement | null>; reset?: unknown; foot?: ReactNode; children: ReactNode; suspended?: boolean }) {
+export function ReaderHost({ scope, reset, foot, children }: { scope: RefObject<HTMLElement | null>; reset?: unknown; foot?: ReactNode; children: ReactNode }) {
   const active = useContext(ViewActiveContext)
   const [opened, setOpened] = useState<{ req: ReaderRequest; form: Form; key: number; at?: number } | null>(null)
   const keys = useRef(0)
@@ -176,7 +176,7 @@ export function ReaderHost({ scope, reset, foot, children, suspended = false }: 
   }, [opened])
 
   const shown = useMemo(() => (opened ? { form: opened.form, message: opened.req.message, ref: opened.req.ref } : undefined), [opened])
-  const paused = suspended || !active
+  const paused = !active
   // On the phone the reader is a portal outside the app. Put the sheet aside while the connection controls
   // are needed, keeping the article mounted so it can come back where it was.
   const shelved = paused && opened?.form !== 'panel'

@@ -122,10 +122,10 @@ function lookOf(it: TrackItem, timeline: boolean, judged: boolean): OutlineName 
  * `across`: a slide's «track», which runs left to right when all of its stops fit in one line of the box it stands in
  * (styles/deck.css, which measures it); otherwise it is this same thread, one stop under another.
  */
-export function Track({ chart, locale, now, across = false }: { chart: StepsChart | TimelineChart; locale: string; now?: Date; across?: boolean }) {
+export function Track({ chart, locale, across = false }: { chart: StepsChart | TimelineChart; locale: string; across?: boolean }) {
   const { fresh } = usePlotEnv()
   const today = useToday()
-  const items = trackItems(chart, locale, now ?? today)
+  const items = trackItems(chart, locale, today)
   const timeline = chart.type === 'timeline'
   const numbered = chart.type === 'steps' && chart.style !== 'checklist'
   const judged = items.some((it) => it.state)

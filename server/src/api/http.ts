@@ -53,7 +53,6 @@ import { reacted } from '../services/reactions.ts'
 import { firstLook, savePerson } from '../services/onboarding.ts'
 import { hostModelCatalog, selectHostModel } from '../services/host-models.ts'
 import { TOOL_GROUPS } from '../agents/agents.ts'
-import { OPENROUTER_FREE } from '../../../shared/model-policy.ts'
 import { startOpenRouterAuth, finishOpenRouterAuth } from '../providers/openrouter-oauth.ts'
 import { GOOGLE_AUTH } from '../providers/google-oauth.ts'
 import { gemini } from '../providers/gemini.ts'
@@ -1326,8 +1325,6 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     },
     { open: true },
   )
-  // Older clients ask for the initial model as soon as configure emits providers.updated.
-  on('GET', '/api/providers/openrouter/model', () => ({ model: OPENROUTER_FREE, free: true }))
   on(
     'GET',
     '/api/providers/openrouter/callback',

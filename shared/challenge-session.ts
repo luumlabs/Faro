@@ -15,8 +15,6 @@
  * answer that must not unlock the agent.
  */
 
-export const CHALLENGE_LEASE_VERSION = 2
-
 /** A human can take as long as she needs while she keeps interacting: the lease slides, it does not time out. */
 export const CHALLENGE_IDLE_TTL_MS = 10 * 60_000
 /** …but a forgotten lease cannot hold a window forever. */
@@ -135,11 +133,6 @@ export function challengeLease(raw: unknown): ChallengeLease | undefined {
 /** The lease is alive and still human-owned (not expired, not redeemed). */
 export function leaseLive(lease: Pick<ChallengeLease, 'state' | 'expiresAt'>, at = Date.now()): boolean {
   return (lease.state === 'human' || lease.state === 'claimed') && at < lease.expiresAt
-}
-
-/** Only a `clear` verdict may unlock the agent's suspended step. `unknown` keeps it suspended. */
-export function verdictUnlocksAgent(verdict: ChallengeVerdict | undefined): boolean {
-  return verdict?.state === 'clear'
 }
 
 /** The one terminal lease state a verdict maps to. */

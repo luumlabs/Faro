@@ -909,7 +909,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
                 writes in (chat/ThinkWith.tsx). */}
             <TopSlot where="context" shown={selected}>
               <button ref={who} type="button" className="who" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${title}${after ? ` · ${after}` : ''}. ${t('chat.conversaciones')}`} onPointerDown={() => !sheet && readSheetAhead(agent)} onClick={() => { void haptic('soft'); setSheet(!sheet) }}>
-                <span className="who-brand" aria-hidden="true"><PlaceArt place="faro" size={24} /></span>
+                <span className="who-brand" aria-hidden="true"><PlaceArt place="faro" /></span>
                 <b>{title}</b>
                 {after && <span className="who-title">· {after}</span>}
                 <Icon name="down" size={14} />

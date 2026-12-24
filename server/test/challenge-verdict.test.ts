@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { challengeOutside, challengeVerdict, clearedWhileHeld, reloadWouldHelp, type ChallengeSignals } from '../src/services/challenge-verdict.ts'
-import { challengeLease, challengeVerdict as validateVerdict, challengeOutcomeText, leaseLive, terminalFor, verdictUnlocksAgent, CHALLENGE_LEASE_VERSION } from '../../shared/challenge-session.ts'
+import { challengeLease, challengeVerdict as validateVerdict, challengeOutcomeText, leaseLive, terminalFor } from '../../shared/challenge-session.ts'
 import { cloudflareTerminal } from './fixtures/cloudflare-terminal.ts'
 
 /*
@@ -47,7 +47,6 @@ test('a gated page whose barrier and challenge frame are gone, with a new docume
   assert.equal(v.evidence.documentChanged, true)
   assert.equal(v.evidence.iframeHosts, undefined)
   assert.equal(challengeOutcomeText(v, 'jobs.example.test').includes('quedó superada'), true)
-  assert.equal(verdictUnlocksAgent(v), true)
 })
 
 test('a gated page that now looks normal but was not asked again is unknown until the URL is probed', () => {
@@ -55,7 +54,6 @@ test('a gated page that now looks normal but was not asked again is unknown unti
   const v = challengeVerdict(s)
   assert.equal(v.state, 'unknown')
   assert.equal(v.why, 'no_reload_check')
-  assert.equal(verdictUnlocksAgent(v), false)
   assert.equal(reloadWouldHelp(s), true)
   const again = challengeVerdict({ ...s, reload: normalReload })
   assert.equal(again.state, 'clear')
@@ -96,7 +94,6 @@ test('a terminal Cloudflare rejection is blocked, with the code, and does not cl
   assert.equal(v.state, 'blocked')
   assert.equal(v.why, 'rejection_code')
   assert.equal(v.evidence.code, '600010')
-  assert.equal(verdictUnlocksAgent(v), false)
   assert.match(challengeOutcomeText(v, 'jobs.example.test'), /rechazó la verificación.*600010/)
   assert.match(challengeOutcomeText(v), /sin repetir el intento/)
 })
@@ -133,7 +130,7 @@ test('where her last tap landed is evidence the tool can tell her about', () => 
 
 test('the lease and verdict validators discard malformed authority instead of repairing it', () => {
   const lease = {
-    version: CHALLENGE_LEASE_VERSION, id: 'chl_0123456789abcdef', conversationId: 'cnv_0123456789', agentId: 'agt_0123456789',
+    version: 2, id: 'chl_0123456789abcdef', conversationId: 'cnv_0123456789', agentId: 'agt_0123456789',
     controlId: 'ctrl_0123456789', tokenHash: 'a'.repeat(64), documentId: 'fixture:1', stepId: 'msg_0123456789',
     origin: ORIGIN, deviceId: null, issuedAt: now, expiresAt: now + 60_000, maxExpiresAt: now + 120_000, singleUse: true,
     state: 'human', expectedBlocked: true, geometry: 'frozen',

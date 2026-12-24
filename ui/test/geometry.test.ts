@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { arcPath, areaPath, bands, barPath, fit, labelStride, linear, linePath, niceTicks, runs, shares, stack, textWidth, waterfall } from '../src/components/chat/visual/geometry.ts'
+import { areaPath, bands, barPath, fit, labelStride, linear, linePath, niceTicks, runs, shares, stack, textWidth, waterfall } from '../src/components/chat/visual/geometry.ts'
 
 test('ticks are round, cover the data, and stay whole for counts', () => {
   assert.deepEqual(niceTicks(0, 100), [0, 20, 40, 60, 80, 100])
@@ -93,11 +93,6 @@ test('bars and arcs are closed shapes with finite numbers only', () => {
     assert.ok(d.startsWith('M') && d.endsWith('Z') && !/NaN|Infinity/.test(d), d)
   }
   assert.equal(barPath(0, 0, 10, 20, 'up', 0), 'M0,20V0Q0,0 0,0H10Q10,0 10,0V20Z')
-  const ring = arcPath(50, 50, 20, 40, 0, Math.PI / 2)
-  assert.ok(ring.startsWith('M50,10A40,40 0 0 1 90,50L70,50A20,20 0 0 0 50,30Z'), ring)
-  const whole = arcPath(50, 50, 20, 40, 0, Math.PI * 2)
-  assert.equal((whole.match(/Z/g) ?? []).length, 2, 'a whole ring is two circles, not a zero-length arc')
-  assert.ok(arcPath(50, 50, 0, 40, 0, 1).startsWith('M50,50L'))
 })
 
 test('parts of a whole add up to the whole, and what cannot be a part takes no room', () => {

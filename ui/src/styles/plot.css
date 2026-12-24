@@ -200,6 +200,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
   gap: 20px 24px;
+  margin: 4px 0 0;
 }
 .plot-kpis > div {
   display: flex;
@@ -214,6 +215,10 @@
 .plot-kpis dd {
   order: 1;
   max-width: 100%;
+  margin: 0;
+  font: var(--t-title);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .plot-kpis .pl-trend {
@@ -225,6 +230,8 @@
 .plot-kpis dt {
   order: 3;
   flex: 1 0 100%;
+  font: var(--t-small);
+  color: var(--ink-soft);
 }
 .plot-kpis .plot-delta {
   display: block;

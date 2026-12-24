@@ -5,7 +5,7 @@ import { BRAND_ART } from '../src/art/brands.ts'
 import { draw, GLYPHS, sealSpecs, seedOf, shake } from '../src/art/marks-data.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 import { bodyOf, HAND, paints, PAINTS } from '../src/art/paint-data.ts'
-import { arcPath, areaPath, bands, barPath, sectorPath } from '../src/components/chat/visual/geometry.ts'
+import { areaPath, bands, barPath, sectorPath } from '../src/components/chat/visual/geometry.ts'
 
 /*
  * The paint of the shapes of data (art/paint-data.ts): the hand of the small drawings, at pixel scale and without
@@ -129,7 +129,7 @@ function outside(poly: [number, number][], x: number, y: number): number {
 }
 
 test('an arc is refused: a slice is painted from sectorPath, which writes the same sector in cubic Béziers', () => {
-  assert.throws(() => bodyOf(arcPath(50, 50, 20, 40, 0, 1), 1), RangeError)
+  assert.throws(() => bodyOf('M50,10A40,40 0 0 1 90,50L70,50A20,20 0 0 0 50,30Z', 1), RangeError)
   assert.throws(() => bodyOf('m0 0l10 0z', 1), RangeError, 'relative commands are not written by the app')
   assert.throws(() => bodyOf('M0 0L1e-7 2Z', 1), RangeError)
   assert.equal(bodyOf('', 1), '')
@@ -144,10 +144,9 @@ test('an arc is refused: a slice is painted from sectorPath, which writes the sa
     assert.match(d, /^[MLCZ0-9,. -]+$/, d)
     assert.ok(bodyOf(d, 3).length > 40, 'it paints')
   }
-  // The same corners as arcPath, and the curve stays on the circle (k = 4/3·tan(θ/4)).
+  // Its corners are where they should be, and the curve stays on the circle (k = 4/3·tan(θ/4)).
   const s = sectorPath(50, 50, 20, 40, 0, Math.PI / 2)
   assert.equal(s, 'M50,10C72.09,10 90,27.91 90,50L70,50C70,38.95 61.05,30 50,30Z')
-  assert.deepEqual(s.match(/[ML]\d+,\d+/g), arcPath(50, 50, 20, 40, 0, Math.PI / 2).match(/[ML]\d+,\d+/g))
   const [, , c1x, c1y, c2x, c2y, ex, ey] = (s.match(/-?\d*\.?\d+/g) ?? []).map(Number)
   const bez = (t: number) => {
     const u = 1 - t

@@ -102,7 +102,7 @@ test('the Gemini sign-in is not kept when the account lists no model or the API 
   cleanup()
 })
 
-test('OpenRouter sign-in exchanges one PKCE code and offers free routing even with a stale paid pick', async (t) => {
+test('OpenRouter sign-in exchanges one PKCE code, once', async (t) => {
   const { startOpenRouterAuth } = await import('../src/providers/openrouter-oauth.ts')
   const { createHash } = await import('node:crypto')
   const { app, get, port, cleanup } = await setup()
@@ -112,7 +112,6 @@ test('OpenRouter sign-in exchanges one PKCE code and offers free routing even wi
   const callback = new URL(auth.searchParams.get('callback_url')!)
   const original = globalThis.fetch
   const requests: string[] = []
-  app.db.setSetting('openrouter.model', { model: 'deepseek/deepseek-chat', free: false })
   t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
     if (input.startsWith(local + '/')) return original(input, init)
     requests.push(input)
@@ -127,8 +126,7 @@ test('OpenRouter sign-in exchanges one PKCE code and offers free routing even wi
     const result = await get(url)
     assert.match(result.html, /M22 52 L42 72/)
     assert.ok(!result.html.includes(token))
-    const response = await fetch(local + '/api/providers/openrouter/model', { headers: { authorization: 'Bearer ' + 'a'.repeat(32) } })
-    assert.deepEqual(await response.json(), { model: 'openrouter/free', free: true })
+    assert.equal((await app.providers.config('openrouter')).apiKey, token)
     assert.match((await get(url)).html, /M30 30 L70 70/)
     assert.deepEqual(requests, ['https://openrouter.ai/api/v1/auth/keys'])
   } finally {

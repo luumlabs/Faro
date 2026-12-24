@@ -1371,40 +1371,6 @@ button.work-line:focus-visible,
   margin-left: 1.2em;
   color: var(--ink-soft);
 }
-.vis-columns {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 28px;
-}
-.vis-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 34px;
-  margin: 4px 0 0;
-}
-.vis-metrics dd {
-  margin: 0;
-  font: var(--t-title);
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-}
-.vis-metrics dd small {
-  font: var(--t-small);
-  color: var(--ink-soft);
-}
-.vis-metrics dd small.good {
-  color: var(--ok);
-}
-.vis-metrics dd small.bad {
-  color: var(--warn);
-}
-.vis-metrics dt {
-  font: var(--t-small);
-  color: var(--ink-soft);
-}
-.vis-take {
-  font: var(--t-lead);
-}
 .vis-choice {
   display: grid;
   gap: 4px;
@@ -2185,9 +2151,6 @@ button.work-line:focus-visible,
   }
   .said.hers {
     max-width: 88%;
-  }
-  .vis-columns {
-    grid-template-columns: 1fr;
   }
 }
 /* El iPhone: la vista no se encoge con el teclado (api/keyboard.ts dice cuánto tapa). Mientras el teclado se mueve,

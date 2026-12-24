@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { angleHits, bandHits, cellHits, nearest, pointHits, sameSpot, type Anchor, type Spot } from '../src/components/explore/hits.ts'
 import { EMPTY, explore, onGesture, onKey, snapWindow, wheelPan, wheelZoom, zoomBy, type ExploreEvent, type Exploring } from '../src/components/explore/state.ts'
-import { between, fitRange, panBy, zoomAround } from '../src/components/explore/window.ts'
+import { fitRange, panBy, zoomAround } from '../src/components/explore/window.ts'
 import { FRESH_MS, fresh, stillNow } from '../src/components/explore/motion.ts'
 import { cpuNow } from '../../server/test/support/wait.ts'
 
@@ -230,8 +230,6 @@ test('the window: zoom keeps the point under the pointer, never past the ends no
   assert.deepEqual(panBy({ from: 10, to: 30 }, 500, all), { from: 80, to: 100 })
   assert.deepEqual(fitRange(40, 42, all, 10), { from: 36, to: 46 })
   assert.deepEqual(fitRange(98, 90, all, 4, 1), { from: 89, to: 99 })
-  assert.deepEqual(between({ from: 0, to: 100 }, { from: 20, to: 40 }, 0.5), { from: 10, to: 70 })
-  assert.deepEqual(between(all, { from: 20, to: 40 }, 3), { from: 20, to: 40 })
   assert.deepEqual(snapWindow({ from: 2.4, to: 3.1 }, 30), { from: 2, to: 8 }, 'whole categories, at least six')
   assert.equal(snapWindow({ from: -1, to: 40 }, 30), undefined, 'all of it is no window')
 })

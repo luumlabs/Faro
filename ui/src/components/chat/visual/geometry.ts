@@ -183,20 +183,8 @@ export function edgePath(x0: number, y0: number, x1: number, y1: number): string
   return `M${tenth(x0)} ${tenth(y0)}L${tenth(x1)} ${tenth(y1)}`
 }
 
-/** A ring or pie sector, angles in radians clockwise from 12 o'clock. */
-export function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number): string {
-  const at = (r: number, a: number) => `${r2(cx + r * Math.sin(a))},${r2(cy - r * Math.cos(a))}`
-  if (a1 - a0 >= Math.PI * 2 - 1e-6) {
-    const outer = `M${at(r1, 0)}A${r1},${r1} 0 1 1 ${at(r1, Math.PI)}A${r1},${r1} 0 1 1 ${at(r1, 0)}Z`
-    return r0 > 0 ? `${outer}M${at(r0, 0)}A${r0},${r0} 0 1 0 ${at(r0, Math.PI)}A${r0},${r0} 0 1 0 ${at(r0, 0)}Z` : outer
-  }
-  const large = a1 - a0 > Math.PI ? 1 : 0
-  if (r0 <= 0) return `M${r2(cx)},${r2(cy)}L${at(r1, a0)}A${r1},${r1} 0 ${large} 1 ${at(r1, a1)}Z`
-  return `M${at(r1, a0)}A${r1},${r1} 0 ${large} 1 ${at(r1, a1)}L${at(r0, a1)}A${r0},${r0} 0 ${large} 0 ${at(r0, a0)}Z`
-}
-
 /**
- * The same sector as `arcPath`, written only with M L C Z: each stretch of arc of at most a quarter turn is one cubic
+ * A ring or pie sector, written only with M L C Z: each stretch of arc of at most a quarter turn is one cubic
  * Bézier (k = 4/3·tan(θ/4), off the true circle by less than 0.03 % of the radius). This is the one a slice is
  * painted with (art/paint-data.ts cannot read an `A`). Angles in radians clockwise from 12 o'clock.
  */

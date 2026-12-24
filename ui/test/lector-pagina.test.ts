@@ -40,7 +40,7 @@ const view = {
 const g = globalThis as Record<string, unknown>
 g.window = {}
 g.location = { search: '', hash: '', href: 'http://127.0.0.1/' }
-const { ReaderHost, useReader, Tray, Sources, LinkCards, VisualContext, togglePick, clearPicks, picksNow } = await load<{
+const { ReaderHost, ViewActiveContext, useReader, Tray, Sources, LinkCards, VisualContext, togglePick, clearPicks, picksNow } = await load<{
   ReaderHost: Comp
   LinkCards: Comp
   VisualContext: { Provider: unknown }
@@ -50,6 +50,7 @@ const { ReaderHost, useReader, Tray, Sources, LinkCards, VisualContext, togglePi
   togglePick: (p: { message: string; ref: number; url: string; site: string; title: string }) => number
   clearPicks: () => void
   picksNow: () => { list: unknown[] }
+  ViewActiveContext: { Provider: unknown }
 }>('test/support/lector-y-bandeja.ts', {
   'api/platform.ts': STAND_INS['api/platform.ts'] + "export const mobileLayout = () => false, parseMoney = () => undefined, approvalProof = () => ''",
   'api/asks.ts': STAND_INS['api/asks.ts'] + 'export const answerAsk = () => {}, pendingNow = () => false, isBackground = () => false',
@@ -116,7 +117,8 @@ async function mount(t: TestContext, inside?: ReactNode) {
     const scope = useRef<HTMLElement | null>(null)
     const [suspended, suspend] = useState(false)
     setSuspended = suspend
-    return createElement('div', { className: 'chat', ref: scope }, createElement(ReaderHost as never, { scope, suspended }, createElement(Grab), inside, createElement(Tray as never)))
+    return createElement(ViewActiveContext.Provider as never, { value: !suspended } as never,
+      createElement('div', { className: 'chat', ref: scope }, createElement(ReaderHost as never, { scope }, createElement(Grab), inside, createElement(Tray as never))))
   }
   const host = dom.document.body.appendChild(dom.document.createElement('div'))
   const root = createRoot(host as unknown as Element)

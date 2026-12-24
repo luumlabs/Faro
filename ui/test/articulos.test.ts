@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { cardSeed, isProduct, linkRole, metaParts, nextInShelf, opensHere, shelve, storyPhoto, whenWords } from '../src/components/chat/articles.ts'
+import { cardSeed, isProduct, linkRole, metaParts, nextInShelf, opensHere, shelve, storyPhoto } from '../src/components/chat/articles.ts'
 import { linkCards } from '../src/components/chat/visual/read.ts'
 import { dayShort } from '../src/fmt.ts'
 
@@ -101,16 +101,17 @@ test('the line over a title: the site, when, and the minutes only for what is re
   const today = new Date()
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   const old = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 20)
-  assert.equal(whenWords(ymd(today)), 'hoy')
-  assert.equal(whenWords(ymd(yesterday)), 'ayer')
-  assert.equal(whenWords(ymd(old)), dayShort(old))
+  const when = (published?: string) => metaParts({ url: 'https://d.example/a', site: 'd.example', title: 'x', published })[1]
+  assert.equal(when(ymd(today)), 'hoy')
+  assert.equal(when(ymd(yesterday)), 'ayer')
+  assert.equal(when(ymd(old)), dayShort(old))
   // With its hour: how long ago. Minutes, not hours: three hours before one in the morning are «ayer» (fmt.ts ago).
-  assert.match(whenWords(new Date(Date.now() - 5 * 60_000).toISOString()) ?? '', /^hace /)
+  assert.match(when(new Date(Date.now() - 5 * 60_000).toISOString()) ?? '', /^hace /)
   // In the future (a date ahead of the clock): the date, never «hace».
   const ahead = new Date(Date.now() + 26 * 3_600_000)
-  assert.equal(whenWords(ahead.toISOString()), dayShort(ahead))
-  assert.equal(whenWords(undefined), undefined)
-  assert.equal(whenWords('no es una fecha'), undefined)
+  assert.equal(when(ahead.toISOString()), dayShort(ahead))
+  assert.equal(when(undefined), undefined)
+  assert.equal(when('no es una fecha'), undefined)
   assert.deepEqual(metaParts({ url: 'https://d.example/a', site: 'd.example', title: 'x', published: ymd(today), minutes: 6, readable: true }), ['d.example', 'hoy', '6 min'])
   assert.deepEqual(metaParts({ url: 'https://d.example/a', site: 'd.example', title: 'x', minutes: 6, readable: false }), ['d.example'], 'what opens outside says no minutes')
   assert.deepEqual(metaParts({ url: 'https://d.example/a', site: 'd.example', title: 'x' }), ['d.example'])

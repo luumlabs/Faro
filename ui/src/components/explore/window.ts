@@ -46,9 +46,3 @@ export function fitRange(a: number, b: number, bounds: Window, minSpan: number, 
   const mid = (lo + hi) / 2
   return inside({ from: mid - size / 2, to: mid + size / 2 }, bounds)
 }
-
-/** Part of the way from `a` to `b` (k from 0 to 1): what an animated zoom shows between two windows. */
-export function between(a: Window, b: Window, k: number): Window {
-  const t = Math.min(1, Math.max(0, k))
-  return { from: a.from + (b.from - a.from) * t, to: a.to + (b.to - a.to) * t }
-}

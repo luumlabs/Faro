@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import { seedOf, shake } from '../../art/marks-data.ts'
 import { bodyOf, HAND, paints, type Hand } from '../../art/paint-data.ts'
 import { edgePath } from '../../components/chat/visual/geometry.ts'
@@ -62,13 +61,12 @@ export type Dress = '' | 'one' | 'rest' | 'onerest' | 'lit'
 
 /**
  * One shape of data, in tone `n`: its edge by hand when `paint`, precise otherwise. Its colour is its tone's as it is
- * dressed, or the gradient called `grade` (`Grades`). `className` and `style` go on it (its way in, when it has just
- * arrived).
+ * dressed, or the gradient called `grade` (`Grades`). `className` goes on it (its way in, when it has just arrived).
  */
-export function Shape({ d, seed, n, paint, hand, dress, grade, className, style }: { d: string; seed: number; n: number; paint: boolean; hand?: Hand; dress?: Dress; grade?: string; className?: string; style?: CSSProperties }) {
+export function Shape({ d, seed, n, paint, hand, dress, grade, className }: { d: string; seed: number; n: number; paint: boolean; hand?: Hand; dress?: Dress; grade?: string; className?: string }) {
   if (!d) return null
   // A colour of the style sheet beats an attribute of the drawing: the gradient goes in the style.
-  return <path d={paint ? painted(d, seed, hand) : d} className={`pp-ink ${tone(n)}${className ? ` ${className}` : ''}`} data-dress={dress || undefined} style={grade ? { ...style, fill: `url(#${grade})` } : style} />
+  return <path d={paint ? painted(d, seed, hand) : d} className={`pp-ink ${tone(n)}${className ? ` ${className}` : ''}`} data-dress={dress || undefined} style={grade ? { fill: `url(#${grade})` } : undefined} />
 }
 
 /** Where a bar's value is, seen from its foot. */

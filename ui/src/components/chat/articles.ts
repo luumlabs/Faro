@@ -106,10 +106,6 @@ function articleDateLabel(value: string | undefined, now: Date): { when: string;
   return { when: ago(at, now), absolute: false }
 }
 
-export function whenWords(published: string | undefined, now = new Date()): string | undefined {
-  return articleDateLabel(published, now)?.when
-}
-
 /** Estimated reading time in minutes for a card (`readMinutes` or server-measured `minutes`). */
 export function readMinutesOf(card: Pick<LinkCard, 'minutes' | 'readMinutes'>): number | undefined {
   const n = card.readMinutes ?? card.minutes

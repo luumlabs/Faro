@@ -42,7 +42,7 @@ const STANDS = {
 }
 
 type Pieces = {
-  Track: (p: { chart: StepsChart | TimelineChart; locale: string; now?: Date }) => unknown
+  Track: (p: { chart: StepsChart | TimelineChart; locale: string }) => unknown
   Compare: (p: { chart: ComparisonChart; locale: string }) => unknown
   PlotContext: { Provider: unknown }
   IN_CHAT: object
@@ -68,7 +68,16 @@ async function draw(t: TestContext, element: unknown) {
   })
   return host
 }
-const track = (t: TestContext, chart: StepsChart | TimelineChart, now = NOW) => draw(t, createElement(Track as never, { chart, locale: 'es', now }))
+/** The day of the test: 23 November. */
+const dated = new WeakSet<TestContext>()
+function onItsDay(t: TestContext) {
+  if (!dated.has(t)) t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  dated.add(t)
+}
+const track = (t: TestContext, chart: StepsChart | TimelineChart) => {
+  onItsDay(t)
+  return draw(t, createElement(Track as never, { chart, locale: 'es' }))
+}
 const compare = (t: TestContext, chart: ComparisonChart) => draw(t, createElement(Compare as never, { chart, locale: 'es' }))
 const text = (el: FakeElement | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 /** The mark of each stop, in order. */
@@ -281,7 +290,8 @@ test('a long line of time is drawn whole', async (t) => {
 // ── What has just arrived ───────────────────────────────────────────────────────────────────────────────────
 
 test('what has just arrived draws itself in once, and the history is already drawn', async (t) => {
-  const fresh = await draw(t, createElement(PlotContext.Provider as never, { value: { ...IN_CHAT, fresh: true } }, createElement(Track as never, { chart: PLAN, locale: 'es', now: NOW })))
+  onItsDay(t)
+  const fresh = await draw(t, createElement(PlotContext.Provider as never, { value: { ...IN_CHAT, fresh: true } }, createElement(Track as never, { chart: PLAN, locale: 'es' })))
   assert.ok(fresh.querySelector('ol')?.hasAttribute('data-fresh'))
   assert.equal(fresh.querySelectorAll('.ol-write').length, 2, 'the tick of each step done is written, once')
   const old = await track(t, PLAN)
