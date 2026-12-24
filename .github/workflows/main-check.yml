@@ -32,8 +32,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node scripts/lockfile-check.mjs
+      - run: bash scripts/ci-install.sh --ignore-scripts --no-audit --no-fund
       # The server image resolves its own manifest, independently of the workspace lockfile.
       - name: Verify the Linux server dependency snapshot
         run: node server/scripts/prepare-linux-dependencies.mjs "$RUNNER_TEMP/faro-linux-npm"

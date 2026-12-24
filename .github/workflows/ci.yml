@@ -96,7 +96,7 @@ jobs:
             ~/.gradle/caches/modules-2/metadata-2.*
           key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
-      - run: npm ci
+      - run: bash scripts/ci-install.sh
       - name: Build and verify the APK
         run: npm run build:android -w mobile -- debug
       - name: Android unit tests
@@ -222,7 +222,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: bash scripts/ci-install.sh
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: Exercise the installed sandbox as the runner user
@@ -420,10 +420,7 @@ jobs:
           cache: npm
       - name: Install
         id: install
-        run: npm ci
-      - name: Lockfile integrity
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node scripts/lockfile-check.mjs
+        run: bash scripts/ci-install.sh
       - name: Type check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck

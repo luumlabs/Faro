@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parseYaml } from './yaml-lite.ts'
 
 /*
@@ -222,6 +222,31 @@ test('the agents\' browser runs in CI in the macOS job, after the unit tests and
   assert.deepEqual(Object.keys(ci.jobs).filter((id) => /^macos-/.test(ci.jobs[id]['runs-on'])), ['test'])
   // check-all.sh runs the same command: one script, run by both.
   assert.ok(readFileSync(join(ROOT, 'scripts', 'check-all.sh'), 'utf8').includes('npm run test:browser -w desktop'))
+})
+
+test('a CI machine installs again what npm left out without a word, and stops when it is still missing', (t) => {
+  if (!existsSync(workflow)) return t.skip('no CI workflow here')
+  // Run 51539888612: an optional native part did not download, npm said nothing and the job failed three steps later.
+  for (const file of ['ci.yml', 'main-check.yml']) {
+    const { jobs } = parseYaml(readFileSync(join(dirname(workflow), file), 'utf8')) as any
+    for (const step of Object.values<any>(jobs).flatMap((job) => job.steps ?? [])) assert.doesNotMatch(step.run ?? '', /\bnpm (ci|install)\b/, file)
+  }
+
+  const root = mkdtempSync(join(tmpdir(), 'faro-install-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'))
+  mkdirSync(join(root, 'bin'))
+  writeFileSync(join(root, 'bin', 'npm'), '#!/bin/sh\necho "$@" >> calls\n', { mode: 0o755 })
+  /** How it ends and what it asked of npm, when the check finds everything in place at the `nth` install. */
+  const install = (nth: number) => {
+    rmSync(join(root, 'calls'), { force: true })
+    writeFileSync(join(root, 'scripts', 'lockfile-check.mjs'), `import { readFileSync } from 'node:fs'\nprocess.exit(readFileSync('calls', 'utf8').trim().split('\\n').length >= ${nth} ? 0 : 1)\n`)
+    const { status } = spawnSync('bash', [join(ROOT, 'scripts', 'ci-install.sh'), '--no-audit'], { cwd: root, env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}` }, stdio: 'pipe' })
+    return [status, readFileSync(join(root, 'calls'), 'utf8').trim().split('\n')]
+  }
+  assert.deepEqual(install(1), [0, ['ci --no-audit']])
+  assert.deepEqual(install(2), [0, ['ci --no-audit', 'ci --no-audit']])
+  assert.deepEqual(install(3), [1, ['ci --no-audit', 'ci --no-audit']])
 })
 
 test('the Linux jobs let apt leave a stalled Ubuntu mirror for the next one before they install anything with it', (t) => {
