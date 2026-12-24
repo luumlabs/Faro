@@ -34,6 +34,8 @@ test('back home with only the Mac: the first key she presses says its hour, howe
   const visits = [0, 4, 8, 12].flatMap((m): [number, 'foreground' | 'active'][] => [[m, 'foreground'], [m + 0.2, 'active'], [m + 0.5, 'active']])
   const zones = (await beats('desktop', false, visits)).map(([, reason, zone]) => (reason === 'active' ? zone : undefined))
   assert.deepEqual(zones, [undefined, HERE, undefined, undefined, HERE, undefined], 'at once, and then at most every five minutes')
+  // Linux's window, which comes up by itself too, says as soon that she is using it (its hour is that of its base).
+  assert.deepEqual((await beats('linux', false, visits)).filter(([, reason]) => reason === 'active'), [['web', 'active', undefined], ['web', 'active', undefined]])
   // A phone, whose every heartbeat says it, sends no more than before.
   assert.equal((await beats('mobile', true, visits)).length, 4)
 })

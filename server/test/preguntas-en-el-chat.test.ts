@@ -112,7 +112,7 @@ test('chat questions stay available as a function without a confirmation script'
 test('a doubt asked while she is in the chat is a card there, with answers that are only their words; her tap goes on in the same turn of talk', async () => {
   const { app, chat, cleanup } = setup()
   try {
-    R.recordPresence(app.db, 'mac', new Date(), 'foreground')
+    R.recordPresence(app.db, 'mac')
     script.plan = (said) => (said.startsWith('Resérvame') ? { calls: [{ name: 'ask_person', args: TABLE }] } : { text: 'Reservada para cuatro a las 21:00.' })
     app.runtime.send(chat.id, { text: 'Resérvame mesa en El Faro Viejo para el sábado por la noche.', source: 'mac' })
     await until(() => !app.runtime.isRunning(chat.id) && script.results.length === 1)
@@ -142,7 +142,7 @@ test('a doubt asked while she is in the chat is a card there, with answers that 
 test('she writes something else instead: her words are the answer, in the mark too', async () => {
   const { app, chat, ctx, cleanup } = setup()
   try {
-    R.recordPresence(app.db, 'mac', new Date(), 'foreground')
+    R.recordPresence(app.db, 'mac')
     const r = await askPerson.run(TABLE as never, ctx())
     assert.match(r.content, /^Pregunta en su pantalla/)
     const ask = app.db.get<Row>('SELECT * FROM asks')!

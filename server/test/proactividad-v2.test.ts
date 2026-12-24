@@ -776,6 +776,44 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   quiet.cleanup()
 })
 
+test('only her using the Mac says she is there: its window, which comes to the front by itself, neither gets her up in the night nor hides that she did', async () => {
+  const { app, stubResume, cleanup } = setup()
+  stubResume()
+  const nobodyUpYet = () => app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
+  const window = { device: 'mac', reason: 'foreground' }
+  const beats = () => app.db.get<{ n: number }>('SELECT count(*) AS n FROM presence')!.n
+  nobodyUpYet()
+  V.notePresence(app, { device: 'iphone' }, tomorrowAt(0, 26))
+  // An update starts Faro again at 6:49. At 7:08 she takes her phone.
+  assert.deepEqual(V.notePresence(app, window, tomorrowAt(6, 49)), { ok: true, quiet: true, wake: false })
+  const up = V.notePresence(app, { device: 'dev_1', reason: 'foreground' }, tomorrowAt(7, 8))
+  assert.equal(up.wake, true)
+  await up.delivery
+  // Past her quiet hours too, her day begins when she touches the Mac.
+  nobodyUpYet()
+  assert.equal(V.notePresence(app, window, tomorrowAt(8, 0)).wake, false)
+  const touched = V.notePresence(app, { device: R.SYSTEM_DEVICE, reason: 'system' }, tomorrowAt(8, 5))
+  assert.equal(touched.wake, true)
+  await touched.delivery
+  assert.equal(beats(), 3)
+  // Nor is she there because a card of hers ended by itself.
+  const off = V.watchPresence(app, { macSignal: false })
+  for (const decidedBy of ['system', 'restart', 'superseded']) bus.publish({ type: 'approval.decided', approval: { status: 'expired', decidedBy } })
+  assert.equal(beats(), 3)
+  bus.publish({ type: 'approval.decided', approval: { status: 'denied', decidedBy: 'dev_1' } })
+  off()
+  assert.equal(beats(), 4)
+  // What an older Faro kept of that window goes; on a server, where little else says when she used Faro, it stays.
+  R.recordPresence(app.db, 'mac', tomorrowAt(3, 0), 'foreground')
+  ;(app as any).host = 'server'
+  ;(app as any).pruneRetention()
+  assert.equal(beats(), 5)
+  ;(app as any).host = 'app'
+  ;(app as any).pruneRetention()
+  assert.equal(beats(), 4)
+  cleanup()
+})
+
 test('what she had already is not told again: a notice read in Faro is in no digest, and a pass knows of it and of the alarm of an appointment', () => {
   const { app, agent, chat, cleanup } = setup()
   const noon = todayAtNoon()
@@ -1105,7 +1143,7 @@ test('API: presence, rhythm, checks, asks and the brief’s mode over HTTP', asy
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     return { status: r.status, json: (await r.json().catch(() => null)) as any }
   }
-  const presence = await call('POST', '/api/presence', { device: 'mac', reason: 'foreground' })
+  const presence = await call('POST', '/api/presence', { device: 'mac', reason: 'active' })
   assert.equal(presence.status, 200)
   assert.deepEqual(Object.keys(presence.json).sort(), ['ok', 'quiet', 'wake'])
   assert.equal(app.db.get('SELECT device FROM presence')!.device, 'mac')

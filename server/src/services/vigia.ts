@@ -1697,6 +1697,9 @@ export function notePresence(app: App, input: { device: string; at?: unknown; re
   let at = clock
   const told = typeof input.at === 'string' ? Date.parse(input.at) : NaN
   if (Number.isFinite(told) && told <= clock.getTime() + 60_000 && told >= clock.getTime() - 10 * 60_000) at = new Date(Math.min(told, clock.getTime()))
+  // The computer's window comes to the front by itself too, after a restart or when another one over it goes: a night must
+  // not end for that, nor seem to have ended. She is there when she touches it, or the Mac (SYSTEM_DEVICE).
+  if (input.device === 'mac' && input.reason === 'foreground') return { ok: true, quiet: isQuiet(rhythm(app.db, at).quiet, at), wake: false }
   const previous = lastPresence(app.db, at)
   const wake = !app.runtime.isPaused() && isWake(app.db, at, previous)
   recordPresence(app.db, input.device, at, input.reason === 'foreground' || input.reason === 'system' ? input.reason : 'active')
@@ -1842,8 +1845,9 @@ export function watchPresence(app: App, opts: { macSignal?: boolean } = {}): () 
           if (m.conversationId) noteReply(app, m.conversationId)
         }
       } else if (e.type === 'approval.decided') {
-        const by = (e.approval as { decidedBy?: string | null } | undefined)?.decidedBy
-        if (by && by !== 'system') notePresence(app, { device: by === 'desktop' ? 'mac' : by })
+        // One that ended by itself (its time was up, a restart, another in its place) was not decided by her.
+        const { status, decidedBy: by } = (e.approval ?? {}) as { status?: string; decidedBy?: string | null }
+        if (by && status !== 'expired') notePresence(app, { device: by === 'desktop' ? 'mac' : by })
       } else if (e.type === 'run.finished' && !e.error && typeof e.conversationId === 'string') {
         // Off the bus's synchronous turn: reading three weeks of her messages must not hold up the server.
         const conversationId = e.conversationId

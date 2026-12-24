@@ -734,6 +734,9 @@ export class App {
       this.db.run('DELETE FROM nonces WHERE expires_at < ?', tsNow)
       try { this.db.run("DELETE FROM background_runs WHERE started_at < ? AND status != 'running'", d90) } catch {}
       try { this.db.run('DELETE FROM activity WHERE created_at < ?', d180) } catch {}
+      // Until 0.4.4 the Mac's window coming to the front by itself was kept as her being there (vigia.ts notePresence). On
+      // a server nothing else says when she used its window: there they stay until they are too old.
+      if (this.host === 'app') try { this.db.run("DELETE FROM presence WHERE device = 'mac' AND reason = 'foreground'") } catch {}
       this.db.raw.exec('PRAGMA optimize')
     } catch (err: any) {
       log.warn('sqlite retention cleanup failed:', err?.message ?? err)

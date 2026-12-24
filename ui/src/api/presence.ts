@@ -11,16 +11,15 @@ import { mobileLayout, platform } from './platform'
 
 const EVERY_MS = 5 * 60_000
 const device = platform === 'desktop' ? 'mac' : platform === 'mobile' ? 'iphone' : mobileLayout ? 'iphone-web' : 'web'
-/**
- * Whose clock tells where she is: an app's, not a page's (a browser may say another zone on purpose). The Mac's window
- * also comes to the front by itself, after an update for one, so there only her using it counts.
- */
+/** Whether it says she is there: a computer's window also comes to the front by itself, after an update for one. */
+const isHers = (reason: 'foreground' | 'active') => reason === 'active' || (platform !== 'desktop' && platform !== 'linux')
+/** Whose clock tells where she is: an app's, not a page's (a browser may say another zone on purpose). */
 const zone = (reason: 'foreground' | 'active') =>
-  platform === 'mobile' || (platform === 'desktop' && reason === 'active') ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
+  (platform === 'mobile' || platform === 'desktop') && isHers(reason) ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
 
 let last = 0
-/** The last one that said a zone: a window that keeps coming to the front does not put off her hour. */
-let lastZone = 0
+/** The last one of hers: a window that keeps coming to the front does not put it off. */
+let lastHers = 0
 let sending = false
 
 /**
@@ -28,8 +27,8 @@ let sending = false
  * is using it. (The server also ignores beats under 4 min apart from the same device.)
  */
 export function beat(reason: 'foreground' | 'active', min = EVERY_MS) {
-  const here = zone(reason)
-  if (!hasClient() || sending || Date.now() - (here ? lastZone : last) < min) return
+  const hers = isHers(reason)
+  if (!hasClient() || sending || Date.now() - (hers ? lastHers : last) < min) return
   // A link still coming back reads its state and the chat on screen first: the `ready` that ends the return beats
   // then (onPresenceReady, after store.ts whenSynced).
   const s = getState()
@@ -38,12 +37,12 @@ export function beat(reason: 'foreground' | 'active', min = EVERY_MS) {
   const at = new Date().toISOString()
   const done = () => {
     last = Date.now()
-    if (here) lastZone = last
+    if (hers) lastHers = last
     sending = false
   }
   // → { ok, quiet, wake }. `wake`: this beat was her waking up; what waited all night arrives as its own notice.
   void api()
-    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason, zone: here })
+    .post<{ ok: boolean; quiet: boolean; wake: boolean }>(ENDPOINTS.presence, { device, at, reason, zone: zone(reason) })
     // An older server has no presence: try again only after the usual wait.
     .then(done, done)
 }
@@ -52,7 +51,7 @@ const visible = () => typeof document !== 'undefined' && document.visibilityStat
 
 /**
  * Starts listening; returns the stop. Coming to the front always beats (a short guard against double events);
- * using the app (a tap, a key, a scroll) beats once the 5 minutes have passed, or at once if her hour has not been said.
+ * using the app (a tap, a key, a scroll) beats once the 5 minutes have passed, or at once if only its window had come up.
  */
 export function startPresence(): () => void {
   const front = () => visible() && beat('foreground', 10_000)
