@@ -3,18 +3,13 @@ import { forgetSource, looked, source, wentThrough, type Look } from './sources.
 import { randomUUID } from 'node:crypto'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
-import { UserError, sha256 } from '../util.ts'
+import { oneEach, sha256, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 import { calendarDraft, calendarIdentity, calendarRange, nativeCalendar, type NativeCalendar } from './calendar.ts'
 import { FARO_CALENDAR_ID, type CalendarChanges, type CalendarDraft, type CalendarEvent, type CalendarMutation, type CalendarRecord, type CalendarSnapshot } from '../../../shared/calendar.ts'
 import { calendarDraftBounds, calendarRangeReach, calendarRecordSpan, localCalendarSnapshot, NO_SPAN, normalizeCalendarTimeZone, recordEvents } from '../../../shared/calendar-model.ts'
 
-const services = new WeakMap<App, InternalCalendar>()
-export function internalCalendar(app: App) {
-  let service = services.get(app)
-  if (!service) { service = new InternalCalendar(app); services.set(app, service) }
-  return service
-}
+export const internalCalendar = oneEach((app: App): InternalCalendar => new InternalCalendar(app))
 
 /** Whether this agent may read her calendar by itself: only the main one, with its group on and no rule of hers against it. */
 export function readsCalendar(app: App, agentId: string): boolean {

@@ -8,7 +8,7 @@ import { CONTAINER_HOST, inMacAppSandbox } from '../host-paths.ts'
 import { language, sayIn, type Key, type Lang, type Params } from '../i18n/index.ts'
 import { noRoomFor, outOfQuota } from '../providers/types.ts'
 import { isOnThisComputer } from './side-providers.ts'
-import { log, now } from '../util.ts'
+import { log, now, oneEach } from '../util.ts'
 
 /*
  * The health board: one place where each part of Faro says how it is — `ok`, `degraded` or `error` — with a short
@@ -241,17 +241,8 @@ export class HealthBoard {
   }
 }
 
-const boards = new WeakMap<Db, HealthBoard>()
-
 /** The one board of a Faro (of its database: services that have no App report with their Db). */
-export function health(db: Db): HealthBoard {
-  let b = boards.get(db)
-  if (!b) {
-    b = new HealthBoard(db)
-    boards.set(db, b)
-  }
-  return b
-}
+export const health = oneEach((db: Db): HealthBoard => new HealthBoard(db))
 
 /** A part reports from inside its own work: whatever goes wrong here must never reach it. */
 function quietly(work: () => void) {

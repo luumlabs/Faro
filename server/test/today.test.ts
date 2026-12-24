@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Db, MIGRATIONS } from '../src/db.ts'
 import { Notifications, Tasks, type ActivityItem } from '../src/services/basics.ts'
-import { Agenda, Briefs, doneForYou, localDate, parseEvents, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
+import { Agenda, Briefs, doneForYou, parseEvents, parseReminders, shortTopic, type AgendaRead } from '../src/services/today.ts'
+import { localDay } from '../src/util.ts'
 import type { App } from '../src/app.ts'
 import { sayIn, setLanguage } from '../src/i18n/index.ts'
 
@@ -233,7 +234,7 @@ test('working line: a short topic from what the person asked, whole words, no el
 })
 
 test('agenda: calendar and reminder output, overdue collapsed, cached five minutes', async () => {
-  const day = localDate()
+  const day = localDay()
   const events = parseEvents(`${day}T10:00:00 | Dentista | Casa | Calle Mayor 3\n${day}T00:00:00 | Cumple de Ana | Casa | missing value\nbasura`)
   assert.equal(events.length, 2)
   assert.equal(events[0]!.where, 'Calle Mayor 3')

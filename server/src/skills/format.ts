@@ -419,13 +419,6 @@ export function hashedSignature(skill: { name: string; description: string; cont
   return hash(signatureText(skill)).filter((h) => !lead.has(h))
 }
 
-export function jaccard(a: string[], b: string[]): number {
-  if (!a.length || !b.length) return 0
-  const sb = new Set(b)
-  const inter = a.filter((x) => sb.has(x)).length
-  return inter / (a.length + b.length - inter)
-}
-
 // ── The index in the system prompt (_render_skills_index) ───────────────────────────────────────────────
 
 export interface IndexEntry {

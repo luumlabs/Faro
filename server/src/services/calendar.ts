@@ -1,7 +1,7 @@
 import type { App } from '../app.ts'
 import type { CalendarDraft, CalendarEvent, CalendarIdentity, CalendarSnapshot } from '../../../shared/calendar.ts'
 import { EngineError, nativeComputerEngine } from '../tools/computer.ts'
-import { UserError, sha256 } from '../util.ts'
+import { oneEach, sha256, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 import { CalendarReceipts } from './calendar-receipts.ts'
 import { validateCalendarDraft, CalendarInputError } from '../../../shared/calendar-model.ts'
@@ -23,12 +23,7 @@ export function calendarCivilFormatter(locale = language().locale) {
 }
 
 type Engine = { call<T>(command: string, args: Record<string, unknown>, timeout?: number): Promise<T> }
-const instances = new WeakMap<App, NativeCalendar>()
-export function nativeCalendar(app: App): NativeCalendar {
-  let calendar = instances.get(app)
-  if (!calendar) { calendar = new NativeCalendar(app); instances.set(app, calendar) }
-  return calendar
-}
+export const nativeCalendar = oneEach((app: App): NativeCalendar => new NativeCalendar(app))
 const invalid = () => new UserError(say('calendar.invalid_event'))
 const text = (v: unknown, max: number, required = false) => {
   if (typeof v !== 'string' || v.length > max || (required && !v.trim())) throw invalid()

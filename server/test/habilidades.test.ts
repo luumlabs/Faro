@@ -23,9 +23,9 @@ const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { stillInView } = await import('../src/agents/in-view.ts')
 const { freezeMemory, toolsKey } = await import('../src/memory/snapshot.ts')
 const { eraseAll, exportData } = await import('../src/gate/privacy.ts')
-const { BudgetError, localDay, localMonth } = await import('../src/services/budget.ts')
+const { BudgetError, localMonth } = await import('../src/services/budget.ts')
 const { bus } = await import('../src/bus.ts')
-const { sleep } = await import('../src/util.ts')
+const { localDay, sleep } = await import('../src/util.ts')
 
 import type { ChatRequest, StreamEvent, Usage } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'

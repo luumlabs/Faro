@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Db } from '../src/db.ts'
 import { Tasks } from '../src/services/basics.ts'
-import { Agenda, comingReminders, comingView, COMING_DAYS, localDate, type AgendaRead } from '../src/services/today.ts'
+import { Agenda, comingReminders, comingView, COMING_DAYS, type AgendaRead } from '../src/services/today.ts'
+import { localDay } from '../src/util.ts'
 import { calendarTools } from '../src/tools/calendar.ts'
 import type { App } from '../src/app.ts'
 
@@ -46,7 +47,7 @@ test('coming: appointments, one-off things Faro set itself and weekly ones, by d
   const view = await comingView(app, { now })
   assert.deepEqual(view.days[0]?.items[0]?.target, { kind: 'conversation', agentId: requested.agentId, conversationId: requested.conversationId })
   assert.equal(view.pending, false)
-  assert.deepEqual(view.days.map((d) => d.date), [localDate(at(now, 1)), localDate(at(now, 3))])
+  assert.deepEqual(view.days.map((d) => d.date), [localDay(at(now, 1)), localDay(at(now, 3))])
   assert.deepEqual(view.days[0]!.items.map((i) => [i.kind, i.title]), [['task', 'Recordarte renovar el pasaporte'], ['event', 'Dentista']])
   assert.deepEqual(view.days[1]!.items.map((i) => i.title), ['Cena con Ana'])
 })
@@ -54,12 +55,12 @@ test('coming: appointments, one-off things Faro set itself and weekly ones, by d
 test('coming: her reminders of those days, each on its day; today\'s and overdue ones are the day\'s own', async (t) => {
   const { app, db } = fresh(t, true)
   db.setSetting('reminders.consent', true)
-  const iso = (d: Date) => `${localDate(d)}T${String(d.getHours()).padStart(2, '0')}:00:00`
+  const iso = (d: Date) => `${localDay(d)}T${String(d.getHours()).padStart(2, '0')}:00:00`
   const text = [`${iso(at(now, -2))} | Vencido`, `${iso(at(now, 0, 20))} | De hoy`, `${iso(at(now, 2, 0))} | Pagar el alquiler`, `${iso(at(now, 2, 17))} | Llamar a mamá`].join('\n')
   assert.deepEqual(comingReminders(text, now).map((r) => [r.title, !!r.allDay]), [['Pagar el alquiler', true], ['Llamar a mamá', false]])
   const reminders = new Agenda(async (): Promise<AgendaRead> => ({ items: comingReminders(text, now), permission: 'granted' }))
   const view = await comingView(app, { now, reminders })
-  assert.deepEqual(view.days.map((d) => [d.date, d.items.map((i) => i.title)]), [[localDate(at(now, 2)), ['Pagar el alquiler', 'Llamar a mamá']]])
+  assert.deepEqual(view.days.map((d) => [d.date, d.items.map((i) => i.title)]), [[localDay(at(now, 2)), ['Pagar el alquiler', 'Llamar a mamá']]])
 })
 
 test('coming: without her yes to reminders, or on a Mac that is not hers, Reminders is not read', async (t) => {

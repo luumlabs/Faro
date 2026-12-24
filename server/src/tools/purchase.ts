@@ -1,5 +1,6 @@
 import { normalizeDomain, PURCHASE_MAX_DAYS, type Action } from '../gate/policy.ts'
 import { language, say } from '../i18n/index.ts'
+import { money } from '../util.ts'
 import { defineTool, num, obj, str, ToolError } from './types.ts'
 
 /*
@@ -27,13 +28,6 @@ interface Args {
 const DEFAULT_DAYS = 7
 const HOST = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/
 
-const money = (cents: number, currency: string) => {
-  try {
-    return new Intl.NumberFormat(language().locale, { style: 'currency', currency }).format(cents / 100)
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`
-  }
-}
 const day = (iso: string) => new Date(iso).toLocaleDateString(language().locale, { day: 'numeric', month: 'long' })
 
 /** The end of the day `days` from now: the same instant however many times the request is described that day. */

@@ -1,6 +1,7 @@
 import { forgetCodeHostHistory, openedCodeHost } from '../services/code-host-history.ts'
 import { domainToUnicode } from 'node:url'
 import { ToolError, type ToolContext } from './types.ts'
+import { fromIncognito } from './incognito.ts'
 import { autonomyOf } from '../gate/policy.ts'
 import { webHosts, writtenHosts } from '../services/sites.ts'
 import { say } from '../i18n/index.ts'
@@ -895,16 +896,16 @@ function openedHere(ctx: ToolContext, u: URL, site: boolean) {
 
 const HER_HOSTS = 'browser.herHosts'
 
-/** Work for an incognito chat (or one that came from it) leaves no trace in the database: not even which sites were opened. */
-function inIncognito(ctx: ToolContext): boolean {
-  if (ctx.incognito) return true
+const hostKey = (host: string) => String(host ?? '').toLowerCase().replace(/\.$/, '').replace(/^www\./, '')
+
+/** Whether her Cofre keeps a sign-in of that site. */
+function inHerCofre(ctx: ToolContext, host: string): boolean {
   try {
-    return !!ctx.app.conversations.get(ctx.conversationId).incognito
+    return !!ctx.app.vault?.list?.().some((i: any) => i.kind === 'login' && (i.domains ?? []).some((d: string) => webHosts(d).includes(host)))
   } catch {
     return false
   }
 }
-const hostKey = (host: string) => String(host ?? '').toLowerCase().replace(/\.$/, '').replace(/^www\./, '')
 
 /**
  * What incognito work learns of her sites (a host opened before anything untrusted was read, a site where she took the
@@ -931,7 +932,7 @@ export function forgetIncognitoSites() {
 function rememberHerHost(ctx: ToolContext, host: string) {
   const h = hostKey(host)
   if (!h) return
-  if (inIncognito(ctx)) return remember(incognitoHosts, h)
+  if (fromIncognito(ctx)) return remember(incognitoHosts, h)
   try {
     const hosts = herHosts(ctx.app.db)
     if (!hosts.includes(h)) ctx.app.db.setSetting(HER_HOSTS, [...hosts, h].slice(-400))
@@ -1012,16 +1013,14 @@ export function herHosts(db: any): string[] {
 export function herHost(ctx: ToolContext, host: string): boolean {
   const h = hostKey(host)
   if (!h || OPEN_ENDPOINTS.test(h)) return false
-  if ((incognitoHosts.has(h) || incognitoHandoffs.has(h)) && inIncognito(ctx)) return true
+  if ((incognitoHosts.has(h) || incognitoHandoffs.has(h)) && fromIncognito(ctx)) return true
   try {
     if (herHosts(ctx.app.db).includes(h)) return true
   } catch {}
   try {
     if (ctx.app.db.setting<string[]>(HANDOFF_SITES, []).includes(h)) return true
   } catch {}
-  try {
-    if (ctx.app.vault?.list?.().some((i: any) => i.kind === 'login' && (i.domains ?? []).some((d: string) => webHosts(d).includes(h)))) return true
-  } catch {}
+  if (inHerCofre(ctx, h)) return true
   return false
 }
 
@@ -1046,7 +1045,7 @@ const NEW_HANDOFF_SITES = 'browser.handoffNewSites'
 
 /** She took the control on this site after a page shown as «sitio nuevo» there (rememberHandoff). */
 function newHandoffSite(ctx: ToolContext, site: string): boolean {
-  if (incognitoNewHandoffs.has(site) && inIncognito(ctx)) return true
+  if (incognitoNewHandoffs.has(site) && fromIncognito(ctx)) return true
   try {
     return ctx.app.db.setting<string[]>(NEW_HANDOFF_SITES, []).includes(site)
   } catch {
@@ -1064,7 +1063,7 @@ export function rememberHandoff(ctx: ToolContext, host: string | undefined, newS
   if (!host) return
   const site = siteOf(host)
   const known = newSite || (!!ctx.tainted && newHandoffSite(ctx, site) && !knownSite(ctx, host, undefined, nameFitsEnding(host), false))
-  if (inIncognito(ctx)) return remember(known ? incognitoNewHandoffs : incognitoHandoffs, site)
+  if (fromIncognito(ctx)) return remember(known ? incognitoNewHandoffs : incognitoHandoffs, site)
   try {
     const key = known ? NEW_HANDOFF_SITES : HANDOFF_SITES
     const sites = ctx.app.db.setting<string[]>(key, [])
@@ -1085,7 +1084,7 @@ export function knownSite(ctx: ToolContext, host: string, known?: Said[], byName
   // Previously used exact hosts are durable; restarting Faro must not make her repeat the address.
   if (herHost(ctx, host)) return true
   if (openedClean.get(ctx.conversationId)?.has(site)) return true
-  if (incognitoHandoffs.has(site) && inIncognito(ctx)) return true
+  if (incognitoHandoffs.has(site) && fromIncognito(ctx)) return true
   if (newHandoffs && newHandoffSite(ctx, site)) return true
   try {
     if (ctx.app.db.setting<string[]>(HANDOFF_SITES, []).includes(site)) return true
@@ -1124,9 +1123,7 @@ export function nameFitsEnding(host: string): boolean {
 export async function codeHost(ctx: ToolContext, host: string, from: 'site' | 'name' = 'site'): Promise<boolean> {
   const h = hostKey(host)
   if (!h.includes('.') || OPEN_ENDPOINTS.test(h)) return false
-  try {
-    if (ctx.app.vault?.list?.().some((i: any) => i.kind === 'login' && (i.domains ?? []).some((d: string) => webHosts(d).includes(h)))) return true
-  } catch {}
+  if (inHerCofre(ctx, h)) return true
   if (SHARED_HOSTING.has(siteOf(h))) return false
   if (from === 'name') return openedCodeHost(ctx.app.db, h, ctx.conversationId, ctx.signal)
   if (writtenHosts(conversationSaid(ctx).filter((s) => s.origin === 'person').map((s) => s.text)).has(h)) return true

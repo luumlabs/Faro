@@ -22,7 +22,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
-const { localDay } = await import('../src/services/budget.ts')
+const { localDay } = await import('../src/util.ts')
 const { clearModelUsageCache, getModelUsage, noteProviderResponse, noteProviderSuccess, noteProviderUsageError, parseResetAt } = await import('../src/services/model-usage.ts')
 const { balanceCache, usageGeneration } = await import('../src/services/model-usage-state.ts')
 

@@ -10,8 +10,8 @@ export interface AskPrivacyContext {
 
 const plain = (v: unknown) => typeof v === 'string' ? v.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase() : ''
 
-export function askContextParts(input: AskPrivacyContext): string[] {
-  return [plain(input.question), plain(input.why), ...(Array.isArray(input.options) ? input.options.flatMap((o) => [plain(o?.label), plain(o?.etiqueta), plain(o?.then), plain(o?.entonces)]) : [])]
+export function askContextParts(input: AskPrivacyContext, read = plain): string[] {
+  return [read(input.question), read(input.why), ...(Array.isArray(input.options) ? input.options.flatMap((o) => [read(o?.label), read(o?.etiqueta), read(o?.then), read(o?.entonces)]) : [])]
 }
 
 /** Public identifiers do not become secrets just because they are called codes or keys. */
@@ -108,9 +108,7 @@ const LEADS = /^(?:de|del|of|le|les|me|te|se|nos|lo|la|los|las|el|the|a|an|un|un
 const LABEL_ONLY = new RegExp(`^\\s*(?:(?:y|and)\\s+)?(?:(?:el|la|los|las|tu|tus|su|sus|the|your|my|mi)\\s+(?:[\\p{L}\\d-]+\\s+){0,2}?)?${CREDENTIAL_WORD}(?:\\s+(?:del?|para|of|for)(?:\\s+(?:el|la|los|las|tu|tus|su|sus|the|your|my|mi))?\\s+[\\p{L}\\d-]+){0,2}\\s*\\?\\s*$`, 'u')
 
 function asksWhichValue(input: AskPrivacyContext): boolean {
-  const said = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : '')
-  const parts = [said(input.question), said(input.why), ...(Array.isArray(input.options) ? input.options.flatMap((o) => [said(o?.label), said(o?.etiqueta), said(o?.then), said(o?.entonces)]) : [])]
-  return parts.some((part) => part.split(ACCENTED_CLAUSES).some((s) => {
+  return askContextParts(input, (v) => (typeof v === 'string' ? v.toLowerCase() : '')).some((part) => part.split(ACCENTED_CLAUSES).some((s) => {
     if (!hasCredentialSubject({ question: s })) return false
     if (TELL_IT.test(s) || TO_BE.test(s) || HOW_IT_GOES.test(s)) return true
     // A choice between options the question names: «¿Qué contraseña tienes en Netflix, la vieja o la nueva?».

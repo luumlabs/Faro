@@ -8,6 +8,7 @@ import type { ImagePart } from '../providers/types.ts'
 import type { ToolGroup } from '../agents/agents.ts'
 import { ToolError, type ToolContext, type ToolResult } from './types.ts'
 import { baseLacks } from './base.ts'
+import { fromIncognito } from './incognito.ts'
 import { OPEN_NO_LINKS } from '../util.ts'
 import { agentFile, pagePicture } from './browser.ts'
 import { windowPicture } from './computer.ts'
@@ -434,16 +435,6 @@ async function localPicture(ctx: ToolContext, rawPath: string, store: (image: Ra
   }
 }
 
-/** An incognito chat reads what is kept of a page and leaves nothing new behind. */
-function leavesNoTrace(ctx: ToolContext): boolean {
-  if (ctx.incognito) return true
-  try {
-    return !!ctx.app.conversations.get(ctx.conversationId).incognito
-  } catch {
-    return false
-  }
-}
-
 /** «es.wikipedia.org/wiki/Faro»: an address as a title, when neither the agent nor the page gave one. */
 function addressAsTitle(url: string): string {
   let rest = new URL(url).pathname.replace(/\/$/, '')
@@ -513,7 +504,7 @@ export async function fillMedia(ctx: ToolContext, visual: VisualPayload, tool: s
 // Only links returned by this invocation are candidates. A search snippet can
 // identify a direct listing, never establish its price, availability or seller.
 export async function productResults(ctx: ToolContext, result: ToolResult): Promise<ToolResult> {
-  const enabled = () => has(ctx, 'web') && has(ctx, 'plugins') && has(ctx, 'visuals') && !leavesNoTrace(ctx)
+  const enabled = () => has(ctx, 'web') && has(ctx, 'plugins') && has(ctx, 'visuals') && !fromIncognito(ctx)
     && ctx.app.db.setting<string[]>('plugins.enabled', []).includes('productos')
   if (!enabled()) return result
   const verified = new Set(result.searchUrls)
@@ -556,7 +547,7 @@ async function filled(ctx: ToolContext, visual: VisualPayload, tool: string, kep
   let online: boolean | undefined
   const reaches = () => (online ??= has(ctx, 'web'))
   let keep: boolean | undefined
-  const keeps = () => (keep ??= !leavesNoTrace(ctx))
+  const keeps = () => (keep ??= !fromIncognito(ctx))
   const refused = new Set<string>()
   const failed = new Set<string>()
   const store = (image: Raster) => {

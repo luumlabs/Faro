@@ -5,8 +5,8 @@ import { approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/paymen
 import { EFFECTS, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
-import { language, say } from '../i18n/index.ts'
-import { sha256 } from '../util.ts'
+import { say } from '../i18n/index.ts'
+import { money, sha256 } from '../util.ts'
 
 /*
  * What the server checks about a step on a page or in an app, on top of what the agent declares. The agent loop
@@ -411,14 +411,6 @@ export function looksLikePurchase(el: Element, pageText: string): boolean {
   const plan = !selection && PLAN.some((r) => r.test(label))
   if (SAVED_CARD.test(pageText)) return true
   return plan ? pricesOn(pageText).length > 0 && RECURRING.test(fold(pageText)) : pricesOn(pageText).length > 0
-}
-
-const money = (cents: number, currency: string) => {
-  try {
-    return new Intl.NumberFormat(language().locale, { style: 'currency', currency }).format(cents / 100)
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`
-  }
 }
 
 async function describeRef(ctx: ToolContext, ref: unknown): Promise<(Element & { url?: string }) | undefined> {

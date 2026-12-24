@@ -19,6 +19,7 @@ const { listed } = await import('../src/agents/sheet.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bus } = await import('../src/bus.ts')
 const R = await import('../src/services/rhythm.ts')
+const { localDay } = await import('../src/util.ts')
 const A = await import('../src/services/attention.ts')
 const V = await import('../src/services/vigia.ts')
 const P = await import('../src/services/pass.ts')
@@ -743,7 +744,7 @@ test('in «Pregúntame antes» the pass of a check opens on a host that came fro
 test('waking up: the first heartbeat sends one free digest with what waited; nothing waiting, nothing; once a day; paused, nothing', async () => {
   const { app, agent, chat, stubResume, cleanup } = setup()
   stubResume()
-  app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
   const base = { agentId: agent.id, conversationId: chat.id, origin: 'background' as const }
   const held = A.deliverNotice(app, { ...base, title: 'Llegó la factura de la luz', body: '64 €', nivel: 'resumen' })
   const seen = A.deliverNotice(app, { ...base, title: 'Boletín', body: 'x', nivel: 'resumen' })
@@ -767,12 +768,12 @@ test('waking up: the first heartbeat sends one free digest with what waited; not
   cleanup()
 
   const quiet = setup()
-  quiet.app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  quiet.app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
   const r2 = V.notePresence(quiet.app, { device: 'mac' }, tomorrowAt(8, 0))
   assert.equal(r2.wake, true)
   assert.equal(await r2.delivery, null, 'nothing waited: nothing is sent')
   assert.equal(quiet.app.notifications.list().length, 0)
-  quiet.app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  quiet.app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
   quiet.app.db.setSetting('paused', true)
   assert.equal(V.notePresence(quiet.app, { device: 'mac' }, tomorrowAt(8, 10)).wake, false, 'paused')
   quiet.cleanup()
@@ -806,7 +807,7 @@ test('a day that begins late: the brief is told the hour it is, and its line is 
     said = text
     return { calls: [{ name: 'brief_publish', args: { headline: 'Te queda una cita hoy' } }] }
   }
-  app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
   const digest = await V.notePresence(app, { device: 'iphone' }, tomorrowAt(18, 30)).delivery
   assert.match(said, /empieza a las 18:30/)
   assert.doesNotMatch(said, /acaba de despertarse/)
@@ -833,7 +834,7 @@ for (const source of ['own headline', 'other headline', 'other notice']) {
       }
       return { text: 'Listo.' }
     }
-    app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+    app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
     const digest = await V.notePresence(app, { device: 'iphone' }, tomorrowAt(7, 40)).delivery
     assert.ok(ran)
     if (source === 'own headline') assert.match(digest?.body ?? '', /Hoy tienes dos citas/)
@@ -857,7 +858,7 @@ test('the morning brief «al despertar»: it runs when she wakes up and its line
   A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, title: 'Llegó la factura de la luz', body: '64 €', origin: 'background' })
   script.plan = (said) => (said.startsWith('[Tarea programada «Resumen de la mañana»]') ? { calls: [{ name: 'notify_user', args: { title: 'Tu día', body: 'Dos citas y sol' } }] } : { text: 'NADA' })
   script.after = 'Resumen listo.'
-  app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+  app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
   const r = V.notePresence(app, { device: 'iphone' }, tomorrowAt(7, 40))
   assert.equal(r.wake, true)
   const digest = (await r.delivery)!

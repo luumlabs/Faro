@@ -20,6 +20,9 @@ export interface ActivityItem {
   createdAt: string
 }
 
+/** A row of the table `activity`. */
+export const activityOf = (r: any): ActivityItem => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at })
+
 /** The conversation a tool is running for (agents/runtime.ts): its activity rows know where they came from. */
 export const activityScope = new AsyncLocalStorage<{ conversationId: string }>()
 
@@ -53,7 +56,7 @@ export class ActivityLog {
     const rows = agentId
       ? this.db.all('SELECT * FROM activity WHERE agent_id = ? ORDER BY seq DESC LIMIT ?', agentId, limit)
       : this.db.all('SELECT * FROM activity ORDER BY seq DESC LIMIT ?', limit)
-    return rows.map((r) => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at }))
+    return rows.map(activityOf)
   }
 
   /** What an agent did whose title says any of these words (or their roots, memory/roots.ts), the last first. */
@@ -62,7 +65,7 @@ export class ActivityLog {
     const rows = this.db.all(
       `SELECT * FROM (SELECT * FROM activity WHERE agent_id = ? AND kind = 'action' ORDER BY seq DESC LIMIT 4000) WHERE ${roots.map(() => 'instr(fold(title), ?) > 0').join(' OR ')} ORDER BY seq DESC LIMIT ?`,
       agentId, ...roots, limit)
-    return rows.map((r) => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at }))
+    return rows.map(activityOf)
   }
 
   /**
@@ -76,7 +79,7 @@ export class ActivityLog {
       ...tools,
       limit,
     )
-    return rows.map((r) => ({ id: r.id, agentId: r.agent_id, kind: r.kind, title: r.title, detail: parseJson(r.detail, {}), createdAt: r.created_at }))
+    return rows.map(activityOf)
   }
 }
 

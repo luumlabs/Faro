@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts'
 import { validTime } from '../services/rhythm.ts'
-import { localHour, parseJson, spanWords } from '../util.ts'
+import { localDay, localHour, parseJson, spanWords } from '../util.ts'
 
 /*
  * The work rhythm of a conversation: the clock of a job that is carried at a person's pace.
@@ -139,12 +139,7 @@ export function rhythmFrom(a: { trabajo?: unknown; descanso?: unknown; pausas?: 
 
 /** A new clock: the stretch of work begins now. */
 export function newClock(now = Date.now()): WorkClock {
-  return { day: localDay(now), stretchBegan: now, lastWorked: now, worked: 0 }
-}
-
-function localDay(at: number): string {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return { day: localDay(new Date(now)), stretchBegan: now, lastWorked: now, worked: 0 }
 }
 
 /** That hour ('HH:MM') on the local day of `at`. */
@@ -207,7 +202,7 @@ export function rhythmFacts(kept: Kept, now = Date.now(), began?: number): strin
   const stopped = now - clock.lastWorked >= restGap(rhythm)
   const stretch = now - clock.stretchBegan
   if (rhythm.every && rhythm.rest && !stopped && stretch >= MINUTE) lines.push(`Llevas ${spanWords(stretch)} de trabajo seguido.`)
-  const today = clock.day === localDay(now) ? clock.worked + (stopped ? 0 : now - clock.lastWorked) : 0
+  const today = clock.day === localDay(new Date(now)) ? clock.worked + (stopped ? 0 : now - clock.lastWorked) : 0
   if (today >= MINUTE) lines.push(`Hoy llevas ${spanWords(today)} de trabajo aquí.`)
   const ends = began === undefined ? undefined : endsAt(rhythm, began)
   if (ends !== undefined && ends > now) lines.push(`Faltan ${spanWords(ends - now)} para el fin de la jornada.`)
@@ -224,8 +219,8 @@ export function rhythmFacts(kept: Kept, now = Date.now(), began?: number): strin
 export function rhythmStep(kept: Kept, now: number, began: number, at: { opens?: boolean; waited?: boolean; continuing?: boolean } = {}): { kept: Kept; says?: string; over: boolean } {
   const { rhythm } = kept
   const clock: WorkClock = { ...kept.clock }
-  if (clock.day !== localDay(now)) {
-    clock.day = localDay(now)
+  if (clock.day !== localDay(new Date(now))) {
+    clock.day = localDay(new Date(now))
     clock.worked = 0
   }
   const before = clock.lastWorked

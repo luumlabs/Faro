@@ -2,13 +2,13 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Worker } from 'node:worker_threads'
 import { readerSandboxed } from '../tools/seatbelt.ts'
 import { log } from '../util.ts'
 import type { ReaderKind } from './attachment-reader.ts'
 import { tidy } from './attachment-parse.ts'
 import { FILE_TEXT_KEPT, type FileRead, type IncomingFile } from './attachments.ts'
 import { nativeBin } from './media.ts'
+import { readApart } from './read-apart.ts'
 
 export { decodeText, sheetText, zipEntries, zipRead } from './attachment-parse.ts'
 
@@ -57,33 +57,13 @@ export interface ReadOptions {
 /** The worker's script: next to this file as source, next to the bundle once built (package.json `build`). */
 const READER = new URL(import.meta.url.endsWith('.ts') ? './attachment-reader.ts' : './attachment-reader.js', import.meta.url)
 
-/**
- * Reads a file with Faro's own readers in a thread of its own and waits for its text. The thread is stopped — in
- * the middle of whatever it is doing — when it takes too long, when its memory ceiling is reached or when the
- * request is cancelled, so the server goes on answering meanwhile and afterwards.
- */
-function readOffThread(kind: ReaderKind, file: IncomingFile, opts: ReadOptions): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // A copy of the bytes: the worker gets its own, and the file stays whole for storing.
-    const worker = new Worker(opts.reader ?? READER, { workerData: { kind, data: new Uint8Array(file.data) }, resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 } })
-    let settled = false
-    const end = (act: () => void) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      opts.signal?.removeEventListener('abort', cancel)
-      void worker.terminate()
-      act()
-    }
-    const cancel = () => end(() => reject(new Error('the read was cancelled')))
-    const timer = setTimeout(() => end(() => reject(new Error('the reader took too long'))), opts.timeoutMs ?? RUN_MS)
-    if (opts.signal?.aborted) cancel()
-    else opts.signal?.addEventListener('abort', cancel, { once: true })
-    worker.once('message', (m: { text?: unknown; error?: unknown }) => end(() => (typeof m?.text === 'string' ? resolve(m.text.slice(0, FILE_TEXT_KEPT)) : reject(new Error(String(m?.error ?? 'the reader gave no text'))))))
-    // Its own message can quote the file (a parse error): the log gets the kind of failure only.
-    worker.once('error', (e: any) => end(() => reject(new Error(e?.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'the reader needed too much memory' : 'the reader failed'))))
-    worker.once('exit', () => end(() => reject(new Error('the reader ended without an answer'))))
-  })
+/** The text of a file, read by Faro's own readers in a thread of its own (services/read-apart.ts). */
+async function readOffThread(kind: ReaderKind, file: IncomingFile, opts: ReadOptions): Promise<string> {
+  // A copy of the bytes: the thread gets its own, and the file stays whole for storing.
+  const data = { kind, data: new Uint8Array(file.data) }
+  const m = (await readApart(opts.reader ?? READER, data, { what: 'the reader', ms: opts.timeoutMs ?? RUN_MS, heapMb: WORKER_HEAP_MB, youngMb: 32, stackMb: 4, signal: opts.signal })) as { text?: unknown; error?: unknown } | undefined
+  if (typeof m?.text !== 'string') throw new Error(String(m?.error ?? 'the reader gave no text'))
+  return m.text.slice(0, FILE_TEXT_KEPT)
 }
 
 // ── The two programs ──

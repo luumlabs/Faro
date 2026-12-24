@@ -3,7 +3,7 @@ import {
   CHALLENGE_IDLE_TTL_MS, CHALLENGE_MAX_TTL_MS, challengeLease, leaseLive, terminalFor, type ChallengeLease, type ChallengeVerdict,
 } from '../../../shared/challenge-session.ts'
 import { knownChallengeMark } from '../../../shared/verification-providers.ts'
-import { challengeOutside, challengeVerdict, clearedWhileHeld, reloadWouldHelp, type ChallengeReading, type ChallengeSignals } from './challenge-verdict.ts'
+import { challengeOutside, challengeVerdict, clearedWhileHeld, cookieNames, reloadWouldHelp, type ChallengeReading, type ChallengeSignals } from './challenge-verdict.ts'
 import type { BrowserBridge } from './bridge.ts'
 import type { Db } from '../db.ts'
 import { log } from '../util.ts'
@@ -311,7 +311,7 @@ export class ChallengeSessions {
       : undefined
     const firstRead = read(first)
     if (!firstRead) throw new Error('challenge_probe_invalid')
-    const cookies = (Array.isArray(first.cookies) ? first.cookies : []).filter((c): c is { name: string; expires?: number } => !!c && typeof c.name === 'string').slice(0, 64).map((c) => ({ name: c.name.slice(0, 80), ...(typeof c.expires === 'number' && Number.isFinite(c.expires) ? { expires: c.expires } : {}) }))
+    const cookies = cookieNames(first.cookies, 64)
     return {
       origin: lease.origin,
       documentId: lease.documentId,

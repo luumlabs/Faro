@@ -9,7 +9,7 @@ import { createAsk, expireAsks, noteReply, openAsksNote, ownWhy, pendingDigest, 
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
 import { canLook, heldBack, meansOf, readyToLook, savesBattery } from './means.ts'
-import { reviewSchedule, dayOf, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
+import { reviewSchedule, isQuiet, isUp, isWake, lastAt, lastPresence, lastWakeDay, markWoke, netDue, nextAt, proactivityMode, recordPresence, rhythm, SYSTEM_DEVICE, vigiaConfig, wakeDay } from './rhythm.ts'
 import { lookAtMail, mailFound, mailNote, mailRead, readsMail } from './mail-pulse.ts'
 import { GLANCE_RULE, glanceText, judge, lookForNews, newsDue, newsNotes, newsRead, overdue, postpone, readGlance, unjudged, waiting, type News } from './glance.ts'
 import { connectorLooks, looksIn, noteLooks, lookAtConnectors, unseenNote } from './run-looks.ts'
@@ -21,7 +21,7 @@ import { inHand } from '../memory/recollect.ts'
 import { memorySection } from '../memory/snapshot.ts'
 import { noteLine, type FolderNote, type FoundSince } from '../memory/folders.ts'
 import { quote } from '../memory/told.ts'
-import { id, jsonObjectIn, localHour, localNow, log, now, oneLine, parseJson, sha256, spanWords, UserError } from '../util.ts'
+import { id, jsonObjectIn, localDay, localHour, localNow, log, now, oneLine, parseJson, sha256, spanWords, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
 import { DID, reactions } from './reactions.ts'
@@ -1449,7 +1449,7 @@ export function isWakeBrief(app: Pick<App, 'db'>, task: Pick<Task, 'id'>): boole
   return task.id === app.db.setting<string | null>('morningBrief.taskId', null) && briefMode(app.db) === 'wake'
 }
 
-const ranOn = (task: Task, at: Date) => !!task.lastRunAt && dayOf(new Date(task.lastRunAt)) === dayOf(at)
+const ranOn = (task: Task, at: Date) => !!task.lastRunAt && localDay(new Date(task.lastRunAt)) === localDay(at)
 
 /** Its next run is tomorrow's: what already ran today does not run again today. */
 function pushToTomorrow(app: Pick<App, 'db'>, task: Task, at: Date) {

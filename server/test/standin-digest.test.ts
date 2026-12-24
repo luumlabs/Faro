@@ -10,7 +10,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
-const R = await import('../src/services/rhythm.ts')
+const { localDay } = await import('../src/util.ts')
 const A = await import('../src/services/attention.ts')
 const V = await import('../src/services/vigia.ts')
 const { PushService } = await import('../src/services/push.ts')
@@ -45,7 +45,7 @@ test('con el resumen del despertar ya enviado, la lista no vuelve a ofrecer el s
     const chat = app.conversations.create(agent.id)
     ;(app.runtime as any).resume = () => {}
     app.db.setSetting('rhythm.quiet', { start: '23:00', end: '07:30' })
-    app.db.setSetting('rhythm.lastWakeDay', R.dayOf(new Date()))
+    app.db.setSetting('rhythm.lastWakeDay', localDay(new Date()))
     A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question: '¿Renuevo el seguro?', options: [{ etiqueta: 'Sí', entonces: 'a' }, { etiqueta: 'No', entonces: 'b' }], tainted: false, origin: 'background', foreground: false } as any)
     const digests = (h: number, m: number) => new PushService(app, { clock: () => tomorrowAt(h, m).getTime() }).upcoming().filter((u) => u.key.startsWith('digest:'))
     const before = digests(2, 0)

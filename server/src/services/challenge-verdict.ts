@@ -164,11 +164,15 @@ export interface ChallengeOutside {
   cookies: { name: string; expires?: number }[]
 }
 
+/** Which cookies there are and until when, never what they hold. */
+export const cookieNames = (cookies: unknown, most: number): { name: string; expires?: number }[] =>
+  (Array.isArray(cookies) ? cookies : []).filter((c) => typeof c?.name === 'string').slice(0, most).map((c) => ({ name: c.name.slice(0, 80), ...(typeof c.expires === 'number' && Number.isFinite(c.expires) ? { expires: c.expires } : {}) }))
+
 /** The desktop's answer, field by field: anything malformed is no observation at all. */
 export function challengeOutside(raw: unknown): ChallengeOutside | undefined {
   const x = raw as Record<string, unknown> | undefined
   if (!x || typeof x !== 'object' || typeof x.url !== 'string' || typeof x.navigated !== 'boolean' || !Array.isArray(x.cookies)) return undefined
-  const cookies = x.cookies.filter((c): c is { name: string; expires?: number } => !!c && typeof (c as any).name === 'string').slice(0, 8).map((c) => ({ name: c.name.slice(0, 80), ...(typeof c.expires === 'number' && Number.isFinite(c.expires) ? { expires: c.expires } : {}) }))
+  const cookies = cookieNames(x.cookies, 8)
   return {
     url: x.url,
     navigated: x.navigated,

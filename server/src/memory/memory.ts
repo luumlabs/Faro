@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
-import { id, now, parseJson, sha256, UserError, log } from '../util.ts'
+import { id, jaccard, log, now, parseJson, sha256, UserError } from '../util.ts'
 import { cosine, fromBlob, toBlob, type Embedder } from './embeddings.ts'
 import { beginnings, gist, normalize, restates, sentencesOf, stem } from './roots.ts'
 import { embedPause } from '../providers/embed-pause.ts'
@@ -314,13 +314,6 @@ export function quotedFrom(evidence: unknown, texts: string[]): boolean {
   if (!pieces.length || pieces.join(' ').length < 6) return false
   const haystack = texts.map(normalize)
   return pieces.every((p) => haystack.some((h) => h.includes(p)))
-}
-
-function jaccard(a: string[], b: string[]): number {
-  if (!a.length || !b.length) return 0
-  const sb = new Set(b)
-  const inter = a.filter((x) => sb.has(x)).length
-  return inter / (a.length + b.length - inter)
 }
 
 export function isTrivial(text: string): boolean {

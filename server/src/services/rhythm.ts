@@ -1,6 +1,7 @@
 import type { Db } from '../db.ts'
 import { ALONE_DAILY_USD } from './budget.ts'
 import { meansOf } from './means.ts'
+import { localDay } from '../util.ts'
 
 /*
  * The person's rhythm, learned locally from her presence: every time she uses Faro (the app comes to the front, a
@@ -69,11 +70,6 @@ export const fromMinutes = (m: number) => {
 }
 const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes()
 export const validTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
-
-/** The person's calendar day (server local time), as YYYY-MM-DD. */
-export function dayOf(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 // ── Presence ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -250,7 +246,7 @@ export function nextAt(hhmm: string, at: Date): Date {
 
 /** The day a wake belongs to: the one whose quiet hours ended last (or end next, inside them). */
 export function wakeDay(q: QuietHours, at: Date): string {
-  return dayOf(isQuiet(q, at) ? nextAt(q.end, at) : lastAt(q.end, at))
+  return localDay(isQuiet(q, at) ? nextAt(q.end, at) : lastAt(q.end, at))
 }
 
 export function lastWakeDay(db: Db): string {

@@ -1,5 +1,6 @@
-import { isMainThread, parentPort, workerData, Worker } from 'node:worker_threads'
+import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { ARTICLE, extractArticle, factsOf, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { readApart } from './read-apart.ts'
 
 /*
  * The thread an article is read in (services/article.ts), so that no page, however it was made, holds the server's
@@ -86,37 +87,14 @@ function turn(signal?: AbortSignal): Promise<() => void> {
 export async function readArticleOffThread(html: string, base: string, o: ArticleReadOptions = {}): Promise<ArticleRead> {
   const release = await turn(o.signal)
   try {
-    return await new Promise<ArticleRead>((resolve, reject) => {
-      const page = html.length > ARTICLE.htmlChars ? html.slice(0, ARTICLE.htmlChars) : html
-      const worker = new Worker(o.reader ?? READER, {
-        workerData: { article: true, html: page, base, now: Date.now() },
-        resourceLimits: { maxOldGenerationSizeMb: ARTICLE_READER.heapMb, maxYoungGenerationSizeMb: ARTICLE_READER.youngMb, stackSizeMb: ARTICLE_READER.stackMb },
-      })
-      let settled = false
-      const end = (act: () => void) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        o.signal?.removeEventListener('abort', cancel)
-        void worker.terminate()
-        act()
-      }
-      const cancel = () => end(() => reject(new Error('the read was cancelled')))
-      const timer = setTimeout(() => end(() => reject(new Error('the article took too long'))), o.timeoutMs ?? ARTICLE_READER.ms)
-      if (o.signal?.aborted) cancel()
-      else o.signal?.addEventListener('abort', cancel, { once: true })
-      worker.once('message', (m: { read?: { facts?: unknown; doc?: unknown } }) =>
-        end(() => {
-          const facts = factsOf(m?.read?.facts)
-          if (!facts) return reject(new Error('the article reader gave no answer'))
-          const doc = m.read!.doc as ArticleDoc | undefined
-          resolve(doc && doc.v === 1 && Array.isArray(doc.blocks) ? { facts, doc } : { facts })
-        }),
-      )
-      // Its own message can quote the page: the caller gets the kind of failure only.
-      worker.once('error', (e: any) => end(() => reject(new Error(e?.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'the article needed too much memory' : 'the article reader failed'))))
-      worker.once('exit', () => end(() => reject(new Error('the article reader ended without an answer'))))
-    })
+    const page = html.length > ARTICLE.htmlChars ? html.slice(0, ARTICLE.htmlChars) : html
+    const data = { article: true, html: page, base, now: Date.now() }
+    const { ms, heapMb, youngMb, stackMb } = ARTICLE_READER
+    const m = (await readApart(o.reader ?? READER, data, { what: 'the article reader', ms: o.timeoutMs ?? ms, heapMb, youngMb, stackMb, signal: o.signal })) as { read?: { facts?: unknown; doc?: unknown } } | undefined
+    const facts = factsOf(m?.read?.facts)
+    if (!facts) throw new Error('the article reader gave no answer')
+    const doc = m!.read!.doc as ArticleDoc | undefined
+    return doc && doc.v === 1 && Array.isArray(doc.blocks) ? { facts, doc } : { facts }
   } finally {
     release()
   }

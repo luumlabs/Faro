@@ -404,6 +404,9 @@ export interface QueueItem {
   coalesced?: QueueItem[]
 }
 
+/** Whether what waits or runs belongs to this routine or planned check. */
+const runsOf = (ownerId: string) => (q?: QueueItem) => q?.kind === 'scheduled' && (q.routineId === ownerId || !!q.checkIds?.includes(ownerId))
+
 type Leftover = { rows: QueueRow[]; steps: StepRow[] }
 
 /** A routine's run that a restart cut between two of its rounds, going on in its conversation (Runtime.recover). */
@@ -1297,6 +1300,11 @@ export class Runtime {
     return true
   }
 
+  /** Counts one more failure (or `weight` of them) of the very same call. */
+  private failsAgain(key: string) {
+    return (weight = 1) => this.failing.set(key, { n: (this.failing.get(key)?.n ?? 0) + weight, at: Date.now() })
+  }
+
   /**
    * A routine or a planned check that is gone (she removed it, or its agent left): its runs still waiting leave their
    * queue and its turn stops if it is the one running. Only what belongs to it: whatever else shares the conversation
@@ -1305,7 +1313,7 @@ export class Runtime {
    * that turn finishes what it was saying.
    */
   dropScheduled(ownerId: string, sparing?: string): boolean {
-    const mine = (q?: QueueItem) => q?.kind === 'scheduled' && (q.routineId === ownerId || !!q.checkIds?.includes(ownerId))
+    const mine = runsOf(ownerId)
     // Nothing is left to write down for it (settle() would otherwise keep it «blocked» until the next beat).
     this.unsettled.delete(ownerId)
     let stopped = false
@@ -3348,7 +3356,7 @@ export class Runtime {
     else if (seen && seen.n >= RETRY_LIMIT) {
       return { content: 'Ya intentaste exactamente esto y no salió (o tu persona dijo que no). No lo repitas: prueba otro camino, o explícale con claridad qué pasa y qué necesitas de ella. Si ella te lo vuelve a pedir, podrás intentarlo de nuevo.' }
     }
-    const failed = (weight = 1) => this.failing.set(retryKey, { n: (this.failing.get(retryKey)?.n ?? 0) + weight, at: Date.now() })
+    const failed = this.failsAgain(retryKey)
     const personal = involvesHer(tool)
     // One follow-up per thing and moment: no Reminders alarm on top of a reminder or a check for the same time.
     const duplicate = reminderClash(app, tool.name, args, ctx.agent.id)
@@ -4315,7 +4323,7 @@ export class Runtime {
    * nothing drops a run half-way by mistake (tools/core.ts task_cancel, services/vigia.ts ownWork).
    */
   scheduledIn(ownerId: string): { conversationId: string; working: boolean } | undefined {
-    const mine = (q?: QueueItem) => q?.kind === 'scheduled' && (q.routineId === ownerId || !!q.checkIds?.includes(ownerId))
+    const mine = runsOf(ownerId)
     let waiting: string | undefined
     for (const [conversationId, a] of this.active) {
       if (mine(a.currentItem) && a.current && !a.current.signal.aborted) return { conversationId, working: true }
@@ -5026,7 +5034,7 @@ export class Runtime {
     const tool = toolsFor(app, agent).find((t) => t.name === s.step.tool)
     if (!tool || !s.step.key) return undefined
     const retryKey = s.step.key
-    const failed = (weight = 1) => this.failing.set(retryKey, { n: (this.failing.get(retryKey)?.n ?? 0) + weight, at: Date.now() })
+    const failed = this.failsAgain(retryKey)
     const link = continuationOrder(app, conversationId, s.step.humanMessageId)
     const ctx: ToolContext = { app, agent, conversationId, runId: id('run'), humanMessageId: link.humanMessageId,
       researchCall: s.step.researchCall, commandMessageId: s.step.commandMessageId, commandInstanceUrl: s.step.commandInstanceUrl,

@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts'
 import { noteEmbeddingsAnswered, noteEmbeddingsFound, noteEmbeddingsPaused, notePauseOver } from '../services/health.ts'
-import { log } from '../util.ts'
+import { log, oneEach } from '../util.ts'
 import { runsOut } from './types.ts'
 
 /*
@@ -119,14 +119,5 @@ export class EmbedPause {
   }
 }
 
-const pauses = new WeakMap<Db, EmbedPause>()
-
 /** The one pause of a Faro (of its database), shared by the provider service, the embedder and memory. */
-export function embedPause(db: Db): EmbedPause {
-  let p = pauses.get(db)
-  if (!p) {
-    p = new EmbedPause(db)
-    pauses.set(db, p)
-  }
-  return p
-}
+export const embedPause = oneEach((db: Db): EmbedPause => new EmbedPause(db))

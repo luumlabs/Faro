@@ -3,7 +3,7 @@ import { liveCursor } from '../../../shared/live-cursor.ts'
 import { HANDOFF_IDLE_EXPIRE_MS, handoffIdleMs, type HandoffReturnMode } from '../../../shared/handoffs.ts'
 import type { Principal } from '../api/auth.ts'
 import { bus } from '../bus.ts'
-import { UserError, id, sha256 } from '../util.ts'
+import { id, oneEach, sha256, UserError } from '../util.ts'
 import {
   EngineError,
   expireStaleMacHandoffs,
@@ -62,12 +62,7 @@ export function sameWindow(now: NativeTarget | undefined, asked: NativeTarget | 
   return (now.pid === undefined || pid === undefined || now.pid === pid) && (now.windowId === undefined || windowId === undefined || now.windowId === windowId)
 }
 const owner = (who: Principal) => who.kind === 'device' ? `device:${who.deviceId}` : 'desktop'
-const instances = new WeakMap<App, NativeLive>()
-export const nativeLive = (app: App) => {
-  let live = instances.get(app)
-  if (!live) { live = new NativeLive(app); instances.set(app, live) }
-  return live
-}
+export const nativeLive = oneEach((app: App): NativeLive => new NativeLive(app))
 
 export function nativeInput(value: unknown): Event[] {
   if (!Array.isArray(value) || !value.length || value.length > 24) throw new UserError(say('computerLive.invalidInput'))

@@ -8,9 +8,9 @@ import { credentialSolicitation, hasCredentialSubject, secretShapedReply, type A
 import { bus } from '../bus.ts'
 import { alertBudget, ALERTS_A_DAY, BUDGET_HELD, lockScreenText, rangSince, retiredReason, type DigestItem, type HeldRetry, type Notification, type NoticeAsk } from './basics.ts'
 import { answerRoutine, closeProposal, routineChoice, type RoutineSpec } from './automations.ts'
-import { dayOf, DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
+import { DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
-import { id, log, now, oneLine, parseJson, UserError } from '../util.ts'
+import { id, localDay, log, now, oneLine, parseJson, UserError } from '../util.ts'
 import { language, say, sayAll } from '../i18n/index.ts'
 import type { Principal } from '../api/auth.ts'
 import type { VaultEditReview } from '../../../shared/vault-edit-review.ts'
@@ -1637,7 +1637,7 @@ export function sendDigest(
     title,
     body,
     kind: 'digest',
-    ...(!input.catchUp ? { standIn: `summary:${dayOf(at)}` } : {}),
+    ...(!input.catchUp ? { standIn: `summary:${localDay(at)}` } : {}),
     urgency: 'normal',
     items,
     ...(main && !main.vaultEdit ? { ask: noticeButtons(main.id, main.options, main.replyPolicy) } : {}),

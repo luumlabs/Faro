@@ -12,7 +12,7 @@ import { activeOrder, fileStamp } from './request-scope.ts'
 import { normalizeDomain } from '../gate/policy.ts'
 import { amountsOn, approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
 import { isAppName, sameService, siteCovers } from '../services/sites.ts'
-import { sha256, sleep, truncate } from '../util.ts'
+import { money, sha256, sleep, truncate } from '../util.ts'
 import { Vault, type CardSecret } from '../services/vault.ts'
 import { cardNote, custodyNote, pickCredential } from './cofre-notes.ts'
 import { fromIncognito } from './incognito.ts'
@@ -30,7 +30,7 @@ import { changesOutside, declaredEffect, guardBatchStep } from '../agents/step-g
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
 import { tellPayment } from '../services/paid.ts'
 import { ControlRefusal, Untouched } from '../services/bridge.ts'
-import { language, say } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 import { awaitAutomaticChallenge, requireVerification, verificationAction, clearVerification, verificationNote, verificationBlocked, beginVerification, finishVerification, observeVerification, requireVerificationHandoff, retryRejectedVerification, verificationRejection, verificationRejectionNote, VerificationRejected } from '../services/browser-verification.ts'
 import { knownChallengeMark } from '../../../shared/verification-providers.ts'
 import { vaultHost } from '../../../shared/vault-hosts.ts'
@@ -920,15 +920,12 @@ async function assertTotalShown(ctx: ToolContext, auth: { amountCents: number; c
   // that writes a final total must charge that amount; only a page with no total line (1‑Clic) is looked at for the
   // amount anywhere on it.
   if (auth.ruleId ? finalTotalMatches(text, auth.amountCents, auth.currency) : approvedTotalShown(text, auth.amountCents, auth.currency)) return
-  let money = `${(auth.amountCents / 100).toFixed(2)} ${auth.currency}`
+  const authorized = money(auth.amountCents, auth.currency)
   try {
-    money = new Intl.NumberFormat(language().locale, { style: 'currency', currency: auth.currency }).format(auth.amountCents / 100)
-  } catch {}
-  try {
-    ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noPagueEnVLaPaginaNoMuestra', { v: domain ?? 'la tienda', money }))
+    ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noPagueEnVLaPaginaNoMuestra', { v: domain ?? 'la tienda', money: authorized }))
   } catch {}
   throw new ToolError(
-    `No pulso pagar: la página no muestra el total que se autorizó (${money}). Lee la página con browser_snapshot y busca el total final. ` +
+    `No pulso pagar: la página no muestra el total que se autorizó (${authorized}). Lee la página con browser_snapshot y busca el total final. ` +
       'Si es otro, pide una autorización nueva con payment_authorize por el total real; si no aparece en ninguna parte, no pagues y cuéntale a tu persona qué ves.',
   )
 }
@@ -2390,10 +2387,7 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     const card = a.saved_method ? undefined : pickCredential(cards, a.card)
     const note = cardNote(ctx)
     if (!card && !a.saved_method) throw new ToolError((note ? `No tienes ninguna tarjeta utilizable del Cofre.${note}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' No lo intentes otra vez: dile a tu persona qué quieres comprar y dónde, para que pague ella o te dé una tarjeta en el Cofre.')
-    let money = `${(amountCents / 100).toFixed(2)} ${currency}`
-    try {
-      money = new Intl.NumberFormat(language().locale, { style: 'currency', currency }).format(amountCents / 100)
-    } catch {}
+    const amount = money(amountCents, currency)
     // What the page itself says it charges, next to the agent's amount: her Face ID covers what will be charged.
     const onPage = domain ? pageTotal((await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }).catch(() => undefined))?.text ?? '') : undefined
     return {
@@ -2401,9 +2395,9 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
       category: 'payments',
       tier: 3,
       paymentContext: { conversationId: ctx.conversationId, requestId: ctx.paymentIntentId, routineId: ctx.routineRef?.id },
-      title: say('browserTools.pagarMoneyEnV', { money, v: domain ?? a.merchant }),
+      title: say('browserTools.pagarMoneyEnV', { money: amount, v: domain ?? a.merchant }),
       // The site comes from the browser, not from the model: the person approves where the card goes.
-      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: money, ...(onPage ? { 'Total en la página': onPage.written } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio' },
+      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: amount, ...(onPage ? { 'Total en la página': onPage.written } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio' },
       vaultItem: card?.id,
       domain,
       merchant: domain,

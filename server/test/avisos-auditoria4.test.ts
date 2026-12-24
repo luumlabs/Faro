@@ -11,7 +11,8 @@ const { internalCalendar } = await import('../src/services/internal-calendar.ts'
 const { calendarAlarms, fireCalendarAlarms } = await import('../src/services/calendar-alarms.ts')
 const { upcomingNotices, reminderStandIn, MATERIAL_CHANGE } = await import('../src/services/notices.ts')
 const { PushService, approvalLockText } = await import('../src/services/push.ts')
-const { dayOf, recordPresence, learnedRhythm, rhythm } = await import('../src/services/rhythm.ts')
+const { recordPresence, learnedRhythm, rhythm } = await import('../src/services/rhythm.ts')
+const { localDay } = await import('../src/util.ts')
 const { followZone, resetZone } = await import('../src/services/zone.ts')
 const { createAsk, answerAsk, sendDigest, deliverNotice } = await import('../src/services/attention.ts')
 const { recordProposal } = await import('../src/services/automations.ts')
@@ -247,7 +248,7 @@ test('a late scan and the phone use the same current learned waking time', t => 
     recordPresence(app.db, 'synthetic', sleep); recordPresence(app.db, 'synthetic', wake)
   }
   const tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1)
-  internalCalendar(app).create(allDay(dayOf(tomorrow), Intl.DateTimeFormat().resolvedOptions().timeZone), randomUUID())
+  internalCalendar(app).create(allDay(localDay(tomorrow), Intl.DateTimeFormat().resolvedOptions().timeZone), randomUUID())
   const late = calendarAlarms(app, +now - 48 * 3600000, +now + 48 * 3600000)[0]!
   const phone = upcomingNotices(app, now).find(n => n.key === late.key)
   assert.ok(phone, 'the late scan does not recalculate a different historical wake time')

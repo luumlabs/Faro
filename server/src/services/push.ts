@@ -8,14 +8,13 @@ import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
 import type { Notification } from './basics.ts'
 import { answerAsk, pendingDigest } from './attention.ts'
-import { localDate } from './today.ts'
 import { noticeSummary, upcomingNotices, type Upcoming } from './notices.ts'
 import { isQuiet, lastWakeDay, nextAt, rhythm, wakeDay } from './rhythm.ts'
 import { notePresence, wakeDigestKey } from './vigia.ts'
 import { herIdleNow } from './activity-signal.ts'
 import { atPanel } from './companion-there.ts'
-import { log, oneLine, parseJson, sha256, token, UserError } from '../util.ts'
-import { language, say } from '../i18n/index.ts'
+import { localDay, log, money, oneLine, parseJson, sha256, token, UserError } from '../util.ts'
+import { say } from '../i18n/index.ts'
 import { targetOf, type Tap } from '../../../shared/notice-target.ts'
 
 /*
@@ -384,15 +383,6 @@ interface ApnsSettings {
 
 const ID = /^[\w:-]{1,100}$/
 
-function money(cents?: number, currency?: string): string {
-  if (typeof cents !== 'number' || !Number.isFinite(cents)) return ''
-  try {
-    return (cents / 100).toLocaleString(language().locale, { style: 'currency', currency: currency || 'EUR' })
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency ?? ''}`.trim()
-  }
-}
-
 /**
  * What an approval says on a lock screen: what and how much, where; never the free text (ui approvalText). On a Faro
  * Server base (`host`) the «mac» categories are its workspace desktop (tools/guest-desktop.ts).
@@ -400,7 +390,8 @@ function money(cents?: number, currency?: string): string {
 export function approvalLockText(a: Pick<Approval, 'category' | 'tier' | 'action'> & { tool?: string }, name: string, host: App['host'] = 'app'): { title: string; body: string } {
   const where = oneLine(a.action?.merchant || a.action?.domain, 40)
   const appName = oneLine(a.action?.app, 30)
-  const amount = money(a.action?.amountCents, a.action?.currency)
+  const cents = a.action?.amountCents
+  const amount = Number.isFinite(cents) ? money(cents!, a.action?.currency || 'EUR') : ''
   const site = where ? say('push.atSite', { where }) : ''
   const what: Record<string, string> = {
     // What is asked for ahead has no figure: her yes is to buying, or to paying there, without another question.
@@ -796,10 +787,10 @@ export class PushService {
    * came with it still on the phone.
    */
   private standIns(deviceId: string, n: Pick<Notification, 'standIn' | 'kind' | 'createdAt'>): { id: string; rang: boolean }[] {
-    const day = localDate(new Date(n.createdAt))
+    const day = localDay(new Date(n.createdAt))
     const cleared = this.app.db.setting<Record<string, Record<string, number>>>(CLEARED_STAND_INS, {})[deviceId] ?? {}
     return Object.entries(this.app.db.setting<Record<string, Record<string, string>>>(STAND_INS, {})[deviceId] ?? {})
-      .filter(([key, at]) => sameStandIn(key, at, n.standIn) || ((n.kind === 'brief' || (n.kind === 'digest' && n.standIn === `summary:${day}`)) && /^(brief|digest):/.test(key) && localDate(new Date(at)) === day))
+      .filter(([key, at]) => sameStandIn(key, at, n.standIn) || ((n.kind === 'brief' || (n.kind === 'digest' && n.standIn === `summary:${day}`)) && /^(brief|digest):/.test(key) && localDay(new Date(at)) === day))
       .map(([key, at]) => {
         const id = `sched:${key}`
         const due = Date.parse(at)

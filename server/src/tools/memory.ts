@@ -11,6 +11,7 @@ import { bankCarried, notebookMarks, saveNotebook } from '../services/bank-conte
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { language, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
+import { fromIncognito } from './incognito.ts'
 import { bool, defineTool, num, obj, str, ToolError, type Tool, type ToolContext, type ToolResult } from './types.ts'
 
 /*
@@ -87,21 +88,7 @@ function memoryText(ctx: { app: any; agent?: any; tainted?: boolean }, memoryId:
  * that came from an incognito chat (a task, a routine, a message: ctx.incognito).
  */
 function refuseInIncognito(ctx: { app: any; conversationId: string; incognito?: boolean }) {
-  let incognito = !!ctx.incognito
-  try {
-    incognito ||= !!ctx.app.conversations.get(ctx.conversationId).incognito
-  } catch {}
-  if (incognito) throw new ToolError('Esta conversación es de incógnito: tu persona pidió que no se guarde nada de ella. No lo guardes ni digas que lo guardaste.')
-}
-
-/** Whether this run's work comes from an incognito chat (its own conversation, or what it works on). */
-export function fromIncognito(ctx: { app: any; conversationId: string; incognito?: boolean }): boolean {
-  try {
-    refuseInIncognito(ctx)
-    return false
-  } catch {
-    return true
-  }
+  if (fromIncognito(ctx)) throw new ToolError('Esta conversación es de incógnito: tu persona pidió que no se guarde nada de ella. No lo guardes ni digas que lo guardaste.')
 }
 
 /** The person's own words in this conversation (shared/her-words.ts). */

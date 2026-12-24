@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
  * contact and address checks, the fuzzy patch and the signature that tells two skills apart.
  */
 
-const { parseSkill, descriptionError, lintSkill, renderIndex, indexDescriptions, truncateWords, signatureTerms, jaccard, deslug } = await import('../src/skills/format.ts')
+const { parseSkill, descriptionError, lintSkill, renderIndex, indexDescriptions, truncateWords, signatureTerms, deslug } = await import('../src/skills/format.ts')
+const { jaccard } = await import('../src/util.ts')
 const { scanInjection, contactCheck, addressCheck } = await import('../src/skills/guard.ts')
 const { fuzzyReplace, PatchError, STRATEGIES } = await import('../src/skills/patch.ts')
 const { containedIn } = await import('../src/memory/memory.ts')

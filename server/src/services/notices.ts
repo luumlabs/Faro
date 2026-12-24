@@ -13,8 +13,8 @@ import { reacted } from './reactions.ts'
 import { isUp } from './rhythm.ts'
 import { sleepClock } from './sleep.ts'
 import { MISSES, sources, toldBack, toldBlind, type Source } from './sources.ts'
-import { Briefs, localDate } from './today.ts'
-import { log, momentWords, now } from '../util.ts'
+import { Briefs } from './today.ts'
+import { localDay, log, momentWords, now } from '../util.ts'
 import { language, listed, say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
@@ -431,14 +431,14 @@ export function upcomingNotices(app: App, from = new Date(), days = 7, limit = 4
   const briefTaskId = app.db.setting<string | null>('morningBrief.taskId', null)
   const agents = new Map(app.agents.list().map((a) => [a.id, a.name]))
   const out: Upcoming[] = []
-  const today = localDate(from)
+  const today = localDay(from)
   const briefDone = !!new Briefs(app.db).today() || !!app.db.get("SELECT 1 FROM notifications WHERE kind IN ('brief', 'digest') AND created_at >= ?", new Date(new Date(from).setHours(0, 0, 0, 0)).toISOString())
   for (const task of app.tasks.list()) {
     if (!task.enabled) continue
     const brief = task.id === briefTaskId
     if (!brief && !willNotify(task)) continue
     for (const run of occurrences(task, from, until)) {
-      if (brief && briefDone && localDate(run) === today) continue
+      if (brief && briefDone && localDay(run) === today) continue
       const at = new Date(run.getTime() + (brief ? 2 : 1) * 60_000)
       const iso = at.toISOString()
       out.push(

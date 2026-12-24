@@ -1,4 +1,4 @@
-import { defineOpenAICompat, openAICompatModels } from './openai-compat.ts'
+import { defineOpenAICompat, openAICompatModels, withItsThinking } from './openai-compat.ts'
 import { anthropic } from './anthropic.ts'
 import { chatgpt } from './chatgpt.ts'
 import { commandcode } from './commandcode.ts'
@@ -141,12 +141,7 @@ const venice = defineOpenAICompat(
       }
       return body
     },
-    assistant(m) {
-      const extra: Record<string, unknown> = {}
-      if (m.meta?.reasoning_details) extra.reasoning_details = m.meta.reasoning_details
-      if (m.reasoning) extra.reasoning_content = m.reasoning
-      return extra
-    },
+    assistant: withItsThinking,
     async toolsSupported(req, cfg) {
       const spec = await veniceSpec(cfg, req.model)
       return spec ? !!spec.capabilities?.supportsFunctionCalling : true

@@ -12,8 +12,8 @@ import { listAsks, todayDigest } from './attention.ts'
 import { answersWaiting } from './notices.ts'
 import { ownView } from './own-work.ts'
 import { containedIn, terms } from '../memory/memory.ts'
-import { id, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
-import { language, listed, say } from '../i18n/index.ts'
+import { id, localDay, money, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
+import { listed, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
 /*
@@ -22,14 +22,7 @@ import { herWord } from '../../../shared/her-words.ts'
  * minutes; "Hecho por ti" turns the activity log into the few sentences a person would actually say.
  */
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
-/** The person's calendar day (server local time), as YYYY-MM-DD. */
-export function localDate(d = new Date()): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 function startOfDay(d = new Date()): Date {
   const s = new Date(d)
@@ -107,7 +100,7 @@ export class Briefs {
     const brief: Brief = {
       id: id('brf'),
       agentId: input.agentId,
-      date: localDate(),
+      date: localDay(),
       headline,
       needsYou: list(input.needs_you)
         .map((x) => ({ text: oneLine(typeof x === 'string' ? x : x?.text, 200), done: false }))
@@ -134,7 +127,7 @@ export class Briefs {
 
   /** The latest brief published today. */
   today(): Brief | undefined {
-    const r = this.db.get('SELECT * FROM briefs WHERE date = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', localDate())
+    const r = this.db.get('SELECT * FROM briefs WHERE date = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', localDay())
     return r ? toBrief(r) : undefined
   }
 
@@ -308,13 +301,13 @@ export class Agenda {
   }
 
   async read(opts: { waitMs?: number; refresh?: boolean } = {}): Promise<{ value?: AgendaRead; pending: boolean }> {
-    const day = localDate()
+    const day = localDay()
     const cached = this.cache?.day === day ? this.cache : undefined
     if (cached && !opts.refresh && Date.now() - cached.at < this.ttlMs) return { value: cached.value, pending: false }
     this.pending ??= this.source()
       .catch((): AgendaRead => ({ items: [], permission: 'unknown' }))
       .then((value) => {
-        this.cache = { at: Date.now(), day: localDate(), value }
+        this.cache = { at: Date.now(), day: localDay(), value }
         return value
       })
       .finally(() => {
@@ -399,15 +392,6 @@ function paidIn(item: ActivityItem): Paid | undefined {
   return m ? { cents: Math.round(Number(m[1]) * 100), currency: m[2]!, place: m[3]! } : undefined
 }
 
-/** An amount as she reads money in her language («54,90 €», «€54.90»). */
-function money(cents: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(language().locale, { style: 'currency', currency }).format(cents / 100)
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`
-  }
-}
-
 /** «Pagué…» only once the shop has said so: a payment sent and not known of, or refused, says that. */
 function paidText(p: Paid): string {
   const params = { amount: money(p.cents, p.currency), place: p.place }
@@ -482,7 +466,7 @@ export function doneForYou(items: ActivityItem[], limit = 3): DoneItem[] {
     if (item.kind === 'memory') {
       const { learned, profile } = learnedFrom(item)
       const prev = out.at(-1)
-      if (prev?.learned !== undefined && localDate(new Date(prev.at)) === localDate(new Date(item.createdAt))) {
+      if (prev?.learned !== undefined && localDay(new Date(prev.at)) === localDay(new Date(item.createdAt))) {
         prev.learned += learned
         prev.profile ||= profile
         prev.text = learnedText(prev.learned, prev.profile) ?? prev.text
@@ -525,7 +509,7 @@ function signInsText(sites: string[]): string {
  * A merged line leads to a conversation only when all it stands for happened there.
  */
 export function doneToday(items: ActivityItem[], at = new Date()): DoneItem[] {
-  const day = localDate(at)
+  const day = localDay(at)
   type Line = DoneItem & { learned?: number; profile?: boolean; sites?: string[]; said?: string; times?: number }
   const out: Line[] = []
   const where = (item: ActivityItem) => (typeof item.detail.conversationId === 'string' && item.agentId ? { conversationId: item.detail.conversationId, agentId: item.agentId } : {})
@@ -534,7 +518,7 @@ export function doneToday(items: ActivityItem[], at = new Date()): DoneItem[] {
     if (line.conversationId !== where(item).conversationId) (delete line.conversationId, delete line.agentId)
   }
   for (const item of items) {
-    if (localDate(new Date(item.createdAt)) !== day) continue
+    if (localDay(new Date(item.createdAt)) !== day) continue
     if (item.kind === 'memory') {
       const { learned, profile } = learnedFrom(item)
       const prev = out.find((d) => d.learned !== undefined)
@@ -689,7 +673,7 @@ export async function comingView(app: App, opts: { now?: Date; reminders?: Agend
   const items = [...internalAgenda(app, from, to), ...(live.value?.items ?? []).filter((r) => within(r.at)), ...set].sort((a, b) => sortKey(a) - sortKey(b))
   const days = new Map<string, AgendaItem[]>()
   for (const item of agendaLinks(app, items, calendarOn)) {
-    const date = localDate(new Date(item.at!))
+    const date = localDay(new Date(item.at!))
     days.set(date, [...(days.get(date) ?? []), item])
   }
   return { days: [...days].map(([date, list]) => ({ date, items: list })), pending: live.pending }

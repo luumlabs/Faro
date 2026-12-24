@@ -2,7 +2,7 @@ import type { Db } from '../db.ts'
 import { Notifications } from './basics.ts'
 import { costOf, resolvePrice, usd, validPrice, type Price, type PriceOverride } from '../providers/prices.ts'
 import type { ModelInfo, Usage } from '../providers/types.ts'
-import { id, log, now, UserError } from '../util.ts'
+import { id, localDay, log, now, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
@@ -58,13 +58,7 @@ export const ALONE_DAILY_USD = 2
 /** On top of it, only for the looks she was promised: a fourth of the cap. */
 const PROMISED_SHARE = 0.25
 
-const pad = (n: number) => String(n).padStart(2, '0')
-export function localDay(d = new Date()): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-export function localMonth(d = new Date()): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
-}
+export const localMonth = (d = new Date()): string => localDay(d).slice(0, 7)
 
 function capValue(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null

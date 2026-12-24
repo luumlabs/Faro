@@ -2,8 +2,8 @@ import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { describeSchedule, isHers, type DigestItem, type Schedule } from './basics.ts'
 import { containedIn, terms } from '../memory/memory.ts'
-import { dayOf, fromMinutes } from './rhythm.ts'
-import { id, now, sha256, UserError } from '../util.ts'
+import { fromMinutes } from './rhythm.ts'
+import { id, localDay, now, sha256, UserError } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
@@ -122,7 +122,7 @@ export function repeatedRequests(db: Db, at = new Date()): RoutineCandidate[] {
   }
   const out: RoutineCandidate[] = []
   for (const c of clusters) {
-    const days = [...new Set(c.items.map((i) => dayOf(i.at)))]
+    const days = [...new Set(c.items.map((i) => localDay(i.at)))]
     if (days.length < MIN_DAYS) continue
     const counts = new Map<string, number>()
     for (const i of c.items) for (const w of new Set(terms(i.text))) counts.set(w, (counts.get(w) ?? 0) + 1)

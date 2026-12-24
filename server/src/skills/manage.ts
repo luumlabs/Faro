@@ -3,13 +3,12 @@ import type { Agent } from '../agents/agents.ts'
 import { bus } from '../bus.ts'
 import { containedIn, normalize, quotedFrom, terms } from '../memory/memory.ts'
 import { isCategory } from '../memory/sensitive.ts'
-import { sha256 } from '../util.ts'
+import { jaccard, sha256 } from '../util.ts'
 import {
   BATCH_MAX,
   descriptionError,
   FILE_MAX,
   FILES_MAX,
-  jaccard,
   lintSkill,
   LIVE_MAX,
   NAME_MAX,

@@ -19,8 +19,8 @@ const { applyOperations } = await import('../src/skills/manage.ts')
 const { skillsSection } = await import('../src/memory/snapshot.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { skillTools } = await import('../src/skills/tools.ts')
-const { localDay, localMonth } = await import('../src/services/budget.ts')
-const { log, sha256 } = await import('../src/util.ts')
+const { localMonth } = await import('../src/services/budget.ts')
+const { localDay, log, sha256 } = await import('../src/util.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 import type { App as AppT } from '../src/app.ts'

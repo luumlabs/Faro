@@ -1,6 +1,6 @@
 import { anthropicChat } from './anthropic.ts'
 import { getJson } from './http.ts'
-import { openAICompatChat, type Quirks } from './openai-compat.ts'
+import { openAICompatChat, withItsThinking, type Quirks } from './openai-compat.ts'
 import type { ChatRequest, ModelInfo, Provider, ProviderConfig, StreamEvent } from './types.ts'
 import { supportedEfforts } from '../../../shared/model-policy.ts'
 
@@ -105,12 +105,7 @@ const openAIQuirks: Quirks = {
     }
     return body
   },
-  assistant(m) {
-    const extra: Record<string, unknown> = {}
-    if (m.meta?.reasoning_details) extra.reasoning_details = m.meta.reasoning_details
-    if (m.reasoning) extra.reasoning_content = m.reasoning
-    return extra
-  },
+  assistant: withItsThinking,
 }
 
 async function* chat(req: ChatRequest, cfg: ProviderConfig): AsyncGenerator<StreamEvent> {

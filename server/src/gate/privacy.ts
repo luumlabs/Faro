@@ -8,6 +8,7 @@ import { sensitiveCategory } from '../memory/sensitive.ts'
 import { loadedSkills } from '../skills/leak.ts'
 import { exportSkills } from '../skills/store.ts'
 import { BACKUP_DIR } from '../services/backups.ts'
+import { activityOf } from '../services/basics.ts'
 import { workRoot } from '../tools/seatbelt.ts'
 import { stopShellProcesses } from '../tools/mac.ts'
 import { forgetIncognitoSites } from '../tools/provenance.ts'
@@ -230,7 +231,7 @@ export function exportHead(db: Db) {
     rhythm: Object.fromEntries(db.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key LIKE 'rhythm.%' ORDER BY key").map((r) => [r.key.slice('rhythm.'.length), parseJson(r.value, null)])),
     presence: db.all('SELECT at, device, reason FROM presence ORDER BY seq'),
     // What was done and asked: the Bitácora, what she approved, what was announced, what Faro asked her and what she answered, what it planned to check, routines it proposed, when it worked in the background.
-    activity: db.all('SELECT id, agent_id, kind, title, detail, created_at FROM activity ORDER BY seq').map((a) => ({ id: a.id, agentId: a.agent_id, kind: a.kind, title: a.title, detail: parseJson(a.detail, {}), createdAt: a.created_at })),
+    activity: db.all('SELECT * FROM activity ORDER BY seq').map(activityOf),
     // What she saw on the card; the arguments the card summarizes are not repeated.
     approvals: db.all(`SELECT id, agent_id, conversation_id, tool, category, tier, title, details, status, decided_by, decided_at, expires_at, created_at FROM approvals WHERE ${OUTSIDE_INCOGNITO} ORDER BY created_at`).map((a) => ({ id: a.id, agentId: a.agent_id, conversationId: a.conversation_id, tool: a.tool, category: a.category, tier: a.tier, title: a.title, details: parseJson(a.details, {}), status: a.status, decidedBy: a.decided_by, decidedAt: a.decided_at, expiresAt: a.expires_at, createdAt: a.created_at })),
     notifications: db.all(`SELECT id, agent_id, title, body, urgency, conversation_id, read, created_at FROM notifications WHERE ${OUTSIDE_INCOGNITO} ORDER BY created_at`).map((n) => ({ id: n.id, agentId: n.agent_id, title: n.title, body: n.body, urgency: n.urgency, conversationId: n.conversation_id, read: !!n.read, createdAt: n.created_at })),

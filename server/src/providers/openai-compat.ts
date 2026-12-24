@@ -42,6 +42,12 @@ export interface Quirks {
   atHome?: boolean
 }
 
+/** `assistant` for a service that wants back all that the model thought with each answer, as it came. */
+export const withItsThinking = (m: ChatMessage): Record<string, unknown> => ({
+  ...(m.meta?.reasoning_details ? { reasoning_details: m.meta.reasoning_details } : {}),
+  ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
+})
+
 function toWireMessages(req: ChatRequest, quirks: Quirks, toolsOn: boolean): any[] {
   const out: any[] = [{ role: 'system', content: req.system }]
   for (const m of req.messages) {

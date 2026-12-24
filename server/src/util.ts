@@ -24,6 +24,38 @@ export function now(): string {
   return new Date().toISOString()
 }
 
+/** The person's calendar day (this computer's own time), as YYYY-MM-DD. */
+export function localDay(d = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+/** An amount as she reads money in her language («54,90 €», «€54.90»); with a currency nobody knows, the number and its code. */
+export function money(cents: number, currency = ''): string {
+  try {
+    return new Intl.NumberFormat(language().locale, { style: 'currency', currency }).format(cents / 100)
+  } catch {
+    return `${(cents / 100).toFixed(2)} ${currency}`.trim()
+  }
+}
+
+/** What there is one of for each Faro (or for its database): made the first time it is asked for, gone with its owner. */
+export function oneEach<K extends object, V>(make: (owner: K) => V): (owner: K) => V {
+  const made = new WeakMap<K, V>()
+  return (owner) => {
+    if (!made.has(owner)) made.set(owner, make(owner))
+    return made.get(owner)!
+  }
+}
+
+/** How much two lists of words have in common: 0 nothing, 1 the same words. */
+export function jaccard(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0
+  const words = new Set(b)
+  const both = a.filter((x) => words.has(x)).length
+  return both / (a.length + b.length - both)
+}
+
 export function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
 }

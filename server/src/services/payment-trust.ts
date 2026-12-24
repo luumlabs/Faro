@@ -2,9 +2,9 @@ import { z } from 'zod'
 import type { App } from '../app.ts'
 import { HUMAN_SOURCES, type Message } from '../agents/conversations.ts'
 import { normalizeDomain, type Action, type Rule, type RuleConditions } from '../gate/policy.ts'
-import { jsonObjectIn, now, parseJson, sha256, stableJson } from '../util.ts'
+import { jsonObjectIn, money, now, parseJson, sha256, stableJson } from '../util.ts'
 import { ToolError, type ToolContext } from '../tools/types.ts'
-import { language, say } from '../i18n/index.ts'
+import { say } from '../i18n/index.ts'
 
 /*
  * Conversational authority has its own input boundary. The acting model can request this interpreter, but
@@ -267,13 +267,6 @@ export async function planPaymentTrust(ctx: ToolContext): Promise<{ plan?: Trust
 export function trustAction(plan?: TrustPlan): Action {
   if (!plan?.needsProof) return { tool: 'payment_trust', category: 'memory', tier: 1, title: say('browserTools.paymentTrustTitle'), details: {} }
   const d = plan.decision
-  const money = (cents: number) => {
-    try {
-      return new Intl.NumberFormat(language().locale, { style: 'currency', currency: d.currency }).format(cents / 100)
-    } catch {
-      return `${(cents / 100).toFixed(2)} ${d.currency ?? ''}`.trim()
-    }
-  }
   const period = (p: 'day' | 'week' | 'month') => say(p === 'day' ? 'perms.dia' : p === 'week' ? 'perms.semana' : 'perms.mes')
   const quote = d.quote.length > 300 ? `${d.quote.slice(0, 300)}…` : d.quote
   return {
@@ -283,8 +276,8 @@ export function trustAction(plan?: TrustPlan): Action {
     title: say('browserTools.paymentTrustGrantTitle', { domain: d.domain }),
     details: {
       Sitio: say('browserTools.paymentTrustExact', { domain: d.domain }),
-      'Tope por compra': d.maxAmountCents !== undefined ? money(d.maxAmountCents) : say('browserTools.paymentTrustNoCap'),
-      ...(d.budget ? { Presupuesto: say('browserTools.paymentTrustPer', { amount: money(d.budget.amountCents), period: period(d.budget.period) }) } : {}),
+      'Tope por compra': d.maxAmountCents !== undefined ? money(d.maxAmountCents, d.currency) : say('browserTools.paymentTrustNoCap'),
+      ...(d.budget ? { Presupuesto: say('browserTools.paymentTrustPer', { amount: money(d.budget.amountCents, d.currency), period: period(d.budget.period) }) } : {}),
       ...(d.maxPayments ? { Pagos: say('browserTools.paymentTrustPayments', { n: d.maxPayments.count, period: period(d.maxPayments.period) }) } : {}),
       Moneda: d.currency ?? say('browserTools.paymentTrustAnyCurrency'),
       ...(plan.replaces ? { Sustituye: say('browserTools.paymentTrustReplaces') } : {}),

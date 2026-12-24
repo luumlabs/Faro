@@ -19,7 +19,8 @@ import { activeOrder } from './request-scope.ts'
 import { alikeTask } from '../agents/at-work.ts'
 import { localHour, oneLine, sleep, spanWords } from '../util.ts'
 import { EVERY_MINUTES, MAX_PAUSES, readRhythm, REST_MINUTES, rhythmFacts, rhythmFrom, setRhythm, writeRhythm, type WorkRhythm } from '../agents/work-rhythm.ts'
-import { clipTitle, fromIncognito, memoryTools } from './memory.ts'
+import { fromIncognito } from './incognito.ts'
+import { clipTitle, memoryTools } from './memory.ts'
 import { BANK_NOT_YOURS, bankCarried, mayReceiveBank } from '../services/bank-context.ts'
 
 // ── Tasks and proactivity ─────────────────────────────────────────────────────────────────────────────────
