@@ -79,7 +79,7 @@ test('an action whose page did not change is unverified + unknown + observe; one
   const { app, ctx } = setup(t)
   let mode = 'lost'
   ;(app as any).bridge.call = async (op: string) => {
-    if (op === 'wait') return { url: 'https://fixture.test', title: 'Example', met: true, waited: 1000 }
+    if (op === 'wait') return { url: 'https://fixture.test', title: 'Example', met: mode !== 'same', waited: 1000 }
     if (op === 'snapshot') {
       if (mode === 'lost') throw Error('read lost')
       return { ...changed(mode), documentId: 'doc-1' }
@@ -87,19 +87,24 @@ test('an action whose page did not change is unverified + unknown + observe; one
     return {}
   }
   const wait = tool('browser_wait')
-  for (const [state, effect, next] of [
-    ['lost', 'unknown', 'observe'],
-    ['same', 'unknown', 'observe'],
-    ['loading', 'unknown', 'observe'],
+  for (const [state, effect, next, args] of [
+    ['lost', 'unknown', 'observe', {}],
+    ['same', 'unknown', 'observe', { texto: 'Pago confirmado' }],
+    ['loading', 'unknown', 'observe', {}],
   ] as const) {
     mode = state
-    const r: any = await wait.run({ segundos: 1 }, ctx)
+    const r: any = await wait.run({ segundos: 1, ...args }, ctx)
     assert.equal(r.outcome, 'unverified', state)
     assert.equal(r.effect, effect, state)
     assert.equal(r.next, next, state)
     assert.match(r.content, /comprueba|consulta|Espera/i)
     assert.doesNotMatch(r.content, /Hecho|completad[oa]/i)
   }
+  // Waiting for nothing in particular leaves nothing to confirm, and proves nothing of what was done before it.
+  mode = 'same'
+  const passed: any = await wait.run({ segundos: 1 }, ctx)
+  assert.deepEqual([passed.outcome, passed.effect, passed.next], [undefined, 'none', undefined])
+  assert.match(toolResultMessage(passed).content, /^Esperé 1 s\.[\s\S]*La página no cambió mientras esperaba, y eso no dice que lo de antes fallara ni que terminara\.$/)
   mode = 'changed'
   const ok: any = await wait.run({ segundos: 1 }, ctx)
   assert.equal(ok.outcome, undefined)

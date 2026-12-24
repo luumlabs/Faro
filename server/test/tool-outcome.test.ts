@@ -132,7 +132,7 @@ test('normal fresh browser result stays normal; failed/unchanged read is unverif
   const fresh = await wait.run({ segundos: 1 }, ctx)
   assert.equal(fresh.outcome, undefined)
   for (mode of ['lost', 'same']) {
-    const result = await wait.run({ segundos: 1 }, ctx)
+    const result = await wait.run({ segundos: 1, ...(mode === 'same' ? { texto: 'Hecho' } : {}) }, ctx)
     assert.equal(result.outcome, 'unverified')
     assert.match(result.content, /comprueba|consulta/)
     assert.doesNotMatch(result.content, /quizá hace falta|o pulsar otro elemento/)

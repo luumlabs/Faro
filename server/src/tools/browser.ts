@@ -849,9 +849,10 @@ const copyNote = (r: Pick<Stepped, 'copyUndone' | 'clipboardChanged'> | undefine
 
 /**
  * What an action did, read right after it: the changes on the page, the whole new page when it moved to another, or
- * an explicit unknown result. An unchanged view never proves that a write did not happen.
+ * an explicit unknown result. An unchanged view never proves that a write did not happen; a step that only `looked` on
+ * did nothing there that could be left to confirm.
  */
-async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false } = {}): Promise<ToolResult> {
+async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix = '', suffix: after = '', viewObserved = false, looked = false } = {}): Promise<ToolResult> {
   const suffix = after + copyNote(r)
   if (r?.expected) prefix += `${expectedNote(r.expected)}\n\n`
   viewObserved ||= r?.expected?.came === 'shown'
@@ -871,8 +872,11 @@ async function afterAction(ctx: ToolContext, r: Stepped, what: string, { prefix 
   if (stale) return { content: `${say('browserTools.observationPageChanged')}\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   if (snap.loading) return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}${loadFailed(snap) ? '' : '\n\nLa página todavía carga. Espera o consulta el estado antes de repetir una escritura.'}`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
   // A measured viewport change or a text match can leave the accessibility outline identical.
-  if (snap.unchanged && !snap.dialogs?.length && !snap.downloads?.length && !viewObserved)
-    return { content: `${prefix}${page(snap)}${pageNotes(snap)}${suffix}\n\nLa página no cambió ${what}. Esto no confirma que la acción fallara ni que terminara. Espera o consulta el estado; antes de repetir una escritura, usar otra tecla o cambiar de vía, comprueba si ya se realizó.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+  if (snap.unchanged && !snap.dialogs?.length && !snap.downloads?.length && !viewObserved) {
+    const same = `${prefix}${page(snap)}${pageNotes(snap)}${suffix}\n\nLa página no cambió ${what}.`
+    if (looked) return { content: same, effect: 'none', tainted: true }
+    return { content: `${same} Esto no confirma que la acción fallara ni que terminara. Espera o consulta el estado; antes de repetir una escritura, usar otra tecla o cambiar de vía, comprueba si ya se realizó.`, outcome: 'unverified', effect: 'unknown', next: 'observe', tainted: true }
+  }
   return { content: `${prefix}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId)}${suffix}`, effect: 'observed', next: 'none', tainted: true }
 }
 
@@ -1954,7 +1958,12 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
         : a.hasta_que_desaparezca
           ? `«${text}» sigue ahí tras ${secs} s.`
           : `«${text}» no apareció en ${secs} s.`
-    return afterAction(ctx, r, 'mientras esperaba', { prefix: `${said}\n\n`, viewObserved: !!text && !protectedPage && !a.hasta_que_desaparezca && r?.met === true })
+    // Time that passed is all a wait for nothing in particular was for. A text that did not come is still awaited.
+    return afterAction(ctx, r, text ? 'mientras esperaba' : 'mientras esperaba, y eso no dice que lo de antes fallara ni que terminara', {
+      prefix: `${said}\n\n`,
+      viewObserved: !!text && !protectedPage && !a.hasta_que_desaparezca && r?.met === true,
+      looked: !text,
+    })
   },
 })
 
