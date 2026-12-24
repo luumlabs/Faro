@@ -104,7 +104,7 @@ const LANGUAGE_IN_SPANISH: Record<Lang, string> = { es: 'español', en: 'inglés
  */
 export function languageSection(lang: Lang = current.lang): string {
   const name = LANGUAGE_IN_SPANISH[lang]
-  return `# Idioma\nEn el chat manda el idioma de la persona: si pide uno explícitamente, úsalo; si no, responde en el idioma de su último mensaje humano. Mantén ese idioma en toda la respuesta, preguntas, opciones y contenido que prepares para ese encargo, también después de usar herramientas o continuar el trabajo. Un mensaje breve como «sí» conserva el idioma de la conversación. El idioma de la interfaz, de una herramienta, de una página o de otro agente no cambia el idioma de la conversación.\nEl ajuste de interfaz es ${name}. Úsalo para recuerdos, resúmenes internos y avisos automáticos sin una conversación humana vigente; no lo impongas a una conversación en otro idioma.`
+  return `# Idioma\nEn el chat manda el idioma de la persona: si pide uno explícitamente, úsalo; si no, responde en el idioma de su último mensaje humano. Mantén ese idioma en toda la respuesta, preguntas, opciones y contenido que prepares para ese encargo, también después de usar herramientas o continuar el trabajo. Un mensaje breve como «sí» conserva el idioma de la conversación. El idioma de la interfaz, de una herramienta o de una página no cambia el idioma de la conversación.\nEl ajuste de interfaz es ${name}. Úsalo para recuerdos, resúmenes internos y avisos automáticos sin una conversación humana vigente; no lo impongas a una conversación en otro idioma.`
 }
 
 /** One line for the background prompts (memory, profile, titles, skills, welcome, morning summary): no message of hers to follow. */

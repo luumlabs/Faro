@@ -45,14 +45,14 @@ const pluginCreate = defineTool<{
   name: 'plugin_create',
   group: 'plugins',
   description:
-    'Crea o actualiza un plugin de Faro (instrucciones y/o herramientas en JavaScript) para ti y los demás agentes. ' +
+    'Crea o actualiza un plugin de Faro (instrucciones y/o herramientas en JavaScript). ' +
     'Cada herramienta es el cuerpo de `export default async function (args) { ... }` y devuelve texto o un objeto; puede usar fetch (si needs_internet) y guardar en ./data/, pero no leer otros archivos ni ejecutar programas. ' +
     'risk: 0 = solo lee, 1 = cambio reversible, 2 = efectos externos (pregunta antes).',
   parameters: obj(
     {
       name: str('Nombre corto, p. ej. "Tipo de cambio"'),
       description: str('Qué hace, en una frase'),
-      instructions: str('Para los agentes: cuándo y cómo usarlo'),
+      instructions: str('Cuándo y cómo usarlo'),
       needs_internet: bool('true si las herramientas llaman a internet'),
       tools: {
         type: 'array',

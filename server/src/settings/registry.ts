@@ -182,7 +182,7 @@ function localEmbeddingsNow(s: LocalEmbeddingsStatus, host: App['host']): string
   if (s.state === 'downloading') return `Ahora: descargándose${s.installing ? ` (${Math.floor((100 * s.installing.received) / Math.max(1, s.installing.total))} %)` : ''}.`
   if (s.state === 'checking') return 'Ahora: comprobando el modelo antes de usarlo.'
   if (s.state === 'failed') return `Ahora: falló${s.error ? ` (${s.error})` : ''}; volver a activarlo lo reintenta.`
-  if (s.state === 'ready') return s.inUse ? 'Ahora: lista y en uso.' : 'Ahora: lista, pero busca por significado el proveedor de tu agente principal.'
+  if (s.state === 'ready') return s.inUse ? 'Ahora: lista y en uso.' : 'Ahora: lista, pero busca por significado el proveedor con el que piensas.'
   // Off with nothing on the Mac: the value says it all.
   return s.installed ? (host === 'server' ? 'Ahora: apagada; el modelo sigue en la base.' : 'Ahora: apagada; el modelo sigue en la Mac.') : ''
 }
@@ -688,7 +688,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     keys: [],
     type: 'string',
     default: '',
-    description: 'El modelo con el que piensan Faro y su equipo, como proveedor/modelo. Con solo el proveedor, faro_configure te dice sus modelos.',
+    description: 'El modelo con el que piensa Faro, como proveedor/modelo. Con solo el proveedor, faro_configure te dice sus modelos.',
     who: 'chat',
     read: (app) => {
       const main = app.agents.main()

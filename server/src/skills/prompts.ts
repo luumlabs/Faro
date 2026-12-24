@@ -215,7 +215,7 @@ export const TAUGHT_LINE =
 // ── The curator (Appendix C) ─────────────────────────────────────────────────────────────────────────────
 
 export function curatorSystem(agentName: string): string {
-  return `Eres el conservador de las habilidades de ${agentName}, un agente de Faro. Trabajas en segundo plano y nadie te lee: solo cambias su biblioteca con las herramientas.`
+  return `Eres el conservador de las habilidades de ${agentName}. Trabajas en segundo plano y nadie te lee: solo cambias su biblioteca con las herramientas.`
 }
 
 export const CURATOR_PROMPT = `Esta pasada sirve para CONSTRUIR PARAGUAS: no es una auditoría pasiva ni un buscador de duplicados.
