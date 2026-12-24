@@ -283,12 +283,19 @@ function networkEnds(app: App, keyEnds: unknown) {
   })
 }
 
-/** The disk of the base is filling up (health.ts `probeRoom`): once each time it happens, without a sound, before it is full. */
+/**
+ * The disk of the base is filling up (health.ts `probeRoom`): once each time it happens, without a sound, before it is
+ * full. One that empties and fills all day (a film being made) is the same news.
+ */
 export function tellRoom(app: App): void {
-  probeRoom(app)
-  const low = health(app.db).failing().find((p) => p.id === 'disk')
-  if (!low || low.aside) return
-  app.notifications.send({ agentId: null, urgency: 'low', nivel: 'resumen', title: low.label, body: `${low.detail} ${low.fix}`, idempotencyKey: `disk:${low.since}` })
+  try {
+    probeRoom(app)
+    const low = health(app.db).failing().find((p) => p.id === 'disk')
+    if (!low?.since || low.aside) return
+    app.notifications.send({ agentId: null, urgency: 'low', nivel: 'resumen', title: low.label, body: `${low.detail} ${low.fix}`, idempotencyKey: `disk:${localDay(new Date(low.since))}` })
+  } catch (e: any) {
+    log.warn('room on the disk:', e?.message ?? e) // Full by now: nothing can be kept, and app.ts storageTrouble says so.
+  }
 }
 
 /** A source that does not answer is a trouble after so long awake: one that is down for a while is no news. */

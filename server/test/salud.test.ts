@@ -531,12 +531,32 @@ test('a disk that is filling up is said before it is full: on the board until th
     assert.deepEqual([(await part())!.aside, /2,6 GB/.test((await part())!.fix)], [true, true])
     free = 3.1e9
     assert.equal(await part(), undefined)
-    // It fills up again another day: that is news.
+    // It empties and fills all day, as while a film is made: the same news.
     await new Promise((r) => setTimeout(r, 5))
     free = 1.9e9
     tellRoom(app)
+    assert.equal(told().length, 1)
+    // A reading the system does not give changes nothing: what she put aside is still that.
+    health(app.db).putAside('disk')
+    free = undefined
+    tellRoom(app)
+    assert.equal((await part())!.aside, true)
+    free = 3.1e9
+    tellRoom(app)
+    // It fills up again another day: that is news.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 86_400_000 })
+    free = 1.9e9
+    tellRoom(app)
+    t.mock.timers.reset()
     assert.equal(told().length, 2)
+    // Full by the time it is told: not even that can be written, and nothing breaks for it.
+    const full = t.mock.method(app.notifications, 'send', () => { throw new Error('database or disk is full') })
+    assert.doesNotThrow(() => tellRoom(app))
+    assert.equal(full.mock.callCount(), 1)
+    full.mock.restore()
     // Where the system cannot say, nothing is said.
+    free = 3.1e9
+    assert.equal(await part(), undefined)
     free = undefined
     assert.equal(await part(), undefined)
   } finally {

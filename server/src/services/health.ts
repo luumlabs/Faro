@@ -594,7 +594,8 @@ const LOW_ROOM = { app: 2e9, server: 5e8 }
 export function probeRoom(app: App, board: HealthBoard = health(app.db)) {
   const server = app.host === 'server'
   const free = healthProbes.room(app.options.dataDir)
-  if (free === undefined || free >= LOW_ROOM[server ? 'server' : 'app'] * (board.state('disk') ? 1.5 : 1)) return board.forget('disk')
+  if (free === undefined) return // It could not be read: what was known stands.
+  if (free >= LOW_ROOM[server ? 'server' : 'app'] * (board.state('disk') ? 1.5 : 1)) return board.forget('disk')
   // How much is left goes beside what to do: it changes by the hour, and the trouble she put aside is still that one.
   const params = { gb: Math.round(free / 1e8) / 10 }
   board.degraded('disk', {
