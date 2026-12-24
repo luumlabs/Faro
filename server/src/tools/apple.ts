@@ -8,7 +8,7 @@ import { defineTool, obj, str, num, bool, ToolError, type ToolContext, type Tool
 import { withRetryVerification } from './effects.ts'
 import { noteHerCodes } from './her-codes.ts'
 import type { Action } from '../gate/policy.ts'
-import { childEnv, truncate } from '../util.ts'
+import { childEnv, shorten, truncate } from '../util.ts'
 import { say } from '../i18n/index.ts'
 
 /*
@@ -866,8 +866,7 @@ function mailDetails(plan: MailPlan, body: string): Record<string, string> {
   return d
 }
 
-const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-const whoShort = (plan: MailPlan) => short(plan.to.map((r) => r.name ?? r.address).join(', '), 60)
+const whoShort = (plan: MailPlan) => shorten(plan.to.map((r) => r.name ?? r.address).join(', '), 60)
 const mailArgs = (plan: MailPlan, body: string, send: boolean) => ({
   to: plan.to.map((r) => ({ address: r.address, name: r.name })),
   cc: plan.cc.map((r) => ({ address: r.address, name: r.name })),
@@ -910,7 +909,7 @@ const mailDraft = defineTool<ComposeArgs>({
   parameters: composeParams,
   async describe(a, ctx) {
     const plan = await planMail(a, true, ctx?.signal)
-    const action: Action = { tool: 'mail_draft', category: 'apps', tier: 1, title: short(say('apple.borradorParaWho', { who: whoShort(plan), subject: plan.subject }), 140), details: mailDetails(plan, plan.body), app: 'Mail' }
+    const action: Action = { tool: 'mail_draft', category: 'apps', tier: 1, title: shorten(say('apple.borradorParaWho', { who: whoShort(plan), subject: plan.subject }), 140), details: mailDetails(plan, plan.body), app: 'Mail' }
     mailPlans.set(action, plan)
     return action
   },
@@ -934,7 +933,7 @@ const mailSend = defineTool<ComposeArgs>({
       tool: 'mail_send',
       category: 'messages',
       tier: 2,
-      title: short(say('apple.enviarCorreoAWho', { who: whoShort(plan), subject: plan.subject }), 140),
+      title: shorten(say('apple.enviarCorreoAWho', { who: whoShort(plan), subject: plan.subject }), 140),
       details: mailDetails(plan, plan.body),
       recipient: [...plan.to, ...plan.cc].map((r) => r.address).join(', '),
       app: 'Mail',
@@ -1023,9 +1022,9 @@ const notesCreate = defineTool<{ title: string; body: string; folder?: string }>
   description: 'Crea una nota en Notas de la Mac (llega al iPhone por iCloud).',
   parameters: obj({ title: str('Título'), body: str('Texto (líneas separadas por saltos de línea)'), folder: str('Carpeta') }, ['title', 'body']),
   describe: (a) => {
-    const details: Record<string, string> = { Título: a.title, Texto: short(String(a.body ?? ''), 600) }
+    const details: Record<string, string> = { Título: a.title, Texto: shorten(String(a.body ?? ''), 600) }
     if (a.folder) details.Carpeta = a.folder
-    return { tool: 'notes_create', category: 'apps', tier: 1, title: say('apple.crearNotaShort', { short: short(a.title ?? '', 80) }), details, app: 'Notes' }
+    return { tool: 'notes_create', category: 'apps', tier: 1, title: say('apple.crearNotaShort', { short: shorten(a.title ?? '', 80) }), details, app: 'Notes' }
   },
   async run(a, ctx) {
     const title = String(a.title ?? '').trim()
@@ -1096,7 +1095,7 @@ const shortcutsRun = defineTool<{ name: string; input?: string }>({
   async describe(a, ctx) {
     const target = findShortcut(await listShortcuts(ctx?.signal), a.name)
     const details: Record<string, string> = { Atajo: target.name }
-    if (a.input) details.Entrada = short(String(a.input), 2000)
+    if (a.input) details.Entrada = shorten(String(a.input), 2000)
     const action: Action = { tool: 'shortcuts_run', category: 'mac_sensitive', tier: 2, title: say('apple.ejecutarElAtajoName', { name: target.name }), details, app: 'Shortcuts' }
     shortcutPlans.set(action, target)
     return action
@@ -1269,7 +1268,7 @@ export function formatChat(messages: ChatMessage[], nameOf: (h: string | null | 
       const chat = m.group ? `[${m.chatName || 'grupo'}] ` : ''
       const other = m.group ? null : (m.handle ?? m.chatIdentifier)
       const speaker = m.fromMe ? `Tú${other ? ` → ${who(other)}` : ''}` : who(m.handle ?? m.chatIdentifier)
-      const text = m.text ? short(m.text.replace(/\s+/g, ' '), 600) : m.attachments ? '(adjunto)' : '(sin texto)'
+      const text = m.text ? shorten(m.text.replace(/\s+/g, ' '), 600) : m.attachments ? '(adjunto)' : '(sin texto)'
       return `${chat}${m.date ? fmtDate(m.date) : '?'} · ${speaker}: ${text}`
     })
     .join('\n')

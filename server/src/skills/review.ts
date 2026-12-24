@@ -7,7 +7,7 @@ import { localDay } from '../services/budget.ts'
 import { isBackgroundConversation } from '../services/pass.ts'
 import { normalize } from '../memory/memory.ts'
 import { toolsFor } from '../tools/registry.ts'
-import { parseJson } from '../util.ts'
+import { parseJson, shorten } from '../util.ts'
 import { contactCheck, credentialIn, scanInjection } from './guard.ts'
 import { marksOf } from './marks.ts'
 import { observationsBlock, type Observation } from './observe.ts'
@@ -168,7 +168,6 @@ export function reviewCursor(app: App, conversationId: string, cursor: number): 
 }
 
 const escape = (s: string) => s.replace(/</g, '‹').replace(/>/g, '›')
-const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max).trimEnd()}…`)
 const toolName = (s: string | undefined) => String(s ?? '').replace(/[^a-z0-9_]/gi, '').slice(0, 40) || 'herramienta'
 
 /** A tool argument shown in guarded mode only if it came from her: a host she named, or words all in what she said. */
@@ -214,7 +213,7 @@ function readableFinal(text: string, hosts: Set<string>, seen: Set<string>): str
     if (named.some((h) => !hosts.has(h) && !seen.has(h))) continue
     kept.push(t)
   }
-  return clip(kept.join(' '), 1500)
+  return shorten(kept.join(' '), 1500)
 }
 
 /**
@@ -265,7 +264,7 @@ export function redactedTranscript(app: App, conversation: Conversation, agent: 
     }
     if (m.role === 'assistant' && m.source === 'agent') {
       if (m.seq < t0) {
-        lines.push(`${who}: ${escape(clip(m.content, 1500))}${m.content.trim() ? '' : used(m)}`.trimEnd())
+        lines.push(`${who}: ${escape(shorten(m.content, 1500))}${m.content.trim() ? '' : used(m)}`.trimEnd())
         continue
       }
       const calls = used(m)
@@ -276,7 +275,7 @@ export function redactedTranscript(app: App, conversation: Conversation, agent: 
       else if (!calls && !finals.has(m.seq)) lines.push(`${who}: [respondió]`)
       continue
     }
-    if (m.role === 'tool' && m.seq < t0) lines.push(`HERRAMIENTA ${toolName(m.toolName)}: ${escape(clip(m.content, 1000))}`)
+    if (m.role === 'tool' && m.seq < t0) lines.push(`HERRAMIENTA ${toolName(m.toolName)}: ${escape(shorten(m.content, 1000))}`)
   }
   const seen = observationsBlock(observations)
   return `<conversación>\n${lines.join('\n')}\n</conversación>${seen ? `\n\n${seen}` : ''}`

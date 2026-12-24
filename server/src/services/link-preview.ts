@@ -7,9 +7,9 @@ import { language } from '../i18n/index.ts'
 import { articleHeaders, safeFetch } from '../tools/netguard.ts'
 import { appleGuideHeaders } from '../tools/official-docs.ts'
 import { rasterKind } from './model-images.ts'
-import { factsOf, plainOf, type ArticleDoc, type ArticleFacts } from './article.ts'
+import { attributes, factsOf, plainOf, tagEnd, type ArticleDoc, type ArticleFacts } from './article.ts'
 import { decodePage } from './html-text.ts'
-import { decodeEntities, lowerAscii, NOT_WORDS } from './page-words.ts'
+import { absolute, decodeEntities, lowerAscii, plainText } from './page-words.ts'
 import { readArticleOffThread, type ArticleRead } from './article-reader.ts'
 
 /*
@@ -307,12 +307,6 @@ export function cleanImage(bytes: Buffer): Raster | undefined {
 
 // ── A page's own words ────────────────────────────────────────────────────────────────────────────────────
 
-/** A page's text as one plain line, at most `max` characters. */
-export function plainLine(raw: string, max: number): string {
-  const s = decodeEntities(raw.slice(0, max * 8)).replace(NOT_WORDS, ' ').replace(/\s+/g, ' ').trim()
-  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
-}
-
 /** The scripts a name in her phone's own letters may be written in: not one that has lookalikes of Latin letters. */
 const READABLE_SCRIPTS: readonly [script: string, test: RegExp][] = [
   ['Latin', /\p{Script=Latin}/u],
@@ -388,55 +382,8 @@ const TITLE_MAX = 140
 const DESCRIPTION_MAX = 240
 /** How much of a page is read for its preview: what describes it is in its head. */
 const PAGE_READ_CHARS = 600_000
+/** The longest tag that is read. */
 const TAG_MAX = 4000
-
-/** Where the tag opened at `lt` closes (its «>» outside quotes), within a sane length; -1 when it does not. */
-function tagEnd(html: string, lt: number): number {
-  const limit = Math.min(html.length, lt + TAG_MAX)
-  let quote = ''
-  for (let i = lt + 1; i < limit; i++) {
-    const ch = html[i]!
-    if (quote) {
-      if (ch === quote) quote = ''
-    } else if (ch === '"' || ch === "'") quote = ch
-    else if (ch === '>') return i
-  }
-  return -1
-}
-
-/** A tag's attributes, the first of each name winning. One walk over its text. */
-function attributes(tag: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  const blank = (ch: string | undefined) => ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r' || ch === '\f'
-  let i = 0
-  while (i < tag.length) {
-    while (i < tag.length && (blank(tag[i]) || tag[i] === '/')) i++
-    const start = i
-    while (i < tag.length && !blank(tag[i]) && tag[i] !== '=' && tag[i] !== '/') i++
-    const name = tag.slice(start, i).toLowerCase()
-    while (i < tag.length && blank(tag[i])) i++
-    if (tag[i] !== '=') {
-      if (name) out[name] ??= ''
-      continue
-    }
-    i++
-    while (i < tag.length && blank(tag[i])) i++
-    let value: string
-    const quote = tag[i]
-    if (quote === '"' || quote === "'") {
-      const close = tag.indexOf(quote, i + 1)
-      const end = close === -1 ? tag.length : close
-      value = tag.slice(i + 1, end)
-      i = end + 1
-    } else {
-      const from = i
-      while (i < tag.length && !blank(tag[i])) i++
-      value = tag.slice(from, i)
-    }
-    if (name) out[name] ??= value
-  }
-  return out
-}
 
 /**
  * Names in an address or a tag's class and id that say «this is not the picture of the page»: icons, sprites, protection
@@ -445,16 +392,6 @@ function attributes(tag: string): Record<string, string> {
  */
 const NOT_THE_PICTURE = /sprite|logo|icon|avatar|pixel|spacer|blank|badge|emoji|button|banner|tracking|\bads?\b|1x1|applecare|warranty|(?<![a-z0-9])(?:protection|assurance|insurance|rating|stars?)(?![a-z0-9])|prime[-_]?logo|nav[-_]|transparent[-_]?pixel|grey[-_]?pixel/i
 const HERO_IMG_ID = /^(?:landingimage|imgblkfront|main-image|product-image|primary-image)$/i
-
-function absolute(raw: string | undefined, base: string): string | undefined {
-  if (!raw) return undefined
-  try {
-    const u = new URL(decodeEntities(raw.trim()), base)
-    return /^https?:$/.test(u.protocol) ? u.href : undefined
-  } catch {
-    return undefined
-  }
-}
 
 const squash = (s: string) => s.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -501,7 +438,7 @@ export function readPage(html: string, base: string): PageWords {
     if (!name || /[a-z0-9]/.test(lower[lt + 1 + name.length] ?? '')) continue
     // Counted before it is read: a run of openings that never close ends the walk instead of being read one by one.
     tags++
-    const gt = tagEnd(text, lt)
+    const gt = tagEnd(text, lt, TAG_MAX)
     if (gt === -1) continue
     from = gt + 1
     if (name === 'title') {
@@ -529,7 +466,7 @@ export function readPage(html: string, base: string): PageWords {
     }
   }
   const first = (...keys: string[]) => keys.map((k) => meta.get(k)).find((v) => v && v.trim())
-  const line = (raw: string | undefined, max: number) => (raw ? plainLine(raw, max) || undefined : undefined)
+  const line = (raw: string | undefined, max: number) => (raw ? plainText(raw, max) || undefined : undefined)
   const images = [first('og:image:secure_url'), first('og:image'), first('og:image:url'), first('twitter:image'), first('twitter:image:src'), shared, ...heroImgs, ...inBody].flatMap((raw) => absolute(raw, base) ?? [])
   const named = line(first('og:title', 'twitter:title') ?? title, TITLE_MAX)
   return {
@@ -644,7 +581,7 @@ export class LinkPreviews {
     const key = `page ${url}`
     if (!sameArticleAddress(url, final) || this.kept(key)) return
     const lead = doc.blocks.find((block) => block.t === 'p')
-    this.keep(key, { final, ok: true, title: doc.title, ...(lead ? { description: plainLine(plainOf(lead), DESCRIPTION_MAX) } : {}), facts, doc, bare: true })
+    this.keep(key, { final, ok: true, title: doc.title, ...(lead ? { description: plainText(plainOf(lead), DESCRIPTION_MAX) } : {}), facts, doc, bare: true })
   }
 
   /** A picture by its address, checked and rebuilt like a card's. */

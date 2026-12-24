@@ -59,6 +59,12 @@ export function clip(text: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
 }
 
+/** A text as it is, its lines included, cut where it no longer fits. */
+export const shorten = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`)
+
+/** What came for a short field (a model's word, an app's, a stored one) as one line that fits it; '' when it is no text. */
+export const oneLine = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+
 /** Replace Markdown links with their labels in one pass, including malformed runs of opening brackets. */
 export function linkLabels(text: string): string {
   const out: string[] = []

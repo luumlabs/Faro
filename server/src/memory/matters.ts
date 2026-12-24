@@ -2,7 +2,7 @@ import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
 import { language } from '../i18n/index.ts'
 import { ERASE } from '../services/erase.ts'
-import { id, now, parseJson, UserError } from '../util.ts'
+import { clip, id, now, parseJson, UserError } from '../util.ts'
 import { withoutAuthenticationAnswers } from './authentication.ts'
 import { containedIn, detectStoredSecret, quotedFrom, terms } from './memory.ts'
 import { normalize, saysMost, saysRoot, subjectRoots, wordsOf } from './roots.ts'
@@ -135,10 +135,8 @@ export interface MatterPlan {
 /** Whose move it is, in the words a model uses. */
 export const TURNS: Record<string, Turn> = { persona: 'person', person: 'person', faro: 'faro', agente: 'faro', agent: 'faro', otro: 'other', other: 'other' }
 
-function clip(v: unknown, max: number): string {
-  const t = typeof v === 'string' ? withoutAuthenticationAnswers(v).replace(/\s+/g, ' ').trim() : ''
-  return t.length <= max ? t : `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
-}
+/** What the model wrote, as one line that fits, without the codes and passwords she answered with. */
+const flat = (v: unknown, max: number): string => clip(typeof v === 'string' ? withoutAuthenticationAnswers(v) : '', max)
 
 /** A date as it is kept; '' takes away the one there was, and what is no date to come leaves it as it is. */
 function dueOf(v: unknown, saidAt: number): string | null | undefined {
@@ -180,11 +178,11 @@ export function planMatters(raw: unknown, ctx: MatterContext): MatterPlan {
   let opened = 0
   for (const r of Array.isArray(raw) ? raw : []) {
     if (!r || typeof r !== 'object') continue
-    const evidence = clip(r.evidence, 300)
+    const evidence = flat(r.evidence, 300)
     const status: MatterStatus = r.status === 'done' || r.status === 'dropped' ? r.status : 'open'
     let matter = typeof r.id === 'string' ? ctx.shown.get(r.id) : undefined
-    let title = matter?.title ?? clip(r.title, TITLE).replace(/(?<!\.)\.$/, '')
-    const state = clip(r.state, STATE)
+    let title = matter?.title ?? flat(r.title, TITLE).replace(/(?<!\.)\.$/, '')
+    const state = flat(r.state, STATE)
     const her = whoSaid(ctx.hers, evidence)
     const said = her ?? (matter ? whoSaid(ctx.his, evidence) : undefined)
     if (!title || !/\p{L}{2}/u.test(title)) {
@@ -209,7 +207,7 @@ export function planMatters(raw: unknown, ctx: MatterContext): MatterPlan {
       continue
     }
     // Its name is told in every conversation: after reading something from outside, only in her words.
-    if (!matter && ctx.tainted && !subjectRoots(title).every((root) => saysRoot(root, herWords))) title = clip(evidence, TITLE)
+    if (!matter && ctx.tainted && !subjectRoots(title).every((root) => saysRoot(root, herWords))) title = flat(evidence, TITLE)
     matter ??= ctx.kept.find((m) => sameName(m.title, title))
     if (matter ? touched.has(matter.id) || matter.newsAt > said.createdAt : status !== 'open') {
       drop(matter ? 'asunto con noticias más nuevas' : 'asunto ya resuelto')
@@ -404,7 +402,7 @@ export class Matters {
   /** What she does with one where she sees it, or Faro when she says so. `tainted`: written after reading something from outside. */
   set(matterId: string, change: { status?: MatterStatus; turn?: Turn; dueAt?: string | null; state?: string }, tainted = false): Matter {
     this.get(matterId)
-    const state = change.state === undefined ? undefined : clip(change.state, STATE)
+    const state = change.state === undefined ? undefined : flat(change.state, STATE)
     if (state && detectStoredSecret(state)) throw new UserError('Eso lleva una clave o un código: no se guarda en un asunto')
     if (change.status !== undefined && !['open', 'done', 'dropped'].includes(change.status)) throw new UserError('Un asunto está abierto, hecho o descartado')
     if (change.turn !== undefined && !['person', 'faro', 'other'].includes(change.turn)) throw new UserError('No sé a quién le toca')

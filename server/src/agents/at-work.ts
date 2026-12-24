@@ -7,7 +7,7 @@ import { detectStoredSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried } from '../services/bank-context.ts'
-import { localHour, spanWords } from '../util.ts'
+import { clip, localHour, spanWords } from '../util.ts'
 import { language } from '../i18n/index.ts'
 
 /*
@@ -31,7 +31,6 @@ export interface Working {
   pass?: boolean
 }
 
-const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`)
 const safe = (title: string) => !!title.trim() && !detectStoredSecret(title) && !sensitiveCategory(title) && !authenticationAnswerIn(title)
 
 type Names = Pick<App, 'db' | 'conversations' | 'tasks'>
@@ -52,7 +51,7 @@ function called(app: Names, here: Here, other: Conversation, task?: Task): strin
     (other.kind === 'chat' || !task?.originConversationId || task.originConversationId === here.conversationId) &&
     bankCarried(app.db, other.id) <= bankCarried(app.db, here.conversationId) && (here.tainted || !(task ? task.tainted : other.tainted))
   const title = task ? task.title : other.title
-  return `${task ? 'una tarea programada' : 'otra conversación'}${named && safe(title) ? ` «${clip(title.replace(/\s+/g, ' ').trim(), 80)}»` : ''}${task ? ` (${task.id})` : ''}`
+  return `${task ? 'una tarea programada' : 'otra conversación'}${named && safe(title) ? ` «${clip(title, 80)}»` : ''}${task ? ` (${task.id})` : ''}`
 }
 
 /**

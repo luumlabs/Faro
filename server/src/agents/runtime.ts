@@ -54,7 +54,7 @@ import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, rangItself, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
-import { id, localHour, log, parseJson, sha256, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
+import { id, localHour, log, parseJson, sha256, shorten, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
 import { INTERRUPTED_UNKNOWN } from './conversations.ts'
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
@@ -264,7 +264,6 @@ export function putQuestion(app: App, conversationId: string, question: ToolQues
 }
 
 /** A title or activity line cut to fit; truncate() adds a «[N caracteres más]» note meant for models, not people. */
-const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`)
 
 export interface Input {
   text: string
@@ -2014,7 +2013,7 @@ export class Runtime {
       ? undefined
       : continues && open
         ? { ...open, done: [...open.done], pending: [...open.pending], status: 'running', currentStep: undefined, round: (opts.round ?? 0) + 1, updatedAt: new Date().toISOString() }
-        : { status: 'running', ...(clip(herWords, 120) ? { goal: clip(herWords, 120) } : {}), done: [], pending: [], steps: 0, round: (opts.round ?? 0) + 1, updatedAt: new Date().toISOString() }
+        : { status: 'running', ...(shorten(herWords, 120) ? { goal: shorten(herWords, 120) } : {}), done: [], pending: [], steps: 0, round: (opts.round ?? 0) + 1, updatedAt: new Date().toISOString() }
     if (progress) this.activeProgressRef.set(conversationId, progress)
     // Only an open task has anything to say to this turn, and only once: the same index already in this window's
     // history is not written again (a finished task's never is: it says nothing about what comes after it).
@@ -2055,7 +2054,7 @@ export class Runtime {
       // hers they stand until Faro gives it a short title after its first answer (agents/titles.ts). Never the title of
       // what she pointed to: a page's words do not name her chat.
       const herFirstWords = conversation.kind === 'chat' && !conversation.incognito && herWord(opened)
-      app.conversations.update(conversationId, { title: clip(recallQuery.replace(/\s+/g, ' ').trim(), 60) || (opened.files?.length ? say('runtime.documentoAdjunto') : storedRefs(opened.meta).length ? say('runtime.loSenalado') : 'Imagen'), ...(herFirstWords ? { titleBy: 'words' as const } : {}) })
+      app.conversations.update(conversationId, { title: shorten(recallQuery.replace(/\s+/g, ' ').trim(), 60) || (opened.files?.length ? say('runtime.documentoAdjunto') : storedRefs(opened.meta).length ? say('runtime.loSenalado') : 'Imagen'), ...(herFirstWords ? { titleBy: 'words' as const } : {}) })
     }
 
     // Untrusted content read earlier in this conversation is still in the model's context.
@@ -2967,7 +2966,7 @@ export class Runtime {
               onStart: (title) => {
                 underWay.push(title)
                 progress.status = 'running'
-                progress.currentStep = clip(title, 120)
+                progress.currentStep = shorten(title, 120)
                 progress.updatedAt = new Date().toISOString()
                 syncProgress()
               },
@@ -2975,11 +2974,11 @@ export class Runtime {
                 if (!ctx.incognito) comparable.add(call)
                 recordEnd(progress, title, res)
                 underWay = underWay.filter((t) => t !== title)
-                if (underWay.length) progress.currentStep = clip(underWay.at(-1)!, 120)
+                if (underWay.length) progress.currentStep = shorten(underWay.at(-1)!, 120)
                 syncProgress()
               },
             }
-          : currentItem?.step && { onStart: (title) => currentItem.step!(clip(title, 120)), onEnd: () => {} }
+          : currentItem?.step && { onStart: (title) => currentItem.step!(shorten(title, 120)), onEnd: () => {} }
         // A model can ask for several independent charts at once. Give every call in that batch its result,
         // then count one rejected attempt only if it showed nothing. An unrelated tool does not spend a retry.
         let visualRejected = false
@@ -5228,9 +5227,9 @@ function recordEnd(progress: TaskProgress, title: string, res: Pick<ToolResult, 
   } else if (unconfirmed(res)) {
     if (!progress.pending.includes(waiting('verify'))) progress.pending.push(waiting('verify'))
   } else if (!res.outcome && !stepDidNotRun(res)) {
-    progress.done.push(clip(title, 100))
+    progress.done.push(shorten(title, 100))
     progress.pending = progress.pending.filter((p) => readPending(p).title !== named)
-    if (res.effect === 'observed') progress.lastVerified = clip(title, 120)
+    if (res.effect === 'observed') progress.lastVerified = shorten(title, 120)
   }
 }
 

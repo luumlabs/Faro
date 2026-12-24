@@ -17,7 +17,7 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { readBoard } = await import('../src/tools/visual-schema.ts')
-const { LinkPreviews, cleanImage, rasterKind, readPage, plainLine, siteName, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
+const { LinkPreviews, cleanImage, rasterKind, readPage, siteName, IMAGE_MAX_BYTES } = await import('../src/services/link-preview.ts')
 const { decodePage } = await import('../src/services/html-text.ts')
 const { extractArticle } = await import('../src/services/article.ts')
 const { herHosts, knownSite } = await import('../src/tools/provenance.ts')
@@ -294,7 +294,7 @@ test('a page’s preview: Open Graph first, then Twitter, then its own title; ad
      </head><body><img src="/logo.svg"><img src="/static/site-logo.png"><img src="/tiny.gif" width="1" height="1"><img data-src="//cdn.example.net/cuerpo.jpg" src="data:image/gif;base64,R0lGOD"></body></html>`,
     'https://es.example.org/wiki/Faro',
   )
-  assert.equal(page.title, 'Faro & luz gpj.exe')
+  assert.equal(page.title, 'Faro & luzgpj.exe')
   assert.equal(page.description, 'Una torre con luz "propia" > todo')
   assert.deepEqual(page.images, ['https://es.example.org/img/faro.jpg', 'https://cdn.example.net/t.png', 'https://cdn.example.net/cuerpo.jpg'])
 
@@ -310,9 +310,10 @@ test('a page’s preview: Open Graph first, then Twitter, then its own title; ad
   assert.equal(readPage('<title>Madrid - Lisboa en tren</title>', 'https://trenes.example/').title, 'Madrid - Lisboa en tren')
   // Only http(s) pictures: a script address or a file is not one.
   assert.deepEqual(readPage('<meta property="og:image" content="javascript:alert(1)"><meta name="twitter:image" content="file:///etc/passwd">', 'https://example.org/').images, [])
-  // Long words are cut, and control characters never reach the card.
-  assert.equal(plainLine(`a\u0000b\u0007c ${'x'.repeat(400)}`, 20).length, 20)
-  assert.ok(plainLine('uno​dos⁦tres', 40) === 'uno dos tres')
+  // Long words are cut, and what is no word never reaches the card.
+  const odd = readPage(`<title>a\u0007b uno\u200bdos ${'x'.repeat(400)}</title>`, 'https://example.org/').title!
+  assert.equal(odd.length, 140)
+  assert.ok(odd.startsWith('a b unodos xxx'), odd)
 })
 
 test('a page of openings that never close is read at once', () => {

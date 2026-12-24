@@ -14,7 +14,7 @@ import { isQuiet, lastWakeDay, nextAt, rhythm, wakeDay } from './rhythm.ts'
 import { notePresence, wakeDigestKey } from './vigia.ts'
 import { herIdleNow } from './activity-signal.ts'
 import { atPanel } from './companion-there.ts'
-import { log, parseJson, sha256, token, UserError } from '../util.ts'
+import { log, oneLine, parseJson, sha256, token, UserError } from '../util.ts'
 import { language, say } from '../i18n/index.ts'
 import { targetOf, type Tap } from '../../../shared/notice-target.ts'
 
@@ -382,7 +382,6 @@ interface ApnsSettings {
   lastOkAt?: string | null
 }
 
-const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const ID = /^[\w:-]{1,100}$/
 
 function money(cents?: number, currency?: string): string {
@@ -399,8 +398,8 @@ function money(cents?: number, currency?: string): string {
  * Server base (`host`) the «mac» categories are its workspace desktop (tools/guest-desktop.ts).
  */
 export function approvalLockText(a: Pick<Approval, 'category' | 'tier' | 'action'> & { tool?: string }, name: string, host: App['host'] = 'app'): { title: string; body: string } {
-  const where = clip(a.action?.merchant || a.action?.domain, 40)
-  const appName = clip(a.action?.app, 30)
+  const where = oneLine(a.action?.merchant || a.action?.domain, 40)
+  const appName = oneLine(a.action?.app, 30)
   const amount = money(a.action?.amountCents, a.action?.currency)
   const site = where ? say('push.atSite', { where }) : ''
   const what: Record<string, string> = {
@@ -820,7 +819,7 @@ export class PushService {
   // ── The background refresh (and the app's few seconds behind) ──────────────────────────────────────────
 
   private noticeItem(n: Notification): LockItem {
-    const ask = (n.kind === 'ask' || n.kind === 'digest') && n.ask?.id && !hasVaultEditProposal(this.app.db, n.ask.id) ? { id: n.ask.id, ...(n.ask.replyPolicy ? { replyPolicy: n.ask.replyPolicy } : {}), options: n.ask.options.map((o) => ({ id: o.id, label: clip(o.label, 40) })), words: askWords() } : undefined
+    const ask = (n.kind === 'ask' || n.kind === 'digest') && n.ask?.id && !hasVaultEditProposal(this.app.db, n.ask.id) ? { id: n.ask.id, ...(n.ask.replyPolicy ? { replyPolicy: n.ask.replyPolicy } : {}), options: n.ask.options.map((o) => ({ id: o.id, label: oneLine(o.label, 40) })), words: askWords() } : undefined
     // An answer she waited for that is ready at night is there when she looks, without a sound (as an approval is).
     // The same for what Faro says about itself (a routine that failed, one cut short, a connector to sign in again): it
     // has no level of its own, so triage never held it, and it must not ring during her quiet hours either.
@@ -1035,8 +1034,8 @@ export class PushService {
       if (s) this.app.db.setSetting('push.apns', { ...s, enabled: false })
       return this.apnsView()
     }
-    const teamId = clip(body?.teamId, 20).toUpperCase()
-    const keyId = clip(body?.keyId, 20).toUpperCase()
+    const teamId = oneLine(body?.teamId, 20).toUpperCase()
+    const keyId = oneLine(body?.keyId, 20).toUpperCase()
     if (!/^[A-Z0-9]{10}$/.test(teamId)) throw new UserError(say('push.elTeamIdSon10LetrasYNumeros'))
     if (!/^[A-Z0-9]{10}$/.test(keyId)) throw new UserError(say('push.elKeyIdSon10LetrasYNumeros'))
     const old = await this.app.secrets.get('push:apns-key')

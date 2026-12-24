@@ -1,5 +1,5 @@
 import { attributes, tagEnd } from '../services/article.ts'
-import { htmlToText } from '../services/html-text.ts'
+import { htmlToText, withoutLinks } from '../services/html-text.ts'
 import { decodeEntities, plainText } from '../services/page-words.ts'
 import type { PublicRow } from './public-rows.ts'
 
@@ -85,8 +85,6 @@ function elementsOf(html: string): Element[] {
 
 const hasClass = ({ at }: Element, ...names: string[]) => !!at.class && at.class.split(/\s+/).some(name => names.includes(name))
 const textOf = (html: string, { from, to }: Element) => htmlToText(html.slice(from, to), REDDIT).text
-/** The address of a link takes the place of its words. */
-const withoutLinks = (text: string) => text.replace(/ ?\(https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*\)/g, '')
 
 /** The comment (`t1`) or the thread (`t3`) that an element says it is. It may also say which one it answers, and that is not it. */
 function nameOf({ at }: Element, kind: 't1' | 't3'): string | undefined {

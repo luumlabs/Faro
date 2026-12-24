@@ -12,7 +12,7 @@ import { cancelCheck, everyWords, ownAgenda, planCheck, wakesBy } from '../servi
 import { heldBack } from '../services/means.ts'
 import { lastPresence, validTime } from '../services/rhythm.ts'
 import { manyAsked } from '../agents/asking.ts'
-import { id, sha256 } from '../util.ts'
+import { clip, id, sha256 } from '../util.ts'
 import { rememberForOrder } from './request-scope.ts'
 import { liveRequest } from './self.ts'
 import { language, say, sayIn, type Lang } from '../i18n/index.ts'
@@ -23,11 +23,6 @@ import { language, say, sayIn, type Lang } from '../i18n/index.ts'
  * shows buttons, and a check only makes the agent look again later; whatever they lead to goes through the gate as
  * always.
  */
-
-const clip = (text: unknown, max = 90) => {
-  const s = String(text ?? '').replace(/\s+/g, ' ').trim()
-  return s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, '')}…`
-}
 
 /**
  * The routine a task conversation runs, when it is hers (she set it, accepted it, or asked an agent to schedule it in
@@ -120,7 +115,7 @@ export const askPerson = defineTool<AskArgs>({
     },
     ['pregunta', 'opciones'],
   ),
-  describe: (a) => ({ tool: 'ask_person', category: 'notify', tier: 0, title: say('proactive.preguntarteClip', { clip: clip(a.pregunta) }), details: {} }),
+  describe: (a) => ({ tool: 'ask_person', category: 'notify', tier: 0, title: say('proactive.preguntarteClip', { clip: clip(String(a.pregunta ?? ''), 90) }), details: {} }),
   async run(a, ctx) {
     assertSafeAsk({ question: a.pregunta, why: a.por_que, options: a.opciones }, ctx.app.host)
     if (incognito(ctx)) throw new ToolError('Esta conversación es de incógnito: pregúntale en el chat, con texto.')
@@ -144,7 +139,7 @@ export const askPerson = defineTool<AskArgs>({
       const said = a.rutina.hora == null || a.rutina.hora === '' ? undefined : String(a.rutina.hora).trim().padStart(5, '0')
       if (said !== undefined && !validTime(said)) throw new ToolError('rutina.hora: HH:MM (24 h)')
       const candidate = checkRoutine(app, a.rutina)
-      const title = clip(a.rutina.titulo, 80)
+      const title = clip(String(a.rutina.titulo ?? ''), 80)
       routine = {
         signature: candidate.signature,
         title,
@@ -291,7 +286,7 @@ export const planCheckTool = defineTool<{
     tool: 'plan_check',
     category: 'tasks',
     tier: 0,
-    title: a.cancelar ? 'Quitar una revisión apuntada' : a.que_mirar === undefined ? 'Repasar sus revisiones apuntadas' : `Apuntarse mirar: ${clip(a.que_mirar)}`,
+    title: a.cancelar ? 'Quitar una revisión apuntada' : a.que_mirar === undefined ? 'Repasar sus revisiones apuntadas' : `Apuntarse mirar: ${clip(String(a.que_mirar), 90)}`,
     details: a.cancelar
       ? ({} as Record<string, string>)
       : { Motivo: String(a.motivo ?? ''), ...(a.fuente ? { Fuente: `${a.fuente.tipo}/${a.fuente.id}` } : {}), ...(a.termina_cuando ? { Termina: String(a.termina_cuando) } : {}) },

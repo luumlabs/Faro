@@ -12,7 +12,7 @@ import { listAsks, todayDigest } from './attention.ts'
 import { answersWaiting } from './notices.ts'
 import { ownView } from './own-work.ts'
 import { containedIn, terms } from '../memory/memory.ts'
-import { id, now, parseJson, sha256, UserError } from '../util.ts'
+import { id, now, oneLine, parseJson, sha256, UserError } from '../util.ts'
 import { language, listed, say } from '../i18n/index.ts'
 import { herWord } from '../../../shared/her-words.ts'
 
@@ -23,7 +23,6 @@ import { herWord } from '../../../shared/her-words.ts'
  */
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -96,7 +95,7 @@ export class Briefs {
   }
 
   publish(input: { agentId: string | null; conversationId?: string | null; runId?: string; tainted?: boolean; headline: unknown; needs_you?: unknown; weather?: unknown }): Brief {
-    const headline = clip(input.headline, 160)
+    const headline = oneLine(input.headline, 160)
     if (!headline) throw new UserError(say('today.elResumenNecesitaUnTitular'))
     const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
     // What she already has as a card with buttons is not repeated as a line.
@@ -111,10 +110,10 @@ export class Briefs {
       date: localDate(),
       headline,
       needsYou: list(input.needs_you)
-        .map((x) => ({ text: clip(typeof x === 'string' ? x : x?.text, 200), done: false }))
+        .map((x) => ({ text: oneLine(typeof x === 'string' ? x : x?.text, 200), done: false }))
         .filter((x) => x.text && !asked(x.text))
         .slice(0, 3),
-      weather: clip(input.weather, 120) || undefined,
+      weather: oneLine(input.weather, 120) || undefined,
       conversationId: input.conversationId ?? null,
       runId: input.runId,
       tainted: !!input.tainted,
@@ -615,7 +614,7 @@ export function learnedIn(app: App, activityIds: string[]): { items: { id: strin
         : []
     for (const m of rows) found.set(m.id, m.content)
   }
-  const items = [...found].map(([memoryId, content]) => ({ id: memoryId, text: clip(content, 300) }))
+  const items = [...found].map(([memoryId, content]) => ({ id: memoryId, text: oneLine(content, 300) }))
   const about = profile && !items.length ? app.memory.profile({ forModel: true }).content.trim() : ''
   return { items: items.slice(0, LEARNED_SHOWN), more: Math.max(0, items.length - LEARNED_SHOWN), ...(about ? { profile: about.slice(0, 4000) } : {}) }
 }
@@ -778,7 +777,7 @@ export async function todayView(app: App, opts: { refresh?: boolean } = {}) {
       if (n.kind !== 'reply' || !n.thread?.startsWith('answer:') || !n.conversationId) return n
       // The chat's name in a few words, as a line of «Estoy con…» says it (a title can be her whole first message).
       const title = opens(n.conversationId) ? app.conversations.get(n.conversationId).title : ''
-      const chat = title ? (shortTopic(title) ?? clip(title, 40)) : ''
+      const chat = title ? (shortTopic(title) ?? oneLine(title, 40)) : ''
       const answers = answersWaiting(app.db, n.conversationId)
       return { ...n, ...(chat ? { chat } : {}), ...(answers > 1 ? { answers } : {}) }
     }),

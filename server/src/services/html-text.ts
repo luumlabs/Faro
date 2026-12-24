@@ -193,6 +193,9 @@ export function htmlToText(html: string, base?: string, primary = false): { titl
   return { title, text }
 }
 
+/** A text without the addresses `htmlToText` writes after the words of each link. */
+export const withoutLinks = (text: string) => text.replace(/ ?\(https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*\)/g, '')
+
 function cleanBody(body: string): string {
   return decodeEntities(body)
     .split('\n')

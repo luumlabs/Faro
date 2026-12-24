@@ -21,7 +21,7 @@ import { inHand } from '../memory/recollect.ts'
 import { memorySection } from '../memory/snapshot.ts'
 import { noteLine, type FolderNote, type FoundSince } from '../memory/folders.ts'
 import { quote } from '../memory/told.ts'
-import { id, jsonObjectIn, localHour, localNow, log, now, parseJson, sha256, spanWords, UserError } from '../util.ts'
+import { id, jsonObjectIn, localHour, localNow, log, now, oneLine, parseJson, sha256, spanWords, UserError } from '../util.ts'
 import { language, languageLine, say } from '../i18n/index.ts'
 import { noteBackgroundPass } from './health.ts'
 import { DID, reactions } from './reactions.ts'
@@ -76,7 +76,6 @@ export const CHECK_LEASE_MS = 15 * 60_000
 export const UNPRODUCTIVE_RUNS = 5
 /** How long the morning brief may take at waking up before the digest goes out without it. */
 const BRIEF_WAIT_MS = 4 * 60_000
-const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 // ── Checks ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -503,8 +502,8 @@ export function planCheck(
 ): { check: Check; moved: boolean; nudged: boolean; removedAt?: string } {
   const at = input.at ?? new Date()
   if (proactivityMode(app.db) === 'off') throw new UserError('La proactividad está apagada: tu persona no quiere que vuelvas a mirar nada por tu cuenta.')
-  const reason = clip(input.reason, 200)
-  const what = clip(input.what, 500)
+  const reason = oneLine(input.reason, 200)
+  const what = oneLine(input.what, 500)
   if (!what) throw new UserError('Di qué vas a mirar (que_mirar)')
   if (!reason) throw new UserError('Di por qué hace falta volver a mirarlo (motivo)')
   let source = checkSourceInput(input.source, input.revision)
@@ -531,7 +530,7 @@ export function planCheck(
     if (source.condition) source.fingerprint = calendarWatchFingerprint(appointment.payload, source.condition, appointment.series)
   }
   // What would end it is words for the look to come (checkOrder), with a source or without one.
-  const doneWhen = clip(input.doneWhen, 300) || null
+  const doneWhen = oneLine(input.doneWhen, 300) || null
   // It repeats: every so many minutes from its first hour (with no hour given, the first one is one interval away).
   const every = input.everyMinutes != null ? Number(input.everyMinutes) : source?.continuous ? 1440 : undefined
   if (every !== undefined && (!Number.isInteger(every) || every < CHECK_MIN_MS / 60_000 || every > CHECK_MAX_MS / 60_000)) throw new UserError('cada_minutos: un número entero entre 15 y 10080 (1440 = cada día a esa hora)')
@@ -866,7 +865,7 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
   for (const t of tasks) {
     const began = app.runningSince?.(t.id)
     const hidden = away(t.bank)
-    const title = hidden ? `(${BANK_NOT_HERE})` : `«${clip(t.title, 100)}»`
+    const title = hidden ? `(${BANK_NOT_HERE})` : `«${oneLine(t.title, 100)}»`
     if (began !== undefined || app.runtime?.scheduledIn(t.id)) under.push(told(`- En marcha${began === undefined ? '' : ` desde las ${hour(began)}`}: ${title} (${t.id})`, hidden, t))
     else if (t.last_run_at && t.last_run_at > since && !((!t.last_outcome || t.last_outcome === 'completed') && noNewsResult(t.last_result ?? '')))
       done.push({ at: t.last_run_at, ...told(`- ${when(t.last_run_at)}: ${title} → ${outcomeWords[t.last_outcome ?? 'completed']} (task_list id=${t.id})`, hidden, t) })
@@ -875,14 +874,14 @@ export function ownWork(app: Pick<App, 'db'> & Partial<Pick<App, 'runningSince' 
   for (const c of checks) {
     const hidden = away(c.bank)
     if (c.status === 'running') {
-      under.push(told(`- Mirando ahora${c.last_attempt_at ? ` (desde las ${hour(Date.parse(c.last_attempt_at))})` : ''}: ${hidden ? `(${BANK_NOT_HERE})` : clip(c.what, 120)} (${c.id})`, hidden, c))
+      under.push(told(`- Mirando ahora${c.last_attempt_at ? ` (desde las ${hour(Date.parse(c.last_attempt_at))})` : ''}: ${hidden ? `(${BANK_NOT_HERE})` : oneLine(c.what, 120)} (${c.id})`, hidden, c))
       continue
     }
     // Exact «NADA» / «Sin novedades» is a check that looked and found nothing to tell: not worth a line in every chat (nor tainting them).
     // Never match broader prefixes like «Nada en correo, pero el vuelo cambió».
     const found = c.result!.replace(/^en la pasada del vigía:\s*/i, '').trim()
     const did = c.status === 'done' ? 'miraste' : 'no llegaste a mirar'
-    if (found && !noNewsResult(found)) done.push({ at: c.ran_at!, ...told(hidden ? `- ${when(c.ran_at!)}: ${did} ${c.id} (${BANK_NOT_HERE})` : `- ${when(c.ran_at!)}: ${did} «${clip(c.what, 100)}» → ${clip(c.result, 200)}`, hidden, c) })
+    if (found && !noNewsResult(found)) done.push({ at: c.ran_at!, ...told(hidden ? `- ${when(c.ran_at!)}: ${did} ${c.id} (${BANK_NOT_HERE})` : `- ${when(c.ran_at!)}: ${did} «${oneLine(c.what, 100)}» → ${oneLine(c.result, 200)}`, hidden, c) })
   }
   const latest = done.sort((x, y) => y.at.localeCompare(x.at)).slice(0, OWN_WORK_TOLD)
   const more = done.length - latest.length
@@ -1330,7 +1329,7 @@ function glanceFacts(app: App, agentId: string, at: Date, lastPass?: number): st
   const facts = [
     `${localNow()}.`,
     list('Lo que tenéis entre manos', hands.map((t) => t.text)),
-    list('Lo que te apuntaste para mirar', checks.map((c) => `${clip(c.what, 120)}${c.source?.kind === 'mail' ? ' (llegará por correo)' : ''}`)),
+    list('Lo que te apuntaste para mirar', checks.map((c) => `${oneLine(c.what, 120)}${c.source?.kind === 'mail' ? ' (llegará por correo)' : ''}`)),
     ...knownToday(app, agentId, at),
     list('Qué hizo con lo último que le contaste', did.map((r) => `${r.title}: ${DID[r.did!]}`)),
   ]
@@ -1784,8 +1783,8 @@ export async function proposeAfterTurn(app: App, conversationId: string, at = ne
   }
   if (automatic) {
     // Anticipate the next occurrence once. There is no recurring write, and no question to dismiss.
-    const what = clip(out.mirar, 300)
-    const reason = clip(out.motivo, 200)
+    const what = oneLine(out.mirar, 300)
+    const reason = oneLine(out.motivo, 200)
     if (!what || !reason || removedAtFor(app.db, what, then) || agent.id !== app.agents.main()?.id) {
       end('quiet', stats)
       return null

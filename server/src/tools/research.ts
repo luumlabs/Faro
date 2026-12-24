@@ -1,4 +1,5 @@
 import { say } from '../i18n/index.ts'
+import { withoutLinks } from '../services/html-text.ts'
 import { openWeb } from './netguard.ts'
 import { canFill, readPage, type Gap, type PageReading } from './page-reader.ts'
 import { dayOf, publicUrl } from './public-rows.ts'
@@ -184,9 +185,6 @@ async function openThreads(threads: readonly Candidate[], enough: number, o: Sco
   })
   return read
 }
-
-/** The address of a link takes the place of what the page says around it. */
-const withoutLinks = (text: string) => text.replace(/ ?\(https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*\)/g, '')
 
 /** What was read, each with what it says of the question, and what stayed closed, with what the index says of it. */
 async function weigh(candidates: readonly Candidate[], readings: readonly (PageReading | undefined)[], shut: readonly (string | undefined)[], phrasings: readonly string[], o: Scope,

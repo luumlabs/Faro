@@ -17,7 +17,7 @@ import { language, say } from '../i18n/index.ts'
 import { currentHumanInstruction } from '../services/payment-trust.ts'
 import { activeOrder } from './request-scope.ts'
 import { alikeTask } from '../agents/at-work.ts'
-import { localHour, sleep, spanWords } from '../util.ts'
+import { localHour, oneLine, sleep, spanWords } from '../util.ts'
 import { EVERY_MINUTES, MAX_PAUSES, readRhythm, REST_MINUTES, rhythmFacts, rhythmFrom, setRhythm, writeRhythm, type WorkRhythm } from '../agents/work-rhythm.ts'
 import { clipTitle, fromIncognito, memoryTools } from './memory.ts'
 import { BANK_NOT_YOURS, bankCarried, mayReceiveBank } from '../services/bank-context.ts'
@@ -290,7 +290,6 @@ function conversationKind(ctx: ToolContext): string | undefined {
 
 /** A moment as she reads it: «11 nov, 20:16». */
 const moment = (iso: string | number) => new Date(iso).toLocaleString(language().locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const oneLine = (text: string | null, max: number) => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 
 /** What a routine carries of her bank data: what it was scheduled with, and what its runs read (services/bank-context.ts). */
 const routineBank = (app: ToolContext['app'], t: Task) => Math.max(t.bank, bankCarried(app.db, t.conversationId))

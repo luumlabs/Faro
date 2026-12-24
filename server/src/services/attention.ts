@@ -10,7 +10,7 @@ import { alertBudget, ALERTS_A_DAY, BUDGET_HELD, lockScreenText, rangSince, reti
 import { answerRoutine, closeProposal, routineChoice, type RoutineSpec } from './automations.ts'
 import { dayOf, DEFAULT_QUIET, isQuiet, lastPresence, lastWakeDay, nextAt, rhythm, toMinutes, wakeDay, type QuietHours } from './rhythm.ts'
 import { containedIn, detectSecret, normalize, terms } from '../memory/memory.ts'
-import { id, log, now, parseJson, UserError } from '../util.ts'
+import { id, log, now, oneLine, parseJson, UserError } from '../util.ts'
 import { language, say, sayAll } from '../i18n/index.ts'
 import type { Principal } from '../api/auth.ts'
 import type { VaultEditReview } from '../../../shared/vault-edit-review.ts'
@@ -101,7 +101,6 @@ const IN_DIGEST = 'en un resumen'
 /** The held reason of a question whose wish to ring came with news the day's count of its task of hers held. */
 const NEWS_HELD = 'su novedad llegó con el día de su tarea gastado'
 
-const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 export type AttentionApp = Pick<App, 'db' | 'notifications' | 'activity' | 'host'>
 
@@ -936,9 +935,9 @@ function noticeButtons(askId: string, options: AskOption[], replyPolicy: Ask['re
 export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk): { ask: Ask; delivered: 'chat' | 'ahora' | 'resumen'; held: string | null; nightHeld?: string } {
   assertSafeAsk(input, app.host)
   const at = input.at ?? new Date()
-  const question = clip(input.question, 200)
+  const question = oneLine(input.question, 200)
   if (!question) throw new UserError('Falta la pregunta')
-  const why = clip(input.why, 300)
+  const why = oneLine(input.why, 300)
   const raw = Array.isArray(input.options) ? input.options : []
   if (raw.length < 2 || raw.length > 4) throw new UserError('Da entre 2 y 4 opciones (Faro añade «Más tarde»)')
   const seen = new Set<string>()
@@ -947,8 +946,8 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   // answer is its words. Asked from anywhere else, what to do with each answer is all the agent will have of it.
   const here = !!input.originConversationId && input.originConversationId === input.conversationId
   let options = raw.map((o: any, n: number) => {
-    const label = clip(o?.etiqueta ?? o?.label, 40)
-    const then = clip(o?.entonces ?? o?.then, 1000)
+    const label = oneLine(o?.etiqueta ?? o?.label, 40)
+    const then = oneLine(o?.entonces ?? o?.then, 1000)
     if (!label) throw new UserError(`La opción ${n + 1} no tiene etiqueta`)
     if (!then && !here && !input.does) throw new UserError(`Di qué harás si elige «${label}» (entonces): su respuesta te llegará en otra conversación`)
     if (sayAll('attention.later').some((l) => normalize(label) === normalize(l))) throw new UserError('«Más tarde» lo añade Faro: no lo pongas tú')
@@ -965,7 +964,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   })
   if (input.routine && !schedules.has('daily') && !schedules.has('weekdays')) throw new UserError('Ninguna opción programa la rutina: una al menos lleva rutina cada_dia o entre_semana.')
   // The reason rings with the notice and is kept with the question and shown as «Por qué sonó»: no secret in it either.
-  const secret = detectSecret(`${question}\n${why}\n${clip(input.porQueAhora, 300)}\n${options.map((o) => `${o.label}\n${o.then}`).join('\n')}`)
+  const secret = detectSecret(`${question}\n${why}\n${oneLine(input.porQueAhora, 300)}\n${options.map((o) => `${o.label}\n${o.then}`).join('\n')}`)
   if (secret) throw new UserError(`La pregunta lleva ${secret}; no la envío. Pregunta sin ese dato.`)
   // The recommended one goes first.
   const rec = Number(input.recommended)
@@ -1082,7 +1081,7 @@ export const ownWhy = (why: string) => why.split('\n').filter((line) => !line.st
 
 /** News on a subject with an open question: they go into its card (the latest first), not into a notice of their own. */
 function addNews(app: AttentionApp, r: AskRow, title: string, body: string, at: Date, tainted = false) {
-  const line = `${NEWS}${hhmm(at)}): ${clip(title, 90)}${body.trim() ? `. ${clip(body, 160)}` : ''}`
+  const line = `${NEWS}${hhmm(at)}): ${oneLine(title, 90)}${body.trim() ? `. ${oneLine(body, 160)}` : ''}`
   const why = `${line}\n${r.why}`.slice(0, 600)
   assertSafeAsk({ ...privacyContext(r), why }, app.host)
   app.db.run('UPDATE asks SET why = ?, tainted = CASE WHEN ? THEN 1 ELSE tainted END, updated_at = ? WHERE id = ?', why, tainted ? 1 : 0, now(), r.id)
@@ -1229,7 +1228,7 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   const fresh = askRow(app.db, askId)!
   if (fresh.status !== 'open') throw new UserError(say('attention.questionClosed'), 409)
   const options = parseJson<AskOption[]>(fresh.options, [])
-  const text = clip(body?.text, 1000)
+  const text = oneLine(body?.text, 1000)
   const chosen = typeof body?.option === 'string' ? options.find((o) => o.id === body.option) : inWords(options, text)
   if (!chosen && !text) throw new UserError(say(typeof body?.option === 'string' ? 'attention.optionUnavailable' : 'attention.chooseAnswer'))
   const answer = { option: chosen?.id ?? null, label: chosen?.label ?? text.slice(0, 80), text: chosen ? null : text, at: at.toISOString() }
@@ -1302,7 +1301,7 @@ export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unk
     app.activity.add(r.agent_id, 'ask', say('attention.retiroLaPreguntaQuestionYaNo', { question: r.question }), { askId, conversationId: r.conversation_id, withdrawn: true })
     return done
   }
-  const text = clip(input.text, 1000)
+  const text = oneLine(input.text, 1000)
   if (!text) throw new UserError('Di con qué palabras te respondió (respuesta), o retírala (retirar: true)')
   // What her yes changes is done by the code, with her own words as she wrote them and never those the agent passes.
   const options = parseJson<AskOption[]>(r.options, [])
@@ -1731,7 +1730,7 @@ export function captureNotice(db: Db, state: WakeCapture | undefined, title: str
     state.refused++
     return { captured: false, refused: `Corrige tu línea: ${conflict.why}. Vuelve a llamar a notify_user con el texto corregido.` }
   }
-  let t = clip(title, 120)
+  let t = oneLine(title, 120)
   let b = body
   if (conflict) {
     if (conflict.drop.includes(title)) t = 'Tu día'
