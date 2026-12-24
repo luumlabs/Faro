@@ -191,7 +191,7 @@ From the download folder, run the command for your system. Replace the example f
 
 | System | Example |
 | --- | --- |
-| macOS | `shasum -a 256 Faro-0.4.4-mac.zip` |
+| macOS | `shasum -a 256 Faro-0.4.5-mac.zip` |
 | Linux | `sha256sum faro-server_0.4.4-1_amd64.deb` |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
 

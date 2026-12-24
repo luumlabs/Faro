@@ -3,6 +3,32 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.5] - 2026-12-24 · Mac early access
+
+A small one, for whoever changes model or Mac. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed.
+[Privacy](docs/privacy.md)
+
+- **A new model is judged by its own days.** Faro tells you when a model on your own computer reads much more slowly than
+  before. If you had put another one behind the same name, it compared the new model with the old one, and told you to close
+  its program. Now only what came after the change counts.
+- **Waiting is only waiting.** When Faro waited on a page and nothing there moved, the chat marked that step as not confirmed,
+  and your model read that it might not have worked. Now it says that it waited, and goes on.
+- **To another Mac.** The privacy guide says [how to move Faro to another Mac](docs/privacy.md#moving-faro-to-another-mac) with
+  your passwords, and there it opens at login if it did on the old one.
+
+### En español · 0.4.5 · 2026-12-24
+
+Una pequeña, para quien cambia de modelo o de Mac. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no
+cambia. [Privacidad](docs/privacy.es.md)
+
+- **Un modelo nuevo se mide con sus propios días.** Faro te dice cuándo un modelo en tu propio ordenador lee mucho más despacio
+  que antes. Si habías puesto otro con el mismo nombre, comparaba el nuevo con el anterior y te decía que cerraras su programa.
+  Ahora solo cuenta lo que vino después del cambio.
+- **Esperar es solo esperar.** Cuando Faro esperaba en una página y allí no se movía nada, el chat marcaba ese paso como sin
+  confirmar, y tu modelo leía que quizá no había funcionado. Ahora dice que esperó, y sigue.
+- **A otra Mac.** La guía de privacidad explica [cómo pasar Faro a otra Mac](docs/privacy.es.md#pasar-faro-a-otra-mac) con tus
+  contraseñas, y allí se abre al iniciar sesión si lo hacía en la de antes.
+
 ## [0.4.4] - 2026-12-24 · Mac early access
 
 With a model on your own computer, Faro goes on from what it has already read, and calls it by its name. It also knows when you
