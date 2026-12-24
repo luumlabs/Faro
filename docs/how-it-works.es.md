@@ -10,21 +10,21 @@ flowchart LR
   phone["iPhone, iPad o Android<br/>llave de aprobación en el Secure Enclave<br/>o en Android Keystore"]
   window["Ventana, panel rápido<br/>y Faro en pantalla"]
   server["Servidor de Faro<br/>Node, solo 127.0.0.1"]
-  db[("SQLite<br/>chats, memoria")]
-  model["Tu modelo<br/>en casa o en la nube"]
-  gate{"Puerta"}
   vault["Cofre<br/>cifrado, clave en el Llavero"]
-  browser["Navegador propio de Faro"]
+  gate{"Puerta"}
+  model["Tu modelo<br/>en casa o en la nube"]
+  db[("SQLite<br/>chats, memoria")]
   apps["Las apps de tu Mac"]
+  browser["Navegador propio de Faro"]
   box["Caja de seguridad<br/>terminal, plugins, MCP local"]
 
   phone <-->|"tu tailnet"| server
   window <--> server
-  server <--> db
-  server <--> model
+  vault -- "rellena el campo" --> apps & browser
+  gate --> apps & browser & box
   server --> gate
-  gate --> browser & apps & box
-  vault -- "rellena el campo" --> browser & apps
+  server <--> model
+  server <--> db
 ```
 
 ## El camino de un mensaje

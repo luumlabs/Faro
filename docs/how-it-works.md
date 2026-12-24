@@ -10,21 +10,21 @@ flowchart LR
   phone["iPhone, iPad or Android<br/>approval key in the Secure Enclave<br/>or Android Keystore"]
   window["Window, quick panel<br/>and Faro on Screen"]
   server["Faro server<br/>Node, 127.0.0.1 only"]
-  db[("SQLite<br/>chats, memory")]
-  model["Your model<br/>at home or in the cloud"]
-  gate{"Gate"}
   vault["Vault<br/>encrypted, key in the Keychain"]
-  browser["Faro’s own browser"]
+  gate{"Gate"}
+  model["Your model<br/>at home or in the cloud"]
+  db[("SQLite<br/>chats, memory")]
   apps["Your Mac’s apps"]
+  browser["Faro’s own browser"]
   box["Sandbox<br/>terminal, plugins, local MCP"]
 
   phone <-->|"your tailnet"| server
   window <--> server
-  server <--> db
-  server <--> model
+  vault -- "fills the field" --> apps & browser
+  gate --> apps & browser & box
   server --> gate
-  gate --> browser & apps & box
-  vault -- "fills the field" --> browser & apps
+  server <--> model
+  server <--> db
 ```
 
 ## The way of one message
