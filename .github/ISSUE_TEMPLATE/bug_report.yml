@@ -27,7 +27,7 @@ body:
     attributes:
       label: Faro version or commit
       description: The version of the app you downloaded (Faro → About Faro on the Mac, or `dpkg -s faro-server` on Debian), or the commit you built from (`git rev-parse --short HEAD`).
-      placeholder: "Mac 0.4.3, with an iPhone · a1b2c3d"
+      placeholder: "Mac 0.4.4, with an iPhone · a1b2c3d"
     validations:
       required: true
   - type: dropdown

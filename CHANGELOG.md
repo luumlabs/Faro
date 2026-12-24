@@ -3,6 +3,50 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.4] - 2026-12-24 · Mac early access
+
+With a model on your own computer, Faro goes on from what it has already read, and calls it by its name. It also knows when you
+get up. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privacy.md)
+
+- **It goes on from what it has read.** With Splash or llama.cpp, some models on your own computer read the whole conversation
+  again at midnight, and all of them for the last words of a task. Now they read only what is new, and what Faro answers while
+  it works comes sooner.
+- **Your model by its name.** An engine can serve one model under several names, old ones too, and Faro showed one of those. Now
+  the button and the list say which model answers, with the levels of reasoning it really has.
+- **What it types on a page comes out in order.** In the middle of a hashtag, some pages send the cursor back to the start,
+  and the rest of the text went in before its beginning. Others drop what was there. Now Faro notices, and types it again.
+- **Your morning begins when you get up.** On the Mac, Faro’s window comes to the front by itself after a restart, or when another
+  one over it closes, and that counted as you being there. Faro could miss that you had got up, and your summary waited for its
+  usual hour. Now only you using Faro or the Mac counts.
+- **It says so before the disk is full.** Faro spoke of the disk only when it could no longer save anything. Now, with little
+  room left, it tells you once, without a sound, and the Logbook says how much there is and what to do.
+- **Copies of other days stay.** An update makes two copies of your data, one before and one after, and together they pushed out
+  those of the days before. Now those stay where they are.
+- **What you no longer use stops showing as broken.** The last failure of a provider you had left stayed in the Logbook for
+  good. Now it leaves within a week.
+
+### En español · 0.4.4 · 2026-12-24
+
+Con un modelo en tu propio ordenador, Faro sigue desde lo que ya ha leído y lo llama por su nombre. Además sabe cuándo te
+levantas. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
+
+- **Sigue desde lo que ya ha leído.** Con Splash o llama.cpp, algunos modelos en tu propio ordenador volvían a leer toda la
+  conversación a medianoche, y todos para las últimas palabras de una tarea. Ahora solo leen lo nuevo, y lo que Faro te contesta
+  mientras trabaja llega antes.
+- **Tu modelo, por su nombre.** Un motor puede servir un mismo modelo con varios nombres, también antiguos, y Faro enseñaba uno
+  de esos. Ahora el botón y la lista dicen qué modelo contesta, con los niveles de razonamiento que tiene de verdad.
+- **Lo que escribe en una página sale en su orden.** En mitad de un hashtag, algunas páginas devuelven el cursor al principio,
+  y el resto del texto entraba delante del comienzo. Otras sueltan lo que había. Ahora Faro lo nota y lo escribe otra vez.
+- **Tu mañana empieza cuando te levantas.** En la Mac, la ventana de Faro se pone delante sola tras un reinicio, o al cerrarse otra
+  que la tapaba, y eso contaba como que estabas ahí. Faro podía no enterarse de que te habías levantado, y tu resumen esperaba a su
+  hora. Ahora solo cuenta que uses Faro o la Mac.
+- **Avisa antes de que se llene el disco.** Faro solo hablaba del disco cuando ya no podía guardar nada. Ahora, si queda poco
+  sitio, te lo dice una vez y sin sonido, y la Bitácora dice cuánto hay y qué puedes hacer.
+- **Las copias de otros días se quedan.** Una actualización hace dos copias de tus datos, una antes y otra después, y entre las
+  dos echaban a las de los días anteriores. Ahora esas se quedan donde están.
+- **Lo que ya no usas deja de salir como estropeado.** El último fallo de un proveedor que habías dejado se quedaba en la
+  Bitácora para siempre. Ahora se va en una semana.
+
 ## [0.4.3] - 2026-12-24 · Mac early access
 
 What you ask Faro to watch never goes quiet. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed.
