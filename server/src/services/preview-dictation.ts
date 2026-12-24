@@ -44,7 +44,7 @@ export async function previewDictation(app: App, owner: string | null, body: Rec
     if (previous?.owner === owner && previous.key === key) close(app, previous)
     return { ok: true }
   }
-  if (signal.aborted || app.runtime.isClosing() || app.runtime.isPaused()) throw expired()
+  if (signal.aborted || app.runtime.isClosing() || (op !== 'start' && app.runtime.isPaused())) throw expired()
   let take: Recording
   const cancel = () => close(app, take)
   if (op === 'start') {
@@ -52,7 +52,8 @@ export async function previewDictation(app: App, owner: string | null, body: Rec
     // A pairing can be revoked while the request body is in transit.
     const revoked = () => owner !== null && !app.db.get('SELECT 1 FROM devices WHERE id = ? AND revoked = 0', owner)
     if (revoked()) throw expired()
-    if (previous || app.media.sttNow()?.engine !== 'parakeet') return { ready: false }
+    // Paused, Faro keeps no engine open for her; what she says is written down when she ends, as with any other.
+    if (previous || app.runtime.isPaused() || app.media.sttNow()?.engine !== 'parakeet') return { ready: false }
     const controller = new AbortController()
     // Only this take can stop the worker it opened, even if two clients use the same key.
     const stream = randomUUID()

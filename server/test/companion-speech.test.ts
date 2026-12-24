@@ -184,6 +184,7 @@ test('preview shutdown drops buffered speech on revocation, disconnect, pause an
   await f.preview(first.token)({ op: 'finish', seq: 1 }, 401)
   assert.deepEqual(await next(start), { ready: true })
   await f.request('/api/pause')({ paused: true })
+  assert.deepEqual(await next(start), { ready: false }, 'paused, what she says is written down when she ends, as with any other engine')
   await f.request('/api/pause')({ paused: false })
   await next({ op: 'finish', seq: 1 }, 409)
   assert.deepEqual(await next(start), { ready: true })

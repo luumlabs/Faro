@@ -176,6 +176,46 @@ test('paired previews cancel in flight and a late response never surfaces in ano
   await assert.rejects(stream.finish())
 })
 
+test('over a slow link the many requests left at the end give way to one with the recording; the Mac sends what is left', async () => {
+  const spoken = async (host: Parameters<typeof chatDictation>[0], seconds: number) => {
+    const stream = chatDictation(host, () => {})!
+    const wav = stream.encode(16000)
+    wav.preview!.start(() => assert.fail())
+    await flush()
+    wav.append(new Float32Array(16_000 * seconds).fill(.1))
+    assert.ok(wav.finish())
+    return stream
+  }
+  for (const [seconds, sooner] of [[5, false], [1, true]] as const) {
+    const ops: unknown[] = []
+    let answer!: () => void
+    const host = pairedDictation((body, signal) => {
+      ops.push(body.op)
+      if (body.op === 'start') return Promise.resolve({ ready: true })
+      if (body.op !== 'pcm' || sooner) return Promise.resolve({ text: 'la frase' })
+      return new Promise((resolve, reject) => { answer = () => resolve({}); signal.addEventListener('abort', () => reject(signal.reason)) })
+    })
+    const stream = await spoken(host, seconds)
+    if (sooner) assert.equal(await stream.finish(), 'la frase')
+    else {
+      const at = performance.now()
+      await assert.rejects(stream.finish())
+      assert.ok(performance.now() - at < 2000, 'without waiting for the one on its way')
+      assert.deepEqual(ops, ['start', 'pcm', 'cancel'], 'nothing more is sent, and what was on its way is given up')
+      assert.equal(stream.localOnly, true)
+      answer()
+    }
+  }
+  const { stream, calls } = local(async ({ op }) => op === 'finish' ? 'la frase' : true)
+  const wav = stream.encode(16000)
+  wav.preview!.start(() => assert.fail())
+  await flush()
+  wav.append(new Float32Array(16_000 * 5).fill(.1))
+  assert.ok(wav.finish())
+  assert.equal(await stream.finish(), 'la frase')
+  assert.equal(calls.at(-1)?.op, 'finish')
+})
+
 test('a base that does not write as she speaks, or that the first request never reached, falls back before sending a single sample', async () => {
   for (const refusal of [{ status: 404 }, new TypeError('Load failed')]) {
     let fallback = 0

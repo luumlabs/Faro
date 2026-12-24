@@ -270,6 +270,13 @@ export function Faro({ selected = true }: { selected?: boolean }) {
   }
   const trailNow = useRef(trail)
   trailNow.current = trail
+  /** Why she could not be taken to that moment: said over the field of the conversation, once it is the one on screen. */
+  const [unsaid, setUnsaid] = useState('')
+  useEffect(() => {
+    if (!unsaid || !loaded) return
+    composer.current?.say(unsaid)
+    setUnsaid('')
+  }, [unsaid, loaded])
   /** Which conversation the last opening read, and as of when. */
   const readAs = useRef('')
   /**
@@ -307,7 +314,7 @@ export function Faro({ selected = true }: { selected?: boolean }) {
     void going
       ?.catch((e) => {
         if (!stillOpening()) return
-        composer.current?.say(failedWords(e, 'chat.noPudeIrAEseMomento'))
+        setUnsaid(failedWords(e, 'chat.noPudeIrAEseMomento'))
         if (here) setTrail(was)
       })
       .finally(() => stillOpening() && setOnWay(false))

@@ -417,7 +417,8 @@ async function catchUp() {
   for (const id of plan.remember) remember(id)
   // What this page itself counts as said now was shown here: the Mac does not offer it to the lock screen later.
   if (platform === 'mobile' && plan.remember.length) void phone.confirmShown(plan.remember)
-  whenTouched('catch-up', () => {
+  // Under a name of its own: the link may come back again before anybody touches the window, with nothing new to say.
+  if (plan.seen.length || plan.told.length) whenTouched(`catch-up:${read}`, () => {
     markSeen(plan.seen)
     tell(plan.told)
   })

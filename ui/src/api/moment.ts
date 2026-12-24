@@ -25,7 +25,8 @@ const page = (conversationId: string, query: string) => api().get<Message[]>(`/a
 
 /**
  * Stands the chat at a message (`ref`: its id, or the name Faro has for it, «r123»). False when she has gone somewhere
- * else meanwhile. It throws what the base said when it could not be read, or is no longer there.
+ * else meanwhile. It throws what the base said when it could not be read or is no longer there, and without words when
+ * the stretch comes without it (a base from before `around`).
  */
 export async function goToMoment(conversationId: string, ref: string, how: { words?: readonly string[]; offset?: number } = {}): Promise<boolean> {
   const mine = ++going
@@ -41,7 +42,7 @@ export async function goToMoment(conversationId: string, ref: string, how: { wor
   const rows = await page(conversationId, `around=${encodeURIComponent(ref)}&limit=${EACH}`)
   if (mine !== going || !hasClient() || getState().clientEpoch !== clientEpoch) return false
   const at = rows.findIndex((m) => isIt(m, ref))
-  if (at < 0) return false
+  if (at < 0) throw new Error()
   return place(rows[at]!, { rows, before: at + 1 >= EACH, end: rows.length - at - 1 < EACH })
 }
 

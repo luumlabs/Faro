@@ -46,6 +46,8 @@ export function pairedDictation(post: Post): Bridge {
 }
 
 const maxPackets = 500 // 20 s at 40 ms each, including the desktop's 16 s cold-start deadline.
+/** This far behind when she ends (2 s) over a slow link, one request with the whole recording is sooner than the many left. */
+const latePackets = 50
 
 /**
  * One user-initiated take. No preview is committed to the editor, storage, or chat.
@@ -130,6 +132,7 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
       try {
         await opening
         if (fallback) return null
+        if (host.overLink && queue.length > latePackets) close()
         if (ready && !draining && queue.length) draining = drain()
         await draining
         if (closed || !ready) throw new Error()

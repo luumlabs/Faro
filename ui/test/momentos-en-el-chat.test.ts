@@ -285,6 +285,18 @@ test('a moment that is no longer there says so and leaves her where she was', as
   assert.match(c.words(c.$('.composer').parentElement), /Ya no está/, 'the base\'s own words, over the field')
 })
 
+test('a base from before moments gives its last page instead: she is told, not left wondering', async (t) => {
+  const old = viaje()
+  let arrives!: (rows: unknown) => void
+  const later = new Promise<unknown>((resolve) => { arrives = resolve })
+  const c = await openChat(t, [faro(), old], { answer: (_method, path) => (!path.startsWith('/api/conversations/cnv_viaje/messages') ? undefined : path.includes('around=') ? Promise.resolve(old.said.slice(-60)) : later) })
+  await c.go('cnv_viaje', 'v_300')
+  arrives(old.said.slice(-60))
+  await until(() => c.rows().length > 0, 2000, 'its last page')
+  assert.equal(c.title(), 'Viaje a Japón')
+  assert.match(c.words(c.$('.composer').parentElement), /No pude ir a ese momento/)
+})
+
 test('a conversation that is gone gives way to «Faro»; one that could not be read says so, and «Reintentar» asks for that one again', async (t) => {
   let fail = false
   const c = await openChat(t, [faro(), cena], { answer: (_method, path) => (fail && path === '/api/conversations/cnv_cena' ? Promise.reject(new TypeError('Load failed')) : undefined) })

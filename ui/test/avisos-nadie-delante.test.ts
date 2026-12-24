@@ -9,12 +9,16 @@ import { Base, loadApp, net, until, wait } from './support/fake-base.ts'
 
 class Notices extends Base {
   seen: string[] = []
+  /** What came while the link was down. */
+  unseen: object[] = []
+  /** How many times the page asked for it. */
+  caughtUp = 0
   /** How many times the phone asked what to keep scheduled. */
   synced = 0
   override async http(method: string, url: URL, body: any) {
     if (method === 'POST' && url.pathname === '/api/notifications/seen') this.seen.push(...body.ids)
     if (method === 'GET' && url.pathname === '/api/push/sync') return this.synced++, { status: 200, json: { upcoming: [], clear: [] } }
-    if (method === 'GET' && url.pathname === '/api/notifications/summary') return { status: 200, json: { unseen: [], approvals: [], badge: 0 } }
+    if (method === 'GET' && url.pathname === '/api/notifications/summary') return this.caughtUp++, { status: 200, json: { unseen: this.unseen, approvals: [], badge: this.unseen.length } }
     return super.http(method, url, body)
   }
   /** A notice of a conversation is a line over the page; one of none is kept in the Bitácora, the page in front here. */
@@ -48,6 +52,23 @@ test('in a window nobody touches no notice is seen; once touched, what is still 
   touch()
   await wait(50)
   assert.deepEqual(base.seen.sort(), ['ntf_kept', 'ntf_line'])
+})
+
+test('what came while the link was down is seen at the first touch, also when the link came back several times before it', async (t) => {
+  const base = await inFront(t, false)
+  await until(() => base.caughtUp > 0, 3000, 'what it starts with')
+  const came = (id: string) => ({ id, title: 'Tómate la pastilla', body: 'Con agua.', agentId: null, conversationId: null, read: false, seen: false, kind: 'notice', alert: true, createdAt: new Date().toISOString() })
+  for (const more of ['ntf_first', 'ntf_second', null]) {
+    if (more) base.unseen = [...base.unseen, came(more)]
+    const before = base.caughtUp
+    base.drop()
+    await until(() => base.caughtUp > before, 15_000, 'read again')
+    await wait(50)
+  }
+  assert.deepEqual(base.seen, [])
+  touch()
+  await until(() => base.seen.length > 0, 1000, 'seen')
+  assert.deepEqual([...base.seen].sort(), ['ntf_first', 'ntf_second'])
 })
 
 test('on a phone in front it is seen as it shows', async (t) => {
