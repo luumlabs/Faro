@@ -52,7 +52,7 @@ wait. The rest is in the **Logbook**.
   same thing on three different days at about the same time, and it may look before you ask again.
 - **New mail and changes in your calendar.** On the Mac, Faro checks every five minutes whether anything is new, day and
   night, and only then turns to your model. While you sleep, it looks right away only at what can’t wait for you to get up.
-  For Mail, it starts once you have asked it to find something there.
+  For Mail, it starts once you have asked it to find something there, and at night Mail has to be open.
 - **It says when it can’t look.** If your mail, your calendar or a connection stops answering, Faro tells you once, and
   again when it is back. What came meanwhile still counts as new.
 - **Quiet hours.** They go from 23:00 to 7:30 until Faro learns yours, or until you tell it others. What could wait

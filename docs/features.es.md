@@ -53,7 +53,7 @@ esperar. Lo demás queda en la **Bitácora**.
   mismo en tres días distintos a una hora parecida, y puede mirarlo antes de que se lo vuelvas a pedir.
 - **Correo nuevo y cambios en tu calendario.** En la Mac, Faro comprueba cada cinco minutos si hay algo nuevo, de día y de
   noche, y solo entonces acude a tu modelo. Mientras duermes, mira en el momento solo lo que no puede esperar a que te
-  levantes. En Mail empieza cuando ya le pediste alguna vez que buscara algo ahí.
+  levantes. En Mail empieza cuando ya le pediste alguna vez que buscara algo ahí, y de noche tiene que estar abierta.
 - **Te dice cuándo no puede mirar.** Si tu correo, tu calendario o una conexión deja de responder, te lo dice una vez, y
   otra cuando vuelve. Lo que llegó entretanto sigue contando como nuevo.
 - **Horas de silencio.** Van de las 23:00 a las 7:30 hasta que Faro aprende las tuyas o le dices otras. Lo que podía

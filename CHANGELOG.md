@@ -9,8 +9,9 @@ Faro keeps an eye on your things at night too, goes by your hour when you travel
 the format of 0.4.0.
 
 - **At night too.** While you slept, Faro went on with what you had in hand, but nobody looked at what came in. Now it checks
-  your mail and your calendar all night. Only what can’t wait for you to get up gets a proper look right away, and the rest is
-  in your morning. What may wake you has not changed: a password that somebody changed, or money that left without you.
+  your calendar all night, and your mail too if you leave Mail open. Only what can’t wait for you to get up gets a proper look
+  right away, and the rest is in your morning. What may wake you has not changed: a password that somebody changed, or money
+  that left without you.
 - **On your hour when you travel.** If your Mac stays at home, Faro goes by the hour of your phone. Your quiet hours, the
   morning summary, what comes back each day and the reminders it adds to your Mac all follow it, and nothing is skipped or done
   twice on the day of the trip. It needs the new phone app, which tells your base its time zone and never where you are.
@@ -38,9 +39,9 @@ Faro cuida de tus cosas también de noche, sigue tu hora cuando viajas y vuelve 
 el formato de la 0.4.0.
 
 - **También de noche.** Mientras dormías, Faro seguía con lo que teníais entre manos, pero nadie miraba lo que entraba. Ahora
-  comprueba tu correo y tu calendario toda la noche. Solo lo que no puede esperar a que te levantes se mira a fondo en el
-  momento, y lo demás está en tu mañana. Lo que puede despertarte no cambia: una contraseña que alguien cambió o dinero que
-  salió sin ti.
+  comprueba tu calendario toda la noche, y también tu correo si dejas Mail abierta. Solo lo que no puede esperar a que te
+  levantes se mira a fondo en el momento, y lo demás está en tu mañana. Lo que puede despertarte no cambia: una contraseña
+  que alguien cambió o dinero que salió sin ti.
 - **A tu hora cuando viajas.** Si tu Mac se queda en casa, Faro sigue la hora de tu móvil. Con ella van tus horas de silencio,
   el resumen de la mañana, lo que vuelve cada día y los recordatorios que añade a tu Mac, y el día del viaje no se salta ni se
   repite nada. Necesita la app nueva del móvil, que le dice a tu base su zona horaria y nunca dónde estás.
