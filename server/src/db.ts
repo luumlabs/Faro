@@ -1285,8 +1285,11 @@ export const MIGRATIONS: string[] = [
   // What came of a payment: its order, as the shop writes it. Whether it went through is in its status.
   `ALTER TABLE ledger ADD COLUMN order_number TEXT;`,
 
-  // How much of a chat its model reads, and how soon memory goes over it, are Faro's to know: no longer settings.
-  `DELETE FROM settings WHERE key IN ('context.budgetTokens', 'memory.reflectDelayMs');`,
+  // How much of a chat its model reads, and how soon memory goes over it, are Faro's to know: no longer settings. And
+  // the skills it had learned to begin by asking her look for what they need, or choose it and tell her.
+  `DELETE FROM settings WHERE key IN ('context.budgetTokens', 'memory.reflectDelayMs');
+   UPDATE skills SET content = replace(content, 'pregúntaselo una vez antes de empezar', 'míralo donde pueda estar; y si tampoco, elige y cuéntaselo')
+     WHERE content LIKE '%pregúntaselo una vez antes de empezar%';`,
 ]
 
 /**

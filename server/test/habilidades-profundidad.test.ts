@@ -15,6 +15,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
+const { MIGRATIONS } = await import('../src/db.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { applyOperations } = await import('../src/skills/manage.ts')
 const { skillTools } = await import('../src/skills/tools.ts')
@@ -615,6 +616,15 @@ test('the review keeps a datum she said (and only that), and is told which neede
   assert.equal(m.origin, 'stated')
   assert.match(m.evidence ?? '', /salgo siempre desde Barcelona/)
   assert.ok(!app.memory.list({ limit: 50 }).some((x) => /insulina|Valencia/.test(x.content)))
+  await cleanup()
+})
+
+test('what a skill had learned to ask her before starting, the update leaves for Faro to look for or choose', async () => {
+  const { app, faro, cleanup } = setup()
+  const content = (then: string) => md('comparar-vuelos', 'Cuando pida vuelos. Tabla.', `## Datos que necesita\n- Ciudad de salida: memory_search("ciudad de salida"); si no está en la memoria, ${then}.`)
+  const { id } = app.skills.store.insert({ agentId: faro.id, name: 'comparar-vuelos', category: null, title: 't', description: 'Cuando pida vuelos. Tabla.', content: content('pregúntaselo una vez antes de empezar'), origin: 'review', sensitiveCategory: null })
+  app.db.raw.exec(MIGRATIONS.find((m) => m.includes('UPDATE skills SET content'))!)
+  assert.equal(app.db.get<{ content: string }>('SELECT content FROM skills WHERE id = ?', id)!.content, content('míralo donde pueda estar; y si tampoco, elige y cuéntaselo'))
   await cleanup()
 })
 
