@@ -179,9 +179,9 @@ máximo. [Cómo se aplican tus límites](security-model.es.md)
 
 ## Voz, imágenes, plugins y conexiones
 
-- **Dicta.** Toca el micrófono y vuelve a tocarlo al terminar, o mantenlo pulsado mientras hablas. Corrige el texto
-  antes de enviarlo, o toca la flecha mientras grabas y saldrá en cuanto esté transcrito. Si se corta la conexión, lo
-  grabado se transcribe cuando vuelve.
+- **Dicta.** Toca el micrófono y vuelve a tocarlo al terminar, o mantenlo pulsado mientras hablas. Párate a pensar si te
+  hace falta: tu frase se escucha entera. Corrige el texto antes de enviarlo, o toca la flecha mientras grabas y saldrá en
+  cuanto esté transcrito. Si se corta la conexión, lo grabado se transcribe cuando vuelve.
 - **Que tu voz se quede en casa.** Instala Parakeet (670 MB) en *Ajustes › Cómo trabajo*. Tus palabras aparecen mientras
   hablas, en español, inglés y otros idiomas europeos, y el audio no pasa de tu base, tampoco desde el teléfono.
   Necesita una Mac con Apple silicon o [Faro Server en Linux](plataformas.es.md#instalar-faro-server-en-debian), no el

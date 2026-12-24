@@ -3,6 +3,50 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.7] - 2026-12-24 · Mac early access
+
+Dictation with Parakeet makes far fewer mistakes, and away from home you hardly wait for it. The iPhone and iPad app is
+new too. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed. [Privacy](docs/privacy.md)
+
+- **Your sentences are heard whole.** Faro took every pause of half a second for the end of a phrase and read each
+  piece by itself, so a moment to think cost you wrong words and a full stop in the middle. Now it reads all you have
+  said as one text, and corrects it as you go on. In our test recordings, made with synthetic voices, that leaves a
+  third of the mistakes, and less than half with noise around.
+- **Short orders too.** With only a couple of words to go by, the model could take Spanish for another language:
+  “Llama a mi mamá” came out as “Yame me me”. On a Mac, what it is in doubt about is now read a second time, after a short
+  sentence in Spanish, and the surer reading stays. In our tests that halves the mistakes in short Spanish orders; those
+  in English come out as well as before, and what it hears well takes no longer.
+- **Nothing is dropped for being faint.** Before the model heard you, a detector decided what was a voice, and in a
+  noisy place it could skip whole sentences. When you press to dictate, all of it is now read.
+- **Away from home, hardly a wait at the end.** On a slow connection your phone fell behind, and when you let go it
+  had to send the whole recording again: two or three seconds. Now it sends all that has gathered at once, and your
+  words are there in less than one.
+- **A lost connection does not hold up the next one.** If the link goes in the middle of a dictation, you can start
+  another at once and see it written as you speak.
+- **On a slower computer,** Faro reads in shorter stretches, so that you do not wait for a long one when you finish.
+
+### En español · 0.4.7 · 2026-12-24
+
+El dictado con Parakeet se equivoca mucho menos, y fuera de casa apenas lo esperas. La app de iPhone y iPad también es
+nueva. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia. [Privacidad](docs/privacy.es.md)
+
+- **Escucha tus frases enteras.** Faro tomaba cada pausa de medio segundo por el final de la frase y leía cada trozo
+  por separado, así que pararte a pensar te costaba palabras equivocadas y un punto en medio. Ahora lee todo lo que
+  has dicho como un solo texto, y lo corrige según sigues. En nuestras grabaciones de prueba, hechas con voces
+  sintéticas, queda un tercio de los errores, y menos de la mitad con ruido alrededor.
+- **También las órdenes cortas.** Con solo un par de palabras, el modelo podía tomar el español por otro idioma:
+  «Llama a mi mamá» salía como «Yame me me». En una Mac, lo que no le queda claro se lee otra vez, detrás de una frase
+  corta en español, y se queda la lectura más segura. En nuestras pruebas, los errores en las órdenes cortas en
+  español bajan a la mitad, las que dices en inglés salen igual de bien que antes, y lo que oye bien no tarda más.
+- **Nada se pierde por decirlo bajito.** Antes de que el modelo te oyera, un detector decidía qué era voz, y en un
+  sitio con ruido podía saltarse frases enteras. Cuando pulsas para dictar, ahora se lee todo.
+- **Fuera de casa, casi sin espera al final.** Con una conexión lenta, el móvil se quedaba atrás y al soltar tenía que
+  mandar otra vez la grabación entera: dos o tres segundos. Ahora manda de una vez todo lo que se ha juntado, y tus
+  palabras están ahí en menos de uno.
+- **Una conexión que se corta no retrasa el dictado siguiente.** Si se va a mitad de uno, puedes empezar otro al
+  momento y verlo escrito según hablas.
+- **En un ordenador más lento,** Faro lee en trozos más cortos, para que no esperes por uno largo al terminar.
+
 ## [0.4.6] - 2026-12-24 · Mac early access
 
 What Faro answers you while it works is now always what it has really done. And with a model on your own computer, long

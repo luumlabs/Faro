@@ -177,9 +177,9 @@ for one purchase with a maximum. [How your limits work](security-model.md)
 
 ## Voice, images, plugins and connections
 
-- **Dictate.** Tap the microphone and tap it again when you finish, or hold it while you speak. Edit the text before you
-  send it, or tap the arrow while recording and it goes as soon as it is transcribed. If the connection drops, what you
-  recorded is transcribed when it returns.
+- **Dictate.** Tap the microphone and tap it again when you finish, or hold it while you speak. Stop to think if you need
+  to: your sentence is heard whole. Edit the text before you send it, or tap the arrow while recording and it goes as soon
+  as it is transcribed. If the connection drops, what you recorded is transcribed when it returns.
 - **Keep your voice at home.** Install Parakeet (670 MB) in *Settings › How I work*. Your words appear as you speak, in
   Spanish, English and other European languages, and the audio goes no further than your base, also from your phone. It
   needs a Mac with Apple silicon or [Faro Server on Linux](plataformas.md#install-faro-server-on-debian), not the
