@@ -13,68 +13,6 @@
  */
 export type TaskProgressStatus = 'running' | 'paused' | 'stopped' | 'done' | 'failed'
 
-const NOTE_GROUPS = ['research', 'browser', 'computer', 'work'] as const
-const NOTE_KINDS = ['started', 'still-working', 'waiting', 'observed', 'verified', 'unverified'] as const
-const NOTE_OPERATIONS = ['open-page', 'read-page', 'find-on-page', 'inspect-screen', 'capture-screen', 'use-control', 'open-app', 'search-sources'] as const
-export type ProgressNoteGroup = (typeof NOTE_GROUPS)[number]
-export type ProgressNoteKind = (typeof NOTE_KINDS)[number]
-export type ProgressNoteOperation = (typeof NOTE_OPERATIONS)[number]
-
-/** A host-observed milestone. Its phrase is localized by the app; there are no commands, names or results here. */
-export interface ProgressNote {
-  id: string
-  group: ProgressNoteGroup
-  kind: ProgressNoteKind
-  operation?: ProgressNoteOperation
-  at: string
-}
-
-export type ProgressSource = Pick<ProgressNote, 'group' | 'operation'>
-const SOURCES = [
-  ['browser', 'open-page', ['browser_open', 'browser_back']],
-  ['browser', 'read-page', ['browser_snapshot']],
-  ['browser', 'find-on-page', ['browser_find']],
-  ['browser', 'capture-screen', ['browser_screenshot']],
-  ['browser', 'use-control', ['browser_click', 'browser_type', 'browser_key', 'browser_scroll', 'browser_select', 'browser_actions']],
-  ['computer', 'inspect-screen', ['mac_ui']],
-  ['computer', 'capture-screen', ['mac_screenshot']],
-  ['computer', 'open-app', ['mac_open_app']],
-  ['computer', 'use-control', ['mac_click', 'mac_press', 'mac_set_text', 'mac_keyboard', 'mac_scroll', 'mac_menu', 'mac_actions']],
-  ['research', 'search-sources', ['web_search', 'web_reddit', 'web_youtube']],
-  ['research', 'read-page', ['web_fetch']],
-] as const
-
-const PROGRESS_SOURCES = new Map<string, ProgressSource>(
-  SOURCES.flatMap(([group, operation, names]) => names.map(name => [name, { group, operation }] as const)),
-)
-
-/** Device and server agree on each built-in tool's public activity label. */
-export function progressSource(name: string): ProgressSource | undefined {
-  return PROGRESS_SOURCES.get(name)
-}
-
-export const MAX_PROGRESS_NOTES = 6
-
-export function readProgressNotes(raw: unknown): ProgressNote[] {
-  if (!Array.isArray(raw)) return []
-  const notes = new Map<string, ProgressNote>()
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue
-    const { id, group, kind, at, operation } = item as Record<string, unknown>
-    if (typeof id !== 'string' || !/^prn_[a-z0-9_-]{1,64}$/i.test(id) || notes.has(id)) continue
-    if (!NOTE_GROUPS.some(value => value === group) || !NOTE_KINDS.some(value => value === kind)) continue
-    const time = typeof at === 'string' ? Date.parse(at) : NaN
-    if (!Number.isFinite(time)) continue
-    const known = NOTE_OPERATIONS.find(value => value === operation)
-    notes.set(id, { id, group: group as ProgressNoteGroup, kind: kind as ProgressNoteKind, at: new Date(time).toISOString(), ...(known ? { operation: known } : {}) })
-  }
-  return [...notes.values()].slice(-MAX_PROGRESS_NOTES)
-}
-
-export function readNotesMessageId(raw: unknown): string | undefined {
-  return typeof raw === 'string' && /^msg_[a-z0-9_-]{1,64}$/i.test(raw) ? raw : undefined
-}
-
 export interface TaskProgress {
   status: TaskProgressStatus
   /** Short task objective (capped, human-readable). */
@@ -93,10 +31,6 @@ export interface TaskProgress {
   round: number
   /** ISO timestamp of the latest update. */
   updatedAt: string
-  /** Recent user-facing milestones for this task, from oldest to newest. Never sent to the model. */
-  notes?: ProgressNote[]
-  /** Saved Faro reply that owns the latest displayed milestones. */
-  notesMessageId?: string
 }
 
 const VALID_STATUS = new Set<string>(['running', 'paused', 'stopped', 'done', 'failed'])
@@ -159,8 +93,6 @@ export function normalizeTaskProgress(p: TaskProgress): TaskProgress {
   const goal = clipText(p.goal, 140)
   const lastVerified = clipText(p.lastVerified, 140)
   const currentStep = clipText(p.currentStep, 140)
-  const notes = readProgressNotes(p.notes)
-  const notesMessageId = notes.length ? readNotesMessageId(p.notesMessageId) : undefined
   return {
     status,
     ...(goal ? { goal } : {}),
@@ -171,8 +103,6 @@ export function normalizeTaskProgress(p: TaskProgress): TaskProgress {
     steps: Number.isFinite(p.steps) && p.steps >= 0 ? Math.trunc(p.steps) : 0,
     round: Number.isFinite(p.round) && p.round >= 1 ? Math.trunc(p.round) : 1,
     updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
-    ...(notes.length ? { notes } : {}),
-    ...(notesMessageId ? { notesMessageId } : {}),
   }
 }
 
@@ -202,8 +132,6 @@ export function parseTaskProgress(raw: unknown): TaskProgress | undefined {
     steps: typeof rec.steps === 'number' ? rec.steps : 0,
     round: typeof rec.round === 'number' ? rec.round : 1,
     updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
-    notes: readProgressNotes(rec.notes),
-    notesMessageId: readNotesMessageId(rec.notesMessageId),
   })
 }
 

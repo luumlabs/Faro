@@ -81,19 +81,16 @@ test('web_fetch reports a reading only after all requested pages returned text',
   }
   for (const mode of ['article', 'full'] as const) {
     const opened = await read.run({ url: good, mode }, ctx)
-    assert.equal(opened.progressObserved, 'read-page')
     assert.equal(opened.outcome, undefined)
     for (const url of [subscribers, signIn]) {
       const gated = await read.run({ url, mode }, ctx)
       assert.match(gated.content, /limita el acceso/)
       assert.equal(gated.outcome, 'unverified')
-      assert.equal(gated.progressObserved, undefined)
     }
   }
   for (const url of [empty, offline, attachment]) {
     const missed = await read.run({ url }, ctx)
     assert.equal(missed.outcome, 'unverified')
-    assert.equal(missed.progressObserved, undefined)
   }
   assert.doesNotMatch((await read.run({ url: attachment }, ctx)).content, /binary-fixture/)
   const badJson = await read.run({ url: invalidJson }, ctx)
@@ -103,7 +100,6 @@ test('web_fetch reports a reading only after all requested pages returned text',
     const result = await read.run({ url }, ctx)
     assert.match(result.content, material)
     assert.equal(result.outcome, undefined)
-    assert.equal(result.progressObserved, 'read-page')
   }
   const partial = await read.run({ urls: [good, offline] }, ctx)
   assert.deepEqual(partial.searchUrls, [good])
@@ -111,16 +107,13 @@ test('web_fetch reports a reading only after all requested pages returned text',
   // The page says for itself that it did not open; what the others brought is not in doubt.
   assert.match(partial.content, /HTTP 503/)
   assert.equal(partial.outcome, undefined)
-  assert.equal(partial.progressObserved, undefined)
   const none = await read.run({ urls: [empty, offline] }, ctx)
   assert.deepEqual(none.searchUrls, [])
   assert.match(none.content, /no devolvió texto/)
   assert.deepEqual([none.outcome, none.effect], ['unverified', 'none'])
-  assert.equal(none.progressObserved, undefined)
   const all = await read.run({ urls: [good, notes] }, ctx)
   assert.match(all.content, /Clay and chalk/)
   assert.equal(all.outcome, undefined)
-  assert.equal(all.progressObserved, 'read-page')
 })
 
 test('a page is asked of its own site, and another reader stands in only when that site did not refuse', async t => {

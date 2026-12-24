@@ -2501,7 +2501,7 @@ const macOpen = defineTool<{ app: string; al_frente?: boolean }>({
     // Opening needs no permission; reading and pressing inside it do.
     const limits = r?.accessibility === false ? ` Puedo abrirla, pero sin el permiso de Accesibilidad no puedo leerla ni pulsar en ella: ${a.al_frente ? 'tu persona ya la tiene delante; ' : ''}para lo demás usa la conexión de la app o el navegador.` : ''
     const others = alongside(ctx, r)
-    return { content: `${name} ${what}.${limits}${others && `\n${others}`}`, ...(r?.name && !r.locked ? { progressObserved: 'open-app' as const } : {}) }
+    return { content: `${name} ${what}.${limits}${others && `\n${others}`}` }
   },
 })
 
@@ -2574,7 +2574,6 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext) {
     if (img) images.push(img)
   } else dropImage(st?.screenshot)
   // An app's interface shows what others wrote (mail, messages, web pages): untrusted content.
-  const observed = st && !st.locked && !st.vault && !st.warning && !!st.text
   if (match) {
     if (st.away) match.summary += ` Sin mirar: ${st.away} filas fuera de la vista.`
     st = { ...st, text: match.text, away: undefined }
@@ -2586,7 +2585,6 @@ async function readMacUI(a: MacUIArgs, ctx: ToolContext) {
     content: `${readingText}${match ? '\n' + match.summary : ''}${others && `\n${others}`}${images.length ? `\n\n${shotNote(st.screenshot)}` : ''}`,
     images: images.length ? images : undefined,
     tainted: true,
-    ...(observed ? { progressObserved: 'inspect-screen' as const } : {}),
   }
   return { st, result, match, delivered }
 }
@@ -2704,7 +2702,7 @@ const macScreenshot = defineTool<{ app?: string; display?: number }>({
     if (a.app) {
       const { st, image } = await windowShot(ctx, a.app)
       if (st?.locked) return { content: stateText(st), tainted: true }
-      return { content: `Captura de ${st.app?.name ?? a.app}${st.window ? ` («${st.window}»)` : ''}: ${st.screenshot?.width}×${st.screenshot?.height} px.`, images: image ? [image] : undefined, tainted: true, ...(image ? { progressObserved: 'capture-screen' as const } : {}) }
+      return { content: `Captura de ${st.app?.name ?? a.app}${st.window ? ` («${st.window}»)` : ''}: ${st.screenshot?.width}×${st.screenshot?.height} px.`, images: image ? [image] : undefined, tainted: true }
     }
     const out = shotPath()
     const display = a.display ?? 1
@@ -2716,7 +2714,7 @@ const macScreenshot = defineTool<{ app?: string; display?: number }>({
     await noteScreenCodes(ctx)
     rememberShot(ctx, undefined, info, true)
     const img = await takeImage(info)
-    return { content: `Captura de la pantalla ${info.displays > 1 ? `${display} de ${info.displays}, ` : ''}${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true, ...(img ? { progressObserved: 'capture-screen' as const } : {}) }
+    return { content: `Captura de la pantalla ${info.displays > 1 ? `${display} de ${info.displays}, ` : ''}${info.width}×${info.height}.`, images: img ? [img] : undefined, tainted: true }
   },
 })
 

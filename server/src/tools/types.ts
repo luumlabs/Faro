@@ -4,7 +4,6 @@ import type { Action } from '../gate/policy.ts'
 import type { ImagePart, ToolSpec } from '../providers/types.ts'
 import type { VisualPayload } from './visual-schema.ts'
 import { toolEffect, toolNext, toolOutcome, unconfirmed, type ToolEffect, type ToolNext, type ToolOutcome } from '../../../shared/tool-outcome.ts'
-import type { ProgressNoteOperation } from '../../../shared/task-progress.ts'
 
 export interface ToolContext {
   wakeCapture?: import('../services/attention.ts').WakeCapture
@@ -135,8 +134,6 @@ export interface ToolResult {
    * `unknown` = it may have been sent and could not be checked. Absent is legacy/unspecified, never proof of success.
    */
   effect?: ToolEffect
-  /** A successful read or capture seen by a built-in tool. Used only for localized UI milestones. */
-  progressObserved?: ProgressNoteOperation
   /** What must happen next (observe before repeating, ask the person, report…). Absent = not declared. */
   next?: ToolNext
   /** Screenshots and other images the model should see (only sent to vision models). */

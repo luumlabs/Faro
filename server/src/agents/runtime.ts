@@ -67,6 +67,7 @@ import { doorOf, modelHome, openProgram, unreachable, type ModelHome } from '../
 import { isOnThisComputer, staysOnMac } from '../services/side-providers.ts'
 import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
+import { segmentReceipts } from './step-receipts.ts'
 import { batchTitle, changesOutside, declaredEffect, doneMark, editsForm, guardScreenStep, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
 import { fewWords } from './few-words.ts'
 import { parseToolArgs } from '../tools/args.ts'
@@ -82,11 +83,10 @@ import { stopLostHelpers, TurnHelpers } from './turn-helpers.ts'
 import { tellable } from '../memory/tellable.ts'
 import { authenticationAnswerIn } from '../memory/authentication.ts'
 import { bankCarried, carryBank, heldBackLine, type HeldBack } from '../services/bank-context.ts'
-import { formatTaskProgressIndex, normalizeTaskProgress, parseTaskProgress, pendingItem, pendingTitle, readPending, type PendingKind, type ProgressSource, type TaskProgress } from '../../../shared/task-progress.ts'
+import { formatTaskProgressIndex, normalizeTaskProgress, parseTaskProgress, pendingItem, pendingTitle, readPending, type PendingKind, type TaskProgress } from '../../../shared/task-progress.ts'
 import { unconfirmed } from '../../../shared/tool-outcome.ts'
 import { recordTurn } from '../services/turn-signals.ts'
 import { connectionFailure } from '../services/task-outcome.ts'
-import { addProgressNote, progressActivity, progressNoteOutcome, quietProgress, segmentReceipts } from './progress-notes.ts'
 
 /**
  * A turn works until it is done. Every SEGMENT steps the agent checks itself (progress or circles?), and near
@@ -421,8 +421,8 @@ interface Track {
 }
 
 interface StepProgress {
-  onStart: (title: string, activity: ProgressSource | undefined) => void
-  onEnd: (title: string, result: ToolResult, activity: ProgressSource | undefined, waiting?: true) => void
+  onStart: (title: string) => void
+  onEnd: (title: string, result: ToolResult) => void
 }
 
 /** A step the agent asked the person about and did not wait for, until its follow-up is done. */
@@ -757,7 +757,7 @@ export class Runtime {
     for (const conversationId of this.active.keys()) {
       // What the running turn writes; a task stored from before is not its progress unless it goes on with it.
       const p = this.activeProgress.get(conversationId)
-      if (p && p.status !== 'done') out[conversationId] = { ...p, done: [...p.done], pending: [...p.pending], ...(p.notes ? { notes: p.notes.map(note => ({ ...note })) } : {}) }
+      if (p && p.status !== 'done') out[conversationId] = { ...p, done: [...p.done], pending: [...p.pending] }
     }
     return out
   }
@@ -2174,23 +2174,12 @@ export class Runtime {
     // Only calendar lookups and one confirmed watch can use its direct reply.
     let onlyWatchLookups = true
     let watchWrites = 0
-    let notesWritten = false
-    let notesReplyId: string | undefined
-    let notesArchiveId: string | undefined
-    const previousNotes = new Set(progress?.notes?.map(note => note.id))
     const syncProgress = () => {
       if (!progress) return
       progressPersisted = true
-      if (notesWritten) progress.notesMessageId = notesReplyId
       this.emitProgress(conversationId, agent.id, ctx.runId, progress)
     }
     if (progressPersisted) syncProgress()
-    const milestones = quietProgress((activity) => {
-      if (progress && addProgressNote(progress, activity, 'still-working')) {
-        notesWritten = true
-        syncProgress()
-      }
-    }, () => !!progress && !ctx.incognito && !signal.aborted)
     const routineId = this.active.get(conversationId)?.currentItem?.routineId
     const canTakeIn = !opts.pass && !opts.background && !opts.alone && !opts.cap
     const active = this.active.get(conversationId)
@@ -2325,7 +2314,6 @@ export class Runtime {
     const releaseProtection = () => releaseProtectedScope(ctx)
     signal.addEventListener('abort', releaseProtection, { once: true })
     try {
-      milestones.advance()
       // A step that ends the turn (a hand-off, a card) still has its closing words after it, also when it was the last.
       steps: for (let step = 0; step < maxSteps || ending; step++) {
         if (signal.aborted) throw stopped()
@@ -2644,7 +2632,6 @@ export class Runtime {
                 if (patienceNote && ev.type !== 'retry') patienceOver()
                 if (ev.type === 'text') {
                   partial += ev.delta
-                  if (ev.delta.trim()) milestones.advance()
                 }
                 if ((!awaitingHelpers || answerNow) && (ev.type === 'text' || ev.type === 'reasoning')) bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: ev.type, delta: ev.delta })
                 else if (ev.type === 'tool_call') bus.publish({ type: 'message.delta', conversationId, messageId, agentId: agent.id, kind: 'tool_call', delta: ev.name })
@@ -2835,7 +2822,6 @@ export class Runtime {
               provider: failed.provider,
               model: failed.model,
             })
-            notesReplyId = messageId
             throw panel ? failure : e
           } finally {
             if (active?.generating === generation) active.generating = undefined
@@ -2917,8 +2903,6 @@ export class Runtime {
           provider: agent.provider,
           model: agent.model,
         })
-        notesReplyId = assistant.id
-        notesArchiveId = assistant.id
         said.push({ text: kept.content, tools: (message.toolCalls ?? []).map((c) => c.name), continued: cut })
         cut = false
         // A pass past its token ceiling wraps up within two more steps.
@@ -2956,23 +2940,18 @@ export class Runtime {
         let underWay: string[] = []
         const stepProgress = (call: ToolCall): StepProgress | undefined => progress
           ? {
-              onStart: (title, activity) => {
-                milestones.advance(activity)
+              onStart: (title) => {
                 underWay.push(title)
                 progress.status = 'running'
                 progress.currentStep = clip(title, 120)
                 progress.updatedAt = new Date().toISOString()
-                if (activity && !ctx.incognito && addProgressNote(progress, activity, 'started')) notesWritten = true
                 syncProgress()
               },
-              onEnd: (title, res, activity, waiting) => {
-                milestones.advance()
-                if (activity && !ctx.incognito) comparable.add(call)
+              onEnd: (title, res) => {
+                if (!ctx.incognito) comparable.add(call)
                 recordEnd(progress, title, res)
                 underWay = underWay.filter((t) => t !== title)
                 if (underWay.length) progress.currentStep = clip(underWay.at(-1)!, 120)
-                const kind = waiting ? 'waiting' : progressNoteOutcome(res, activity?.operation)
-                if (activity && kind && !ctx.incognito && !signal.aborted && addProgressNote(progress, activity, kind)) notesWritten = true
                 syncProgress()
               },
             }
@@ -3130,7 +3109,6 @@ export class Runtime {
           if (active?.currentItem) active.currentItem.steeringClosed = true
           const reply = app.conversations.add(conversationId, { role: 'assistant', content: watchConfirmation, source: 'watch-confirmation' })
           finalText = reply.content
-          notesReplyId = notesArchiveId = reply.id
           answered = true
           break
         }
@@ -3249,12 +3227,7 @@ export class Runtime {
         delete active.helpers
       }
       safely(() => helpers?.close())
-      milestones.close()
       patienceOver()
-      const archive = notesArchiveId
-      if (notesWritten && archive && !ctx.incognito && !this.erasing) {
-        safely(() => app.conversations.keepProgressNotes(conversationId, archive, progress?.notes?.filter(note => !previousNotes.has(note.id))))
-      }
       this.activeProgressRef.delete(conversationId)
       signal.removeEventListener('abort', releaseProtection)
       releaseProtection()
@@ -3489,7 +3462,7 @@ export class Runtime {
       const askResult: ToolResult = {
         content: `Le pedí permiso a tu persona para «${step.title}»; lo verá en su pantalla. No lo repitas ni lo esperes: sigue con lo que no dependa de esto. Si todo depende de esto, termina tu turno con una frase corta. Cuando decida, lo haré y te llegará el resultado en un turno nuevo para que sigas.`,
       }
-      stepProgress?.onEnd(action.title, askResult, progressActivity(tool, action), true)
+      stepProgress?.onEnd(action.title, askResult)
       return askResult
     }
     if (verdict.rule) app.policy.used(verdict.rule.id)
@@ -3556,8 +3529,7 @@ export class Runtime {
       this.store.acting(row, action.title)
     }
     let halfDone = false
-    const activity = stepProgress ? progressActivity(tool, action) : undefined
-    stepProgress?.onStart(action.title, activity)
+    stepProgress?.onStart(action.title)
     const step: ToolContext['step'] = {}
     const toolBegan = performance.now()
     try {
@@ -3603,7 +3575,7 @@ export class Runtime {
       if ((ok || uncertain) && result.effect !== 'none') result = { ...result, content: `${result.content}${this.afterPaying(tool, ctx, action, grant)}` }
       // Used once with the person present (the prompt, if any, has been answered): routines may use it too.
       if (ok && track.consentKey && !ctx.background && !/^Error|permiso|Privacidad y seguridad/i.test(result.content)) app.db.setSetting(track.consentKey, true)
-      stepProgress?.onEnd(action.title, result, activity)
+      stepProgress?.onEnd(action.title, result)
       return result
     } catch (e: any) {
       if (ctx.signal.aborted) {
@@ -3613,7 +3585,7 @@ export class Runtime {
       }
       if (e instanceof VerificationRejected) {
         const blocked: ToolResult = { content: e.message, outcome: 'blocked', tainted: true, endTurn: true }
-        stepProgress?.onEnd(action.title, blocked, activity)
+        stepProgress?.onEnd(action.title, blocked)
         return blocked
       }
       if (grant?.approvalId || track.personal) track.failed()
@@ -3633,7 +3605,7 @@ export class Runtime {
       // A reference that went away half-way through comes with the page as it is now (tools/browser.ts).
       const shown = tool.group === 'browser' ? await withPageNow(ctx, refused).catch(() => refused) : refused
       const errRes: ToolResult = { content: `${shown}${uncertain ? this.afterPaying(tool, ctx, action, grant) : ''}`, ...(shown === refused ? {} : { tainted: true }), ...(uncertain ? { outcome: 'unverified' as const } : {}) }
-      stepProgress?.onEnd(action.title, errRes, activity)
+      stepProgress?.onEnd(action.title, errRes)
       return errRes
     } finally {
       clearTimeout(timer)
@@ -3773,9 +3745,6 @@ export class Runtime {
     // The step ran in a run that goes on with this task: it is running, though stored as open for the turn that follows.
     const next = this.activeProgressRef.get(conversationId) ?? { ...stored, done: [...stored.done], pending: [...stored.pending], status: 'running' as const }
     recordEnd(next, step.title, result)
-    const activity = progressActivity(step.tool, step.action)
-    const kind = progressNoteOutcome(result, activity?.operation)
-    if (activity && kind && !step.ctx.incognito) addProgressNote(next, activity, kind)
     const agentId = safelyRead(() => this.app.conversations.get(conversationId).agentId)
     if (agentId) this.emitProgress(conversationId, agentId, this.active.get(conversationId)?.runId, next)
   }
@@ -5224,8 +5193,6 @@ function copyProgressText(target: TaskProgress, scrubbed: TaskProgress) {
   target.pending.splice(0, target.pending.length, ...scrubbed.pending)
   target.lastVerified = scrubbed.lastVerified
   target.currentStep = scrubbed.currentStep
-  target.notes = scrubbed.notes
-  target.notesMessageId = scrubbed.notesMessageId
 }
 
 /** Merges constituent burst `Input`s without losing files, images, refs, message ids, or taint status. */

@@ -23,7 +23,7 @@ import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
 import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
-import { normalizeTaskProgress, parseTaskProgress, readProgressNotes, withoutClosedProgress, type ProgressNote, type TaskProgress } from '../../../shared/task-progress.ts'
+import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
 import { stillInView } from './in-view.ts'
 import { IS_MAIN } from './sheet.ts'
@@ -232,8 +232,6 @@ export function publicMessage(m: Message) {
     if (!meta?.outcome) out.content = ''
   }
   if (m.role === 'tool') out.content = shownOfResult(m.toolName, String(out.content))
-  const progressNotes = m.role === 'assistant' ? readProgressNotes(meta?.progressNotes) : []
-  if (progressNotes.length) out.progressNotes = progressNotes
   // A message of hers written while the agent worked: waiting for the agent to take it in (`queued`), or taken in
   // at a later point of the turn (`readAfter`, a seq), where the chat shows it.
   if (m.role === 'user' && meta?.queued === true) out.queued = true
@@ -263,7 +261,7 @@ export function publicMessage(m: Message) {
   if (comments.length) out.sourceComments = comments.map(({ url, passage }) => ({ url, ...(passage?.author ? { author: passage.author } : {}) }))
   const sections = localSwiftCitations(m)
   if (sections.length) out.sourceSections = sections
-  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; progressNotes?: ProgressNote[]; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; verificationReply?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
+  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; verificationReply?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
 }
 
 /** The most picture bytes a request carries (base64 adds a third) when the provider is not known: under the 20 MB the strictest one takes inline. */
@@ -931,15 +929,6 @@ export class ConversationService {
     for (const r of rows) if (r.role === 'assistant' || r.role === 'tool') this.updateMessage(r.id, { hidden: true })
   }
 
-  /** Keeps the completed stretch's evidence with its reply, independent of the conversation's current task. */
-  keepProgressNotes(conversationId: string, messageId: string, raw: unknown) {
-    const notes = readProgressNotes(raw)
-    if (!notes.length || this.get(conversationId).incognito) return
-    const message = this.message(messageId)
-    if (!message || message.conversationId !== conversationId || message.role !== 'assistant' || message.hidden) return
-    this.updateMessage(message.id, { meta: { ...message.meta, progressNotes: notes } })
-  }
-
   /**
    * The pictures of an article's body Faro's reader brought for one card of a visual (api/reader.ts), in the order of
    * its figures ('' for one that could not be had): kept with the visual's message, so the next reading shows the
@@ -1289,7 +1278,7 @@ export class ConversationService {
     const leftOut = vision ? this.picturesLeftOut(window, imageBudget(provider), pictures?.decoded) : new Set<string>()
     for (const m of window) {
       // Where her message is read, the key her screen sent it with, what she pointed to and the reader's pictures are
-      // Faro's own bookkeeping, not something a provider replays.
+      // Faro's own bookkeeping, not something a provider replays. (`progressNotes`: what earlier versions left.)
       const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, ...replay } = m.meta ?? {}
       const images: ImagePart[] = []
       let unreadable = 0

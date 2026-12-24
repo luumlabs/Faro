@@ -120,7 +120,7 @@ async function searchVideos(query: string, limit: number, ctx: ToolContext): Pro
   if (status !== 'ok' || !items.length) return { content: reasonOf(status), tainted: true, researchSources: [], ...(status === 'empty' ? {} : UNREAD) }
   return {
     content: items.map(item => ['# ' + item.title, item.url, ['Vídeo', item.author, dayOf(item.published)].filter(Boolean).join(' · '), item.text].filter(Boolean).join('\n')).join('\n\n'),
-    tainted: true, reachResult: true, progressObserved: 'search-sources',
+    tainted: true, reachResult: true,
     searchUrls: items.map(item => item.url), researchSources: items.map(({ url, title }) => ({ url, title, listing: true })),
   }
 }
@@ -143,7 +143,7 @@ async function searchLinks({ query, source, limit = 5 }: ReturnType<typeof searc
     check()
     const urls = items.map(item => item.url).filter(url => !directLinkOnly(url)).slice(0, limit)
     return { content: (urls.map(url => '- ' + new URL(url).hostname + ' — ' + url).join('\n') || say('web.reachEmpty')) + why, tainted: true, searchUrls: urls,
-      researchSources: urls.map(url => ({ url, title: new URL(url).hostname, listing: true })), ...(urls.length ? { progressObserved: 'search-sources' } : {}) }
+      researchSources: urls.map(url => ({ url, title: new URL(url).hostname, listing: true })) }
   } catch {
     ctx.signal?.throwIfAborted()
     return { content: say('web.reachUnavailable') + why, ...UNREAD, researchSources: [] }
@@ -192,7 +192,7 @@ async function searchWeb(args: ReturnType<typeof searchArgs>, ctx: ToolContext, 
     content: researchText({ ...found, redditNote }), tainted: true, redditNote, ...(comments.length ? { redditComments: comments } : {}),
     searchUrls: [...sources, ...comments].map(one => one.url), researchSources: sources.map(({ url, title, page }) => ({ url, title, ...(page ? {} : { listing: true as const }) })),
     ...(hosted ? { reachResult: true } : {}), ...(found.turnedAway ? { searchUnavailable: true } : {}),
-    ...(sources.length ? { progressObserved: 'search-sources' } : found.incomplete ? UNREAD : {}),
+    ...(!sources.length && found.incomplete ? UNREAD : {}),
   }
 }
 
@@ -413,7 +413,7 @@ const webFetch = defineTool<WebFetchArgs>({
     return { content: [shown.map(one => one.text).join('\n\n---\n\n'), offer].filter(Boolean).join('\n\n'), tainted: true, ...moved, ...(comments.length ? { redditComments: comments } : {}),
       searchUrls: [...found, ...comments].map(one => one.url), researchSources: found.map(({ url, title }) => ({ url, title })),
       ...(found.some(page => new URL(page.url).hostname === 'www.youtube.com') ? { reachResult: true } : {}),
-      ...(found.length === pages.length ? { progressObserved: 'read-page' } : found.length ? {} : UNREAD) }
+      ...(found.length ? {} : UNREAD) }
   },
 })
 

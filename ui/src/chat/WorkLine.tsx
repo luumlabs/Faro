@@ -1,5 +1,4 @@
 import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { progressSource, type ProgressNote } from '../../../shared/task-progress.ts'
 import { turnSurface, windowShown } from '../api/live-preview.ts'
 import { useStore } from '../api/store.ts'
 import { takenSurface, turnLive } from '../components/chat/live.ts'
@@ -139,85 +138,9 @@ const ProgressDrawer = memo(function ProgressDrawer({ pv, working, hasSteps }: {
   )
 })
 
-const noteGroups = {
-  research: 'chat.actividadInvestigacion', browser: 'chat.actividadNavegador', computer: 'chat.actividadMac', work: 'chat.actividadTrabajo',
-} as const
-const waitForGroup = {
-  browser: 'chat.esperandoNavegador', computer: 'chat.esperandoMac', research: 'chat.esperandoFuentes', work: 'chat.actividadEsperaResultado',
-} as const
-/** On a Faro Server base (`server`) the computer group is its workspace desktop (the guest desktop's tools), not a Mac. */
-const groupWords = (group: keyof typeof noteGroups, server: boolean) => (server && group === 'computer' ? 'chat.guestDesktop' : noteGroups[group])
-const waitWords = (group: keyof typeof waitForGroup, server: boolean) => (server && group === 'computer' ? 'chat.esperandoAlEscritorioDeTrabajo' : waitForGroup[group])
-const noteKinds = {
-  started: 'chat.actividadNotaInicio', 'still-working': 'chat.actividadNotaContinua', waiting: 'chat.actividadNotaEspera',
-  verified: 'chat.actividadNotaVerificada', unverified: 'chat.actividadNotaSinVerificar', observed: 'chat.actividadNotaObservada',
-} as const
-const operations = {
-  'open-page': ['chat.actividadAbrirPagina', 'chat.actividadAbriendoPagina', 'chat.actividadPaginaAbierta'],
-  'read-page': ['chat.actividadLeerPagina', 'chat.actividadLeyendoPagina', 'chat.actividadPaginaLeida'],
-  'find-on-page': ['chat.actividadBuscarPagina', 'chat.actividadBuscandoPagina', 'chat.actividadBusquedaPagina'],
-  'inspect-screen': ['chat.actividadRevisarPantalla', 'chat.actividadRevisandoPantalla', 'chat.actividadPantallaRevisada'],
-  'capture-screen': ['chat.actividadCapturarPantalla', 'chat.actividadCapturandoPantalla', 'chat.actividadPantallaCapturada'],
-  'use-control': ['chat.actividadUsarControl', 'chat.actividadUsandoControl', 'chat.actividadControlUsado'],
-  'open-app': ['chat.actividadAbrirApp', 'chat.actividadAbriendoApp', 'chat.actividadAppAbierta'],
-  'search-sources': ['chat.actividadConsultarFuentes', 'chat.actividadConsultandoFuentes', 'chat.actividadFuentesConsultadas'],
-} as const
-
-function noteWords(note: Pick<ProgressNote, 'kind' | 'operation'>, context: 'current' | 'history'): string {
-  const operation = note.operation && operations[note.operation]
-  if (operation) {
-    const [infinitive, ongoing, result] = operation
-    if (note.kind === 'observed') return t(result)
-    if (note.kind === 'verified' && note.operation === 'use-control') return t('chat.actividadControlConfirmado')
-    if (note.kind === 'started') {
-      return context === 'history'
-        ? t('chat.actividadInicioHistorico', { action: t(infinitive) })
-        : t('chat.actividadEmpezoOperacion', { action: t(ongoing) })
-    }
-    if (note.kind === 'still-working') {
-      return t(context === 'history' ? 'chat.actividadContinuacionHistorica' : 'chat.actividadContinuaOperacion', { action: t(ongoing) })
-    }
-  }
-  if (note.kind === 'still-working' && context === 'history') return t('chat.actividadNotaContinuacionHistorica')
-  return t(noteKinds[note.kind])
-}
-
-const provisionalNote = (note: Pick<ProgressNote, 'kind'>) => note.kind === 'started' || note.kind === 'still-working'
-
-function visibleNotes(notes: ProgressNote[]): ProgressNote[] {
-  const byId = new Map(notes.map(note => [note.id, note]))
-  const sorted = [...byId.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-  return sorted.filter((note, i) => !provisionalNote(note) || !sorted.slice(i + 1).some(later =>
-    later.group === note.group && later.operation === note.operation))
-}
-
-function currentNote(notes: ProgressNote[], active: StepRow | undefined, finished: number): ProgressNote | undefined {
-  // The title already says what the active step is doing. Space underneath is for evidence or a waiting time.
-  return notes.findLast(note => !provisionalNote(note) || (!active && Date.parse(note.at) >= finished))
-}
-
-function ProgressNotes({ notes, hasSteps }: { notes: ProgressNote[]; hasSteps: boolean }) {
-  const server = useStore((s) => s.host === 'server')
-  const groups: ProgressNote[][] = []
-  for (const note of notes) {
-    const last = groups.at(-1)
-    if (last?.[0]?.group === note.group) last.push(note)
-    else groups.push([note])
-  }
-  return (
-    <div className={`work-updates${hasSteps ? ' has-steps' : ''}`} role="group" aria-label={t('chat.actividadActualizaciones')}>
-      <p className="work-progress-kicker">{t('chat.actividadActualizaciones')}</p>
-      <ol className="work-updates-list" role="list">
-        {groups.map(([first, ...later]) => first && (
-          <li key={first.id}>
-            <span className="work-updates-group">{t(groupWords(first.group, server))}</span>
-            <span>{[first, ...later].map(note => noteWords(note, 'history')).join(' · ')}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
+/** What a step waits for when it says nothing for a minute. */
+const waitsFor = (tool: string) => /^browser_/.test(tool) ? 'chat.esperandoNavegador' : /^mac_/.test(tool) ? 'chat.esperandoMac'
+  : /^guest_desktop_/.test(tool) ? 'chat.esperandoAlEscritorioDeTrabajo' : 'chat.actividadEsperaResultado'
 
 /** How long the sentence takes to fold away (chat.css `work-said-folds`). */
 const SAID_LEAVES_MS = 520
@@ -286,11 +209,9 @@ export const WorkLine = memo(function WorkLine({
   const canReportWait = useStore((s) => s.conn === 'online' && !s.syncing && !s.settings?.paused)
   const since = useStore((s) => (live ? s.runStarts[conversationId] : undefined))
   const storedProgress = useStore((s) => (live || isLast ? s.taskProgress?.[conversationId] : undefined))
-  const server = useStore((s) => s.host === 'server')
-  const progressMatches = !!storedProgress?.notesMessageId && view.saved.some(m => m.id === storedProgress.notesMessageId)
-  // What is known of the whole turn says nothing of a piece in which nothing has been done yet.
-  const begun = !view.after || view.messages.some((m) => m.toolCalls?.length)
-  const progress = begun && (live || !storedProgress?.notesMessageId || progressMatches) ? storedProgress : undefined
+  // The progress of a task is of the steps that made it: a piece without any says nothing of it, whichever turn left it
+  // there. While the first one is at work its step may be known before its call reaches this screen.
+  const progress = (live && !view.after) || view.messages.some((m) => m.toolCalls?.length) ? storedProgress : undefined
   // Streaming answer text does not change any saved step. Keys reflect only the draft's actual tool names and
   // interleaved notes, so a long turn's arguments are not parsed again on every animation frame.
   const toolsKey = (view.inFlight?.toolCalls ?? []).map((c) => c.name).join('\0')
@@ -351,25 +272,12 @@ export const WorkLine = memo(function WorkLine({
   const pictured = !!surface && surface.foldSince === undefined
   useLayoutEffect(() => (pictured ? () => follow?.release() : undefined), [pictured, follow])
 
-  const notesSource = live || progressMatches ? progress?.notes : undefined
-  const notes = useMemo(() => visibleNotes([
-    ...(notesSource ?? []), ...view.saved.flatMap(message => message.progressNotes ?? []),
-  ].filter(note => !view.after || Date.parse(note.at) > Date.parse(view.after))), [notesSource, view.saved, view.after])
-  const hasNotes = notes.length > 0
-  // That it began, that it goes on: beside its steps, not by themselves.
-  const tells = notes.some(note => !provisionalNote(note) && note.kind !== 'waiting')
   // The base executes a batch in order. Later calls may be visible before they begin.
   const next = working ? rows.find((row) => row.state === 'running' || row.state === 'waiting') : undefined
   const current = next?.state === 'running' ? next : undefined
   const lastReceipt = useMemo(() => rows.reduce((latest, row) => Math.max(latest, row.end || 0), 0), [rows])
-  const needsSource = canReportWait && (hasNotes || !!progress?.currentStep)
-  const source = useMemo(() => current && needsSource ? progressSource(current.step.name) : undefined, [current, needsSource])
-  const latest = useMemo(() => working && hasNotes ? currentNote(notes, current, lastReceipt) : undefined, [working, hasNotes, notes, current, lastReceipt])
-  const quietStep = useMemo(() => !!current && !!source && notes.some(note => note.kind === 'still-working'
-    && note.group === source.group && note.operation === source.operation
-    && Date.parse(note.at) >= Math.max(current.start ?? 0, lastReceipt)), [current, source, notes, lastReceipt])
   // Words still in flight may be the answer: they are nothing to open yet.
-  const canOpen = events.some((e) => 'row' in e || e.note.id !== view.inFlight?.id) || !!pv?.hasDetails || tells
+  const canOpen = events.some((e) => 'row' in e || e.note.id !== view.inFlight?.id) || !!pv?.hasDetails
   const shown = open && canOpen
   const held = line.state === 'waiting'
   const words = line.text
@@ -377,18 +285,14 @@ export const WorkLine = memo(function WorkLine({
   const trailCount = !working && summary.count >= 2 && !view.stopped && !summary.counted ? t('chat.nPasos', { n: summary.count }) : ''
   const state = held ? 'held' : retrying ? 'retry' : working ? 'working' : stopped || pv?.status === 'stopped' ? 'stopped'
     : pv?.status === 'paused' ? 'paused' : summary.trouble || pv?.status === 'failed' ? 'issue' : 'done'
-  const mayWaitForResult = canReportWait && !held && !waiting && !handoff && !taken && !!current
-  let waitMinutes = 0
-  if (mayWaitForResult && (source?.group === 'browser' || source?.group === 'computer') && progress?.status === 'running' && progress.currentStep) {
-    // The host publishes the active step before invoking it. A repeated step need not produce another stored note.
-    const lastUpdate = Math.max(Date.parse(progress.updatedAt), current.start || 0, lastReceipt)
-    waitMinutes = Math.floor((now - lastUpdate) / 60_000)
-  }
-  const stateWord = mayWaitForResult && (quietStep || waitMinutes >= 1) ? t(waitWords(source?.group ?? 'work', server)) : {
+  // The base says which step it is on before it begins it: one that has said nothing for a minute is waited for.
+  const slow = canReportWait && !held && !waiting && !handoff && !taken && progress?.status === 'running' && !!progress.currentStep
+    && !!current && now - Math.max(Date.parse(progress.updatedAt), current.start ?? 0, lastReceipt) >= 60_000
+  const stateWord = slow ? t(waitsFor(current.step.name)) : {
     held: t('chat.actividadEspera'), retry: t('chat.actividadReintentando'), working: t('chat.actividadEnCurso'),
     stopped: t('chat.actividadDetenida'), paused: t('chat.actividadPausada'), issue: t('chat.actividadIncidencia'), done: t('chat.actividadLista'),
   }[state]
-  const update = latest ? `${t(groupWords(latest.group, server))} · ${noteWords(latest, 'current')}` : !held ? line.note : undefined
+  const update = !held ? line.note : undefined
   // Only public, saved assistant words accompanying a step. Draft text can still turn into the final
   // answer. Never derive a sentence from tool arguments, the model's reasoning or raw results.
   const narration = useMemo(() => {
@@ -419,7 +323,7 @@ export const WorkLine = memo(function WorkLine({
   const art: ActionKind | '' = line.row ? actionKind({ name: line.row.step.name, icon: line.row.view.icon }) : working ? 'think' : ''
   if (!working && !line.text && !surface && !canOpen) return null
   // With what it showed in sight there is nothing to tell: no line over it. The one that was at work folds away.
-  const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails && !tells
+  const plain = !working && !stopped && !surface && summary.inSight && view.visuals.length > 0 && !view.reading.notes.length && !pv?.hasDetails
   if (plain && !atWork.current) return null
   // «En curso» and «Completado» go without saying: the words and their wave (or their rest) already do. So do
   // «Detenido» under «Lo paraste», «Reintentando» beside the number of the attempt, and «Con incidencias» after words
@@ -476,7 +380,6 @@ export const WorkLine = memo(function WorkLine({
             </ol>
           )}
           {shown && showProgress && pv && <ProgressDrawer pv={pv} working={working} hasSteps={hasSteps} />}
-          {shown && hasNotes && <ProgressNotes notes={notes} hasSteps={hasSteps || !!showProgress} />}
         </div>
       )}
     </div>

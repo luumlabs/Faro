@@ -9,7 +9,7 @@ import { applyControl, type ControlEntry } from './browser-control.ts'
 import { applyCodeWait, type CodeWait } from './codes.ts'
 import type { Agent } from './store.ts'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
-import { readNotesMessageId, readProgressNotes, type TaskProgress, type TaskProgressStatus } from '../../../shared/task-progress.ts'
+import type { TaskProgress, TaskProgressStatus } from '../../../shared/task-progress.ts'
 import { readOwn, type OwnWork } from './own.ts'
 
 const PROGRESS_STATUS = new Set<TaskProgressStatus>(['running', 'paused', 'stopped', 'done', 'failed'])
@@ -24,8 +24,6 @@ export function readProgress(raw: unknown): TaskProgress | undefined {
   const goal = cleanStr(r.goal)
   const lastVerified = cleanStr(r.lastVerified)
   const currentStep = cleanStr(r.currentStep)
-  const notes = readProgressNotes(r.notes)
-  const notesMessageId = notes.length ? readNotesMessageId(r.notesMessageId) : undefined
   return {
     status: r.status as TaskProgressStatus,
     ...(goal ? { goal } : {}),
@@ -36,8 +34,6 @@ export function readProgress(raw: unknown): TaskProgress | undefined {
     steps: typeof r.steps === 'number' && Number.isFinite(r.steps) && r.steps >= 0 ? Math.trunc(r.steps) : 0,
     round: typeof r.round === 'number' && Number.isFinite(r.round) && r.round >= 1 ? Math.trunc(r.round) : 1,
     updatedAt: typeof r.updatedAt === 'string' && r.updatedAt ? r.updatedAt : new Date().toISOString(),
-    ...(notes.length ? { notes } : {}),
-    ...(notesMessageId ? { notesMessageId } : {}),
   }
 }
 
@@ -45,7 +41,7 @@ export function readProgress(raw: unknown): TaskProgress | undefined {
 export function settleRunning(map: Record<string, TaskProgress>, conversationId: string, errored: boolean): Record<string, TaskProgress> {
   const prev = map[conversationId]
   if (!prev || prev.status !== 'running') return map
-  const hasDetails = !!(prev.goal || prev.done.length || prev.pending.length || prev.lastVerified || prev.notes?.length)
+  const hasDetails = !!(prev.goal || prev.done.length || prev.pending.length || prev.lastVerified)
   if (!hasDetails) {
     const next = { ...map }
     delete next[conversationId]

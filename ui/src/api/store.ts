@@ -29,7 +29,7 @@ import { liveCursor, type LiveCursor } from '../../../shared/live-cursor'
 import { livePopup, type LivePopup } from '../../../shared/live-popup'
 import { KEEPS_PICTURE, STREAM_STATES, type BrowserStream } from './live-preview'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
-import type { ProgressNote, TaskProgress } from '../../../shared/task-progress.ts'
+import type { TaskProgress } from '../../../shared/task-progress.ts'
 import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
 import type { Pointed } from '../components/chat/refs.ts'
 
@@ -98,9 +98,8 @@ export interface Message {
   refs?: StoredRef[]
   /** A chart board or slide deck a tool showed (drawn by components/visual). */
   visual?: unknown
-  /** Host-observed milestones of the completed turn, in display order. */
+  /** The base's own words for a watch she asked for: nothing else came of that turn. */
   watchConfirmation?: boolean
-  progressNotes?: ProgressNote[]
   helpers?: import('../../../shared/helpers.ts').HelperView[]
   usage?: Usage
   source: string

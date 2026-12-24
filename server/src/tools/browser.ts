@@ -217,8 +217,7 @@ const browserOpen = defineTool<{ url: string }>({
     const snap = read && (await awaitAutomaticChallenge(ctx, read, () => readPage(ctx, { full: true, failed })))
     if (!snap) return { content: `${page(r)}${loading}\n\nLa página se abrió, pero no pude leerla${why}. Vuelve a leerla.`, tainted: true }
     const verification = verificationNote(ctx, snap)
-    const observed = !verification.outcome && !snap.loading && !loadFailed(snap) && !vaultHost(snap.url)
-    return { content: `${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId).replace(/^[^\n]*/, (first) => `${first}${loading}`)}`, outcome: verification.outcome, effect: 'none', next: verification.next, tainted: true, ...(observed ? { progressObserved: 'open-page' as const } : {}), ...(verification.endTurn ? { endTurn: true } : {}) }
+    return { content: `${verification.note}${googleNote(snap)}${snapshotText(snap, false, ctx.conversationId).replace(/^[^\n]*/, (first) => `${first}${loading}`)}`, outcome: verification.outcome, effect: 'none', next: verification.next, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   },
 })
 
@@ -892,8 +891,7 @@ const browserSnapshot = defineTool<{ full_text?: boolean; full?: boolean; screen
     const images = s.screenshot && !vault ? [{ mime: s.screenshot.mime, data: s.screenshot.data }] : undefined
     const note = !a.screenshot ? '' : vault ? `\n\n(Sin captura: ${NO_VAULT_PICTURE})` : s.screenshot === null ? '\n\n(Sin captura: la página tiene datos del cofre.)' : s.screenshotError ? `\n\n(Sin captura: ${s.screenshotError})` : ''
     const verification = verificationNote(ctx, s)
-    const observed = !vault && !verification.outcome && !s.loading && !loadFailed(s) && !!(s.text || s.elements || s.diff || s.unchanged)
-    return { content: `${verification.note}${googleNote(s)}${snapshotText(s, !!a.full_text, ctx.conversationId)}${note}`, outcome: verification.outcome, effect: 'none', next: verification.next, images, tainted: true, ...(observed ? { progressObserved: 'read-page' as const } : {}), ...(verification.endTurn ? { endTurn: true } : {}) }
+    return { content: `${verification.note}${googleNote(s)}${snapshotText(s, !!a.full_text, ctx.conversationId)}${note}`, outcome: verification.outcome, effect: 'none', next: verification.next, images, tainted: true, ...(verification.endTurn ? { endTurn: true } : {}) }
   },
 })
 
@@ -1890,7 +1888,7 @@ const browserScreenshot = defineTool<{}>({
   async run(_a, ctx) {
     const shot = await pagePicture(ctx)
     const size = shot.width && shot.height ? ` (${shot.width} × ${shot.height} píxeles: para pulsar algo sin referencia [eN], browser_click con x/y de esta captura)` : ''
-    return { content: `Captura de ${cutAddress(shot.url)}${size}`, effect: 'none', images: [{ mime: shot.mime, data: shot.data }], tainted: true, ...(shot.data ? { progressObserved: 'capture-screen' as const } : {}) }
+    return { content: `Captura de ${cutAddress(shot.url)}${size}`, effect: 'none', images: [{ mime: shot.mime, data: shot.data }], tainted: true }
   },
 })
 
@@ -1982,7 +1980,7 @@ const browserFind = defineTool<{ texto: string }>({
     if (!lines.length) return { content: `${page(r)}\n\nNo encuentro «${text}» en la página (tampoco en sus marcos). Prueba con otra palabra, o puede que haga falta otra página.`, effect: 'none', tainted: true }
     const rest = r.total - found.length
     const more = rest > 0 ? `\n… y ${vault ? 'hay' : rest} más: busca algo más concreto.` : ''
-    return { content: `${page(r)}\n\n«${text}» en la página (${vault ? lines.length : r.total}):\n${lines.join('\n')}${more}`, effect: 'none', tainted: true, ...(!vault ? { progressObserved: 'find-on-page' as const } : {}) }
+    return { content: `${page(r)}\n\n«${text}» en la página (${vault ? lines.length : r.total}):\n${lines.join('\n')}${more}`, effect: 'none', tainted: true }
   },
 })
 

@@ -67,6 +67,6 @@ export class LiveDrafts {
 
   /** Live task progress per active conversation for reconnecting apps. */
   progressSnapshot(): Record<string, TaskProgress> {
-    return Object.fromEntries([...this.progress].map(([id, p]) => [id, { ...p, done: [...p.done], pending: [...p.pending], ...(p.notes ? { notes: p.notes.map(note => ({ ...note })) } : {}) }]))
+    return Object.fromEntries([...this.progress].map(([id, p]) => [id, { ...p, done: [...p.done], pending: [...p.pending] }]))
   }
 }

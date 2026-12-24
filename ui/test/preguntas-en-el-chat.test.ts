@@ -260,7 +260,7 @@ test('an answer that only showed something says nothing over it, and the line it
     { id: 'm_ask', role: 'assistant', content: '', toolCalls: [{ id: 'k1', name: 'show_image', arguments: '{"image":"last"}' }, ...extra] },
     { id: 'm_shown', role: 'tool', content: 'Mostré a tu persona una imagen.', toolCallId: 'k1', toolName: 'show_image', visual: { v: 1, kind: 'board', charts: [{ type: 'gallery', images: [{ image: 'img_a' }] }] } },
   ]
-  const words = { id: 'm_said', role: 'assistant', content: 'Esta es la del mirador.', progressNotes: [{ id: 'prn_1', group: 'work', kind: 'started', at: createdAt }] }
+  const words = { id: 'm_said', role: 'assistant', content: 'Esta es la del mirador.' }
   const draw = async (messages: object[], live: boolean) => {
     const stretch = { messages: messages.map((m, i) => ({ seq: i + 1, conversationId: CNV, source: 'agent', hidden: false, createdAt, ...m })) }
     const activity = readStretch(stretch as Parameters<typeof readStretch>[0], CNV, { live })

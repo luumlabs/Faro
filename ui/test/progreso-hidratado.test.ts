@@ -106,25 +106,19 @@ test('while a run goes on the events are its progress: the last run\'s copy does
   }
 })
 
-test('reconnecting replaces the milestones with the authoritative run and keeps their order at finish', () => {
+test('reconnecting takes the progress of the run the base says, and closes it when that run ends', () => {
   const { store, emit } = openStore(() => new Promise(() => {}))
   try {
-    const notes = [
-      { id: 'prn_started', group: 'browser', kind: 'started', at: at(1) },
-      { id: 'prn_quiet', group: 'browser', kind: 'still-working', at: at(21) },
-    ] as const
-    const active = progress('En el navegador', 21, { notes: [...notes], notesMessageId: 'msg_browser' })
+    const active = progress('En el navegador', 21)
     emit({ type: 'run.started', conversationId: 'cnv_1', agentId: 'agt_1', taskProgress: active })
     emit({ type: 'ready', running: ['cnv_1'], taskProgress: {} })
-    assert.equal(store.getState().taskProgress.cnv_1, undefined, 'a run started while away does not inherit the previous chat notes')
+    assert.equal(store.getState().taskProgress.cnv_1, undefined, 'a run started while away does not inherit the steps of the one before')
     emit({ type: 'ready', running: ['cnv_1'], taskProgress: { cnv_1: active } })
-    assert.deepEqual(Array.from(store.getState().taskProgress.cnv_1.notes), [...notes])
+    assert.equal(store.getState().taskProgress.cnv_1.currentStep, 'En el navegador')
     emit({ type: 'run.finished', conversationId: 'cnv_1', error: 'fixture error' })
     const closed = store.getState().taskProgress.cnv_1
     assert.equal(closed.status, 'failed')
     assert.equal(closed.currentStep, undefined)
-    assert.equal(closed.notesMessageId, 'msg_browser')
-    assert.deepEqual(Array.from(closed.notes), [...notes])
     assert.equal(store.getState().running.cnv_1, undefined)
   } finally {
     store.detachClient()

@@ -986,8 +986,7 @@ button.work-line:focus-visible,
 }
 
 .work-steps,
-.work-burst-steps,
-.work-updates-list {
+.work-burst-steps {
   display: grid;
   gap: 3px;
   min-width: 0;
@@ -1119,7 +1118,6 @@ button.work-line:focus-visible,
   }
 }
 
-.work-updates,
 .work-progress {
   display: grid;
   gap: 4px;
@@ -1130,27 +1128,7 @@ button.work-line:focus-visible,
   color: var(--ink-soft);
 }
 
-.work-updates-list {
-  gap: 3px;
-  font: inherit;
-}
-
-.work-updates-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 7px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.work-updates-group {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.work-progress.has-steps,
-.work-updates.has-steps {
+.work-progress.has-steps {
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }

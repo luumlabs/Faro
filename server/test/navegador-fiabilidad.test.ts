@@ -95,8 +95,6 @@ test('a page that still loads something opens anyway, and says so (with its firs
   const r = await tool('browser_open').run({ url: 'https://93.184.216.34/' }, ctx)
   assert.match(r.content, /Ahora en: Ejemplo — https:\/\/93\.184\.216\.34\/ \(todavía carga algo, pero ya se puede leer\)/)
   assert.match(r.content, /\[e1\] link "Más información"/, 'no browser_snapshot needed after opening')
-  assert.equal(r.progressObserved, 'open-page')
-  assert.equal((await tool('browser_snapshot').run({}, ctx)).progressObserved, 'read-page')
   // Opened, and not read: it says so, and why.
   const { call } = ctx.app.bridge
   ctx.app.bridge.call = async (op: string, ...rest: unknown[]) => { if (op === 'snapshot') throw new Error('La página se cerró.'); return call(op, ...rest) }
@@ -116,7 +114,6 @@ test('the browser\'s error page reads as a load that failed, never as «está ca
   const r = await tool('browser_back').run({}, ctx)
   assert.match(r.content, /La página no cargó/)
   assert.doesNotMatch(r.content, /todavía carga/)
-  assert.equal((await tool('browser_snapshot').run({}, ctx)).progressObserved, undefined)
 })
 
 test('browser_wait with seconds and no text waits them out; a text, or no seconds, comes back when the page says', async () => {
@@ -144,7 +141,6 @@ test('browser_find on a password manager hides what a reading of the page hides'
   assert.doesNotMatch(r.content, /FAKE@pw/)
   assert.match(r.content, /Password •••••• \(oculta: la ve tu persona\)/)
   assert.match(r.content, /\[e4\] button "Copy password"/)
-  assert.equal(r.progressObserved, undefined)
 })
 
 // A page sets its own address and title (a hash or a pushState can make the address megabytes long) and every step

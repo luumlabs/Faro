@@ -132,7 +132,6 @@ test('a screenshot of an app still works with Screen Recording alone; not one of
   const r = await tool('mac_screenshot').run({ app: 'Notas' }, ctx)
   assert.equal(engine.last('screenshot').app, 'Notas')
   assert.equal(r.images?.length, 1)
-  assert.equal(r.progressObserved, 'capture-screen')
   assert.match(r.content, /1229×768 px/)
   // A window of her messages may show a code sent to her, and without reading its words Faro cannot keep it as hers
   // (tools/her-codes.ts): no picture of it then.
@@ -196,7 +195,6 @@ test('reads retry once when the app is busy (launching, a sheet opening)', async
   const { ctx, engine, done } = setup()
   const r = await tool('mac_ui').run({ app: 'Lenta' }, ctx)
   assert.match(r.content, /App: Lenta/)
-  assert.equal(r.progressObserved, 'inspect-screen')
   assert.equal(engine.calls.filter((c) => c.cmd === 'state').length, 2)
   done()
 })

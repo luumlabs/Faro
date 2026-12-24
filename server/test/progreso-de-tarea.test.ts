@@ -32,12 +32,11 @@ const { browserTools } = await import('../src/tools/browser.ts')
 const { webTools } = await import('../src/tools/web.ts')
 const { computerTools } = await import('../src/tools/computer.ts')
 const { REAL_MAC_GROUPS } = await import('../src/tools/registry.ts')
-const { addProgressNote, progressActivity, progressNoteOutcome, quietProgress, PROGRESS_QUIET_MS } = await import('../src/agents/progress-notes.ts')
 const { LiveDrafts } = await import('../src/api/live-drafts.ts')
 const { publicMessage } = await import('../src/agents/conversations.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
-import type { ProgressNote, TaskProgress } from '../../shared/task-progress.ts'
+import type { TaskProgress } from '../../shared/task-progress.ts'
 
 type Reply = { text?: string; calls?: { name: string; args: unknown }[]; hold?: Promise<unknown> }
 let script: (req: ChatRequest, turnIndex: number) => Reply = () => ({ text: 'ok' })
@@ -106,19 +105,8 @@ function patchCoreTool(name: string, run: (args: any, ctx: any) => Promise<any>)
 const lastUserOf = (req: ChatRequest) => req.messages.filter((m) => m.role === 'user').at(-1)!.content
 const idle = (app: InstanceType<typeof App>, id: string) => !app.runtime.isRunning(id)
 
-test('interactive milestones reflect actual Browser and Mac work without creating chat messages', async (t) => {
+test('a step of the browser and one of the Mac are the progress of the task while they run, the same for who comes back, and end as they came out', async () => {
   const { app, agent } = setup()
-  // The quiet stretch is not waited out: its timer is kept here, and the clock moves on when the test ends it.
-  const { setTimeout: timer } = globalThis
-  const now = performance.now.bind(performance)
-  let passed = 0
-  let endOfQuiet: (() => void) | undefined
-  t.mock.method(performance, 'now', () => now() + passed)
-  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...args: unknown[]) => {
-    if (ms !== PROGRESS_QUIET_MS) return timer(run, ms, ...args)
-    endOfQuiet = run
-    return timer(() => {}, 0)
-  }) as typeof setTimeout)
   const c = app.conversations.create(agent.id)
   let enteredBrowser = false
   const releaseBrowser = gate()
@@ -126,24 +114,23 @@ test('interactive milestones reflect actual Browser and Mac work without creatin
   const computer = computerTools.find(tool => tool.name === 'mac_ui')!
   const browserBefore = { describe: browser.describe, run: browser.run }
   const computerBefore = { describe: computer.describe, run: computer.run }
-  const activeDrafts = new LiveDrafts()
+  const drafts = new LiveDrafts()
   const finished: TaskProgress[] = []
   const off = bus.subscribe(event => {
-    activeDrafts.note(event)
+    drafts.note(event)
     if (event.type === 'run.finished' && event.conversationId === c.id && event.taskProgress) finished.push(event.taskProgress as TaskProgress)
   })
   // The real groups stay intact in the app. Only this test process admits a completely stubbed Mac command.
   const macGroups = REAL_MAC_GROUPS as Set<string>
   macGroups.delete('mac')
   app.agents.update(agent.id, { tools: [...new Set([...agent.tools, ...(['browser', 'mac'] as const)])] })
-  app.db.setSetting('tools.timeoutMs', PROGRESS_QUIET_MS * 2)
-  browser.describe = () => ({ tool: browser.name, category: 'browser', tier: 0, title: 'Leer https://fixture-private.invalid', details: {} })
+  browser.describe = () => ({ tool: browser.name, category: 'browser', tier: 0, title: 'Leer la página de los ferris', details: {} })
   browser.run = async () => {
     enteredBrowser = true
     await releaseBrowser.p
-    return { content: 'Respuesta privada fixture', progressObserved: 'read-page' }
+    return { content: 'Respuesta de la página' }
   }
-  computer.describe = () => ({ tool: computer.name, category: 'mac', tier: 0, title: 'Revisar ruta privada', details: {} })
+  computer.describe = () => ({ tool: computer.name, category: 'mac', tier: 0, title: 'Mirar la app', details: {} })
   computer.run = async () => ({ content: 'Resultado incierto', outcome: 'unverified' })
   try {
     script = (_req, i) => i === 1
@@ -151,30 +138,14 @@ test('interactive milestones reflect actual Browser and Mac work without creatin
       : { text: 'Resultado de la prueba.' }
     app.runtime.send(c.id, { text: 'Revisa la información en ambas superficies', source: 'mac' })
     await until(() => enteredBrowser)
-    assert.deepEqual(app.runtime.runningProgress()[c.id]?.notes?.map(note => note.kind), ['started'])
-    passed = PROGRESS_QUIET_MS
-    endOfQuiet!()
     const live = app.runtime.runningProgress()[c.id]!
-    assert.deepEqual(live.notes?.map(({ group, kind, operation }) => [group, kind, operation]), [
-      ['browser', 'started', 'read-page'],
-      ['browser', 'still-working', 'read-page'],
-    ])
-    assert.deepEqual(activeDrafts.progressSnapshot()[c.id]?.notes, live.notes)
+    assert.deepEqual([live.status, live.currentStep], ['running', 'Leer la página de los ferris'])
+    assert.deepEqual(drafts.progressSnapshot()[c.id], live)
     releaseBrowser.open()
     await until(() => idle(app, c.id) && finished.length === 1)
-    const done = finished[0]!
-    assert.equal(done.status, 'done')
-    assert.equal(done.currentStep, undefined)
-    assert.deepEqual(done.notes?.slice(0, 2), live.notes, 'reconnect and finish keep the same ids and order')
-    assert.deepEqual(done.notes?.slice(2).map(({ group, kind, operation }) => [group, kind, operation]), [
-      ['browser', 'observed', 'read-page'],
-      ['computer', 'unverified', 'inspect-screen'],
-    ])
-    assert.deepEqual(app.conversations.get(c.id).taskProgress?.notes, done.notes)
-    assert.equal(app.conversations.message(done.notesMessageId!)?.content, 'Resultado de la prueba.')
-    assert.equal(activeDrafts.progressSnapshot()[c.id], undefined)
-    assert.doesNotMatch(JSON.stringify(done.notes), /fixture-private|Respuesta privada|ruta privada|Resultado incierto/)
-    assert.doesNotMatch(JSON.stringify(requests), /prn_|progressObserved/)
+    const { status, currentStep, done, pending } = finished[0]!
+    assert.deepEqual({ status, currentStep, done, pending }, { status: 'done', currentStep: undefined, done: ['Leer la página de los ferris'], pending: [pendingItem('verify', 'Mirar la app')] })
+    assert.equal(drafts.progressSnapshot()[c.id], undefined)
   } finally {
     releaseBrowser.open()
     off()
@@ -185,114 +156,17 @@ test('interactive milestones reflect actual Browser and Mac work without creatin
   }
 })
 
-test('milestones stay bounded, skip sensitive surfaces and only say verified on explicit evidence', () => {
-  const progress: TaskProgress = { status: 'running', done: [], pending: [], steps: 0, round: 1, updatedAt: '' }
-  assert.equal(progressActivity({ name: 'browser_click', group: 'browser' }, { category: 'payments' }), undefined)
-  assert.equal(progressActivity({ name: 'browser_type', group: 'browser', secretArgs: ['key'] }, { category: 'browser' }), undefined)
-  assert.deepEqual(progressActivity({ name: 'web_search', group: 'web' }, { category: 'web' }), { group: 'research', operation: 'search-sources' })
-  assert.equal(progressNoteOutcome({ content: 'ok', effect: 'sent' }), undefined)
-  assert.equal(progressNoteOutcome({ content: 'ok', effect: 'observed', incognito: true }), undefined)
-  assert.equal(progressNoteOutcome({ content: 'Error: no receipt', effect: 'observed' }), undefined)
-  assert.equal(progressNoteOutcome({ content: 'ok', outcome: 'blocked', effect: 'observed' }), undefined)
-  assert.equal(progressNoteOutcome({ content: 'a real snapshot', progressObserved: 'read-page' }, 'read-page'), 'observed')
-  assert.equal(progressNoteOutcome({ content: 'wrong snapshot', progressObserved: 'read-page' }, 'inspect-screen'), undefined)
-  assert.equal(progressNoteOutcome({ content: 'changed', effect: 'observed' }, 'use-control'), 'verified')
-  const base = Date.UTC(2026, 11, 6)
-  assert.equal(addProgressNote(progress, { group: 'browser', operation: 'open-page' }, 'started', base), true)
-  assert.equal(addProgressNote(progress, { group: 'browser', operation: 'open-page' }, 'started', base + 100), false)
-  assert.equal(addProgressNote(progress, { group: 'computer', operation: 'inspect-screen' }, 'started', base + 1000), false)
-  assert.equal(addProgressNote(progress, { group: 'browser', operation: 'read-page' }, 'started', base + 5000), true)
-  for (let i = 1; i <= 8; i++) {
-    addProgressNote(progress, { group: i % 2 ? 'browser' : 'computer' }, 'verified', base + i * 5000)
-  }
-  assert.equal(progress.notes?.length, 6)
-  assert.equal(new Set(progress.notes?.map(note => note.id)).size, 6)
-  assert.equal(progress.notes?.[0]?.at, new Date(base + 3 * 5000).toISOString())
-})
-
-test('two completed turns keep separate milestones after reopening without replaying them to a model', async () => {
-  const { app, agent, dir } = setup()
+test('the list of notes that earlier versions kept with a reply goes neither to her screen nor to a model', async () => {
+  const { app, agent } = setup()
   const chat = app.conversations.create(agent.id)
-  const incognito = app.conversations.create(agent.id, 'chat', '', true)
-  const restore = patchCoreTool('task_list', async () => ({ content: 'Lista sintética', effect: 'observed' }))
-  let reopened: InstanceType<typeof App> | undefined
-  const send = async (conversationId: string, label: string) => {
-    app.runtime.send(conversationId, { text: `Fixture de actividad: ${label} con pasos reales simulados`, source: 'mac' })
-    await until(() => idle(app, conversationId) && app.conversations.messages(conversationId).some(m => m.content === `Resultado ${label}`))
-  }
   try {
-    script = req => {
-      const i = req.messages.findLastIndex(m => m.role === 'user' && /Fixture de actividad: [ABC]/.test(m.content))
-      const label = /Fixture de actividad: ([ABC])/.exec(req.messages[i]?.content ?? '')?.[1]
-      if (!label) return { text: 'Actividad' }
-      return req.messages.slice(i + 1).some(m => m.role === 'tool')
-        ? { text: `Resultado ${label}` }
-        : { calls: [{ name: 'task_list', args: {} }] }
-    }
-    await send(chat.id, 'A')
-    await send(chat.id, 'B')
-    await send(incognito.id, 'C')
-    app.db.close()
-    reopened = new App({ dataDir: dir, realMac: false })
-    const rows = reopened.conversations.messages(chat.id).map(publicMessage)
-    const [first, second] = ['Resultado A', 'Resultado B'].map(text => rows.find(m => m.content === text)!)
-    assert.deepEqual(first!.progressNotes?.map(note => note.kind), ['started', 'verified'])
-    assert.deepEqual(second!.progressNotes?.map(note => note.kind), ['started', 'verified'])
-    assert.equal(new Set([...first!.progressNotes!, ...second!.progressNotes!].map(note => note.id)).size, 4)
-    assert.equal(reopened.conversations.get(chat.id).taskProgress?.notesMessageId, second!.id)
-    assert.ok(reopened.conversations.messages(incognito.id).every(m => !m.meta?.progressNotes))
-    assert.equal(reopened.conversations.get(incognito.id).taskProgress?.notes, undefined)
-    const replay = await reopened.conversations.providerHistory(reopened.conversations.get(chat.id), false)
-    assert.doesNotMatch(JSON.stringify(replay), /progressNotes|prn_/)
-    assert.doesNotMatch(JSON.stringify(requests), /progressNotes|prn_/)
+    app.conversations.add(chat.id, { role: 'user', source: 'mac', content: 'Mira los ferris' })
+    const reply = app.conversations.add(chat.id, { role: 'assistant', source: 'agent', content: 'Salen a las nueve.', meta: { progressNotes: [{ id: 'prn_1', group: 'browser', kind: 'started', at: new Date().toISOString() }] } })
+    assert.doesNotMatch(JSON.stringify(publicMessage(app.conversations.message(reply.id)!)), /progressNotes|prn_/)
+    assert.doesNotMatch(JSON.stringify(await app.conversations.providerHistory(app.conversations.get(chat.id), false)), /progressNotes|prn_/)
   } finally {
-    restore()
-    if (reopened) reopened.db.close()
-    else app.db.close()
+    app.db.close()
   }
-})
-
-test('the Browser and Mac each report one overdue phase, without creating a timer for every text update', () => {
-  let now = 0
-  let scheduled: { callback: () => void; due: number } | undefined
-  let arms = 0
-  const seen: Pick<ProgressNote, 'group' | 'operation'>[] = []
-  const tracker = quietProgress(activity => seen.push(activity), () => true, {
-    now: () => now,
-    after: (callback, ms) => {
-      assert.equal(scheduled, undefined, 'at most one timer')
-      scheduled = { callback, due: now + ms }
-      arms++
-      return () => { scheduled = undefined }
-    },
-  })
-  const advance = (ms: number) => {
-    const end = now + ms
-    while (scheduled && scheduled.due <= end) {
-      now = scheduled.due
-      const callback = scheduled.callback
-      scheduled = undefined
-      callback()
-    }
-    now = end
-  }
-  const browser = { group: 'browser', operation: 'read-page' } as const
-  const mac = { group: 'computer', operation: 'inspect-screen' } as const
-  tracker.advance(browser)
-  advance(PROGRESS_QUIET_MS)
-  assert.deepEqual(seen, [browser])
-  tracker.advance(mac)
-  advance(PROGRESS_QUIET_MS)
-  assert.deepEqual(seen, [browser, mac])
-  tracker.advance(browser)
-  advance(PROGRESS_QUIET_MS * 2)
-  assert.deepEqual(seen, [browser, mac], 'an already reported phase stays quiet')
-  tracker.advance()
-  for (let i = 0; i < 100; i++) tracker.advance()
-  assert.equal(arms, 3)
-  tracker.close()
-  advance(PROGRESS_QUIET_MS * 2)
-  assert.deepEqual(seen, [browser, mac])
 })
 
 function assertPaired(messages: { role: string; toolCalls?: { id: string }[]; toolCallId?: string }[]) {
@@ -429,7 +303,6 @@ async function approvalFlow(decision: 'approve' | 'deny', followUpTool: boolean,
       await until(() => idle(app, c.id))
       const waiting = app.conversations.get(c.id).taskProgress!
       assert.deepEqual(waiting.pending.map((p) => readPending(p).kind), ['approval'], 'turn 1 lists the step as waiting for her')
-      assert.equal(waiting.notes?.at(-1)?.kind, 'waiting')
       app.approvals.decide(app.approvals.list('pending')[0]!.id, decision, { by: 'desktop', strong: false })
     }
     await until(() => requests.length >= (decideWhileRunning ? 3 : 2))
@@ -1498,7 +1371,7 @@ test('7: what decides is what the call does, not its group: a status read runs w
 })
 
 test('the long-work checkpoint counts actual receipts and clears the window without keeping their contents', async () => {
-  const { segmentReceipts } = await import('../src/agents/progress-notes.ts')
+  const { segmentReceipts } = await import('../src/agents/step-receipts.ts')
   const window = segmentReceipts()
   const text = 'private example from a disposable chat'
   window.record('memory_search', { content: text }, true)
