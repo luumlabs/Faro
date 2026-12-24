@@ -6,7 +6,7 @@ export type Heard = { hearing: true } | { partial: string } | { final: string } 
 /** The audio of the phrase since `window` began, or all that is left of it (`final`). No text: not read yet. */
 export type Decode = (take: { pcm: Buffer; window: number; final: boolean }) => Promise<{ text?: string }>
 
-const FRAME = 1280 // 40 ms of 16 kHz signed little-endian mono PCM
+export const FRAME = 1280 // 40 ms of 16 kHz signed little-endian mono PCM
 const MAX_TEXT = 8000 // The panel's message limit. Never send a truncated instruction.
 const LEAD = 5 // Kept from before her first sound, for its soft beginning.
 const AWAKE = 3 // Frames of voice that are more than a click.
@@ -19,7 +19,7 @@ const STILL = 30
 /** What may wait for a recogniser that is still opening. */
 const BACKLOG = 40 * 32_000
 
-function level(packet: Buffer) {
+export function level(packet: Buffer) {
   let energy = 0
   for (let k = 0; k < packet.length; k += 2) energy += packet.readInt16LE(k) ** 2
   return Math.sqrt(energy / (packet.length / 2))
@@ -27,7 +27,7 @@ function level(packet: Buffer) {
 
 /** What counts as voice here. A fan or a street neither begins a phrase nor keeps one open: voice is what stands out
  * from the quietest tenth of the last three seconds. In a quiet room, the levels a microphone gives by itself. */
-class Room {
+export class Room {
   private last: number[] = []
 
   voice(rms: number, speaking: boolean) {
@@ -65,8 +65,6 @@ interface Options {
   decode: Decode
   emit: (heard: Heard) => void
   fail: (error: unknown) => void
-  /** A dictation goes on until she lets go of it: any pause ends a phrase, and none is an order. */
-  dictation?: boolean
 }
 /** How a recogniser reads: `growing` prefixes, `live`, as she speaks, sure only of its last word, or `whole` phrases,
  * once she pauses. */
@@ -204,7 +202,7 @@ export class Ear {
   private settle() {
     if (!this.chunks.length) return
     // A recogniser that has not answered yet cannot say how the sentence stands: wait for it as for an open one.
-    const pause = this.options.dictation || this.voiced < AWAKE ? PAUSE.usual
+    const pause = this.voiced < AWAKE ? PAUSE.usual
       : this.known ? PAUSE[standing(this.phrase.text) ?? 'usual'] : PAUSE.open
     if (this.quiet >= pause) this.end()
   }
@@ -230,7 +228,7 @@ export class Ear {
 
   private say(phrase: Phrase) {
     if (phrase.lost) this.options.emit({ lost: true })
-    else if (phrase.told || phrase.text) this.options.emit({ final: this.options.dictation || !nothingSaid(phrase.text) ? phrase.text : '' })
+    else if (phrase.told || phrase.text) this.options.emit({ final: nothingSaid(phrase.text) ? '' : phrase.text })
   }
 
   private seal(count: number, final: boolean) {
@@ -251,7 +249,7 @@ export class Ear {
     if (reads === 'live') {
       if (size < this.lastPreview + 3) return
     } else if (this.quiet || reads === 'whole') {
-      if (this.options.dictation || this.known || this.quiet < (reads === 'whole' ? PAUSE.whole : SETTLED)) return
+      if (this.known || this.quiet < (reads === 'whole' ? PAUSE.whole : SETTLED)) return
     // A quick first preview shows that Faro hears. Space out the costlier longer ones.
     } else if (size < (this.lastPreview ? this.lastPreview + 12 + Math.floor(size / 40) : 10)) return
     this.lastPreview = size
@@ -290,7 +288,7 @@ export class Ear {
     const text = [phrase.before, piece].filter(Boolean).join(' ')
     // Words that were read and are gone in the last reading: losing part of an instruction could take away what
     // qualifies it. A short phrase left with nothing was a cough.
-    if (!open && !piece && phrase.text !== phrase.before && (!final || phrase.before || this.options.dictation)) phrase.lost = true
+    if (!open && !piece && phrase.text !== phrase.before && (!final || phrase.before)) phrase.lost = true
     if (text.length > MAX_TEXT) phrase.lost = true
     if (final) {
       phrase.text = text
@@ -304,7 +302,7 @@ export class Ear {
     phrase.text = text
     if (!open) return
     phrase.read = open.upTo
-    if (!this.options.dictation && open.upTo - phrase.since >= STILL * (standing(text) === 'open' ? 2 : 1)) return this.still()
+    if (open.upTo - phrase.since >= STILL * (standing(text) === 'open' ? 2 : 1)) return this.still()
     this.settle()
   }
 

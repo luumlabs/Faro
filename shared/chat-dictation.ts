@@ -1,14 +1,15 @@
+import { DictationReading } from './dictation-reading.ts'
 import { spoken } from './dictation.ts'
-import { Ear } from './companion-ear.ts'
 
 export const CHAT_SPEECH_PATH = '/api/voice/local/live'
+/** What one packet may hold: eight seconds, so that a phone on a slow link sends all it has at once. */
+export const MAX_PACKET = 8 * 32_000
 const KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 type Call = (data: { key: string } & ({ start: true } | { stop: true } | { pcm: string; final: boolean })) => Promise<unknown>
 type Preview = (event: { key: string; partial: string }) => void
 type Take = {
   key: string
-  stream?: Ear
-  text: string
+  reading?: DictationReading
   finishing: boolean
   timer?: NodeJS.Timeout
   interrupt: () => void
@@ -17,7 +18,6 @@ type Take = {
 /**
  * One recording belongs to one renderer or authenticated device. It supplies PCM from its existing,
  * user-started recorder. This bridge cannot open a microphone or send a chat message.
- * Reuse the panel's decoder, but accumulate its completed phrases until key-up.
  */
 export class ChatDictation {
   private current?: Take
@@ -39,8 +39,7 @@ export class ChatDictation {
     this.current = undefined
     clearTimeout(take.timer)
     take.interrupt()
-    take.stream?.close()
-    take.text = ''
+    take.reading?.close()
     this.stop(take.key)
   }
 
@@ -49,7 +48,7 @@ export class ChatDictation {
     this.close()
     let interrupt!: () => void
     const cancelled = new Promise<void>(resolve => { interrupt = resolve })
-    const take: Take = { key, text: '', finishing: false, interrupt }
+    const take: Take = { key, finishing: false, interrupt }
     this.current = take
     const fail = () => { if (this.current === take) this.close() }
     take.timer = setTimeout(fail, 16_000).unref()
@@ -67,27 +66,22 @@ export class ChatDictation {
       // The recorder caps a take at eight minutes. An orphaned renderer must
       // not retain audio, worker or previews beyond the take and final drain.
       take.timer = setTimeout(fail, 9 * 60_000).unref()
-      take.stream = new Ear({
-        decode: async ({ pcm, final }) => await this.call({ key, pcm: pcm.toString('base64'), final }) as { text?: string },
-        emit: event => {
-          if (this.current !== take) return
-          // The whole recording is still there to be transcribed.
-          if ('lost' in event) return fail()
-          if (!('partial' in event || 'final' in event)) return
-          const piece = spoken('final' in event ? event.final : event.partial)
-          const partial = [take.text, piece].filter(Boolean).join(' ')
-          if ('final' in event) take.text = partial
-          if (!take.finishing) this.preview({ key, partial })
-        },
+      take.reading = new DictationReading({
+        read: async ({ pcm, final }) => await this.call({ key, pcm: pcm.toString('base64'), final }) as { text?: string },
+        show: words => { if (this.current === take) this.preview({ key, partial: spoken(words) }) },
+        // The whole recording is still there to be transcribed.
         fail,
-        dictation: true,
       })
-      take.stream.ready()
       return true
     } catch {
       fail()
       throw new Error('dictation_unavailable')
     }
+  }
+
+  private hear(take: Take, samples: unknown): boolean {
+    return samples instanceof Uint8Array && samples.length <= MAX_PACKET
+      && take.reading!.push(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength))
   }
 
   async command(input: unknown): Promise<boolean | string | null> {
@@ -98,20 +92,21 @@ export class ChatDictation {
     const take = this.current
     if (!take || take.key !== key) return op === 'finish' ? null : false
     if (op === 'cancel') { this.close(); return true }
-    if (take.finishing || !take.stream) return op === 'finish' ? null : false
+    if (take.finishing || !take.reading) return op === 'finish' ? null : false
     if (op === 'pcm') {
-      if (samples instanceof Uint8Array && take.stream.push(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength))) return true
+      if (this.hear(take, samples)) return true
       this.close()
       return false
     }
     if (op !== 'finish') return false
+    // The last of the recording may come with the end of it.
+    if (samples !== undefined && !this.hear(take, samples)) { this.close(); return null }
     take.finishing = true
     clearTimeout(take.timer)
     take.timer = setTimeout(() => { if (this.current === take) this.close() }, 16_000).unref()
-    const ok = await take.stream.finish()
+    const words = await take.reading.finish()
     if (this.current !== take) return null
-    const text = ok ? take.text : null
     this.close()
-    return text
+    return words === null ? null : spoken(words)
   }
 }

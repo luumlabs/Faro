@@ -7,6 +7,8 @@ import { assertMicrophoneInput } from './companion-media.ts'
 import { localStt, type LocalStt } from './local-stt.ts'
 
 const PCM_BYTES = 30 * 16000 * 2
+/** In a request's length, for the worker: a dictation (sensevoice-worker.cjs). */
+const DICTATION = 2 ** 31
 // The desktop releases an idle microphone first. Active dictation can keep going past that interval.
 const IDLE_MS = 9 * 60_000
 const BASE64_MAX = Math.ceil(PCM_BYTES / 3) * 4
@@ -94,7 +96,7 @@ export function pairedSpeech(app: App, stream: string, body: Record<string, unkn
   return liveSpeech(app, 'dictation:' + stream, body, signal, onStop)
 }
 
-/** The local segmenter splits speech. Each prefix, including the last, goes through the same independent decode.
+/** The caller cuts what it hears. Each reading, including the last, goes through the same independent decode.
  * Keep no audio, transcript, file, log entry or conversation message here. */
 async function liveSpeech(app: App, id: string, body: Record<string, unknown>, signal: AbortSignal, onStop?: () => void) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid()
@@ -142,7 +144,7 @@ async function liveSpeech(app: App, id: string, body: Record<string, unknown>, s
       if (!active.child?.stdin.writable) throw unavailable()
       renew(app, active)
       const header = Buffer.allocUnsafe(4)
-      header.writeUInt32LE(bytes.length)
+      header.writeUInt32LE(bytes.length + (id === 'panel' ? 0 : DICTATION))
       const result = wait(active)
       active.child.stdin.write(header)
       active.child.stdin.write(bytes)

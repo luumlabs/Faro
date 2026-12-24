@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { VoiceWav } from '../src/api/voice-pcm.ts'
+import { base64, VoiceWav } from '../src/api/voice-pcm.ts'
 import { MAX_TAKE_SECONDS } from '../src/components/take.ts'
 
 const rates = [8_000, 16_000, 44_100, 48_000]
@@ -83,4 +83,14 @@ test('live packet delivery continues past the WAV size limit without retaining a
   for (let i = 0; i <= MAX_TAKE_SECONDS; i++) live.append(second)
   assert.equal(packets, (MAX_TAKE_SECONDS + 1) * 25)
   assert.equal(live.finish(), null)
+})
+
+test('eight seconds of samples are encoded whole, also where the browser has no encoder of its own', () => {
+  const samples = Uint8Array.from({ length: 256_000 }, (_, i) => i * 7 % 251)
+  for (const length of [0, 1, 2, 3, 6_144, 6_145, 256_000]) {
+    const bytes = samples.slice(0, length)
+    const old = Object.assign(samples.slice(0, length), { toBase64: undefined })
+    assert.equal(base64(bytes), Buffer.from(bytes).toString('base64'))
+    assert.equal(base64(old), Buffer.from(bytes).toString('base64'), String(length))
+  }
 })

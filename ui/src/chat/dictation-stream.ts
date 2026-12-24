@@ -1,18 +1,24 @@
 import { neverArrived } from '../api/failed.ts'
 import type { DesktopBridge } from '../api/platform.ts'
-import { nextPcmBatch, VoiceWav, type VoicePreview } from '../api/voice-pcm.ts'
+import { base64, nextPcmBatch, PACKET_BYTES, VoiceWav, type VoicePreview } from '../api/voice-pcm.ts'
 import { guardOf, privateDictation } from '../components/private-input.ts'
 
-type Bridge = Pick<DesktopBridge, 'dictation' | 'onDictation'> & { batchPackets?: number; overLink?: true }
-type Post = (data: Record<string, unknown>, signal: AbortSignal) => Promise<{ ready?: boolean; partial?: string; text?: string }>
+type Bridge = Pick<DesktopBridge, 'dictation' | 'onDictation'> & {
+  batchPackets?: number
+  overLink?: true
+  /** The packets one request may carry, once the base has said so. It then takes the last ones with the end of the take,
+   * and puts that end in its place if it arrives first. An older base says nothing: six, and one request after another. */
+  most?: number
+}
+type Post = (data: Record<string, unknown>, signal: AbortSignal) => Promise<{ ready?: boolean; packet?: number; partial?: string; text?: string }>
 
-/** One private stream on the paired base. Send each sample once, in 200–240 ms
- * batches, and let the editor keep the original WAV until the final text arrives. */
+/** One private stream on the paired base. Each sample is sent once: a fifth of a second at a time, or over a slow link
+ * all that has gathered meanwhile. The editor keeps the original WAV until the final text arrives. */
 export function pairedDictation(post: Post): Bridge {
   let seq = 0
   let notify: ((event: { key: string; partial: string }) => void) | undefined
   const active = new AbortController()
-  return {
+  const host: Bridge = {
     batchPackets: 5,
     overLink: true,
     onDictation(listener) {
@@ -26,8 +32,9 @@ export function pairedDictation(post: Post): Bridge {
         await post(body, AbortSignal.timeout(3000))
         return true
       }
-      if (samples) body.pcm = btoa(String.fromCharCode(...samples))
-      const timeout = AbortSignal.timeout(op === 'pcm' ? 8000 : 18_000)
+      if (samples) body.pcm = base64(samples)
+      // A slow link may take as long to carry what she said as she took to say it.
+      const timeout = AbortSignal.timeout((op === 'pcm' ? 8000 : 18_000) + Math.ceil((samples?.length ?? 0) / 32))
       let result
       try {
         result = await post(body, AbortSignal.any([active.signal, timeout]))
@@ -37,16 +44,20 @@ export function pairedDictation(post: Post): Bridge {
         throw error
       }
       if (active.signal.aborted) return null
-      if (op === 'start') return result?.ready ?? null
+      if (op === 'start') {
+        if (result?.packet) host.most = Math.max(1, Math.floor(result.packet / PACKET_BYTES))
+        return result?.ready ?? null
+      }
       if (op === 'finish') return result?.text ?? null
       if (typeof result?.partial === 'string') notify?.({ key, partial: result.partial })
       return true
     },
   }
+  return host
 }
 
 const maxPackets = 500 // 20 s at 40 ms each, including the desktop's 16 s cold-start deadline.
-/** This far behind when she ends (2 s) over a slow link, one request with the whole recording is sooner than the many left. */
+/** This far behind when she ends (2 s) with an older base, one request with the whole recording is sooner than the many left. */
 const latePackets = 50
 
 /**
@@ -78,10 +89,13 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
     if (cancel && opening && !fallback) void command({ op: 'cancel', key }).catch(() => {})
   }
 
+  /** Whether there is enough to send by itself. At the end, all of it, or what the last request cannot take. */
+  const due = () => queue.length > (ending ? host.most ?? 0 : batch - 1)
+
   const drain = async () => {
     try {
-      while (!closed && queue.length && (ending || queue.length >= batch)) {
-        const samples = nextPcmBatch(queue)
+      while (!closed && due()) {
+        const samples = nextPcmBatch(queue, host.most)
         if (await command({ op: 'pcm', key, samples }) !== true) { close(); return }
       }
     } catch {
@@ -107,7 +121,7 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
           if (!ending) prepareFallback()
         } else if (result === true) {
           ready = true
-          if (queue.length && (ending || queue.length >= batch)) draining = drain()
+          if (due()) draining = drain()
         } else close()
       }).catch(() => close())
     },
@@ -115,7 +129,7 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
       if (closed || ending) return
       if (queue.length >= maxPackets) { close(); return }
       queue.push(bytes)
-      if (ready && !draining && queue.length >= batch) draining = drain()
+      if (ready && !draining && due()) draining = drain()
     },
   }
 
@@ -132,11 +146,13 @@ export function chatDictation(host: Bridge | undefined, show: (words: string) =>
       try {
         await opening
         if (fallback) return null
-        if (host.overLink && queue.length > latePackets) close()
-        if (ready && !draining && queue.length) draining = drain()
-        await draining
+        if (host.overLink && !host.most && queue.length > latePackets) close()
+        if (ready && !draining && due()) draining = drain()
+        // One round trip less: the end does not wait for the answer to the packet before it.
+        if (!host.most || due()) await draining
         if (closed || !ready) throw new Error()
-        const result = await command({ op: 'finish', key })
+        const samples = queue.length ? nextPcmBatch(queue, host.most) : undefined
+        const result = await command({ op: 'finish', key, samples })
         if (closed || typeof result !== 'string') throw new Error()
         close(false)
         return result

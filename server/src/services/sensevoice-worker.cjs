@@ -10,13 +10,12 @@
  * The second is Parakeet (a NeMo transducer: Spanish, English and other European languages, about 1.8 GB loaded):
  * the same take, pieces and answer, with the language left empty (the model writes it without saying which it is).
  *
- * Prints {"text": "…", "lang": "en"} on stdout. The model is made for short takes: audio longer than LONG_SECONDS is
+ * Prints {"text": "…", "lang": "en"} on stdout. The models are made for short takes: audio longer than LONG_SECONDS is
  * cut where she pauses (silero VAD) into pieces of about that length, and each piece is transcribed by itself.
  */
 const sherpa = require('sherpa-onnx-node')
 
 const RATE = 16000
-const LONG_SECONDS = 20
 /** The size silero listens in at 16 kHz. */
 const WINDOW = 512
 /** The silence kept around a piece: the detector cuts so close that the first sound of a word can fall outside. */
@@ -26,6 +25,7 @@ const paths = {}
 for (let i = 2; i + 1 < process.argv.length; i += 2) paths[process.argv[i].replace(/^--/, '')] = process.argv[i + 1]
 
 const parakeet = paths.kind === 'parakeet'
+const LONG_SECONDS = parakeet ? 30 : 20
 const recognizer = new sherpa.OfflineRecognizer({
   featConfig: { sampleRate: RATE, featureDim: 80 },
   modelConfig: parakeet
@@ -116,16 +116,22 @@ function readTake() {
   process.stdout.write(JSON.stringify(decode(samples)))
 }
 
+/** Set in a request's length: a dictation. She pressed to be heard, so all of it is read. */
+const DICTATION = 2 ** 31
+
 // One complete prefix per request, never concatenated with the previous guess. stderr is closed by the caller.
 function listen() {
-  // A sound loud enough to start a live phrase can be a notification or a keyboard. Require actual speech.
+  // To the panel, a sound loud enough to start a phrase can be a notification or a keyboard. Require actual speech.
   const vad = detector(0.12)
   let size = 0
+  let dictation = false
   process.stdin.on('readable', () => {
     if (!size) {
       const header = process.stdin.read(4)
       if (!header) return
       size = header.readUInt32LE(0)
+      dictation = size >= DICTATION
+      if (dictation) size -= DICTATION
       if (!size || size > 30 * RATE * 2 || size % 2) process.exit(1)
     }
     const bytes = process.stdin.read(size)
@@ -135,7 +141,7 @@ function listen() {
     for (let i = 0; i < samples.length; i++) samples[i] = bytes.readInt16LE(2 * i) / 32768
     size = 0
     bytes.fill(0)
-    const { text } = decode(samples, vad)
+    const { text } = decode(samples, dictation ? undefined : vad)
     vad.reset()
     samples.fill(0)
     process.stdout.write(JSON.stringify({ text }) + '\n')

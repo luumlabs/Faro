@@ -2,12 +2,12 @@ import { MAX_TAKE_SECONDS } from '../components/take.ts'
 
 const OUTPUT_RATE = 16_000
 const FILTER_PHASES = 64
-const PACKET_BYTES = OUTPUT_RATE * .04 * 2
+export const PACKET_BYTES = OUTPUT_RATE * .04 * 2
 
-/** Up to six 40 ms packets fit in the desktop bridge’s 8192-byte PCM limit.
- * One packet in steady state, a short batch to catch up after a cold start. */
-export function nextPcmBatch(queue: Uint8Array[]): Uint8Array {
-  const packets = queue.splice(0, 6)
+/** The next packets of 40 ms, as one. Six fit in the 8192 bytes the panel's bridge and an older base take:
+ * one packet in steady state, a short batch to catch up after a cold start. */
+export function nextPcmBatch(queue: Uint8Array[], most = 6): Uint8Array {
+  const packets = queue.splice(0, most)
   if (packets.length === 1) return packets[0]!
   const samples = new Uint8Array(packets.reduce((size, packet) => size + packet.length, 0))
   let offset = 0
@@ -41,10 +41,17 @@ function filters(inputRate: number, half: number): Float64Array[] {
   })
 }
 
-// New WebKit and Chromium can encode bytes directly. Older WebViews
-// still use the small, bounded blocks below.
-const base64 = (bytes: Uint8Array): string =>
-  (bytes as Uint8Array & { toBase64?(): string }).toBase64?.() ?? btoa(String.fromCharCode(...bytes))
+/** A block of the WAV. A multiple of three bytes: the base64 of several is the base64 of all, without padding between. */
+const BLOCK = 6_144
+
+/** New WebKit and Chromium encode bytes directly. Older WebViews take only so many at a time. */
+export function base64(bytes: Uint8Array): string {
+  const direct = (bytes as Uint8Array & { toBase64?(): string }).toBase64?.()
+  if (direct !== undefined) return direct
+  let text = ''
+  for (let at = 0; at < bytes.length; at += BLOCK) text += btoa(String.fromCharCode(...bytes.subarray(at, at + BLOCK)))
+  return text
+}
 
 /** Incremental mono PCM. Only a short filter tail and encoded chunks survive each microphone callback. */
 export class VoiceWav {
@@ -58,7 +65,7 @@ export class VoiceWav {
   // have a multiple of three bytes and concatenate without embedded padding.
   private readonly header = new Uint8Array(48)
   private readonly headerView = new DataView(this.header.buffer)
-  private readonly block = new Uint8Array(6_144)
+  private readonly block = new Uint8Array(BLOCK)
   private readonly pcm = new DataView(this.block.buffer)
   private used = 0
   private readonly pieces: string[] = ['']

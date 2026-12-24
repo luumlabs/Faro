@@ -155,6 +155,124 @@ test('paired voice previews send deltas in order and flush the last syllable exa
   assert.deepEqual(updates, ['Mañana'])
 })
 
+/** A paired base that answers when it is told to, and what reached it. */
+function base(packet?: number) {
+  const sent: { op?: unknown; seq?: unknown; pcm?: string }[] = []
+  const answers: { ok: (reply?: object) => void; fail: (error: Error) => void }[] = []
+  const host = pairedDictation((body, signal) => {
+    sent.push(body)
+    if (body.op === 'start') return Promise.resolve({ ready: true, ...(packet ? { packet } : {}) })
+    if (body.op === 'cancel') return Promise.resolve({})
+    return new Promise((resolve, reject) => {
+      answers.push({ ok: (reply = {}) => resolve(reply), fail: reject })
+      signal.addEventListener('abort', () => reject(signal.reason))
+    })
+  })
+  const stream = chatDictation(host, () => {})!
+  const wav = stream.encode(16_000)
+  wav.preview!.start(() => assert.fail())
+  let at = 0
+  /** Packets of 40 ms, and at the end one that is shorter. */
+  const speak = (packets: number, samples = 640) => {
+    for (let i = 0; i < packets; i++) wav.append(Float32Array.from({ length: samples }, () => .3 * Math.sin(at++)))
+  }
+  const sizes = () => sent.filter(m => m.pcm).map(m => Buffer.from(m.pcm!, 'base64').length / 1280)
+  const heard = () => Buffer.concat(sent.filter(m => m.pcm).map(m => Buffer.from(m.pcm!, 'base64')))
+  return { stream, wav, speak, sent, answers, sizes, heard, ops: () => sent.map(m => m.op) }
+}
+
+test('over a slow link all that has gathered goes in one request, and the last of it with the end, which waits for no answer', async () => {
+  const { stream, wav, speak, sent, answers, sizes, heard, ops } = base(256_000)
+  await flush()
+  speak(5)
+  await flush()
+  speak(33)
+  await flush()
+  assert.deepEqual(sizes(), [5], 'one at a time')
+  answers[0]!.ok()
+  await flush()
+  assert.deepEqual(sizes(), [5, 33])
+  speak(3)
+  speak(1, 200)
+  const take = wav.finish()!
+  const words = stream.finish()
+  await flush()
+  assert.deepEqual(ops(), ['start', 'pcm', 'pcm', 'finish'])
+  assert.deepEqual(sent.map(m => m.seq), [0, 1, 2, 3])
+  assert.deepEqual(heard(), Buffer.from(take.audio, 'base64').subarray(44))
+  answers[2]!.ok({ text: 'La frase entera.' })
+  assert.equal(await words, 'La frase entera.')
+  answers[1]!.ok({ partial: 'La frase' })
+  await flush()
+  assert.deepEqual(ops(), ['start', 'pcm', 'pcm', 'finish'], 'nothing is sent or taken back once it has the words')
+})
+
+test('more than one request can take is sent before the end, and nothing twice, however much was waiting', async () => {
+  const { stream, wav, speak, answers, sizes, heard, ops } = base(20 * 1280)
+  await flush()
+  speak(5)
+  await flush()
+  speak(57)
+  const take = wav.finish()!
+  const words = stream.finish()
+  for (let i = 0; i < 3; i++) { answers[i]!.ok(); await flush() }
+  assert.deepEqual(sizes(), [5, 20, 20, 17])
+  assert.deepEqual(ops(), ['start', 'pcm', 'pcm', 'pcm', 'finish'])
+  assert.deepEqual(heard(), Buffer.from(take.audio, 'base64').subarray(44))
+  answers[3]!.ok({ text: 'Todo.' })
+  assert.equal(await words, 'Todo.')
+})
+
+test('a packet that is lost ends the take at once, though its end has been sent', async () => {
+  const { stream, wav, speak, answers, ops } = base(256_000)
+  await flush()
+  speak(13)
+  await flush()
+  speak(3)
+  assert.ok(wav.finish())
+  const words = assert.rejects(stream.finish())
+  await flush()
+  assert.deepEqual(ops(), ['start', 'pcm', 'finish'])
+  answers[0]!.fail(new TypeError('Load failed'))
+  await words
+  assert.deepEqual(ops(), ['start', 'pcm', 'finish', 'cancel'])
+  assert.equal(stream.localOnly, true)
+})
+
+test('a base from before says no size: a quarter of a second at a time, and its end alone and after the rest', async () => {
+  const { stream, wav, speak, answers, sent, sizes } = base()
+  await flush()
+  speak(20)
+  assert.ok(wav.finish())
+  const words = stream.finish()
+  for (let i = 0; i < 4; i++) {
+    assert.equal(sent.at(-1)?.op, 'pcm')
+    answers[i]!.ok()
+    await flush()
+  }
+  assert.deepEqual(sizes(), [5, 6, 6, 3])
+  assert.deepEqual(sent.at(-1), { op: 'finish', key: (sent[0] as { key: string }).key, seq: 5 })
+  answers[4]!.ok({ text: 'La frase.' })
+  assert.equal(await words, 'La frase.')
+
+  const next = base()
+  await flush()
+  next.speak(15)
+  assert.ok(next.wav.finish())
+  await flush()
+  next.answers[0]!.ok()
+  await flush()
+  next.answers[1]!.ok()
+  await flush()
+  const last = next.stream.finish()
+  await flush()
+  assert.deepEqual(next.ops(), ['start', 'pcm', 'pcm', 'pcm'], 'it refuses an end that comes before its answer')
+  next.answers[2]!.ok()
+  await flush()
+  next.answers[3]!.ok({ text: 'Otra.' })
+  assert.equal(await last, 'Otra.')
+})
+
 test('paired previews cancel in flight and a late response never surfaces in another chat', async () => {
   let resolve!: (v: { partial: string }) => void
   let pending: AbortSignal | undefined
@@ -176,7 +294,7 @@ test('paired previews cancel in flight and a late response never surfaces in ano
   await assert.rejects(stream.finish())
 })
 
-test('over a slow link the many requests left at the end give way to one with the recording; the Mac sends what is left', async () => {
+test('with a base from before, over a slow link, the many requests left at the end give way to one with the recording; the Mac sends what is left', async () => {
   const spoken = async (host: Parameters<typeof chatDictation>[0], seconds: number) => {
     const stream = chatDictation(host, () => {})!
     const wav = stream.encode(16000)

@@ -1,6 +1,6 @@
 import { leavePanel, listenPanel, openPanel, sayPanel, stopPanel } from '../services/companion-live.ts'
 import { acceptFrame, COMPANION_FRAME_BODY, openEyes } from '../services/companion-media.ts'
-import { previewDictation } from '../services/preview-dictation.ts'
+import { PREVIEW_BODY, previewDictation } from '../services/preview-dictation.ts'
 import { COMPANION_SPEECH_BODY, deskSpeech, stopCompanionSpeech } from '../services/companion-speech.ts'
 import { inMacAppSandbox } from '../host-paths.ts'
 import pkg from '../../package.json' with { type: 'json' }
@@ -420,7 +420,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     res?.once('close', abort)
     if (req.aborted || res?.destroyed) abort()
     return previewDictation(app, owner, body, left.signal).finally(() => res?.off('close', abort))
-  }, { maxBody: 12 * 1024 })
+  }, { maxBody: PREVIEW_BODY })
   on('POST', '/api/voice/prepare', ({ body }) => {
     const scope = voiceScope(body)
     void app.media.prepareDictation(scope).catch(() => {})

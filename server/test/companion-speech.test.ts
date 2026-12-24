@@ -22,6 +22,8 @@ const boxed = sandboxAvailable() ? {} : { skip: 'No local sandbox' }
 const admin = 'a'.repeat(32), strong = 's'.repeat(32)
 const proof = createHmac('sha256', strong).update('faro:companion:v1').digest('hex')
 const pcm = (frames: number) => Buffer.alloc(frames * 1024, 12).toString('base64')
+/** A phone is told how much one packet may bring. */
+const open = { ready: true, packet: 256_000 }
 
 // Exercise the real worker and its pipe protocol with a tiny fake model and no microphone, app or provider.
 async function fixture(t: TestContext, host: 'app' | 'server' = 'app') {
@@ -103,7 +105,7 @@ test('a voice preview accepts only paired clients or a server base, never panel 
   await f.request('/api/voice/local/live', token)({ start: true }, 403, true)
   for (const extra of [{ id: f.id }, { conversationId: f.id }, { owner: 'base' }, { key: '' }, { seq: -1 }, { op: 'other' }, { pcm: pcm(1) }])
     await phone({ ...start, ...extra }, 400)
-  await phone({ op: 'pcm', seq: 1, pcm: pcm(12) }, 413)
+  await phone({ op: 'pcm', seq: 1, pcm: pcm(251) }, 413)
   assert.deepEqual(await phone(start), { ready: false })
   f.app.media.chooseStt('groq')
   assert.deepEqual(await phone(start), { ready: false })
@@ -121,7 +123,7 @@ test('paired audio remains bound to its device and sequence, including when ever
   await phone({ op: 'cancel', seq: 1 })
   assert.ok((await f.send({ pcm: pcm(12), final: true })).text?.endsWith('/6144'))
   await f.send({ stop: true })
-  assert.deepEqual(await phone(start), { ready: true })
+  assert.deepEqual(await phone(start), open)
   assert.deepEqual(await tablet(start), { ready: false })
   assert.deepEqual(await f.send({ start: true }), { ready: false })
   await f.chat({ stop: true })
@@ -137,7 +139,7 @@ test('paired audio remains bound to its device and sequence, including when ever
   assert.ok(answer.text?.endsWith('/3072'))
   f.lock(false)
   await phone(finish, 409)
-  assert.deepEqual(await tablet(start), { ready: true })
+  assert.deepEqual(await tablet(start), open)
   await phone({ op: 'cancel', seq: 3 })
   await tablet({ ...packet, pcm: 'AA==' }, 400)
   await tablet(packet, 409)
@@ -147,13 +149,69 @@ test('paired audio remains bound to its device and sequence, including when ever
   assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
 })
 
+test('a phone whose link went in the middle can dictate again at once, and nobody else takes its place', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const phone = f.preview(f.pair('phone').token), tablet = f.preview(f.pair('tablet').token)
+  const again = randomUUID(), start = { op: 'start', seq: 0 }
+  assert.deepEqual(await phone(start), open)
+  await phone({ op: 'pcm', seq: 1, pcm: pcm(6) })
+  assert.deepEqual(await tablet({ ...start, key: again }), { ready: false })
+  assert.deepEqual(await phone(start), { ready: false }, 'the same take does not begin twice')
+  assert.deepEqual(await phone({ ...start, key: again }), open)
+  await phone({ op: 'finish', seq: 2 }, 409)
+  await phone({ op: 'cancel', seq: 3 })
+  assert.ok((await phone({ op: 'finish', seq: 1, key: again, pcm: pcm(4) })).text?.endsWith('/2048'), 'none of what was left')
+})
+
+test('the end of a take waits for the packet it overtook, brings the last of the recording, and has a limit', boxed, async t => {
+  const f = await fixture(t)
+  writeFileSync(f.weights, 'ok')
+  const { device } = f.pair('phone')
+  const left = new AbortController()
+  const call = (op: string, seq: number, samples?: string, signal = new AbortController().signal) =>
+    previewDictation(f.app, device.id, { op, seq, key: f.key, ...(samples ? { pcm: samples } : {}) }, signal)
+  const text = async (answer: ReturnType<typeof call>) => String((await answer as { text?: string }).text)
+  // While the packet before it is being heard, and before that one arrives.
+  await call('start', 0)
+  const packet = call('pcm', 1, pcm(6))
+  assert.ok((await text(call('finish', 2, pcm(2)))).endsWith('/4096'))
+  assert.deepEqual(await packet, {})
+  await call('start', 0)
+  const early = call('finish', 2, pcm(2))
+  await assert.rejects(call('finish', 2), { status: 409 }, 'there is one end')
+  await call('pcm', 1, pcm(6))
+  assert.ok((await text(early)).endsWith('/4096'))
+  // Nothing else may arrive out of its turn, and an end with nothing before it does not wait.
+  await call('start', 0)
+  await assert.rejects(call('finish', 3), { status: 409 })
+  assert.ok((await text(call('finish', 1, pcm(250)))).endsWith('/128000'), 'eight seconds in one packet')
+  await call('start', 0)
+  await assert.rejects(call('finish', 1, Buffer.alloc(256_002).toString('base64')), { status: 400 })
+  // It is let go when she leaves, when she cancels and when the packet never comes.
+  for (const cause of ['leaves', 'cancels', 'waits']) {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      await call('start', 0)
+      const waiting = assert.rejects(call('finish', 2, pcm(2), left.signal), { status: 409 }, cause)
+      await new Promise(resolve => setImmediate(resolve))
+      if (cause === 'waits') t.mock.timers.tick(20_001)
+      if (cause === 'cancels') await call('cancel', 3)
+      if (cause === 'leaves') left.abort()
+      await waiting
+      await assert.rejects(call('pcm', 1, pcm(6)), { status: 409 })
+    } finally { t.mock.timers.reset() }
+  }
+  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+})
+
 test('a server base needs no desktop session and passes the full prefix for the client’s sensitive-input check', boxed, async t => {
   const f = await fixture(t, 'server')
   writeFileSync(f.weights, 'ok')
   assert.equal(f.app.realMac, false)
   const base = f.preview(admin)
   const other = f.preview(f.pair('tablet').token)
-  assert.deepEqual(await base({ op: 'start', seq: 0 }), { ready: true })
+  assert.deepEqual(await base({ op: 'start', seq: 0 }), open)
   await base({ op: 'pcm', seq: 1, pcm: Buffer.alloc(6400, 12).toString('base64') })
   await base({ op: 'pcm', seq: 2, pcm: Buffer.alloc(6400, 12).toString('base64') })
   let partial: string | undefined
@@ -179,15 +237,15 @@ test('preview shutdown drops buffered speech on revocation, disconnect, pause an
   cancelled.abort()
   await assert.rejects(cold, { status: 409 })
   const next = f.preview(second.token)
-  assert.deepEqual(await f.preview(first.token)(start), { ready: true })
+  assert.deepEqual(await f.preview(first.token)(start), open)
   f.auth.revoke(first.device.id)
   await f.preview(first.token)({ op: 'finish', seq: 1 }, 401)
-  assert.deepEqual(await next(start), { ready: true })
+  assert.deepEqual(await next(start), open)
   await f.request('/api/pause')({ paused: true })
   assert.deepEqual(await next(start), { ready: false }, 'paused, what she says is written down when she ends, as with any other engine')
   await f.request('/api/pause')({ paused: false })
   await next({ op: 'finish', seq: 1 }, 409)
-  assert.deepEqual(await next(start), { ready: true })
+  assert.deepEqual(await next(start), open)
   await next({ op: 'pcm', pcm: pcm(6), seq: 1 })
   f.app.runtime.stopAll()
   await next({ op: 'finish', seq: 2 }, 409)
@@ -202,14 +260,14 @@ test('a paired take cannot overlap another packet, outlive a cancellation or ret
     previewDictation(f.app, device.id, { op, seq, key: f.key, ...(samples ? { pcm: samples } : {}) }, new AbortController().signal)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   try {
-    assert.deepEqual(await call('start', 0), { ready: true })
+    assert.deepEqual(await call('start', 0), open)
     const first = call('pcm', 1, pcm(6))
     await assert.rejects(call('pcm', 2, pcm(6)), { status: 409 })
     await first
     const late = assert.rejects(call('finish', 2), { status: 409 })
     await call('cancel', 3)
     await late
-    assert.deepEqual(await call('start', 0), { ready: true })
+    assert.deepEqual(await call('start', 0), open)
     t.mock.timers.tick(19_000)
     await call('pcm', 1, pcm(1))
     t.mock.timers.tick(19_000)
@@ -357,9 +415,9 @@ test('chat and panel keep distinct microphone owners even with matching keys and
   // A non-aligned final frame must be included exactly once, without any VAD padding in the answer.
   const short = Buffer.alloc(1024 * 11 + 242, 12).toString('base64')
   assert.deepEqual(await f.chat({ pcm: short, final: true }), { text: pid + '/5753' })
-  // The mock VAD emits any nonzero frame, even one shorter than its 512-sample window.
   assert.deepEqual(await f.chat({ pcm: Buffer.alloc(242, 12).toString('base64'), final: true }), { text: pid + '/121' })
-  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(1400).toString('base64'), final: true }), { text: '' })
+  // She pressed to be heard: no detector decides for the model that there was nothing.
+  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(1400).toString('base64'), final: true }), { text: pid + '/0' })
   assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
   assert.equal(f.app.conversations.messages(f.id).length, 0)
   f.lock(true)
@@ -431,7 +489,7 @@ test('foreground prepares an empty worker and successive paired takes never shar
   await model.prepareLive()
   assert.equal(state.liveStandby?.child, first)
   const dictate = async () => {
-    assert.deepEqual(await phone({ op: 'start', seq: 0 }), { ready: true })
+    assert.deepEqual(await phone({ op: 'start', seq: 0 }), open)
     await phone({ op: 'pcm', seq: 1, pcm: pcm(6) })
     return (await phone({ op: 'finish', seq: 2 })).text
   }
