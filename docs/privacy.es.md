@@ -76,21 +76,21 @@ significado, sin que nada salga de ella.
 
 ## Tu voz
 
-- **El dictado** usa Parakeet si lo instalas en la base. Si no, usa Groq, Venice u OpenAI cuando has conectado uno, y si no hay
-  ninguno, el reconocimiento de tu Mac. Si quieres otro, díselo a Faro en el chat.
+- **El dictado** usa el modelo de Faro si lo instalas en la base. Si no, usa Groq, Venice u OpenAI cuando has conectado uno, y si
+  no hay ninguno, el reconocimiento de tu Mac. Si quieres otro, díselo a Faro en el chat.
 - **La lectura en voz alta** usa Venice u OpenAI cuando has conectado uno, y si no, las voces de tu Mac. Groq solo lee si lo eliges
   tú, y solo en inglés.
 - **Con un modelo en tu Mac, o en un chat efímero**, tu voz y el texto se quedan en tu Mac. Hay una excepción: si elegiste tú un
   servicio en la nube para dictar, se usa ese, aunque nunca en un chat efímero.
-- **Desde el móvil**, tu voz viaja a la base por la red privada. Con Parakeet, las palabras vuelven según hablas.
+- **Desde el móvil**, tu voz viaja a la base por la red privada. Con el modelo de Faro, las palabras vuelven según hablas.
 
 ## Faro en pantalla
 
 Está en la app de Mac que se descarga de GitHub. El atajo muestra el panel y enciende el micrófono. Sin el panel a la vista, está
 apagado.
 
-- **Tu voz** se convierte en palabras en tu Mac, con Parakeet o con el reconocimiento de Apple. Si no está ninguno de los dos, lo
-  hace tu servicio de dictado.
+- **Tu voz** se convierte en palabras en tu Mac, con el modelo de Faro o con el reconocimiento de Apple. Si no está ninguno de los
+  dos, lo hace tu servicio de dictado.
 - **Tu modelo recibe** esas palabras, y el texto y los controles de la ventana que tienes delante.
 - **También puede ver** las ventanas de la pantalla donde está el panel, o el texto que tu Mac lee en ellas. Con un modelo en la
   nube, Faro te pregunta antes, y vuelve a preguntarte si cambias a otro. El ojo del panel cierra esa vista.

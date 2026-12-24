@@ -225,7 +225,7 @@ export class App {
     this.mcp = new McpHub(this.db, this.secrets, this.runtimes, () => protonSetup(this).connectorEnv())
     // A Pass-linked login in the Cofre trusts the same pass-cli Proton's setup does (after a brew upgrade, too).
     this.vault.passTrust = (secret) => protonSetup(this).passTrust(secret)
-    this.media = new Media(this.db, this.providers, (model) => localStt(this, undefined, model), this.host === 'app')
+    this.media = new Media(this.db, this.providers, () => localStt(this), this.host === 'app')
     this.plugins = new Plugins(this.db, options.dataDir)
     this.previews = new LinkPreviews(join(options.dataDir, 'previews'), {
       fetch: (url, init, size) => safeFetch(url, init, size, target => !this.storeWeb || !directLinkOnly(target)),
@@ -712,6 +712,18 @@ export class App {
       } catch (err: any) {
         log.warn('search by meaning on the Mac:', err?.message ?? err)
       }
+      // Her voice: a dictation model that is here is ready before she first speaks to it, and one of an earlier version
+      // of Faro gives way to today's.
+      this.timers.push(
+        setTimeout(() => {
+          if (!this.db.raw.isOpen) return
+          const own = localStt(this)
+          void own.start(() => this.media.wantsOwn(), () => {
+            this.activity.add(null, 'settings', say('media.dictadoLocalRenovado', { model: own.model.name }))
+            bus.publish({ type: 'settings.updated' })
+          }).catch((err: any) => log.warn('local dictation:', err?.message ?? err))
+        }, 3_000),
+      )
       // Copies of faro.db: one owed for something she deleted before the last quit is made first; a fresh one shortly
       // after migrations, then at most one a day.
       this.backups.resumeOwed()

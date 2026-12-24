@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /*
- * server/scripts/vendor.mjs copies into the Mac app only what the server loads outside its bundle: sherpa-onnx with its
- * Mac libraries, and node-llama-cpp with its prebuilt Metal binaries; not what only their command lines and builds from
- * source use, not other systems' binaries, tests, docs, source maps or type declarations. It works under a folder named
+ * server/scripts/vendor.mjs copies into the Mac app only what the server loads outside its bundle: transcribe.cpp and
+ * node-llama-cpp with their prebuilt Metal libraries; not what only their command lines and builds from source use, not
+ * other systems' binaries, tests, docs, source maps or type declarations. It works under a folder named
  * docs, and it fails when something the server needs is not installed or did not reach the copy. The Linux image
  * separately stages sherpa-onnx for its target architecture.
  */
@@ -27,14 +27,17 @@ function workspace() {
       writeFileSync(join(dir, f), text)
     }
   }
-  // sherpa-onnx as npm installs it on a Mac: its code (with tests, docs, a source map and type declarations beside it) and
-  // the one platform package of the optional ones that is installed.
+  // transcribe.cpp as npm installs it on a Mac: its code (with a source map, type declarations and a script of its own
+  // beside it), its libraries for this Mac, the one platform package of the optional ones that is installed; and koffi,
+  // which calls them: its code for every system, the C++ it is built from, and its compiled module for this Mac.
   pkg(
-    'sherpa-onnx-node',
-    { 'sherpa-onnx.js': '', 'sherpa-onnx.js.map': '{}', 'types/index.d.ts': '', 'test/a.js': '', 'docs/guide.md': '', '.github/ci.yml': '', 'lib/docs.js': '' },
-    { optionalDependencies: { 'sherpa-onnx-darwin-arm64': '1', 'sherpa-onnx-win-x64': '1' } },
+    'transcribe-cpp',
+    { 'dist/index.js': '', 'dist/index.js.map': '{}', 'dist/index.d.ts': '', 'dist/docs.js': '', 'scripts/postinstall.js': '', LICENSE: 'MIT' },
+    { dependencies: { koffi: '1' }, optionalDependencies: { '@transcribe-cpp/darwin-arm64-metal': '1', '@transcribe-cpp/win32-x64': '1' } },
   )
-  pkg('sherpa-onnx-darwin-arm64', { 'libs.dylib': 'x', 'sherpa-onnx.node': 'x', 'libonnxruntime.dylib': 'x' })
+  pkg('@transcribe-cpp/darwin-arm64-metal', { 'contract.json': '{}', 'libtranscribe.dylib': 'x', 'libggml-metal.dylib': 'x', 'licenses/LICENSE': 'MIT', 'test/a.js': '', 'docs/guide.md': '', '.github/ci.yml': '' })
+  pkg('koffi', { 'index.js': '', 'index.cjs': '', 'src/koffi/index.js': '', 'src/koffi/src/static.js': '', 'src/koffi/src/ffi.cc': 'x', 'vendor/node-addon-api/napi.h': 'x', 'doc/index.md': '', 'LICENSE.txt': 'MIT' }, { optionalDependencies: { '@koromix/koffi-darwin-arm64': '1', '@koromix/koffi-linux-x64': '1' } })
+  pkg('@koromix/koffi-darwin-arm64', { 'index.js': '', 'darwin_arm64/koffi.node': 'x' })
   // node-llama-cpp as npm installs it: its code, what only its command line and its build from source use (cmake-js,
   // yargs inside its own node_modules, llama.cpp's sources in llama/gitRelease.bundle, templates), its downloader (ipull,
   // with a command line and a native add-on of its own), and the prebuilt binaries of each platform (only the Mac's here).
@@ -66,7 +69,7 @@ test('vendor.mjs copies only what the server loads, even under a folder named do
   try {
     const r = w.run()
     assert.equal(r.status, 0, r.stderr)
-    assert.deepEqual(readdirSync(w.out).sort(), ['@node-llama-cpp', 'ipull', 'node-llama-cpp', 'sherpa-onnx-darwin-arm64', 'sherpa-onnx-node'])
+    assert.deepEqual(readdirSync(w.out).sort(), ['@koromix', '@node-llama-cpp', '@transcribe-cpp', 'ipull', 'koffi', 'node-llama-cpp', 'transcribe-cpp'])
     // node-llama-cpp: what its worker loads, and the Mac's prebuilt binaries; not its command line, its build from
     // source, its type declarations, its downloader's command line nor its native add-on.
     assert.deepEqual(readdirSync(join(w.out, 'node-llama-cpp')).sort(), ['LICENSE', 'dist', 'llama', 'node_modules', 'package.json'])
@@ -76,11 +79,16 @@ test('vendor.mjs copies only what the server loads, even under a folder named do
     assert.deepEqual(readdirSync(join(w.out, '@node-llama-cpp')), ['mac-arm64-metal'])
     assert.ok(existsSync(join(w.out, '@node-llama-cpp/mac-arm64-metal/bins/mac-arm64-metal/libggml-metal.so')))
     assert.ok(!existsSync(join(w.out, 'ipull/node_modules/commander')))
-    // sherpa-onnx: its code and the Mac's libraries; no tests, docs, CI, source map or type declarations, judged inside
-    // the package (a file of its own called docs.js stays).
-    for (const f of ['sherpa-onnx.js', 'lib/docs.js']) assert.ok(existsSync(join(w.out, 'sherpa-onnx-node', f)), f)
-    for (const f of ['sherpa-onnx.js.map', 'types/index.d.ts', 'test/a.js', 'docs/guide.md', '.github/ci.yml']) assert.equal(existsSync(join(w.out, 'sherpa-onnx-node', f)), false, f)
-    assert.ok(existsSync(join(w.out, 'sherpa-onnx-darwin-arm64/libs.dylib')))
+    // transcribe.cpp: its code and the Mac's libraries; no tests, docs, CI, source map or type declarations, judged
+    // inside the package (a file of its own called docs.js stays), and none of the C++ koffi is built from.
+    assert.deepEqual(readdirSync(join(w.out, 'transcribe-cpp')).sort(), ['LICENSE', 'dist', 'package.json'])
+    assert.deepEqual(readdirSync(join(w.out, 'transcribe-cpp/dist')).sort(), ['docs.js', 'index.js'])
+    for (const f of ['contract.json', 'libggml-metal.dylib', 'libtranscribe.dylib', 'licenses/LICENSE']) assert.ok(existsSync(join(w.out, '@transcribe-cpp/darwin-arm64-metal', f)), f)
+    for (const f of ['test/a.js', 'docs/guide.md', '.github/ci.yml']) assert.equal(existsSync(join(w.out, '@transcribe-cpp/darwin-arm64-metal', f)), false, f)
+    assert.deepEqual(readdirSync(join(w.out, 'koffi')).sort(), ['LICENSE.txt', 'index.js', 'package.json', 'src'])
+    assert.deepEqual(readdirSync(join(w.out, 'koffi/src/koffi')).sort(), ['index.js', 'src'])
+    assert.deepEqual(readdirSync(join(w.out, 'koffi/src/koffi/src')), ['static.js'])
+    assert.deepEqual(readdirSync(join(w.out, '@koromix/koffi-darwin-arm64')).sort(), ['darwin_arm64', 'index.js', 'package.json'])
     assert.equal(existsSync(join(w.root, 'server/build/vendor/bundled')), false, 'nothing is kept aside any more')
   } finally {
     w.done()
@@ -94,20 +102,20 @@ test('vendor.mjs fails when a package the server needs is not installed (an opti
     const r = w.run()
     assert.notEqual(r.status, 0)
     assert.match(r.stderr, /vendor: ipull, which node-llama-cpp needs, is not installed/)
-    assert.doesNotMatch(r.stderr, /sherpa-onnx-win-x64|linux-x64/)
+    assert.doesNotMatch(r.stderr, /win32-x64|linux-x64/)
   } finally {
     w.done()
   }
 })
 
-test('vendor.mjs refuses a missing dictation platform package or either native library', () => {
-  for (const missing of ['', 'sherpa-onnx.node', 'libonnxruntime.dylib']) {
+test('vendor.mjs refuses a missing dictation platform package or any of its native libraries', () => {
+  for (const missing of ['@transcribe-cpp/darwin-arm64-metal', '@transcribe-cpp/darwin-arm64-metal/libtranscribe.dylib', '@transcribe-cpp/darwin-arm64-metal/libggml-metal.dylib', '@koromix/koffi-darwin-arm64', '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node']) {
     const w = workspace()
     try {
-      rmSync(join(w.root, 'node_modules/sherpa-onnx-darwin-arm64', missing), { recursive: true, force: true })
+      rmSync(join(w.root, 'node_modules', missing), { recursive: true, force: true })
       const r = w.run()
-      assert.notEqual(r.status, 0, `accepted missing ${missing || 'platform package'}`)
-      assert.match(r.stderr, /sherpa-onnx-darwin-arm64\/.* is missing from the copy/)
+      assert.notEqual(r.status, 0, `accepted missing ${missing}`)
+      assert.ok(r.stderr.includes(missing.split('/').slice(0, 2).join('/')) && /is missing from the copy/.test(r.stderr), r.stderr)
     } finally {
       w.done()
     }

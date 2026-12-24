@@ -1,20 +1,18 @@
-import { pct } from '../fmt.ts'
+import { num, pct } from '../fmt.ts'
 import { t } from '../i18n/index.ts'
 
 /*
- * «Dictado en esta Mac», before it is drawn: a model she installs on her Mac so that what she says never leaves it.
- * Parakeet understands Spanish and English and is the one offered; SenseVoice (no Spanish) keeps its line only
- * where it is already installed. What there is to do at each moment (install it, watch it come down, use it or
- * not, remove it) and what is saved when she moves the switch. No React and no DOM (ui/test/dictado-local.test.ts).
+ * «Dictado en esta Mac», before it is drawn: a model she installs on her base so that what she says never leaves it.
+ * Each base has the one that suits it, and says its name and its size. What there is to do at each moment (install it,
+ * watch it come down, use it or not, remove it) and what is saved when she moves the switch. No React and no DOM
+ * (ui/test/dictado-local.test.ts).
  */
-
-/** The models the server can install (server/src/services/local-stt.ts). */
-export type DictationModel = 'parakeet' | 'sensevoice'
 
 /** What the server says (GET /api/voice/local, and every `voice.local` event). */
 export interface LocalDictation {
-  /** Which model it speaks of (a server from before there were two says nothing: it only had SenseVoice). */
-  model?: string
+  /** What the model is called and what it takes on her disk. A server older than this app says neither. */
+  name?: string
+  bytes?: number
   supported: boolean
   installed: boolean
   installing?: { received: number; total: number }
@@ -30,24 +28,21 @@ export type DictationLine =
 
 /**
  * The line as it stands. `status`: undefined while it is being read, null when it could not be. Returns null where
- * there is nothing to show: the Mac cannot run it (not Apple silicon), or it could not be known.
+ * there is nothing to show: her base cannot run it (a Mac without Apple silicon), or it could not be known.
  */
-export function dictationLine(status: LocalDictation | null | undefined, settings: Record<string, unknown> | null | undefined, model: DictationModel, host: 'app' | 'server' = 'app'): DictationLine | null {
-  // The older model is not offered: its line is there only while it is installed or coming down.
-  const offered = model === 'parakeet'
+export function dictationLine(status: LocalDictation | null | undefined, settings: Record<string, unknown> | null | undefined, host: 'app' | 'server' = 'app'): DictationLine | null {
   // Most Faro Server bases cannot run it (Debian, Docker): there the line waits for the answer instead of showing first.
-  if (status === undefined) return offered && host !== 'server' ? { state: 'reading' } : null
-  // Answered about another model (an older server, asked for Parakeet, answers for SenseVoice): nothing to show,
-  // and above all nothing to press — «Quitar» there would remove the other one.
-  if (!status?.supported || (status.model ?? 'sensevoice') !== model) return null
+  if (status === undefined) return host !== 'server' ? { state: 'reading' } : null
+  // An older server speaks of a model this app would name wrong: nothing to show, and above all nothing to press.
+  if (!status?.supported || !status.name) return null
   if (status.installing) return { state: 'installing', progress: dictationProgress(status.installing) }
-  if (status.installed) return { state: 'installed', on: settings?.dictationEngine === model ||
-    (host === 'app' && offered && settings?.dictationEngine === 'auto') }
-  return offered ? { state: 'absent' } : null
+  if (status.installed) return { state: 'installed', on: settings?.dictationEngine === 'faro' ||
+    (host === 'app' && settings?.dictationEngine === 'auto') }
+  return { state: 'absent' }
 }
 
-/** A model on the Mac hears by itself the languages it knows: while it is the one in use, there is none to choose. */
-export const choosesLanguage = (...lines: (DictationLine | null)[]) => !lines.some((line) => line?.state === 'reading' || (line?.state === 'installed' && line.on))
+/** Faro's own model hears by itself the languages it knows: while it is the one in use, there is none to choose. */
+export const choosesLanguage = (line: DictationLine | null) => !(line?.state === 'reading' || (line?.state === 'installed' && line.on))
 
 /** How much has come down, in her language («37 %»): never the hundred before it is whole, never a number that means nothing. */
 export function dictationProgress({ received, total }: { received: number; total: number }): string {
@@ -55,19 +50,22 @@ export function dictationProgress({ received, total }: { received: number; total
   return pct(Math.floor(done * 100) / 100)
 }
 
+/** What it takes on her disk: «1,4 GB», «670 MB». */
+export const dictationSize = (bytes = 0) =>
+  bytes < 1_000_000_000 ? t('chat.tamanoMb', { n: num(Math.round(bytes / 10_000_000) * 10, 0) }) : t('chat.tamanoGb', { n: num(bytes / 1_000_000_000, 1) })
+
 /**
  * On the Mac it is «esta Mac»; on the iPhone or iPad, «tu Mac»: they dictate with it too, and the Mac transcribes. On a
- * Faro Server base (`host`, a Mac's terminal), «tu base». Only the older model, which has a line of its own where it is
- * still installed, is called by its name here; the other's is under its line.
+ * Faro Server base (`host`), «tu base».
  */
-export const dictationLabel = (onMac: boolean, model: DictationModel, host: 'app' | 'server' = 'app') =>
-  `${t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')}${model === 'sensevoice' ? ' · SenseVoice' : ''}`
+export const dictationLabel = (onMac: boolean, host: 'app' | 'server' = 'app') =>
+  t(host === 'server' ? 'ajustes.dictadoEnTuBase' : onMac ? 'ajustes.dictadoEnEstaMac' : 'ajustes.dictadoEnTuMac')
 
 /** What the model is and what it understands, under its line. */
-export const dictationAbout = (model: DictationModel, host: 'app' | 'server' = 'app') =>
-  t(model === 'parakeet' ? (host === 'server' ? 'ajustes.parakeetSeTranscribeEnTuBase' : 'ajustes.dictadoParakeetQue') : 'ajustes.dictadoQue')
+export const dictationAbout = ({ name = '', bytes }: Pick<LocalDictation, 'name' | 'bytes'>, host: 'app' | 'server' = 'app') =>
+  t(host === 'server' ? 'ajustes.dictadoSeTranscribeEnTuBase' : 'ajustes.dictadoQue', { model: name, size: dictationSize(bytes) })
 
-/** Auto would reselect an installed Parakeet. Switch back to Apple's dictation on Mac. */
-export const dictationPatch = (on: boolean, model: DictationModel, host: 'app' | 'server' = 'app') => ({
-  dictationEngine: on ? model : model === 'parakeet' && host === 'app' ? 'mac' : 'auto',
+/** Automatic would take the installed model again: switched off on a Mac, dictation goes to Apple's. */
+export const dictationPatch = (on: boolean, host: 'app' | 'server' = 'app') => ({
+  dictationEngine: on ? 'faro' : host === 'app' ? 'mac' : 'auto',
 })

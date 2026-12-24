@@ -380,8 +380,8 @@ test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fa
     assert.equal(server.status, 1)
     assert.match(server.stderr, /el servidor de la app no arranca o no responde \(código 1\): se cierra al arrancar/)
     good()
-    standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'if [[ "$*" == *sherpa-onnx-node* ]]; then exit 1; fi; echo 26.0.0')
-    assert.match(run().stderr, /el dictado de la app no carga sherpa-onnx-node/)
+    standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'if [[ "$*" == *transcribe-cpp* ]]; then exit 1; fi; echo 26.0.0')
+    assert.match(run().stderr, /el dictado de la app no carga transcribe\.cpp/)
     // Search by meaning on the Mac: node-llama-cpp loads and starts its prebuilt llama.cpp from the bundled server.
     good()
     standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'if [[ "$*" == *node-llama-cpp* ]]; then exit 1; fi; echo 26.0.0')
@@ -393,7 +393,7 @@ test('check-app-runs.sh starts the app\'s own check, its Node and macctl, and fa
     assert.equal(spawnSync('/bin/bash', [CHECK_RUNS, 'Faro.app'], { cwd: dir, encoding: 'utf8' }).status, 0, 'an absolute path, and never a build')
     // release-mac.sh passes publish/<version>/Faro.app: the dictation check hands Node an absolute path all the same.
     good()
-    standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'for a in "$@"; do [[ "$a" == */sensevoice-worker.cjs && "$a" != /* ]] && exit 1; done; echo 26.0.0')
+    standIn(join(app, 'Resources', 'node', 'bin', 'node'), 'for a in "$@"; do [[ "$a" == */transcribe-cpp/dist/index.js && "$a" != /* ]] && exit 1; done; echo 26.0.0')
     const relative = spawnSync('/bin/bash', [CHECK_RUNS, 'Faro.app'], { cwd: dir, encoding: 'utf8' })
     assert.equal(relative.status, 0, relative.stderr)
     good()

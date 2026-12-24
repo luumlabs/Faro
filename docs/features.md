@@ -106,8 +106,8 @@ which windows Faro looked at, not what they showed.
 **What stays out of the picture.** Password managers, System Settings and terminals. While a window holds a password
 that Faro filled in, there is no picture at all. A private window of your browser is seen like any other.
 
-**How it hears.** With Parakeet if you [install it](#voice-images-plugins-and-connections), and with Apple’s recognition
-on your Mac until then. If neither is there, with the dictation you have connected. The microphone turns off after eight
+**How it hears.** With Faro’s own model if you [install it](#voice-images-plugins-and-connections), and with Apple’s
+recognition on your Mac until then. If neither is there, with the dictation you have connected. The microphone turns off after eight
 minutes without speech, and the panel leaves sooner when nothing is going on.
 
 ## Getting things done
@@ -180,11 +180,12 @@ for one purchase with a maximum. [How your limits work](security-model.md)
 - **Dictate.** Tap the microphone and tap it again when you finish, or hold it while you speak. Stop to think if you need
   to: your sentence is heard whole. Edit the text before you send it, or tap the arrow while recording and it goes as soon
   as it is transcribed. If the connection drops, what you recorded is transcribed when it returns.
-- **Keep your voice at home.** Install Parakeet (670 MB) in *Settings › How I work*. Your words appear as you speak, in
-  Spanish, English and other European languages, and the audio goes no further than your base, also from your phone. It
-  needs a Mac with Apple silicon or [Faro Server on Linux](plataformas.md#install-faro-server-on-debian), not the
-  standard Docker container.
-- **Without Parakeet**, Faro understands you with Groq, Venice, OpenAI, a server of your own or your Mac’s recognition,
+- **Keep your voice at home.** Install Faro’s dictation in *Settings › How I work*. Your words appear as you speak, in
+  Spanish, English and a dozen more languages, and the audio goes no further than your base, also from your phone. On a
+  Mac with Apple silicon the model is Cohere Transcribe 2 (1.4 GB); on
+  [Faro Server for Linux](plataformas.md#install-faro-server-on-debian), Parakeet (670 MB). The standard Docker
+  container has none.
+- **Without it**, Faro understands you with Groq, Venice, OpenAI, a server of your own or your Mac’s recognition,
   whichever you have.
 - **Hear the answer.** Turn on *Answer out loud* for voice messages, or tap *Listen* on any answer. For another voice,
   ask in the chat.

@@ -393,7 +393,7 @@ test('a take is captured on the audio thread: the engine, the capture module and
   fine.cancel()
 })
 
-test('desktop chat opens Parakeet on the first real frame without launching a competing WAV worker', async () => {
+test('desktop chat opens Faro\'s own dictation on the first real frame without launching a competing WAV worker', async () => {
   for (const available of [true, false]) {
     const p = page({ worklet: 'runs', platform: 'desktop', rate: 48_000 })
     const calls: string[] = []

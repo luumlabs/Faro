@@ -11,7 +11,7 @@ import { errorMessage } from '../providers/http.ts'
 import { UserError } from '../util.ts'
 import { AppSwapped, guardLaunch } from '../tools/app-launch.ts'
 import { spoken } from '../../../shared/dictation.ts'
-import { isLocalModel, type LocalModelId, type LocalStt } from './local-stt.ts'
+import type { LocalStt } from './local-stt.ts'
 import { isLoopbackUrl } from './side-providers.ts'
 import { language, language as faroLanguage, say } from '../i18n/index.ts'
 
@@ -20,14 +20,15 @@ import { language, language as faroLanguage, say } from '../i18n/index.ts'
  * OpenAI-compatible server running locally (whisper.cpp, speaches, Kokoro-FastAPI, LocalAI…), or — for
  * voice — entirely on the Mac: on-device speech recognition (native/voice/faro-voice) and the built-in
  * voices of `say`. Faro picks a sensible default from what is available, so voice works with no setup.
- * SenseVoice (services/local-stt.ts) dictates on the Mac too, but only once she installed it and switched it on:
- * it does not understand Spanish, so the automatic choice never is it.
+ * Faro has a dictation of its own too («faro», services/local-stt.ts): a model that runs on her base once she installs it.
  */
 
-export const STT_ENGINES = ['groq', 'venice', 'openai', 'local', 'mac', 'sensevoice', 'parakeet'] as const
+export const STT_ENGINES = ['groq', 'venice', 'openai', 'local', 'mac', 'faro'] as const
 export const STT_LANGUAGES = ['auto', 'es', 'en'] as const
 export const TTS_ENGINES = ['venice', 'openai', 'groq', 'local', 'mac'] as const
 export type SttEngine = (typeof STT_ENGINES)[number]
+/** Until 0.4.7 Faro's own dictation went by its model's name: that is what an older base or app of hers still says. */
+export const sttEngine = <T>(engine: T): T | 'faro' => (engine === 'parakeet' || engine === 'sensevoice' ? 'faro' : engine)
 export type SttLanguage = (typeof STT_LANGUAGES)[number]
 export type TtsEngine = (typeof TTS_ENGINES)[number]
 export type ImageEngine = 'venice' | 'openai' | 'local'
@@ -229,7 +230,7 @@ export { spoken }
 
 interface DictationScope { signal?: AbortSignal; onDevice?: boolean; allowExplicitExternal?: boolean }
 
-type InstalledRecognizer = Pick<LocalStt, 'ready' | 'transcribe'> & Partial<Pick<LocalStt, 'prepare'>>
+type InstalledRecognizer = Pick<LocalStt, 'ready' | 'transcribe'> & Partial<Pick<LocalStt, 'prepare' | 'replacing'>>
 
 function speechLocale(lang: string) {
   const locale = faroLanguage().locale
@@ -246,15 +247,15 @@ export class Media {
   private db: Db
   private providers: ProviderService
   private lastPrepare = -Infinity
-  /** Dictation with a model she installed on this Mac, where there is one to ask (services/local-stt.ts). */
-  private onMac?: (model: LocalModelId) => InstalledRecognizer
+  /** Faro's own dictation, where there is one to ask (services/local-stt.ts), and whether it goes before the others. */
+  private own?: () => InstalledRecognizer
+  private preferOwn: boolean
 
-  private preferParakeet: boolean
-  constructor(db: Db, providers: ProviderService, onMac?: (model: LocalModelId) => InstalledRecognizer, preferParakeet = false) {
-    this.preferParakeet = preferParakeet
+  constructor(db: Db, providers: ProviderService, own?: () => InstalledRecognizer, preferOwn = false) {
     this.db = db
     this.providers = providers
-    this.onMac = onMac
+    this.own = own
+    this.preferOwn = preferOwn
   }
 
   /** A paid call is written down against her caps (services/budget.ts record); it never makes the call fail. */
@@ -278,7 +279,7 @@ export class Media {
    */
   voice(): VoiceSettings {
     const v = this.db.setting<VoiceSettings>('voice', { stt: { engine: 'auto' }, tts: { engine: 'auto' }, autoSpeak: false })
-    return { ...v, autoSpeak: this.db.setting<boolean>('voice.speakBack', false) === true }
+    return { ...v, stt: { ...v.stt, engine: sttEngine(v.stt.engine) }, autoSpeak: this.db.setting<boolean>('voice.speakBack', false) === true }
   }
 
   setVoice(patch: Partial<VoiceSettings>) {
@@ -325,16 +326,27 @@ export class Media {
     return this.db.setting<ImageSettings>('images', { engine: 'auto' })
   }
 
-  private sttAuto(also?: string): SttEngine | null {
+  /** Dictation runs on Faro's own model wherever that is installed. */
+  wantsOwn(): boolean {
+    const { engine } = this.voice().stt
+    return engine === 'faro' || (engine === 'auto' && this.preferOwn)
+  }
+
+  /** The engine that hears her: the one she chose, or the first that has what it needs. */
+  private sttPick(also?: string): SttEngine | null {
+    const { engine } = this.voice().stt
+    const own = this.wantsOwn() ? this.own?.() : undefined
     // Local dictation takes precedence over a connected API only after an explicit model installation.
-    if (this.preferParakeet && this.onMac?.('parakeet').ready()) return 'parakeet'
-    for (const e of ['groq', 'venice', 'openai'] as const) if (this.has(e, also)) return e
+    if (engine === 'auto' && own?.ready()) return 'faro'
+    // While its model gives way to a newer one, her voice goes on staying on her Mac.
+    const kept = own?.replacing?.() === true
+    if (engine !== 'auto' && !kept) return engine
+    if (!kept) for (const e of ['groq', 'venice', 'openai'] as const) if (this.has(e, also)) return e
     return nativeBin('faro-voice', 'voice') ? 'mac' : null
   }
 
   private sttEngine(): SttEngine {
-    const chosen = this.voice().stt.engine
-    const engine = chosen !== 'auto' ? chosen : this.sttAuto()
+    const engine = this.sttPick()
     if (!engine) throw new UserError(say(macVoiceBase() ? 'media.paraDictarPorVozConectaGroq' : 'media.paraDictarConectaGroqVeniceUOpenAI'), 412)
     return engine
   }
@@ -364,15 +376,14 @@ export class Media {
 
   /** What each capability runs on now, or would with `also` connected (what connecting a provider changes). */
   engines(also?: string): Engines {
-    const stt = this.voice().stt.engine
     const image = this.images().engine
-    return { stt: stt !== 'auto' ? stt : this.sttAuto(also), tts: this.ttsEngine(also), image: image !== 'auto' ? image : this.imageAuto(also) }
+    return { stt: this.sttPick(also), tts: this.ttsEngine(also), image: image !== 'auto' ? image : this.imageAuto(also) }
   }
 
-  /** The dictation engines that have what they need now: a connected provider, a server's address, this Mac, or the model she installed on it. */
+  /** The dictation engines that have what they need now: a connected provider, a server's address, this Mac, or the model she installed. */
   sttChoices(): SttEngine[] {
     const url = this.voice().stt.url
-    return STT_ENGINES.filter((e) => (isLocalModel(e) ? this.onMac?.(e).ready() === true : e === 'mac' ? !!nativeBin('faro-voice', 'voice') : e === 'local' ? !!url : this.has(e)))
+    return STT_ENGINES.filter((e) => (e === 'faro' ? this.own?.().ready() === true : e === 'mac' ? !!nativeBin('faro-voice', 'voice') : e === 'local' ? !!url : this.has(e)))
   }
 
   /** The same for the voice, and only the ones that speak Faro's language. */
@@ -397,9 +408,13 @@ export class Media {
 
   /** The dictation engine and model in use. */
   sttNow(): { engine: SttEngine; model: string } | null {
-    const s = this.voice().stt
-    const engine = s.engine !== 'auto' ? s.engine : this.sttAuto()
-    return engine ? { engine, model: engine === 'mac' || isLocalModel(engine) ? '' : s.model || STT_DEFAULT[engine]! } : null
+    const engine = this.sttPick()
+    return engine ? { engine, model: engine === 'mac' || engine === 'faro' ? '' : this.voice().stt.model || STT_DEFAULT[engine]! } : null
+  }
+
+  /** Her voice is heard now by Faro's own model: the one that also writes while she speaks. */
+  hearsItself(): boolean {
+    return this.sttNow()?.engine === 'faro'
   }
 
   private async endpoint(engine: 'groq' | 'venice' | 'openai' | 'local', localUrl?: string) {
@@ -414,7 +429,7 @@ export class Media {
   /**
    * Speech to text. Audio is WAV from the apps; cloud engines accept it as-is. `onDevice`: the words are for an
    * incognito chat or an agent on a local model, so they never go to a cloud engine (services/side-providers.ts):
-   * the Mac's own dictation, the model she installed on it, or a speech server on this Mac, or none.
+   * the Mac's own dictation, Faro's own model, or a speech server on this Mac, or none.
    */
   /** Optional hint from a recorder that already has samples. It never contacts an external dictation service. */
   async prepareDictation(scope: DictationScope = {}) {
@@ -423,9 +438,9 @@ export class Media {
     this.lastPrepare = now
     const chosen = this.voice().stt.engine
     const { engine } = this.dictationRoute(scope)
-    if (isLocalModel(engine)) return this.onMac?.(engine)?.prepare?.()
+    if (engine === 'faro') return this.own?.().prepare?.()
     if (chosen === 'mac' || engine !== 'mac') return
-    const fallback = this.onMac?.('parakeet')
+    const fallback = this.own?.()
     const bin = nativeBin('faro-voice', 'voice')
     if (!fallback?.ready() || !bin) return
     const language = this.voice().stt.language?.trim().toLowerCase()
@@ -447,7 +462,7 @@ export class Media {
     // Choosing a remote dictation engine can override automatic routing for a local-model chat. Incognito
     // and strict on-device callers always keep the audio on this Mac.
     const mustStay = opts.onDevice && !(opts.allowExplicitExternal && s.engine !== 'auto')
-    if (mustStay && !(engine === 'mac' || isLocalModel(engine) || (engine === 'local' && isLoopbackUrl(s.url)))) {
+    if (mustStay && !(engine === 'mac' || engine === 'faro' || (engine === 'local' && isLoopbackUrl(s.url)))) {
       if (!nativeBin('faro-voice', 'voice')) throw new UserError(say(macVoiceBase() ? 'media.enEstaConversacionElDictado' : 'media.elDictadoNoSaleDeTuBase'), 412)
       engine = 'mac'
     }
@@ -457,16 +472,15 @@ export class Media {
   private async hear(audio: Buffer, mime: string, language: string | undefined, opts: DictationScope): Promise<string> {
     const s = this.voice().stt
     const { engine, mustStay } = this.dictationRoute(opts)
-    // A model on her Mac hears the languages it knows by itself. Chosen and no longer installed, it says so: the words she
-    // wanted kept on her Mac do not go to another engine instead.
+    // Faro's own model tells the languages it knows by itself. Chosen and no longer installed, it says so: the words she
+    // wanted kept at home do not go to another engine instead.
     const isWav = mime.includes('wav') || (audio.length >= 12 && audio.subarray(0, 4).toString('ascii') === 'RIFF' && audio.subarray(8, 12).toString('ascii') === 'WAVE')
     const requestedLang = (language ?? s.language)?.trim().toLowerCase()
     const explicitLang = requestedLang === 'auto' ? undefined : requestedLang
-    if (isLocalModel(engine)) {
-      if (!this.onMac) throw new UserError(say('media.dictadoLocalSinInstalar'), 412)
+    if (engine === 'faro') {
+      if (!this.own) throw new UserError(say('media.dictadoLocalSinInstalar'), 412)
       if (!isWav) throw new UserError(say('media.noPudeTranscribir', { errorMessage: say('media.hazWav') }), 415)
-      if (engine === 'sensevoice' && /^es(?:[-_]|$)/.test(explicitLang ?? '')) throw new UserError(say('media.dictadoEspanolParakeet'), 412)
-      return (await this.onMac(engine).transcribe(audio, opts.signal)).text
+      return (await this.own().transcribe(audio, opts.signal)).text
     }
     // Apple's on-device dictation requires a concrete locale tag; cloud/Whisper engines auto-detect when set to 'auto'
     // so bilingual speakers (ES/EN) are never force-translated into the UI language.
@@ -482,7 +496,7 @@ export class Media {
       catch (e) { if (e instanceof AppSwapped) throw e }
       const localFallback = () => {
         if (s.engine === 'mac' || !isWav || !usableLocalRecording(audio)) return undefined
-        const installed = this.onMac?.('parakeet')
+        const installed = this.own?.()
         return installed?.ready() ? installed : undefined
       }
       // An installed multilingual model keeps automatic/local dictation usable without an Apple language pack or

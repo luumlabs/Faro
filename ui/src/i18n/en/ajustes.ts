@@ -2,8 +2,7 @@
 export default {
   openScreen: 'Open',
   screenDetail: 'Talk to me about whatever is in front of you: I show you where it is, or do it. Choose the shortcut in the File menu.',
-  masSenseVoice: 'SenseVoice: languages and privacy',
-  masParakeet: 'Parakeet: languages and privacy',
+  masDictado: 'Dictation languages and privacy',
   modoTrabajo: 'Work mode',
   autonomo: 'Autonomous',
   cuidadoso: 'Careful',
@@ -91,9 +90,8 @@ export default {
   dictadoEnEstaMac: 'Dictation on this Mac',
   dictadoEnTuMac: 'Dictation on your Mac',
   dictadoEnTuBase: 'Dictation on your base',
-  dictadoParakeetQue: 'Parakeet (670 MB) transcribes live in Mac chat and Faro on Screen. Dictation audio stays on your Mac. It recognizes English, Spanish and other languages automatically.',
-  parakeetSeTranscribeEnTuBase: 'Parakeet (670 MB) shows text as you speak. Your base processes the audio without sending it to an external service. It recognizes Spanish, English and other languages automatically.',
-  dictadoQue: 'With the SenseVoice model (240 MB), what you say is transcribed on your Mac and never leaves it: it understands English, Chinese, Japanese, Korean and Cantonese, but not Spanish.',
+  dictadoQue: '{model} ({size}) writes what you say as you speak, in the chat and in Faro on Screen. Your voice never leaves your Mac. It recognizes English, Spanish and other languages automatically.',
+  dictadoSeTranscribeEnTuBase: '{model} ({size}) writes what you say as you speak. Your voice never leaves your base. It recognizes English, Spanish and other languages automatically.',
 
   // 3. Rules and routines
   reglaPermite: 'I don’t ask before {que}.',

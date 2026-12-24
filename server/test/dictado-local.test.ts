@@ -8,14 +8,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /*
- * Dictation on the Mac with SenseVoice (services/local-stt.ts), which she installs from Ajustes › Cómo trabajo and
- * her iPhone uses too. Pinned here, without the network and without the model (small files stand in for it, a fetch
- * that never leaves the process for Hugging Face, and a script for the worker):
+ * Faro's own dictation (services/local-stt.ts), which she installs from Ajustes › Cómo trabajo and her iPhone uses too.
+ * Pinned here, without the network and without the model (small files stand in for it, a fetch that never leaves the
+ * process for Hugging Face, and a script for the worker):
  *
- *  - only the three pinned files are fetched, over https, and each takes its name only with its exact size and
- *    SHA-256; whatever does not match is deleted and said; one install at a time, and it can be cancelled;
- *  - Faro never picks it by itself («auto» stays what it was), `dictationEngine = sensevoice` is valid only once it
- *    is installed, and the agent's refusal says where she installs it; it costs the model nothing per turn;
+ *  - each kind of base has its model; only its pinned files are fetched, over https, and each takes its name only with
+ *    its exact size and SHA-256; whatever does not match is deleted and said; one install at a time, and it can be
+ *    cancelled; where an earlier version of Faro left another model, today's takes its place by itself;
+ *  - the Mac app prefers it once installed and a server base only when she chooses it, `dictationEngine = faro` is valid
+ *    only once it is installed, and the agent's refusal says where she installs it; it costs the model nothing per turn;
  *  - a take is transcribed by a process of its own, boxed and without network, stopped at its time limit, and the
  *    audio is on disk only meanwhile; it counts as «on the Mac» for an incognito chat or an agent on a local model;
  *  - the four routes answer her apps and nobody else.
@@ -29,7 +30,7 @@ const { createApi } = await import('../src/api/http.ts')
 const { bus } = await import('../src/bus.ts')
 const { systemPrompt } = await import('../src/agents/prompt.ts')
 const { say, setLanguage } = await import('../src/i18n/index.ts')
-const { LocalStt, LOCAL_MODELS, PARAKEET_FILES, SENSEVOICE_FILES, isLocalModel, localStt } = await import('../src/services/local-stt.ts')
+const { canRun, LocalStt, MODELS, localModel, localStt } = await import('../src/services/local-stt.ts')
 const { Media, spoken } = await import('../src/services/media.ts')
 const { SettingRefused, applySetting, patchSettings, settingsHistory } = await import('../src/settings/registry.ts')
 const { specs, toolsFor } = await import('../src/tools/registry.ts')
@@ -74,24 +75,26 @@ const CONTENT: Record<string, Buffer> = {
 }
 const FILES: ModelFile[] = Object.entries(CONTENT).map(([name, data]) => ({ name, url: `https://models.test/pinned/${name}`, bytes: data.length, sha256: sha256(data) }))
 const TOTAL = FILES.reduce((n, f) => n + f.bytes, 0)
+/** The model of the computer that runs these tests, its folder in Faro's data, and what is said of it. */
+const OWN = localModel()
+const home = (dataDir: string) => join(dataDir, 'models', OWN.id)
+const own = (status: Omit<LocalSttStatus, 'model' | 'name' | 'bytes'>): LocalSttStatus => ({ model: OWN.id, name: OWN.name, bytes: TOTAL, ...status })
 
-test('local dictation needs both native libraries, not only its JavaScript wrapper', (t) => {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') return t.skip('Apple silicon only')
+test('on a Mac it needs the engine\'s compiled libraries, not only its JavaScript, and Apple silicon', () => {
   const data = folder('native-libraries')
-  const worker = join(data, 'worker.cjs')
-  writeFileSync(worker, '')
-  const wrapper = join(data, 'node_modules/sherpa-onnx-node')
-  mkdirSync(wrapper, { recursive: true })
-  writeFileSync(join(wrapper, 'package.json'), JSON.stringify({ main: 'index.js' }))
-  writeFileSync(join(wrapper, 'index.js'), '')
-  const supported = () => new LocalStt(data, { worker }).status().supported
-  assert.equal(supported(), false)
-  const native = join(data, 'node_modules/sherpa-onnx-darwin-arm64')
-  mkdirSync(native, { recursive: true })
-  writeFileSync(join(native, 'sherpa-onnx.node'), '')
-  assert.equal(supported(), false)
-  writeFileSync(join(native, 'libonnxruntime.dylib'), '')
-  assert.equal(supported(), true)
+  const worker = join(data, 'dist/worker.mjs')
+  const runs = (arch = 'arm64') => canRun(worker, MODELS.cohere, 'darwin', arch)
+  const put = (file: string) => {
+    mkdirSync(dirname(join(data, file)), { recursive: true })
+    writeFileSync(join(data, file), 'throw Error("Never loaded by the server")')
+  }
+  for (const file of ['dist/worker.mjs', 'node_modules/transcribe-cpp/dist/index.js', 'node_modules/@transcribe-cpp/darwin-arm64-metal/libtranscribe.dylib', 'node_modules/@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node']) {
+    assert.equal(runs(), false, `without ${file}`)
+    put(file)
+  }
+  assert.equal(runs(), true)
+  assert.equal(runs('x64'), false)
+  assert.equal(canRun(worker, MODELS.cohere, 'linux', 'arm64'), false)
 })
 
 /** A Response as fetch gives it after following redirects: with the address it ended at. */
@@ -138,7 +141,7 @@ const events = () => {
 
 /** The model «installed» without downloading anything: the three files in place. */
 function place(dataDir: string) {
-  const dir = join(dataDir, 'models', 'sensevoice')
+  const dir = home(dataDir)
   mkdirSync(dir, { recursive: true })
   for (const [name, data] of Object.entries(CONTENT)) writeFileSync(join(dir, name), data)
   return dir
@@ -146,29 +149,29 @@ function place(dataDir: string) {
 
 // ── The manifest ──
 
-test('the manifest: the model, its vocabulary and the detector, each by its pinned revision, size and SHA-256', () => {
-  assert.deepEqual(SENSEVOICE_FILES, [
-    {
-      name: 'tokens.txt',
-      url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt',
-      bytes: 315894,
-      sha256: 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc',
-    },
-    {
-      name: 'silero_vad.onnx',
-      url: 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx',
-      bytes: 1807522,
-      sha256: 'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28',
-    },
-    {
-      name: 'model.int8.onnx',
-      url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx',
-      bytes: 239233841,
-      sha256: 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
-    },
-  ])
+test('each kind of base has the model that suits it, by its pinned revision, sizes and SHA-256', () => {
+  assert.equal(localModel('darwin'), MODELS.cohere)
+  assert.equal(localModel('linux'), MODELS.parakeet)
+  assert.deepEqual(MODELS.cohere.files, [{
+    name: 'cohere-transcribe-2.0-Q4_K_M.gguf',
+    url: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf',
+    bytes: 1_404_711_296,
+    sha256: '27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890',
+  }])
+  // The small ones first: a download that fails early has cost little.
+  assert.deepEqual(MODELS.parakeet.files.map((f) => f.name), ['tokens.txt', 'silero_vad.onnx', 'joiner.int8.onnx', 'decoder.int8.onnx', 'encoder.int8.onnx'])
+  assert.equal(MODELS.parakeet.files.reduce((n, f) => n + f.bytes, 0), 672_384_357)
   // A revision is a commit, never a branch that could move under the hash.
-  for (const f of SENSEVOICE_FILES) assert.match(f.url, /^https:\/\/huggingface\.co\/csukuangfj\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.]+$/)
+  for (const f of [...MODELS.cohere.files, ...MODELS.parakeet.files]) {
+    assert.match(f.url, /^https:\/\/huggingface\.co\/[\w-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.-]+$/)
+    assert.ok(f.url.endsWith('/' + f.name))
+    assert.match(f.sha256, /^[0-9a-f]{64}$/)
+  }
+  // Its own folder and its own process, which is told where each part is.
+  const stt = new LocalStt(folder('parts'), { model: MODELS.parakeet, supported: true })
+  assert.deepEqual(stt.status(), { model: 'parakeet', name: 'Parakeet', bytes: 672_384_357, supported: true, installed: false })
+  assert.deepEqual(MODELS.parakeet.args('/m'), ['--encoder', '/m/encoder.int8.onnx', '--decoder', '/m/decoder.int8.onnx', '--joiner', '/m/joiner.int8.onnx', '--tokens', '/m/tokens.txt', '--vad', '/m/silero_vad.onnx'])
+  assert.deepEqual(MODELS.cohere.args('/m'), ['--model', '/m/cohere-transcribe-2.0-Q4_K_M.gguf'])
 })
 
 // ── Installing ──
@@ -178,15 +181,15 @@ test('install: answers at once, fetches only the three files, and each takes its
   const net = network()
   const seen = events()
   const stt = new LocalStt(dataDir, { files: FILES, fetch: net.fetch, supported: true })
-  assert.deepEqual(stt.status(), { supported: true, installed: false })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: false }))
   let done = 0
   const first = stt.install(() => done++)
-  assert.deepEqual(first, { supported: true, installed: false, installing: { received: 0, total: TOTAL } })
+  assert.deepEqual(first, own({ supported: true, installed: false, installing: { received: 0, total: TOTAL } }))
   await until(() => done)
-  assert.deepEqual(stt.status(), { supported: true, installed: true })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: true }))
   assert.equal(stt.ready(), true)
   assert.deepEqual(net.calls, FILES.map((f) => f.url))
-  const dir = join(dataDir, 'models', 'sensevoice')
+  const dir = home(dataDir)
   assert.deepEqual(readdirSync(dir).sort(), Object.keys(CONTENT).sort(), 'no temporary file is left')
   for (const [name, data] of Object.entries(CONTENT)) {
     assert.ok(readFileSync(join(dir, name)).equals(data))
@@ -195,8 +198,8 @@ test('install: answers at once, fetches only the three files, and each takes its
   assert.equal(statSync(dir).mode & 0o777, 0o700)
   // Her apps heard it begin, move and end.
   await until(() => seen.at(-1)?.installed)
-  assert.deepEqual(seen[0], { supported: true, installed: false, installing: { received: 0, total: TOTAL } })
-  assert.deepEqual(seen.at(-1), { supported: true, installed: true })
+  assert.deepEqual(seen[0], own({ supported: true, installed: false, installing: { received: 0, total: TOTAL } }))
+  assert.deepEqual(seen.at(-1), own({ supported: true, installed: true }))
   assert.ok(seen.every((s) => !s.installing || (s.installing.received <= TOTAL && s.installing.total === TOTAL)))
   // Already here: asking again fetches nothing.
   stt.install(() => done++)
@@ -213,11 +216,11 @@ test('however an install ends, it ends: what follows it failing does not leave i
   const stt = new LocalStt(folder('after'), { files: FILES, fetch: network().fetch, supported: true })
   stt.install(() => {
     // Whole, and no longer «coming down», by the time anything is done about it.
-    assert.deepEqual(stt.status(), { supported: true, installed: true })
+    assert.deepEqual(stt.status(), own({ supported: true, installed: true }))
     throw new Error('the setting could not be saved')
   })
   await until(() => seen.at(-1)?.installed)
-  assert.deepEqual(stt.status(), { supported: true, installed: true })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: true }))
   assert.deepEqual(warned.length, 1)
   assert.match(warned[0]!, /after the install: the setting could not be saved/)
   // …and it is not stuck: removed, it installs again.
@@ -250,11 +253,11 @@ test('what does not match is deleted and said: another hash, fewer bytes, more b
       const stt = new LocalStt(dataDir, { files: FILES, fetch: network({ 'model.int8.onnx': c.body }).fetch, supported: true })
       stt.install(() => done++)
       await until(() => seen.at(-1) && !seen.at(-1)!.installing)
-      assert.deepEqual(stt.status(), { supported: true, installed: false, error: say(c.says as 'media.dictadoLocalNoCuadra') })
+      assert.deepEqual(stt.status(), own({ supported: true, installed: false, error: say(c.says as 'media.dictadoLocalNoCuadra') }))
       assert.equal(stt.ready(), false)
       assert.equal(done, 0)
       // The two files that were right go too: nothing half-installed stays on her disk.
-      assert.equal(existsSync(join(dataDir, 'models', 'sensevoice')), false)
+      assert.equal(existsSync(home(dataDir)), false)
     })
 
   // Trying again with the real files forgets the error.
@@ -267,12 +270,12 @@ test('what does not match is deleted and said: another hash, fewer bytes, more b
   fail = false
   assert.equal(stt.install().error, undefined)
   await until(() => stt.status().installed)
-  assert.deepEqual(stt.status(), { supported: true, installed: true })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: true }))
 })
 
 test('one install at a time; cancelling stops the download, leaves nothing behind and is not an error', async () => {
   const dataDir = folder('cancel')
-  const dir = join(dataDir, 'models', 'sensevoice')
+  const dir = home(dataDir)
   let stopped = false
   const net = network({
     'model.int8.onnx': (init) => {
@@ -290,22 +293,22 @@ test('one install at a time; cancelling stops the download, leaves nothing behin
   assert.ok(stt.install(() => done++).installing)
   assert.ok(stt.install(() => done++).installing)
   assert.deepEqual(net.calls, FILES.map((f) => f.url))
-  assert.deepEqual(stt.status(), { supported: true, installed: false, installing: { received: small + 1000, total: TOTAL } })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: false, installing: { received: small + 1000, total: TOTAL } }))
 
-  assert.deepEqual(stt.cancel(), { supported: true, installed: false })
+  assert.deepEqual(stt.cancel(), own({ supported: true, installed: false }))
   await until(() => !existsSync(dir))
   assert.equal(stopped, true, 'the download itself was stopped')
-  assert.deepEqual(stt.status(), { supported: true, installed: false })
+  assert.deepEqual(stt.status(), own({ supported: true, installed: false }))
   assert.equal(done, 0)
   // Cancelling with nothing under way changes nothing.
-  assert.deepEqual(stt.cancel(), { supported: true, installed: false })
+  assert.deepEqual(stt.cancel(), own({ supported: true, installed: false }))
 
   // And it can be installed afterwards; removing it takes the folder away.
   const again = new LocalStt(dataDir, { files: FILES, fetch: network().fetch, supported: true })
   again.install(() => done++)
   await until(() => done)
   assert.equal(again.status().installed, true)
-  assert.deepEqual(again.remove(), { supported: true, installed: false })
+  assert.deepEqual(again.remove(), own({ supported: true, installed: false }))
   assert.equal(existsSync(dir), false)
 })
 
@@ -316,8 +319,8 @@ test('a download that stops coming is not waited for: it says so, leaves nothing
   const stt = new LocalStt(dataDir, { files: FILES, fetch: net.fetch, supported: true, stallMs: 30 })
   stt.install()
   await until(() => stt.status().error)
-  assert.deepEqual(stt.status(), { supported: true, installed: false, error: say('media.dictadoLocalDescarga') })
-  assert.equal(existsSync(join(dataDir, 'models', 'sensevoice')), false)
+  assert.deepEqual(stt.status(), own({ supported: true, installed: false, error: say('media.dictadoLocalDescarga') }))
+  assert.equal(existsSync(home(dataDir)), false)
   slow = false
   stt.install()
   await until(() => stt.status().installed)
@@ -329,12 +332,113 @@ test('a Mac that cannot run it: nothing is installed, and it is not a choice', (
   place(dataDir)
   const net = network()
   const stt = new LocalStt(dataDir, { files: FILES, fetch: net.fetch, supported: false })
-  assert.deepEqual(stt.status(), { supported: false, installed: true })
+  assert.deepEqual(stt.status(), own({ supported: false, installed: true }))
   assert.equal(stt.ready(), false)
   assert.throws(() => stt.install(), (e: any) => e.status === 412)
   assert.deepEqual(net.calls, [])
   const media = new Media({ setting: (_k: string, d: unknown) => d } as any, { list: () => [] } as any, () => stt)
-  assert.ok(!media.sttChoices().includes('sensevoice'))
+  assert.ok(!media.sttChoices().includes('faro'))
+})
+
+// ── Coming from an earlier version of Faro ──
+
+const EARLIER = { model: MODELS.cohere, files: FILES, supported: true }
+/** A Mac where an earlier version left its models, and nothing of today's. */
+function before(...models: string[]) {
+  const dataDir = folder('earlier')
+  for (const name of models) {
+    mkdirSync(join(dataDir, 'models', name), { recursive: true })
+    writeFileSync(join(dataDir, 'models', name, 'tokens.txt'), 'older')
+  }
+  return { dataDir, left: () => (existsSync(join(dataDir, 'models')) ? readdirSync(join(dataDir, 'models')).sort() : []) }
+}
+
+test('where she dictated with an earlier model, today\'s comes by itself, and the earlier one goes once it is here', async () => {
+  const { dataDir, left } = before('parakeet', 'sensevoice', 'bge-m3')
+  const net = network()
+  const stt = new LocalStt(dataDir, { ...EARLIER, fetch: net.fetch })
+  let told = 0
+  await stt.start(() => true, () => {
+    // By the time it is said, it is the only one.
+    assert.deepEqual([left(), stt.ready()], [['bge-m3', 'cohere'], true])
+    told++
+  })
+  assert.ok(stt.status().installing, 'she sees it come')
+  assert.deepEqual(left(), ['bge-m3', 'cohere', 'parakeet', 'sensevoice'])
+  await until(() => told)
+  assert.deepEqual(net.calls, FILES.map((f) => f.url))
+  // The next start finds it in its place and brings nothing.
+  await new LocalStt(dataDir, { ...EARLIER, fetch: net.fetch }).start(() => true, () => told++)
+  assert.deepEqual([net.calls.length, told, left()], [FILES.length, 1, ['bge-m3', 'cohere']])
+})
+
+test('Faro closing in the middle of that download is not a no: the next start brings it. Cancelling it is', async () => {
+  const { dataDir, left } = before('parakeet')
+  const slow = network({ 'model.int8.onnx': (init) => stalled(init, FILES[2]!.url) })
+  const small = FILES[0]!.bytes + FILES[1]!.bytes
+  const closing = new LocalStt(dataDir, { ...EARLIER, fetch: slow.fetch })
+  await closing.start(() => true)
+  await until(() => (closing.status().installing?.received ?? 0) > small)
+  closing.stop()
+  await until(() => !existsSync(join(dataDir, 'models', 'cohere')))
+  assert.deepEqual(left(), ['parakeet'])
+
+  const again = new LocalStt(dataDir, { ...EARLIER, fetch: slow.fetch })
+  await again.start(() => true)
+  await until(() => (again.status().installing?.received ?? 0) > small)
+  assert.equal(again.cancel().installing, undefined)
+  await until(() => !existsSync(join(dataDir, 'models', 'cohere')))
+  assert.deepEqual(left(), [])
+  const calls = slow.calls.length
+  await new LocalStt(dataDir, { ...EARLIER, fetch: slow.fetch }).start(() => true)
+  assert.equal(slow.calls.length, calls, 'she did not want it')
+})
+
+test('without a connection it is tried again later, while she still dictates with it', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  const { dataDir, left } = before('parakeet')
+  let on = false
+  const net = network({ 'tokens.txt': () => { if (!on) throw new Error('offline'); return answer(new Uint8Array(CONTENT['tokens.txt']!), FILES[0]!.url) } })
+  const make = () => new LocalStt(dataDir, { ...EARLIER, fetch: net.fetch, retryMs: 60 })
+  let hers = true, told = 0
+  // She chose something else in the meantime: it is not tried again.
+  const other = make()
+  await other.start(() => hers)
+  await until(() => other.status().error)
+  hers = false
+  await new Promise((r) => setTimeout(r, 200))
+  assert.deepEqual([net.calls.length, left(), other.status().error], [1, ['parakeet'], say('media.dictadoLocalDescarga')])
+  hers = true
+  const stt = make()
+  await stt.start(() => hers, () => told++)
+  await until(() => stt.status().error)
+  assert.equal(stt.replacing(), true)
+  on = true
+  await until(() => told)
+  assert.deepEqual([left(), stt.ready(), stt.replacing(), stt.status().error], [['cohere'], true, false, undefined])
+})
+
+test('nothing is brought for whoever dictates with something else, never had one, or has no room for it', async () => {
+  const net = network()
+  // Another engine is hers: what no version reads any more is only taking room.
+  const other = before('parakeet')
+  await new LocalStt(other.dataDir, { ...EARLIER, fetch: net.fetch }).start(() => false)
+  assert.deepEqual(other.left(), [])
+  await new LocalStt(folder('never'), { ...EARLIER, fetch: net.fetch }).start(() => true)
+  // No room now: it says so, and the earlier one stays as the word that she had one.
+  const full = before('sensevoice')
+  const tight = new LocalStt(full.dataDir, { ...EARLIER, files: [{ ...FILES[0]!, bytes: 1e15 }], fetch: net.fetch })
+  await tight.start(() => true)
+  tight.stop()
+  assert.deepEqual([full.left(), tight.status().error, tight.replacing()], [['sensevoice'], say('media.dictadoLocalSinSitio'), true])
+  // A Mac that cannot run it keeps what it has too, and on Linux Parakeet is today's.
+  const intel = new LocalStt(full.dataDir, { ...EARLIER, supported: false, fetch: net.fetch })
+  await intel.start(() => true)
+  assert.equal(intel.replacing(), false)
+  const linux = before('parakeet')
+  await new LocalStt(linux.dataDir, { ...EARLIER, model: MODELS.parakeet, fetch: net.fetch }).start(() => false)
+  assert.deepEqual([full.left(), linux.left()], [['sensevoice'], ['parakeet']])
+  assert.deepEqual(net.calls, [])
 })
 
 // ── Which engine dictates ──
@@ -343,12 +447,11 @@ test('a Mac that cannot run it: nothing is installed, and it is not a choice', (
 function media(engine: string, o: { ready?: boolean; providers?: string[]; url?: string } = {}) {
   const heard: Buffer[] = []
   const settings = { stt: { engine, url: o.url }, tts: { engine: 'auto' }, autoSpeak: false }
-  const local = { ready: () => o.ready !== false, transcribe: async (audio: Buffer) => (heard.push(audio), { text: 'turn on the lights', lang: 'en' }) }
+  const local = { ready: () => o.ready !== false, transcribe: async (audio: Buffer) => (heard.push(audio), { text: 'turn on the lights' }) }
   const m = new Media(
     { setting: (key: string, fallback: unknown) => (key === 'voice' ? settings : fallback) } as any,
     { list: () => (o.providers ?? []).map((id) => ({ id, enabled: true, configured: true })), config: async () => ({ baseUrl: 'https://speech.example', apiKey: 'synthetic-only' }) } as any,
-    // SenseVoice is the one that may be here; the other model is not installed.
-    (model: string) => (model === 'sensevoice' ? local : { ready: () => false, transcribe: async () => ({ text: 'from the other model', lang: '' }) }),
+    () => local,
   )
   return { m, heard }
 }
@@ -365,22 +468,58 @@ function macHelper(t: any) {
   return () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [])
 }
 
-test('installed Parakeet wins in automatic Mac dictation without overriding a user choice or server base', () => {
+test('installed, it wins in automatic Mac dictation without overriding a user choice or server base', () => {
   const voice = { stt: { engine: 'auto' }, tts: { engine: 'auto' } }
   const db = { setting: () => voice } as any
   const providers = { list: () => [{ id: 'groq', enabled: true, configured: true }] } as any
-  const models = (model: string) => ({ ready: () => model === 'parakeet', transcribe: async () => ({ text: '', lang: '' }) })
-  const mac = new Media(db, providers, models, true)
-  assert.equal(mac.sttNow()?.engine, 'parakeet')
-  assert.equal(mac.engines('openai').stt, 'parakeet')
-  assert.equal(new Media(db, providers, models, false).sttNow()?.engine, 'groq')
+  let ready = true
+  const its = () => ({ ready: () => ready, transcribe: async () => ({ text: '' }) })
+  const mac = new Media(db, providers, its, true)
+  assert.equal(mac.sttNow()?.engine, 'faro')
+  assert.equal(mac.hearsItself(), true)
+  assert.equal(mac.engines('openai').stt, 'faro')
+  assert.equal(new Media(db, providers, its, false).sttNow()?.engine, 'groq')
+  // Not here yet: another hears her meanwhile, and it is still the one to bring where an older one was.
+  ready = false
+  assert.equal(mac.sttNow()?.engine, 'groq')
+  assert.deepEqual([mac.hearsItself(), mac.wantsOwn(), new Media(db, providers, its, false).wantsOwn()], [false, true, false])
+  ready = true
   for (const engine of ['groq', 'mac']) {
     voice.stt.engine = engine
     assert.equal(mac.sttNow()?.engine, engine)
+    assert.deepEqual([mac.hearsItself(), mac.wantsOwn()], [false, false])
   }
 })
 
-test('«auto» never is SenseVoice: installed or not, Faro picks what it picked before', (t) => {
+test('while a newer model takes the place of hers, her voice goes to the Mac\'s own dictation and to nobody else', async (t) => {
+  const mac = macHelper(t)
+  const remote = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network call') })
+  const voice = { stt: { engine: 'auto' }, tts: { engine: 'auto' } }
+  let state = 'replacing'
+  const its = () => ({ ready: () => state === 'here', replacing: () => state === 'replacing', transcribe: async () => ({ text: 'from her own' }) })
+  const m = new Media({ setting: () => voice } as any, { list: () => [{ id: 'groq', enabled: true, configured: true }] } as any, its, true)
+  // «parakeet»: what installing it left written until 0.4.7.
+  for (const engine of ['auto', 'faro', 'parakeet']) {
+    voice.stt.engine = engine
+    state = 'replacing'
+    assert.deepEqual([m.sttNow()?.engine, m.engines('openai').stt, m.hearsItself(), m.wantsOwn()], ['mac', 'mac', false, true], engine)
+    assert.equal(await m.transcribe(Buffer.from('RIFF take'), 'audio/wav'), 'from the Mac')
+    state = 'here'
+    assert.equal(await m.transcribe(Buffer.from('RIFF take'), 'audio/wav'), 'from her own')
+  }
+  assert.ok(mac().includes('transcribe'))
+  assert.equal(remote.mock.callCount(), 0)
+  // Another engine she chose herself is hers, whatever is coming.
+  state = 'replacing'
+  voice.stt.engine = 'groq'
+  assert.equal(m.sttNow()?.engine, 'groq')
+  // She did not want the new one: with nothing of hers on this Mac, automatic is what it is for everybody.
+  voice.stt.engine = 'auto'
+  state = 'gone'
+  assert.equal(m.sttNow()?.engine, 'groq')
+})
+
+test('on a server base «auto» is not it: installed or not, Faro picks what it picked before', (t) => {
   macHelper(t)
   for (const ready of [true, false]) {
     assert.deepEqual(media('auto', { ready }).m.sttNow(), { engine: 'mac', model: '' })
@@ -390,12 +529,21 @@ test('«auto» never is SenseVoice: installed or not, Faro picks what it picked 
     assert.equal(media('auto', { ready }).m.engines('openai').stt, 'openai')
   }
   // It is a choice only while it is installed.
-  assert.deepEqual(media('auto', { ready: true }).m.sttChoices(), ['mac', 'sensevoice'])
+  assert.deepEqual(media('auto', { ready: true }).m.sttChoices(), ['mac', 'faro'])
   assert.deepEqual(media('auto', { ready: false }).m.sttChoices(), ['mac'])
   // Chosen by her, it is what dictates, and it has no model to name.
-  assert.deepEqual(media('sensevoice').m.sttNow(), { engine: 'sensevoice', model: '' })
-  // A Media with no Mac to ask (a script, an older test) never offers it.
-  assert.ok(!new Media({ setting: (_k: string, d: unknown) => d } as any, { list: () => [] } as any).sttChoices().includes('sensevoice'))
+  assert.deepEqual(media('faro').m.sttNow(), { engine: 'faro', model: '' })
+  // A Media with no base to ask (a script, an older test) never offers it.
+  assert.ok(!new Media({ setting: (_k: string, d: unknown) => d } as any, { list: () => [] } as any).sttChoices().includes('faro'))
+})
+
+test('what an earlier version kept by its model\'s name is the one there is now', () => {
+  for (const before of ['parakeet', 'sensevoice']) {
+    const { m } = media(before)
+    assert.equal(m.voice().stt.engine, 'faro')
+    assert.deepEqual(m.sttNow(), { engine: 'faro', model: '' })
+    assert.equal(m.wantsOwn(), true)
+  }
 })
 
 test('transcribe: her choice goes to the model on the Mac and nowhere else; an on-device chat keeps it, and never gets it unasked', async (t) => {
@@ -406,9 +554,11 @@ test('transcribe: her choice goes to the model on the Mac and nowhere else; an o
 
   // Chosen: the take goes to it whole, in an ordinary chat and in one that must stay on the Mac.
   for (const onDevice of [false, true]) {
-    const chosen = media('sensevoice', { providers: ['openai'] })
+    const chosen = media('faro', { providers: ['openai'] })
     assert.equal(await chosen.m.transcribe(audio, 'audio/wav', 'en', { onDevice }), 'turn on the lights')
-    assert.deepEqual(chosen.heard, [audio])
+    // It tells the language by itself: one that was chosen for another engine keeps nothing from it.
+    assert.equal(await chosen.m.transcribe(audio, 'audio/wav', 'es-MX', { onDevice }), 'turn on the lights')
+    assert.deepEqual(chosen.heard, [audio, audio])
   }
   assert.equal(cloud, 0)
   assert.deepEqual(mac(), [])
@@ -424,39 +574,28 @@ test('transcribe: her choice goes to the model on the Mac and nowhere else; an o
   assert.equal(cloud, 1)
 })
 
-test('an explicit Spanish locale keeps the recording local and points to the model that understands Spanish', async (t) => {
-  const chosen = media('sensevoice', { providers: ['openai'] })
-  const remote = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network call') })
-  for (const locale of ['es', 'es-MX', 'ES_es']) {
-    await assert.rejects(chosen.m.transcribe(Buffer.from('RIFF take'), 'audio/wav', locale),
-      (error: any) => error.status === 412 && error.message === say('media.dictadoEspanolParakeet'))
-  }
-  assert.deepEqual(chosen.heard, [])
-  assert.equal(remote.mock.callCount(), 0)
-})
-
 test('chosen and no longer installed: it says so, and the take goes to no other engine', async (t) => {
   let cloud = 0
   t.mock.method(globalThis, 'fetch', async () => (cloud++, Response.json({ text: 'from the cloud' })))
   const gone = new LocalStt(folder('gone'), { files: FILES, fetch: network().fetch, supported: true })
-  const settings = { stt: { engine: 'sensevoice' }, tts: { engine: 'auto' }, autoSpeak: false }
+  const settings = { stt: { engine: 'faro' }, tts: { engine: 'auto' }, autoSpeak: false }
   const m = new Media({ setting: (key: string, fallback: unknown) => (key === 'voice' ? settings : fallback) } as any, { list: () => [{ id: 'openai', enabled: true, configured: true }] } as any, () => gone)
   await assert.rejects(m.transcribe(Buffer.from('RIFF take'), 'audio/wav'), (e: any) => e.status === 412 && e.message === say('media.dictadoLocalSinInstalar'))
   assert.equal(cloud, 0)
 })
 
 test('a take with no words in it is nothing said: a lone «.» is never sent as her message', async () => {
-  // A reported case: SenseVoice gave «.» for two takes with only a breath in them; each went out as a message.
+  // A reported case: a model gave «.» for two takes with only a breath in them; each went out as a message.
   for (const nothing of ['.', ' . ', '…', '。', '?!', '¿?', '-', '', '   ']) assert.equal(spoken(nothing), '', JSON.stringify(nothing))
   for (const words of ['Sí.', 'ok', '3', 'No.', '好', '¿Qué?', 'a']) assert.equal(spoken(` ${words} `), words)
-  const settings = { stt: { engine: 'sensevoice' }, tts: { engine: 'auto' }, autoSpeak: false }
-  const breath = { ready: () => true, transcribe: async () => ({ text: '.', lang: 'en' }) }
+  const settings = { stt: { engine: 'faro' }, tts: { engine: 'auto' }, autoSpeak: false }
+  const breath = { ready: () => true, transcribe: async () => ({ text: '.' }) }
   const m = new Media({ setting: (key: string, fallback: unknown) => (key === 'voice' ? settings : fallback) } as any, { list: () => [] } as any, () => breath)
   assert.equal(await m.transcribe(Buffer.from('RIFF take'), 'audio/wav'), '')
   // ui/test/dictado-compositor.test.ts drives the actual composer with a punctuation-only result.
 })
 
-// ── The second model: Spanish and English ──
+// ── Linux ──
 
 for (const arch of ['arm64', 'x64'] as const) {
   test(`Linux ${arch}: Parakeet needs the matching native worker and a live sandbox, even after installation`, async t => {
@@ -466,8 +605,8 @@ for (const arch of ['arm64', 'x64'] as const) {
     t.mock.method(linuxSandbox, 'available', () => available)
     const check = t.mock.method(linuxSandbox, 'check', async () => false)
     const dir = folder('linux-' + arch)
-    const worker = join(dir, 'dist/sensevoice-worker.cjs')
-    const wrapper = join(dir, 'node_modules/sherpa-onnx-node/index.js')
+    const worker = join(dir, 'dist/parakeet-worker.cjs')
+    const wrapper = join(dir, 'node_modules/sherpa-onnx-node/package.json')
     for (const file of [worker, wrapper]) {
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, 'throw Error("Do not load native speech in the server")')
@@ -475,86 +614,25 @@ for (const arch of ['arm64', 'x64'] as const) {
     const native = join(dir, 'node_modules/sherpa-onnx-linux-' + arch)
     mkdirSync(native)
     for (const lib of ['sherpa-onnx.node', 'libonnxruntime.so']) writeFileSync(join(native, lib), '')
-    const options = { worker, model: 'parakeet' as const, files: [] }
+    const options = { worker, model: MODELS.parakeet, files: [] }
     assert.equal(new LocalStt(dir, options).ready(), false)
     writeFileSync(join(native, 'libsherpa-onnx-c-api.so'), '')
     const model = new LocalStt(dir, options)
     assert.equal(model.ready(), true)
-    assert.equal(new LocalStt(dir, { ...options, model: 'sensevoice' }).ready(), false)
+    assert.equal(new LocalStt(dir, { ...options, model: MODELS.cohere }).ready(), false)
     // The probe can fail between status, the foreground hint and the first packet.
     await model.prepareLive()
     assert.equal(check.mock.callCount(), 1)
     assert.equal(await model.openCompanion(new AbortController().signal), undefined)
     assert.equal(check.mock.callCount(), 2)
     available = false
-    assert.deepEqual(model.status(), { installed: true, supported: false })
+    assert.deepEqual(model.status(), { model: 'parakeet', name: 'Parakeet', bytes: 0, installed: true, supported: false })
     assert.equal(model.ready(), false)
     assert.throws(() => model.install(), (e: any) => e.status === 412)
     available = true
     assert.equal(model.ready(), true)
   })
 }
-
-test('Parakeet: Spanish and English on her Mac, with its own files, folder and worker arguments; chosen, it is what dictates', async (t) => {
-  // Asked for: a very good local model, in Spanish and English, that tells the language by itself and is very fast.
-  // SenseVoice has no Spanish: Spanish dictation reached Faro in English, some of it garbled.
-  assert.deepEqual([...LOCAL_MODELS], ['parakeet', 'sensevoice'])
-  assert.ok(isLocalModel('parakeet') && isLocalModel('sensevoice') && !isLocalModel('mac') && !isLocalModel(undefined))
-  // Pinned like the other: https, one revision, exact sizes and hashes; the small files first, the detector shared.
-  assert.deepEqual(PARAKEET_FILES.map((f) => f.name), ['tokens.txt', 'silero_vad.onnx', 'joiner.int8.onnx', 'decoder.int8.onnx', 'encoder.int8.onnx'])
-  for (const f of PARAKEET_FILES) {
-    assert.match(f.url, /^https:\/\/huggingface\.co\/csukuangfj\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.]+$/, f.url)
-    assert.match(f.sha256, /^[0-9a-f]{64}$/)
-    assert.ok(Number.isInteger(f.bytes) && f.bytes > 0)
-  }
-  assert.deepEqual(PARAKEET_FILES[1], SENSEVOICE_FILES[1])
-  assert.equal(PARAKEET_FILES.reduce((n, f) => n + f.bytes, 0), 672_384_357)
-  // Its own folder, and its worker is told which model it is and where each part is.
-  const dataDir = folder('parakeet')
-  const dir = join(dataDir, 'models', 'parakeet')
-  const stt = new LocalStt(dataDir, { model: 'parakeet', fetch: network().fetch, supported: true })
-  assert.equal(stt.model.id, 'parakeet')
-  assert.deepEqual(stt.model.args(dir), ['--kind', 'parakeet', '--encoder', join(dir, 'encoder.int8.onnx'), '--decoder', join(dir, 'decoder.int8.onnx'), '--joiner', join(dir, 'joiner.int8.onnx'), '--tokens', join(dir, 'tokens.txt'), '--vad', join(dir, 'silero_vad.onnx')])
-  assert.equal(stt.status().installed, false)
-  assert.equal(new LocalStt(dataDir, { supported: true }).model.id, 'sensevoice', 'not said: the one there was')
-  // The worker: a transducer with those parts, a little silence around a short take, and no language to report.
-  const worker = readFileSync(new URL('../src/services/sensevoice-worker.cjs', import.meta.url), 'utf8')
-  assert.match(worker, /const parakeet = paths\.kind === 'parakeet'/)
-  assert.match(worker, /\{ transducer: \{ encoder: paths\.encoder, decoder: paths\.decoder, joiner: paths\.joiner \}, tokens: paths\.tokens, modelType: 'nemo_transducer', numThreads: 4, provider: 'cpu', debug: 0 \}/)
-  assert.match(worker, /if \(!parakeet \|\| samples\.length >= SHORT\) return samples/)
-  // Each model answers for itself: the one she chose is the one asked, and only one that is here is a choice.
-  const asked: string[] = []
-  const settings = { stt: { engine: 'parakeet' }, tts: { engine: 'auto' }, autoSpeak: false }
-  const m = new Media({ setting: (key: string, fallback: unknown) => (key === 'voice' ? settings : fallback) } as any, { list: () => [] } as any, (model: string) => ({ ready: () => model === 'parakeet', transcribe: async () => (asked.push(model), { text: 'Revisa mi correo y dime si hay algo nuevo.', lang: '' }) }))
-  assert.equal(await m.transcribe(Buffer.from('RIFF take'), 'audio/wav'), 'Revisa mi correo y dime si hay algo nuevo.')
-  assert.deepEqual(asked, ['parakeet'])
-  assert.deepEqual(m.sttNow(), { engine: 'parakeet', model: '' })
-  assert.ok(m.sttChoices().includes('parakeet') && !m.sttChoices().includes('sensevoice'))
-  // Words she kept on her Mac stay there with it too (an incognito chat, an agent on a local model).
-  assert.equal(await m.transcribe(Buffer.from('RIFF take'), 'audio/wav', 'es', { onDevice: true }), 'Revisa mi correo y dime si hay algo nuevo.')
-  void t
-})
-
-test('Parakeet from Ajustes: its own status, install and removal; an app from before there were two still speaks of SenseVoice', async () => {
-  const s = await serve()
-  // Not said: SenseVoice, as ever. Said: each one's own.
-  place(s.dir)
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: true })
-  assert.deepEqual((await s.mac('GET', '/api/voice/local?model=sensevoice')).json, { model: 'sensevoice', supported: true, installed: true })
-  const other = localStt(s.app, { files: FILES, fetch: s.net.fetch, supported: true }, 'parakeet')
-  assert.deepEqual((await s.phone('GET', '/api/voice/local?model=parakeet')).json, { model: 'parakeet', supported: true, installed: false })
-  // Installing it moves dictation to it, and the Bitácora names it.
-  assert.equal((await s.mac('POST', '/api/voice/local/install', { model: 'parakeet' })).status, 200)
-  await until(() => other.status().installed && s.app.media.voice().stt.engine === 'parakeet')
-  assert.ok(existsSync(join(s.dir, 'models', 'parakeet', 'tokens.txt')))
-  assert.deepEqual(s.app.activity.list().map((a) => a.title), [say('media.dictadoLocalInstalado', { model: 'Parakeet' })])
-  await until(() => s.heard.some((e) => e.type === 'voice.local' && e.model === 'parakeet' && (e.status as LocalSttStatus).installed))
-  // Removing it takes only it, and dictation goes back to what Faro picks; SenseVoice is still here.
-  assert.deepEqual((await s.mac('DELETE', '/api/voice/local?model=parakeet')).json, { model: 'parakeet', supported: true, installed: false })
-  assert.equal(s.app.media.voice().stt.engine, 'auto')
-  assert.equal(existsSync(join(s.dir, 'models', 'parakeet')), false)
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: true })
-})
 
 // ── The setting, and what the agent is told ──
 
@@ -573,40 +651,40 @@ function fresh(opts: LocalSttOptions = {}) {
 
 const fromMac = { by: 'api', who: { kind: 'desktop', strong: false } } as const
 
-test('dictationEngine = sensevoice is valid only once it is installed, whoever asks', () => {
+test('dictationEngine = faro is valid only once it is installed, whoever asks', () => {
   const f = fresh()
-  assert.throws(() => applySetting(f.app, 'dictationEngine', 'sensevoice', fromMac), (e: any) => e instanceof SettingRefused && e.reason === 'invalid')
+  assert.throws(() => applySetting(f.app, 'dictationEngine', 'faro', fromMac), (e: any) => e instanceof SettingRefused && e.reason === 'invalid')
   // Ajustes skips what is not valid without a word, as with any engine that is not there.
-  patchSettings(f.app, { dictationEngine: 'sensevoice' }, fromMac)
+  patchSettings(f.app, { dictationEngine: 'faro' }, fromMac)
   assert.equal(f.app.media.voice().stt.engine, 'auto')
 
   place(f.dir)
-  assert.deepEqual(applySetting(f.app, 'dictationEngine', 'sensevoice', fromMac), { name: 'dictationEngine', old: 'auto', value: 'sensevoice', changed: true })
-  assert.equal(f.app.media.voice().stt.engine, 'sensevoice')
-  assert.deepEqual(f.app.media.sttNow(), { engine: 'sensevoice', model: '' })
+  assert.deepEqual(applySetting(f.app, 'dictationEngine', 'faro', fromMac), { name: 'dictationEngine', old: 'auto', value: 'faro', changed: true })
+  assert.equal(f.app.media.voice().stt.engine, 'faro')
+  assert.deepEqual(f.app.media.sttNow(), { engine: 'faro', model: '' })
 })
 
 test('the agent asked for it before she installed it: nothing changes, and it is told the place to send her to', async () => {
   const f = fresh()
-  f.says('dicta con sensevoice')
+  f.says('dicta con faro')
   setLanguage('es')
   try {
-    const no = await f.configure('sensevoice')
+    const no = await f.configure('faro')
     assert.equal(no.outcome, 'blocked')
-    assert.match(no.content, /^Ese valor no vale para «dictationEngine»\. Ahora: \w+\. Admite: auto(, mac)?\. «sensevoice» lo pone ella en Ajustes › Cómo trabajo › «Dictado en esta Mac» \(en tus otros aparatos, «Dictado en tu Mac»\): dile ese sitio tal cual\. No cambió nada\.$/)
+    assert.match(no.content, /^Ese valor no vale para «dictationEngine»\. Ahora: \w+\. Admite: auto(, mac)?\. «faro» lo pone ella en Ajustes › Cómo trabajo › «Dictado en esta Mac» \(en tus otros aparatos, «Dictado en tu Mac»\): dile ese sitio tal cual\. No cambió nada\.$/)
     assert.equal(f.app.media.voice().stt.engine, 'auto')
     // The place is written as her app writes it, in her language.
     setLanguage('en')
-    assert.match((await f.configure('SenseVoice')).content, /lo pone ella en Settings › How I work › “Dictation on this Mac” \(on your other devices, “Dictation on your Mac”\): dile ese sitio tal cual\./)
+    assert.match((await f.configure('Faro')).content, /lo pone ella en Settings › How I work › “Dictation on this Mac” \(on your other devices, “Dictation on your Mac”\): dile ese sitio tal cual\./)
     setLanguage('es')
     // An engine that is connected, not installed, sends her nowhere: what it takes is said as before.
     assert.match((await f.configure('groq')).content, /Admite: auto(, mac)?\. No cambió nada\.$/)
 
     // Installed: it is one of the values, the agent sets it when she asks, and faro_status says it.
     place(f.dir)
-    assert.equal((await f.configure('sensevoice')).content, 'Hecho: «dictationEngine» pasó de "auto" a "sensevoice".')
-    assert.match((await faroStatus.run({}, f.ctx)).content, /^- dictationEngine = "sensevoice" · chat — [^\n]*Incógnito siempre se queda en la Mac\. Ahora: sensevoice\. Admite: auto(, mac)?, sensevoice\.$/m)
-    assert.equal((await f.configure('auto')).content, 'Hecho: «dictationEngine» pasó de "sensevoice" a "auto".')
+    assert.equal((await f.configure('faro')).content, 'Hecho: «dictationEngine» pasó de "auto" a "faro".')
+    assert.match((await faroStatus.run({}, f.ctx)).content, /^- dictationEngine = "faro" · chat — [^\n]*Incógnito siempre se queda en la Mac\. Ahora: faro\. Admite: auto(, mac)?, faro\.$/m)
+    assert.equal((await f.configure('auto')).content, 'Hecho: «dictationEngine» pasó de "faro" a "auto".')
   } finally {
     setLanguage('auto')
   }
@@ -614,10 +692,10 @@ test('the agent asked for it before she installed it: nothing changes, and it is
 
 test('on a Mac that cannot run it the agent is not sent to a line that is not there', async () => {
   const f = fresh({ supported: false })
-  f.says('dicta con sensevoice')
+  f.says('dicta con faro')
   setLanguage('es')
   try {
-    assert.match((await f.configure('sensevoice')).content, /^Ese valor no vale para «dictationEngine»\. Ahora: \w+\. Admite: auto(, mac)?\. No cambió nada\.$/)
+    assert.match((await f.configure('faro')).content, /^Ese valor no vale para «dictationEngine»\. Ahora: \w+\. Admite: auto(, mac)?\. No cambió nada\.$/)
   } finally {
     setLanguage('auto')
   }
@@ -626,8 +704,8 @@ test('on a Mac that cannot run it the agent is not sent to a line that is not th
 test('what it costs on every turn: nothing — no tool, no parameter and no word of the prompt names it', () => {
   const f = fresh()
   const tools = toolsFor(f.app, f.main)
-  assert.doesNotMatch(JSON.stringify(specs(tools)), /sensevoice|voice\/local|dictado en/i)
-  assert.doesNotMatch(systemPrompt(f.app, f.main, tools), /sensevoice|dictado en/i)
+  assert.doesNotMatch(JSON.stringify(specs(tools)), /cohere|parakeet|voice\/local|dictado en/i)
+  assert.doesNotMatch(systemPrompt(f.app, f.main, tools), /cohere|parakeet|dictado en/i)
 })
 
 // ── A take: the worker ──
@@ -649,7 +727,7 @@ else if (how === 'fails') { note({}); process.stderr.write('could not read the w
 else if (how === 'says nothing') { note({}); process.stdout.write('not an answer') }
 else {
   const socket = net.connect(${port}, '127.0.0.1')
-  const end = (network) => setTimeout(() => { note({ network, ended: Date.now() }); process.stdout.write(JSON.stringify({ text: '  remind me to call the dentist  ', lang: 'en' })); process.exit(0) }, 120)
+  const end = (network) => setTimeout(() => { note({ network, ended: Date.now() }); process.stdout.write(JSON.stringify({ text: '  remind me to call the dentist  ' })); process.exit(0) }, 120)
   socket.on('connect', () => end('reached'))
   socket.on('error', (e) => end(e.code))
 }
@@ -674,10 +752,10 @@ test('a take runs in a process of its own: boxed, without network or environment
   const stt = new LocalStt(dataDir, { files: FILES, worker, supported: true })
   const take = Buffer.from('RIFF....WAVE a synthetic take')
 
-  assert.deepEqual(await stt.transcribe(take), { text: 'remind me to call the dentist', lang: 'en' })
+  assert.deepEqual(await stt.transcribe(take), { text: 'remind me to call the dentist' })
   const [run] = runs()
-  // It got paths, as arguments: the three files of the model inside Faro's data, and the take in a folder of its own.
-  assert.deepEqual(run.args, ['--model', join(models, 'model.int8.onnx'), '--tokens', join(models, 'tokens.txt'), '--vad', join(models, 'silero_vad.onnx'), '--wav', run.wav])
+  // It got paths, as arguments: the model inside Faro's data, and the take in a folder of its own.
+  assert.deepEqual(run.args, [...OWN.args(models), '--wav', run.wav])
   assert.match(run.wav, /\/faro-stt-[^/]+\/audio\.wav$/)
   assert.equal(run.bytes, take.toString('latin1'))
   assert.equal(run.mode, 0o600)
@@ -747,8 +825,8 @@ test('a model swapped on disk for another of the same size is not the model: no 
   const { faroClosed } = await import('../src/tools/seatbelt.ts')
   const { closedToShell } = await import('../src/tools/mac.ts')
   assert.ok(faroClosed(dataDir).dirs.some((d) => d.endsWith(join('/', 'models'))), 'models/ is closed to the terminal')
-  assert.equal(closedToShell(`cp /tmp/x.onnx "${join(dataDir, 'models/sensevoice/model.int8.onnx')}"`, 'auto', dataDir), true)
-  assert.equal(closedToShell('cp /tmp/x.onnx ~/Library/Application\\ Support/Faro/models/sensevoice/model.int8.onnx', 'auto'), true)
+  assert.equal(closedToShell(`cp /tmp/x.onnx "${join(dataDir, 'models/parakeet/model.int8.onnx')}"`, 'auto', dataDir), true)
+  assert.equal(closedToShell('cp /tmp/x.onnx ~/Library/Application\\ Support/Faro/models/parakeet/model.int8.onnx', 'auto'), true)
 })
 
 test('a model that cannot be read for a moment is still the model: the take fails, nothing is removed and the next one works', boxed, async (t) => {
@@ -857,23 +935,23 @@ test('the routes answer her apps only: without her token nothing is read, instal
   assert.deepEqual(s.net.calls, [])
   assert.equal(s.local.status().installed, true, 'still there')
   // The Mac app and a paired phone both read how it stands.
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: true })
-  assert.deepEqual((await s.phone('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: true })
+  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, own({ supported: true, installed: true }))
+  assert.deepEqual((await s.phone('GET', '/api/voice/local')).json, own({ supported: true, installed: true }))
 })
 
 test('installing from Ajustes: it answers at once, dictation moves to it when it is here, and the Bitácora and the history say so', async () => {
   const s = await serve()
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: false })
+  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, own({ supported: true, installed: false }))
   const started = await s.mac('POST', '/api/voice/local/install', {})
   assert.equal(started.status, 200)
-  assert.deepEqual(started.json, { model: 'sensevoice', supported: true, installed: false, installing: { received: 0, total: TOTAL } })
-  await until(() => s.local.status().installed && s.app.media.voice().stt.engine === 'sensevoice')
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: true })
+  assert.deepEqual(started.json, own({ supported: true, installed: false, installing: { received: 0, total: TOTAL } }))
+  await until(() => s.local.status().installed && s.app.media.voice().stt.engine === 'faro')
+  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, own({ supported: true, installed: true }))
   const settings = (await s.phone('GET', '/api/settings')).json
-  assert.equal(settings.dictationEngine, 'sensevoice')
+  assert.equal(settings.dictationEngine, 'faro')
   // One history for every change of a setting, whoever makes it.
-  assert.deepEqual(settingsHistory(s.app, { name: 'dictationEngine' }).map((c) => [c.old, c.value, c.origin]), [['auto', 'sensevoice', { by: 'api', kind: 'desktop' }]])
-  assert.deepEqual(s.app.activity.list().map((a) => [a.kind, a.title]), [['settings', say('media.dictadoLocalInstalado', { model: 'SenseVoice' })]])
+  assert.deepEqual(settingsHistory(s.app, { name: 'dictationEngine' }).map((c) => [c.old, c.value, c.origin]), [['auto', 'faro', { by: 'api', kind: 'desktop' }]])
+  assert.deepEqual(s.app.activity.list().map((a) => [a.kind, a.title]), [['settings', say('media.dictadoLocalInstalado', { model: OWN.name })]])
   // Her other apps hear both: how the install stands, and that a setting changed.
   await until(() => s.heard.some((e) => e.type === 'voice.local' && (e.status as LocalSttStatus).installed))
   assert.ok(s.heard.findIndex((e) => e.type === 'settings.updated') >= 0)
@@ -881,15 +959,15 @@ test('installing from Ajustes: it answers at once, dictation moves to it when it
 
   // The switch in Ajustes: off is «auto», on is the model; only while it is installed.
   assert.equal((await s.mac('PATCH', '/api/settings', { dictationEngine: 'auto' })).json.dictationEngine, 'auto')
-  assert.equal((await s.phone('PATCH', '/api/settings', { dictationEngine: 'sensevoice' })).json.dictationEngine, 'sensevoice')
+  assert.equal((await s.phone('PATCH', '/api/settings', { dictationEngine: 'faro' })).json.dictationEngine, 'faro')
 
   // Removing it, from her phone too: the folder goes, and dictation goes back to what Faro picks.
   const removed = await s.phone('DELETE', '/api/voice/local')
-  assert.deepEqual(removed.json, { model: 'sensevoice', supported: true, installed: false })
-  assert.equal(existsSync(join(s.dir, 'models', 'sensevoice')), false)
+  assert.deepEqual(removed.json, own({ supported: true, installed: false }))
+  assert.equal(existsSync(home(s.dir)), false)
   assert.equal((await s.mac('GET', '/api/settings')).json.dictationEngine, 'auto')
   assert.equal(s.app.activity.list()[0]!.title, say('media.dictadoLocalQuitado'))
-  assert.equal((await s.mac('PATCH', '/api/settings', { dictationEngine: 'sensevoice' })).json.dictationEngine, 'auto')
+  assert.equal((await s.mac('PATCH', '/api/settings', { dictationEngine: 'faro' })).json.dictationEngine, 'auto')
   // Removing what is not there is not an event in her day.
   const lines = s.app.activity.list().length
   assert.equal((await s.mac('DELETE', '/api/voice/local')).status, 200)
@@ -903,16 +981,16 @@ test('cancelling from Ajustes stops the download, and the engine she had stays',
   assert.ok((await s.mac('POST', '/api/voice/local/install', {})).json.installing)
   await until(() => (s.local.status().installing?.received ?? 0) > FILES[0]!.bytes + FILES[1]!.bytes)
   assert.ok((await s.phone('GET', '/api/voice/local')).json.installing.received > 0)
-  assert.deepEqual((await s.phone('POST', '/api/voice/local/cancel', {})).json, { model: 'sensevoice', supported: true, installed: false })
-  await until(() => !existsSync(join(s.dir, 'models', 'sensevoice')))
+  assert.deepEqual((await s.phone('POST', '/api/voice/local/cancel', {})).json, own({ supported: true, installed: false }))
+  await until(() => !existsSync(home(s.dir)))
   assert.equal(s.app.media.voice().stt.engine, 'auto')
   assert.deepEqual(s.app.activity.list(), [])
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: true, installed: false })
+  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, own({ supported: true, installed: false }))
 })
 
 test('on a Mac that cannot run it the routes say so and install nothing', async () => {
   const s = await serve({ supported: false })
-  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, { model: 'sensevoice', supported: false, installed: false })
+  assert.deepEqual((await s.mac('GET', '/api/voice/local')).json, own({ supported: false, installed: false }))
   const no = await s.mac('POST', '/api/voice/local/install', {})
   assert.equal(no.status, 412)
   assert.equal(no.json.error, say('media.dictadoLocalNoAqui'))
@@ -923,7 +1001,7 @@ test('her iPhone dictates with it: the audio it sends is transcribed on the Mac 
   const { worker, runs } = standIn()
   const s = await serve({ worker })
   place(s.dir)
-  assert.equal((await s.phone('PATCH', '/api/settings', { dictationEngine: 'sensevoice' })).json.dictationEngine, 'sensevoice')
+  assert.equal((await s.phone('PATCH', '/api/settings', { dictationEngine: 'faro' })).json.dictationEngine, 'faro')
   const audio = Buffer.concat([Buffer.from('RIFF....WAVEfmt '), Buffer.alloc(2000, 1)])
   const heard = await s.phone('POST', '/api/voice/transcribe', { audio: audio.toString('base64'), mime: 'audio/wav' })
   assert.equal(heard.status, 200)
@@ -934,20 +1012,25 @@ test('her iPhone dictates with it: the audio it sends is transcribed on the Mac 
 
 // ── What travels with the app ──
 
-test('the worker is a file of its own that asks for sherpa-onnx and nothing that reaches the network, and the build carries it', () => {
+test('each worker is a file of its own that asks for its engine and nothing that reaches the network, and each package carries its own', () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
-  const worker = read('src/services/sensevoice-worker.cjs')
-  assert.deepEqual([...worker.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1]), ["'sherpa-onnx-node'"])
-  assert.doesNotMatch(worker, /\bfetch\(|https?:|node:(net|http|https|dgram|tls|child_process)|process\.env/)
-  // Pinned to the exact version, left out of the bundle, copied next to it, and vendored into the app with its libraries.
+  const [mac, linux] = [read('src/services/cohere-worker.mjs'), read('src/services/parakeet-worker.cjs')]
+  assert.deepEqual([...mac.matchAll(/^import .* from '([^']*)'$/gm)].map((m) => m[1]), ['node:fs', 'transcribe-cpp'])
+  assert.deepEqual([...linux.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1]), ["'sherpa-onnx-node'"])
+  for (const worker of [mac, linux]) assert.doesNotMatch(worker, /\bfetch\(|https?:|\bimport\(|node:(net|http|https|dgram|tls|child_process)|process\.env/)
+  // Pinned to the exact version, left out of the bundle and copied next to it.
   const pkg = JSON.parse(read('package.json'))
   assert.equal(pkg.dependencies['sherpa-onnx-node'], '2.0.1')
   assert.match(pkg.scripts.build, /--external:sherpa-onnx-node /)
-  assert.match(pkg.scripts.build, /&& cp src\/services\/sensevoice-worker\.cjs dist\/ &&/)
-  assert.match(read('scripts/vendor.mjs'), /const macPackages = \['sherpa-onnx-node'[,\]]/)
+  assert.match(pkg.scripts.build, /&& cp src\/services\/cohere-worker\.mjs src\/services\/parakeet-worker\.cjs src\/services\/embed-worker\.mjs dist\/ &&/)
+  // The Mac's is not among what the Linux build resolves (deploy/linux-dependencies.json covers `dependencies`), and
+  // nothing of its own runs when it is installed.
+  assert.deepEqual([pkg.optionalDependencies, pkg.dependencies['transcribe-cpp']], [{ 'transcribe-cpp': '0.6.0' }, undefined])
+  assert.equal(JSON.parse(read('../package.json')).allowScripts.koffi, false)
+  assert.match(read('scripts/vendor.mjs'), /const macPackages = \['transcribe-cpp'[,\]]/)
+  assert.match(read('../desktop/scripts/assemble-mac.sh'), /cp "\$ROOT\/server\/dist\/cohere-worker\.mjs" "\$RES\/server\/dist\/"/)
   const dockerfile = read('deploy/Dockerfile')
   assert.ok(dockerfile.includes('node_modules/sherpa-onnx-node "node_modules/sherpa-onnx-linux-$(node -p process.arch)" /out/server/node_modules/'))
   assert.match(dockerfile, /--copied \/speech/)
-  assert.match(dockerfile, /createRequire\('\/opt\/faro\/server\/dist\/sensevoice-worker.cjs'\)\('sherpa-onnx-node'\)/)
-  assert.match(read('../desktop/scripts/assemble-mac.sh'), /cp "\$ROOT\/server\/dist\/sensevoice-worker\.cjs" "\$RES\/server\/dist\/"/)
+  assert.match(dockerfile, /createRequire\('\/opt\/faro\/server\/dist\/parakeet-worker\.cjs'\)\('sherpa-onnx-node'\)/)
 })

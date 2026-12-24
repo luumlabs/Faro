@@ -55,7 +55,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
     if (body.op === 'finish') return { text: 'la frase terminada' }
     return {}
   }
-  const voice = { request, onDevice: undefined as true | undefined, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
+  const voice = { request, settings: undefined as { dictationEngine: string } | undefined, onDevice: undefined as true | undefined, opened: 0, cancelled: 0, uploads: 0, woken: 0, signal: undefined as AbortSignal | undefined,
     where: undefined as string | undefined, hasAudio: true, autoFrame: false, open: () => Promise.resolve(),
     take: undefined as { audio: string; seconds: number } | undefined, sent: '',
     // What the last take was asked: how long it may run (after one that waits) and how long its end lingered; and a
@@ -66,7 +66,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
   const { Composer } = await load<{ Composer: ElementType }>('src/chat/Composer.tsx', {
     'art/sky-motion.ts': 'export const ViewActiveContext = globalThis.__testFaroViewActive',
     'api/platform.ts': `export const mobileLayout = ${mobile}, platform = '${mobile ? 'mobile' : 'web'}', haptic = async () => {}, openExternal = async () => {}`,
-    'api/store.ts': "export const getState = () => ({ codes: {}, conn: 'online' }), useStore = fn => fn(getState()), api = () => globalThis.__testFaroVoice",
+    'api/store.ts': "export const getState = () => ({ codes: {}, conn: 'online', settings: globalThis.__testFaroVoice.settings }), useStore = fn => fn(getState()), api = () => globalThis.__testFaroVoice",
     'api/voice.ts': `
       const voice = globalThis.__testFaroVoice
       export class Recorder {
@@ -1015,6 +1015,15 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(host.querySelector('.dictation-preview'), null)
       assert.equal(written(), 'Borrador la frase terminada')
       assert.equal(sent.length, previous + 1)
+      // Faro's own model, also as a base older than this app calls it, and no other engine.
+      for (const [dictationEngine, live] of [['auto', true], ['faro', true], ['parakeet', true], ['groq', false], ['mac', false]] as const) {
+        voice.settings = { dictationEngine }
+        const ops = previewOps.length
+        await click(0)
+        await escape()
+        assert.equal(previewOps.length > ops, live, dictationEngine)
+      }
+      voice.settings = undefined
 
       // Written as she speaks, it is still a recording: cut in the middle, it is written down from it by itself, by the
       // base's own engine and no other. She does not have to ask for it.
@@ -1114,7 +1123,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
           return () => { active-- }
         },
       } })
-      await show('parakeet')
+      await show('own')
       await act(async () => typeInto(input(), 'Borrador'))
       await click(0)
       assert.equal(active, 1)
@@ -1145,7 +1154,7 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       assert.equal(active, 0)
       assert.equal(voice.uploads, before)
       assert.equal(sent.length, previous + 1)
-      await show('parakeet-direct')
+      await show('own-direct')
       await direct('never upload')
       assert.deepEqual(sent.at(-1), { text: 'texto completo', spoken: true })
       assert.equal(sent.length, previous + 2)
@@ -1161,12 +1170,12 @@ for (const mobile of [false, true]) test(`the ${mobile ? 'iOS/iPadOS' : 'Mac'} c
       await click(0)
       const late = publish
       const old = key
-      await show('parakeet-neighbor')
+      await show('own-neighbor')
       assert.equal(active, 0)
       await act(async () => late({ key: old, partial: 'otro chat' }))
       assert.equal(host.querySelector('.dictation-preview'), null)
       assert.equal(voice.uploads, before + 1, 'nothing of it is sent from another chat')
-      await show('parakeet-direct')
+      await show('own-direct')
       assert.equal(voice.uploads, before + 2)
       assert.equal(voice.onDevice, true, 'back in its chat it is written down by itself, on this computer only')
       assert.equal(written(), 'dicho al cambiar de chat')

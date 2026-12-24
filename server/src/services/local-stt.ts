@@ -1,88 +1,105 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { App } from '../app.ts'
 import { bus } from '../bus.ts'
-import { say } from '../i18n/index.ts'
+import { say, systemLanguages } from '../i18n/index.ts'
 import { checkLocalSandbox, localSandboxAvailable, sandboxed } from '../tools/seatbelt.ts'
 import { AppSwapped } from '../tools/app-launch.ts'
 import { log, UserError } from '../util.ts'
 import { downloadModelFile, type ModelFile } from './model-file.ts'
 
 /*
- * Dictation on the base with sherpa-onnx. The Mac app prefers an installed Parakeet automatically.
- * On a server the install action selects it explicitly, so switching it off stays effective.
+ * Faro's own dictation: a model that runs on her base, so that what she says never leaves it. One for each kind of base,
+ * the best that hears there as fast as she speaks. The Mac app prefers it as soon as it is installed; on a server the
+ * install action selects it explicitly, so switching it off stays effective.
  *
- *   - Parakeet (NVIDIA's parakeet-tdt-0.6b-v3 as post-trained by Moondream, «Ultra»): Spanish and English, and the
- *     other European languages it was trained on, with punctuation and capitals; it tells the language by itself.
- *     Measured on a recent Apple silicon Mac: it loads in 0.7 s and transcribes about thirty times faster than
- *     the audio (4 s of speech in 0.14 s); nothing for silence or a breath. A take of a few words can be taken for
- *     another language, so the worker gives it a little silence around and, in doubt, a sentence in Spanish before it.
- *   - SenseVoice Small (FunAudioLLM): English, Chinese, Japanese, Korean and Cantonese — not Spanish.
+ *   - A Mac: Cohere Transcribe 2, read by the graphics chip through transcribe.cpp. Fourteen languages, told apart by
+ *     itself, with punctuation, capitals and figures. Measured on an M4 Pro beside the Parakeet it took over from, with
+ *     the same takes in made-up voices: 1.1 wrong words of every hundred in a noisy room instead of 12, ready in
+ *     0.2 s instead of 0.9, a take of 28 s read in 0.55 s, and 0.3 GB of its own instead of 2.5 (the 1.4 GB of the
+ *     model are mapped from its file).
+ *   - Linux: Parakeet (NVIDIA's parakeet-tdt-0.6b-v3 as post-trained by Moondream, «Ultra») on sherpa-onnx, about 1.8 GB
+ *     loaded. Without a graphics chip Cohere's takes seven times as long.
  *
- * Faro does not ship a model: she downloads it from where it is published (its sherpa-onnx export on Hugging
- * Face). Only the files below, by their pinned revision, over https, each one checked against its exact size and
- * SHA-256 before it takes its name; they are model data, and nothing downloaded is ever run.
+ * Faro does not ship a model: she downloads it from where it is published on Hugging Face. Only the files below, by
+ * their pinned revision, over https, each one checked against its exact size and SHA-256 before it takes its name; they
+ * are model data, and nothing downloaded is ever run.
  *
- * A model needs one to two GB. A sandboxed worker owns it for a single WAV or a live dictation session.
- * Only the model folder is visible from Faro's data. The worker has no network access and processes
- * live PCM in memory.
+ * A sandboxed worker owns the model for a single WAV or a live dictation session. Only the model folder is visible from
+ * Faro's data. The worker has no network access and processes live PCM in memory.
  */
 
-const SENSEVOICE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07'
-
-/** The model, its vocabulary and the detector that cuts a long take where she pauses. The small ones first: a download that fails early has cost little. */
-export const SENSEVOICE_FILES: readonly ModelFile[] = [
-  { name: 'tokens.txt', url: `${SENSEVOICE}/tokens.txt`, bytes: 315894, sha256: 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc' },
-  { name: 'silero_vad.onnx', url: 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx', bytes: 1807522, sha256: 'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28' },
-  { name: 'model.int8.onnx', url: `${SENSEVOICE}/model.int8.onnx`, bytes: 239233841, sha256: 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51' },
-]
+/** A model this base can hear with: where it lives under models/, its files, and the process that reads with it. */
+export interface LocalModel {
+  id: string
+  name: string
+  files: readonly ModelFile[]
+  /** Next to this file as source, next to the bundle once built (package.json `build`). */
+  worker: string
+  args: (dir: string) => string[]
+  /** What the worker loads from node_modules on this machine; null where it cannot run. */
+  needs: (platform: NodeJS.Platform, arch: string) => string[] | null
+  /** What this base says itself, once, for the worker to read the briefest takes after (cohere-worker.mjs tells why). */
+  leads?: readonly { file: string; voice: string; says: string }[]
+}
 
 const PARAKEET = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/402e1190ce85b9793118ee223db21fb0d12f52db'
 
-/** Parakeet's three parts, its vocabulary and the same detector. CC-BY-4.0 (NVIDIA; Moondream): THIRD_PARTY_NOTICES.md. */
-export const PARAKEET_FILES: readonly ModelFile[] = [
-  { name: 'tokens.txt', url: `${PARAKEET}/tokens.txt`, bytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
-  SENSEVOICE_FILES[1]!,
-  { name: 'joiner.int8.onnx', url: `${PARAKEET}/joiner.int8.onnx`, bytes: 6355277, sha256: '8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2' },
-  { name: 'decoder.int8.onnx', url: `${PARAKEET}/decoder.int8.onnx`, bytes: 11845274, sha256: '1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922' },
-  { name: 'encoder.int8.onnx', url: `${PARAKEET}/encoder.int8.onnx`, bytes: 652282345, sha256: 'b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3' },
-]
-
-/** A model she can install: where it lives under models/, its files, and what its worker is told. */
-export interface LocalModel {
-  id: LocalModelId
-  files: readonly ModelFile[]
-  args: (dir: string) => string[]
-}
-export const LOCAL_MODELS = ['parakeet', 'sensevoice'] as const
-export type LocalModelId = (typeof LOCAL_MODELS)[number]
-export const isLocalModel = (id: unknown): id is LocalModelId => (LOCAL_MODELS as readonly unknown[]).includes(id)
-
-const MODELS: Record<LocalModelId, LocalModel> = {
-  sensevoice: { id: 'sensevoice', files: SENSEVOICE_FILES, args: (dir) => ['--model', join(dir, 'model.int8.onnx'), '--tokens', join(dir, 'tokens.txt'), '--vad', join(dir, 'silero_vad.onnx')] },
+export const MODELS = {
+  // Apache-2.0 (Cohere Labs), in the format of transcribe.cpp as its authors publish it: THIRD_PARTY_NOTICES.md.
+  cohere: {
+    id: 'cohere',
+    name: 'Cohere Transcribe 2',
+    files: [
+      { name: 'cohere-transcribe-2.0-Q4_K_M.gguf', url: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf', bytes: 1404711296, sha256: '27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890' },
+    ],
+    worker: './cohere-worker.mjs',
+    args: (dir) => ['--model', join(dir, 'cohere-transcribe-2.0-Q4_K_M.gguf')],
+    needs: (platform, arch) => platform === 'darwin' && arch === 'arm64'
+      ? ['transcribe-cpp/dist/index.js', '@transcribe-cpp/darwin-arm64-metal/libtranscribe.dylib', '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'] : null,
+    leads: [
+      { file: 'lead-es.wav', voice: 'Mónica', says: 'A ver, quiero que hagas esto.' },
+      { file: 'lead-en.wav', voice: 'Samantha', says: 'So, I want you to do this.' },
+    ],
+  },
+  // CC-BY-4.0 (NVIDIA; Moondream): its three parts, its vocabulary and the detector that cuts a long take where she
+  // pauses. The small ones first: a download that fails early has cost little.
   parakeet: {
     id: 'parakeet',
-    files: PARAKEET_FILES,
-    args: (dir) => ['--kind', 'parakeet', '--encoder', join(dir, 'encoder.int8.onnx'), '--decoder', join(dir, 'decoder.int8.onnx'), '--joiner', join(dir, 'joiner.int8.onnx'), '--tokens', join(dir, 'tokens.txt'), '--vad', join(dir, 'silero_vad.onnx')],
+    name: 'Parakeet',
+    files: [
+      { name: 'tokens.txt', url: `${PARAKEET}/tokens.txt`, bytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
+      { name: 'silero_vad.onnx', url: 'https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx', bytes: 1807522, sha256: 'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28' },
+      { name: 'joiner.int8.onnx', url: `${PARAKEET}/joiner.int8.onnx`, bytes: 6355277, sha256: '8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2' },
+      { name: 'decoder.int8.onnx', url: `${PARAKEET}/decoder.int8.onnx`, bytes: 11845274, sha256: '1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922' },
+      { name: 'encoder.int8.onnx', url: `${PARAKEET}/encoder.int8.onnx`, bytes: 652282345, sha256: 'b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3' },
+    ],
+    worker: './parakeet-worker.cjs',
+    args: (dir) => ['--encoder', join(dir, 'encoder.int8.onnx'), '--decoder', join(dir, 'decoder.int8.onnx'), '--joiner', join(dir, 'joiner.int8.onnx'), '--tokens', join(dir, 'tokens.txt'), '--vad', join(dir, 'silero_vad.onnx')],
+    needs: (platform, arch) => platform === 'linux' && ['arm64', 'x64'].includes(arch)
+      ? ['sherpa-onnx-node/package.json', ...['sherpa-onnx.node', 'libonnxruntime.so', 'libsherpa-onnx-c-api.so'].map((file) => `sherpa-onnx-linux-${arch}/${file}`)] : null,
   },
-}
+} satisfies Record<string, LocalModel>
 
-/**
- * The sentence the worker puts before what Parakeet is in doubt about, said by one of this Mac's voices. In Spanish
- * whatever language Faro is in: with little to go by, English is what the model leans to by itself.
- */
-const LEAD = { voice: 'Mónica', text: 'A ver, quiero que hagas esto.' }
+/** The one this base hears with. */
+export const localModel = (platform: NodeJS.Platform = process.platform): LocalModel => (platform === 'darwin' ? MODELS.cohere : MODELS.parakeet)
+
+/** What a Mac heard with in earlier versions of Faro, by its folder: the one it hears with now takes its place. */
+const EARLIER = ['parakeet', 'sensevoice']
+/** Free on her disk besides the model, for it to be brought without being asked for. */
+const SPARE = 1_000_000_000
+/** Until it is tried again, when there was no connection or no room for it. */
+const RETRY_MS = 3_600_000
+
 const speakLead = (voice: string, text: string, file: string) => new Promise<void>((resolve, reject) => {
   execFile('/usr/bin/say', ['-v', voice, '--file-format=WAVE', '--data-format=LEI16@16000', '-o', file, text], { timeout: 10_000 }, (error) => (error ? reject(error) : resolve()))
 })
 
-/** The worker's script: next to this file as source, next to the bundle once built (package.json `build`). */
-const WORKER = fileURLToPath(new URL('./sensevoice-worker.cjs', import.meta.url))
 /** Far more than any take needs (a minute of audio takes about a second and a half): past it the worker is stuck. */
 const RUN_MS = 120_000
 // A short pause between tapping the microphone and sending the take can overlap model loading.
@@ -90,9 +107,13 @@ const PREPARE_IDLE_MS = 30_000
 const RUN_OUTPUT = 4 * 1024 * 1024
 
 export interface LocalSttStatus {
+  /** The model: its folder's name, what it is called, and what it takes on her disk. */
+  model: string
+  name: string
+  bytes: number
   /** This base has the speech runtime for its architecture and can run the worker. */
   supported: boolean
-  /** The three files are here, each with its exact size (their SHA-256 was checked when they were installed). */
+  /** Its files are here, each with its exact size (their SHA-256 was checked when they were installed). */
   installed: boolean
   /** A download under way: bytes received of the total. */
   installing?: { received: number; total: number }
@@ -102,15 +123,17 @@ export interface LocalSttStatus {
 
 /** A test's stand-ins: small files instead of the model, a fetch that never leaves the process, a worker that is not the model. */
 export interface LocalSttOptions {
-  /** Which model (SenseVoice when not said: what there was before there were two). */
-  model?: LocalModelId
+  /** Another than this base's. */
+  model?: LocalModel
   files?: readonly ModelFile[]
   fetch?: typeof fetch
   worker?: string
   speak?: typeof speakLead
+  languages?: () => string[]
   supported?: boolean
   timeoutMs?: number
   stallMs?: number
+  retryMs?: number
 }
 
 /** A download under way: what stops it, and the bytes that have arrived. */
@@ -119,23 +142,18 @@ interface Job {
   received: number
 }
 
-/** Resolve the native runtime from the worker without loading an addon into the server process. */
-function canRun(worker: string, model: LocalModelId): boolean {
-  const linux = process.platform === 'linux'
-  if (linux ? model !== 'parakeet' || !['arm64', 'x64'].includes(process.arch)
-    : process.platform !== 'darwin' || process.arch !== 'arm64') return false
-  if (!existsSync(worker)) return false
-  try {
-    const wrapper = createRequire(worker).resolve('sherpa-onnx-node')
-    const require = createRequire(wrapper)
-    const native = `sherpa-onnx-${process.platform}-${process.arch}`
-    require.resolve(native + '/sherpa-onnx.node')
-    require.resolve(native + (linux ? '/libonnxruntime.so' : '/libonnxruntime.dylib'))
-    if (linux) require.resolve(native + '/libsherpa-onnx-c-api.so')
-    return true
-  } catch {
-    return false
-  }
+/** What a file is now, or undefined when it is not there: written over, it is another. */
+function stampOf(path: string): string | undefined {
+  const st = statSync(path, { throwIfNoEntry: false })
+  return st && `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
+}
+
+/** Whether what the worker loads is here, without loading any of it into the server process. */
+export function canRun(worker: string, model: LocalModel, platform: NodeJS.Platform = process.platform, arch: string = process.arch): boolean {
+  const needs = model.needs(platform, arch)
+  if (!needs || !existsSync(worker)) return false
+  const from = createRequire(worker)
+  return needs.every((file) => (from.resolve.paths(file) ?? []).some((dir) => existsSync(join(dir, file))))
 }
 
 export class LocalStt {
@@ -146,10 +164,12 @@ export class LocalStt {
   private fetch: typeof fetch
   private worker: string
   private speak?: typeof speakLead
-  private speaking = false
+  private speaking?: Promise<void>
+  private languages: () => string[]
   private supported: () => boolean
   private timeoutMs: number
   private stallMs?: number
+  private retryMs: number
   private job: Job | null = null
   private error: string | undefined
   private published = 0
@@ -166,23 +186,76 @@ export class LocalStt {
   private lastPrime = -Infinity
   /** File → what it was (size, times, inode) when its sha256 was last found right: hashed again only when that changed. */
   private checked = new Map<string, string>()
+  /** The same for the sentences this Faro said. */
+  private said = new Map<string, string>()
+  private retry?: NodeJS.Timeout
 
   constructor(dataDir: string, opts: LocalSttOptions = {}) {
     this.dataDir = dataDir
-    this.model = MODELS[opts.model ?? 'sensevoice']
+    this.model = opts.model ?? localModel()
     this.dir = join(dataDir, 'models', this.model.id)
     this.files = opts.files ?? this.model.files
     this.fetch = opts.fetch ?? fetch
     this.stallMs = opts.stallMs
-    this.worker = opts.worker ?? WORKER
+    this.retryMs = opts.retryMs ?? RETRY_MS
+    this.worker = opts.worker ?? fileURLToPath(new URL(this.model.worker, import.meta.url))
     this.speak = opts.speak ?? (process.platform === 'darwin' && !opts.worker ? speakLead : undefined)
+    this.languages = opts.languages ?? systemLanguages
     // A missing sandbox may recover after startup. Recheck availability without ever falling back to an unboxed worker.
-    const runtime = opts.supported ?? canRun(this.worker, this.model.id)
+    const runtime = opts.supported ?? canRun(this.worker, this.model)
     this.supported = opts.supported === undefined && process.platform === 'linux'
       ? () => runtime && localSandboxAvailable(false)
       : () => runtime
     this.timeoutMs = opts.timeoutMs ?? RUN_MS
-    if (this.present()) this.lead()
+  }
+
+  /**
+   * When Faro starts. Where an earlier version of Faro left another model that she dictates with, this one takes its
+   * place without her asking again: being heard on her Mac was already her choice. `used`: she dictates with it.
+   */
+  async start(used: () => boolean, replaced?: () => void): Promise<void> {
+    if (!this.supported()) return
+    if (used() && this.replacing()) return this.replace(used, replaced)
+    this.dropEarlier()
+    if (used() && this.present()) await this.settle()
+  }
+
+  /** An earlier model was here and this one is not yet: what she says goes on staying on her Mac (media.ts). */
+  replacing(): boolean {
+    return this.supported() && !this.present() && this.earlier().length > 0
+  }
+
+  private replace(used: () => boolean, replaced?: () => void) {
+    const { bavail, bsize } = statfsSync(this.dataDir)
+    if (bavail * bsize >= this.bytes + SPARE) this.install(replaced)
+    else if (!this.job) this.error = say('media.dictadoLocalSinSitio')
+    this.retry = setTimeout(() => { if (used() && this.replacing()) this.replace(used, replaced) }, this.retryMs)
+    this.retry.unref()
+  }
+
+  /**
+   * A Mac's model, made ready once: checked, its sentences said and the graphics chip's programs built. The first time
+   * that takes seconds, which nobody should have to wait for with a microphone open. A Linux base has neither to make,
+   * and loading its model for nobody would take most of a small server's memory.
+   */
+  private async settle(): Promise<void> {
+    if (!this.model.leads) return
+    this.lead()
+    await this.speaking
+    await this.prepareLive()
+  }
+
+  /** The folders of the models a Mac had before this one. Nothing reads them any more: they only say that she had one. */
+  private earlier(): string[] {
+    return this.model.id === 'cohere' ? EARLIER.map((id) => join(this.dataDir, 'models', id)).filter((dir) => existsSync(dir)) : []
+  }
+
+  private dropEarlier() {
+    for (const dir of this.earlier()) rmSync(dir, { recursive: true, force: true })
+  }
+
+  private get bytes(): number {
+    return this.files.reduce((n, f) => n + f.bytes, 0)
   }
 
   private present(): boolean {
@@ -204,10 +277,13 @@ export class LocalStt {
     const job = this.job
     const installed = this.present()
     return {
+      model: this.model.id,
+      name: this.model.name,
+      bytes: this.bytes,
       supported: this.supported(),
       installed,
       // (Stopped, or whole already: no longer coming down.)
-      ...(job && !job.abort.signal.aborted && !installed ? { installing: { received: job.received, total: this.files.reduce((n, f) => n + f.bytes, 0) } } : {}),
+      ...(job && !job.abort.signal.aborted && !installed ? { installing: { received: job.received, total: this.bytes } } : {}),
       ...(this.error ? { error: this.error } : {}),
     }
   }
@@ -216,12 +292,12 @@ export class LocalStt {
   private publish(now: boolean) {
     if (!now && Date.now() - this.published < 250) return
     this.published = Date.now()
-    bus.publish({ type: 'voice.local', model: this.model.id, status: this.status() })
+    bus.publish({ type: 'voice.local', status: this.status() })
   }
 
   /**
    * Starts the download and returns at once; a second call while one runs, or with the model already here, changes
-   * nothing. `done` runs once the three files are in place.
+   * nothing. `done` runs once its files are in place.
    */
   install(done?: () => void): LocalSttStatus {
     if (!this.supported()) throw new UserError(say('media.dictadoLocalNoAqui'), 412)
@@ -232,12 +308,13 @@ export class LocalStt {
       this.publish(true)
       void this.download(job)
         .then(() => {
-          this.lead()
+          this.dropEarlier()
+          void this.settle()
           done?.()
         }, (e) => {
           // Whatever went wrong, nothing half-downloaded stays; cancelled is not an error.
           if (!job.abort.signal.aborted) {
-            this.error = e instanceof UserError ? e.message : say('media.dictadoLocalDescarga')
+            this.error = e instanceof UserError ? e.message : say(e?.code === 'ENOSPC' ? 'media.dictadoLocalSinSitio' : 'media.dictadoLocalDescarga')
             log.warn('local dictation: the install failed:', e?.message ?? e)
           }
           if (!this.job || this.job === job) rmSync(this.dir, { recursive: true, force: true })
@@ -252,7 +329,7 @@ export class LocalStt {
     return this.status()
   }
 
-  /** The three files, one after another, into a folder of their own that starts empty. */
+  /** Its files, one after another, into a folder of their own that starts empty. */
   private async download(job: Job) {
     rmSync(this.dir, { recursive: true, force: true })
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
@@ -264,15 +341,24 @@ export class LocalStt {
     for (const file of this.files) await downloadModelFile(file, join(this.dir, file.name), { fetch: this.fetch, signal: job.abort.signal, onBytes, wrong, stallMs: this.stallMs })
   }
 
+  /** She does not want it now: what an earlier version left goes with it, so that no start brings it again. */
   cancel(): LocalSttStatus {
-    this.job?.abort.abort()
-    this.checked.clear()
+    this.stop()
+    this.dropEarlier()
     return this.status()
+  }
+
+  /** Faro closes. A download it had begun by itself begins again with the next start. */
+  stop() {
+    clearTimeout(this.retry)
+    this.job?.abort.abort()
+    this.releaseStandby()
   }
 
   /** Remove this model from the base, stopping any pending download. */
   remove(): LocalSttStatus {
     this.companion?.kill('SIGKILL')
+    this.dropEarlier()
     this.releaseStandby()
     const prev = this.job
     if (prev) {
@@ -291,10 +377,10 @@ export class LocalStt {
   }
 
   /** One take (WAV), transcribed by a process of its own. The audio is on disk only meanwhile, readable by her user alone. */
-  transcribe(wav: Buffer, signal?: AbortSignal): Promise<{ text: string; lang: string }> {
+  transcribe(wav: Buffer, signal?: AbortSignal): Promise<{ text: string }> {
     // A different device may send a WAV while the desktop mic owns the model. Do not start
-    // another 1.8 GB worker or retain the recording for the entire live session.
-    if (this.liveInUse()) return Promise.reject(new UserError(say('runtime.providerBusy', { label: 'Parakeet' }), 409))
+    // a second worker or retain the recording for the entire live session.
+    if (this.liveInUse()) return Promise.reject(new UserError(say('runtime.providerBusy', { label: this.model.name }), 409))
     if (this.liveStandby || this.priming) this.releaseStandby()
     this.activeTakes++
     // The caller can abandon a queued take without releasing the slot held by
@@ -322,32 +408,39 @@ export class LocalStt {
   private async intact(signal?: AbortSignal): Promise<boolean> {
     for (const f of this.files) {
       const path = join(this.dir, f.name)
-      const st = statSync(path)
-      const stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
-      if (this.checked.get(f.name) === stamp) continue
+      const stamp = stampOf(path)
+      if (stamp && this.checked.get(f.name) === stamp) continue
       const hash = createHash('sha256')
-      // Parakeet's encoder alone is 652 MB. Use fewer async reads on the first recording.
+      // Up to 1.4 GB in one file. Use fewer async reads on the first recording.
       for await (const chunk of createReadStream(path, { signal, highWaterMark: 1024 * 1024 })) hash.update(chunk as Buffer)
       if (hash.digest('hex') !== f.sha256) return false
-      this.checked.set(f.name, stamp)
+      if (stamp) this.checked.set(f.name, stamp)
     }
     return true
   }
 
-  /** The worker's --lead, once this Mac has said it: about a second, as soon as the model is here, and nobody waits for it. */
+  /**
+   * The worker's --lead, one for each sentence, once this Mac has said them: about a second, and nobody waits for it.
+   * Said again by each Faro that starts, and whenever the file is not the one it wrote: what somebody else put there
+   * would be heard right before her words. None on a Mac in another language, whose words would come back as Spanish.
+   */
   private lead(): string[] {
-    if (!this.speak || this.model.id !== 'parakeet') return []
-    const file = join(this.dir, 'lead.wav')
-    if (existsSync(file)) return ['--lead', file]
-    if (!this.speaking) {
-      this.speaking = true
-      this.speak(LEAD.voice, LEAD.text, file + '.part').then(() => renameSync(file + '.part', file))
-        .catch((e) => {
-          rmSync(file + '.part', { force: true })
-          log.warn('local dictation: this Mac could not say the leading sentence:', String(e?.code ?? e?.message))
-        })
-        .finally(() => { this.speaking = false })
-    }
+    const { leads } = this.model
+    if (!this.speak || !leads || !/^(es|en)\b|^$/i.test(this.languages()[0] ?? '')) return []
+    const mine = leads.map((lead) => ({ ...lead, file: join(this.dir, lead.file) }))
+    const missing = mine.filter(({ file }) => !this.said.has(file) || stampOf(file) !== this.said.get(file))
+    if (!missing.length) return mine.flatMap(({ file, says }) => ['--lead', file, '--says', says])
+    const speak = this.speak
+    this.speaking ??= (async () => {
+      for (const { file, voice, says } of missing) {
+        await speak(voice, says, file + '.part')
+        renameSync(file + '.part', file)
+        this.said.set(file, stampOf(file)!)
+      }
+    })().catch((e) => {
+      missing.forEach(({ file }) => rmSync(file + '.part', { force: true }))
+      log.warn('local dictation: this Mac could not say the leading sentences:', String(e?.code ?? e?.message))
+    }).finally(() => { this.speaking = undefined })
     return []
   }
 
@@ -365,7 +458,7 @@ export class LocalStt {
    * audio or client state. Its first and only owner consumes its buffered ready line. */
   prepareLive(reason: 'foreground' | 'next' = 'foreground'): Promise<void> {
     if (this.priming) return this.priming
-    if (this.model.id !== 'parakeet' || this.activeTakes || this.liveInUse() || this.liveStandby ||
+    if (this.activeTakes || this.liveInUse() || this.liveStandby ||
         this.standby || this.warming || !this.ready() || (reason === 'foreground' && performance.now() - this.lastPrime < PREPARE_IDLE_MS)) return Promise.resolve()
     this.lastPrime = performance.now()
     const generation = this.generation
@@ -384,10 +477,10 @@ export class LocalStt {
     return this.priming
   }
 
-  /** One microphone sends PCM prefixes to its own resident Parakeet. No WAV or scratch files. */
+  /** One microphone sends PCM prefixes to its own resident worker. No WAV or scratch files. */
   async openCompanion(signal: AbortSignal) {
     if (this.priming) await this.priming
-    if (this.model.id !== 'parakeet' || !this.ready() || this.activeTakes || this.liveInUse() || signal.aborted) return
+    if (!this.ready() || this.activeTakes || this.liveInUse() || signal.aborted) return
     if (!this.liveStandby) this.releaseStandby()
     const generation = this.generation
     this.opening = signal
@@ -453,7 +546,7 @@ export class LocalStt {
     if (wait) argv.push('--wait', 'yes')
     const spec = sandboxed(argv, { workDir: box, dataDir: this.dataDir, network: 'none', inner: [{ path: this.dir, write: false }], launchApps: false })
     let child!: ReturnType<typeof execFile>
-    const result = new Promise<{ text?: unknown; lang?: unknown }>((resolve, reject) => {
+    const result = new Promise<{ text?: unknown }>((resolve, reject) => {
       child = execFile(spec.command, spec.args, { timeout: this.timeoutMs + (wait ? PREPARE_IDLE_MS : 0), killSignal: 'SIGKILL', maxBuffer: RUN_OUTPUT, env: {} }, (error, stdout) => {
         if (error) return reject(error)
         try { resolve(JSON.parse(stdout)) }
@@ -464,7 +557,7 @@ export class LocalStt {
     return { child, result }
   }
 
-  private async run(wav: Buffer, signal?: AbortSignal): Promise<{ text: string; lang: string }> {
+  private async run(wav: Buffer, signal?: AbortSignal): Promise<{ text: string }> {
     await this.warming
     if (!this.ready()) { this.releaseStandby(); throw new UserError(say('media.dictadoLocalSinInstalar'), 412) }
     const intact = await this.intact().catch((e: any) => {
@@ -476,7 +569,7 @@ export class LocalStt {
       this.releaseStandby()
       this.checked.clear()
       rmSync(this.dir, { recursive: true, force: true })
-      bus.publish({ type: 'voice.local', model: this.model.id, status: this.status() })
+      this.publish(true)
       throw new UserError(say('media.dictadoLocalCambiado'), 412)
     }
     signal?.throwIfAborted()
@@ -497,7 +590,7 @@ export class LocalStt {
       const said = await worker.result.finally(() => signal?.removeEventListener('abort', stop))
       signal?.throwIfAborted()
       if (typeof said?.text !== 'string') throw new Error('the worker printed no text')
-      return { text: said.text.trim(), lang: typeof said.lang === 'string' ? said.lang : '' }
+      return { text: said.text.trim() }
     } catch (e: any) {
       // Faro.app was swapped for another copy: nothing was started, and the desktop has been told.
       signal?.throwIfAborted()
@@ -513,23 +606,16 @@ export class LocalStt {
   }
 }
 
-const instances = new WeakMap<App, Map<LocalModelId, LocalStt>>()
+const instances = new WeakMap<App, LocalStt>()
 
-/**
- * The app's dictation on this base with one model (SenseVoice when not said). `opts`: what a test puts in place of
- * the model, the network and the worker.
- */
-export function localStt(app: App, opts?: LocalSttOptions, id: LocalModelId = opts?.model ?? 'sensevoice'): LocalStt {
+/** The app's own dictation on this base. `opts`: what a test puts in place of the model, the network and the worker. */
+export function localStt(app: App, opts?: LocalSttOptions): LocalStt {
   let mine = instances.get(app)
-  if (!mine) instances.set(app, (mine = new Map()))
-  let s = mine.get(id)
-  if (!s) mine.set(id, (s = new LocalStt(app.options.dataDir, { ...opts, model: id })))
-  return s
+  if (!mine) instances.set(app, (mine = new LocalStt(app.options.dataDir, opts)))
+  return mine
 }
 
-/** Cancels any active local-dictation downloads when the app shuts down. */
+/** Stops a download under way and lets go of a prepared worker when the app shuts down. */
 export function stopLocalStt(app: App): void {
-  const mine = instances.get(app)
-  if (!mine) return
-  for (const s of mine.values()) { s.cancel(); s.releaseStandby() }
+  instances.get(app)?.stop()
 }

@@ -76,21 +76,21 @@ with nothing leaving it.
 
 ## Your voice
 
-- **Dictation** uses Parakeet if you install it on the base. If not, it uses Groq, Venice or OpenAI when you have connected one,
-  and otherwise your Mac’s own recognition. Tell Faro in the chat if you want another.
+- **Dictation** uses Faro’s own model if you install it on the base. If not, it uses Groq, Venice or OpenAI when you have connected
+  one, and otherwise your Mac’s own recognition. Tell Faro in the chat if you want another.
 - **Reading aloud** uses Venice or OpenAI when you have connected one, and otherwise your Mac’s voices. Groq reads only if you
   choose it, and only in English.
 - **With a model on your Mac, or in an ephemeral chat**, your voice and the text stay on your Mac. There is one exception: if you
   chose a cloud service for dictation yourself, it is used, though never in an ephemeral chat.
-- **From your phone**, your voice travels to the base over the private network. With Parakeet the words come back as you speak.
+- **From your phone**, your voice travels to the base over the private network. With Faro’s own model the words come back as you speak.
 
 ## Faro on Screen
 
 This is in the Mac app you download from GitHub. The shortcut shows the panel and turns the microphone on. With the panel away, it
 is off.
 
-- **Your voice** becomes words on your Mac, with Parakeet or Apple’s on-device recognition. If neither is there, your dictation
-  service does it.
+- **Your voice** becomes words on your Mac, with Faro’s own model or Apple’s on-device recognition. If neither is there, your
+  dictation service does it.
 - **Your model gets** those words, and the text and controls of the window in front.
 - **It can also see** the windows on the display where the panel is, or the text your Mac reads in them. With a model in the cloud
   Faro asks you first, and asks again if you change to another. The eye on the panel closes that view.

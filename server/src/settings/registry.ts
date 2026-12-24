@@ -4,9 +4,9 @@ import type { Principal } from '../api/auth.ts'
 import { bus } from '../bus.ts'
 import { DEFAULT_AUTONOMY } from '../gate/policy.ts'
 import { ALERTS_A_DAY } from '../services/basics.ts'
-import { isLocalModel, localStt } from '../services/local-stt.ts'
+import { localStt } from '../services/local-stt.ts'
 import { LOCAL_EMBEDDINGS_SETTING, localEmbeddings, modelSize, type LocalEmbeddingsStatus } from '../services/local-embeddings.ts'
-import { GROQ_TTS, STT_ENGINES, STT_LANGUAGES, TTS_ENGINES, type SttEngine, type SttLanguage, type TtsEngine } from '../services/media.ts'
+import { GROQ_TTS, STT_ENGINES, STT_LANGUAGES, sttEngine, TTS_ENGINES, type SttEngine, type SttLanguage, type TtsEngine } from '../services/media.ts'
 import { REASONING_LEVELS } from '../../../shared/model-policy.ts'
 import type { Reasoning } from '../agents/agents.ts'
 import { availabilityMode, displayAwakeEnabled } from '../services/availability.ts'
@@ -406,16 +406,19 @@ export const SETTINGS: readonly SettingEntry[] = [
     type: 'enum',
     options: ['auto', ...STT_ENGINES],
     default: 'auto',
-    description: 'Motor de dictado. En Mac: Parakeet (ES/EN) o SenseVoice. En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la Mac.',
-    baseDescription: 'Motor de dictado. Las bases compatibles ofrecen Parakeet (ES/EN). En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la base.',
+    description: 'Motor de dictado. faro: el modelo instalado en la Mac. En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la Mac.',
+    baseDescription: 'Motor de dictado. faro: el modelo instalado en la base. En un chat con modelo local, elegir Groq, Venice u OpenAI envía el audio al proveedor. Incógnito siempre se queda en la base.',
     who: 'chat',
-    // A model on her Mac is installed, not connected, and installing it (hundreds of MB onto her Mac) is hers: asked
-    // for before that, the agent tells her the place.
-    where: (app, asked) => isLocalModel(asked) && localStt(app, undefined, asked).status().supported
+    // Faro's own is installed, not connected, and that much of her disk is hers to give: asked for before that, the
+    // agent tells her the place.
+    where: (app, asked) => sttEngine(asked) === 'faro' && localStt(app).status().supported
       ? say(app.host === 'server' ? 'selfTools.dondeDictadoEnLaBase' : 'selfTools.dondeDictadoEnLaMac') : undefined,
     read: (app) => app.media.voice().stt.engine,
     // Only one that can work now: its provider is connected, it is this Mac, or she installed it here.
-    normalize: (v, app) => (v === 'auto' || app.media.sttChoices().includes(v as SttEngine) ? (v as SttEngine | 'auto') : INVALID),
+    normalize: (v, app) => {
+      const engine = sttEngine(v) as SttEngine
+      return v === 'auto' || app.media.sttChoices().includes(engine) ? engine : INVALID
+    },
     now: (app) => `Ahora: ${app.media.sttNow()?.engine ?? 'ninguno'}. Admite: ${['auto', ...app.media.sttChoices()].join(', ')}.`,
     write: (app, v) => app.media.chooseStt(v),
   }),

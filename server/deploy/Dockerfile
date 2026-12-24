@@ -100,7 +100,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 # Mount onto a regular file so the image's UTC symlink cannot name the host's zone as UTC.
 RUN rm -f /etc/localtime && cp /usr/share/zoneinfo/Etc/UTC /etc/localtime
 COPY --from=build /out /opt/faro
-RUN node -e "const s = require('node:module').createRequire('/opt/faro/server/dist/sensevoice-worker.cjs')('sherpa-onnx-node'); if (!s.OfflineRecognizer || !s.Vad) throw Error('Missing Linux speech runtime')"
+RUN node -e "const s = require('node:module').createRequire('/opt/faro/server/dist/parakeet-worker.cjs')('sherpa-onnx-node'); if (!s.OfflineRecognizer || !s.Vad) throw Error('Missing Linux speech runtime')"
 COPY --from=agent-reach /out/agent-reach /opt/faro/server/agent-reach
 COPY --from=tunnel /out/faro-tsnet /opt/faro/bin/faro-tsnet
 COPY --from=licenses /THIRD_PARTY_LICENSES.md /opt/faro/THIRD_PARTY_LICENSES.md

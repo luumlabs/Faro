@@ -1,8 +1,7 @@
 export default {
-  dictadoEspanolParakeet: 'Para dictar en español con un modelo local, elige Parakeet en Ajustes.',
   localRecognitionUnavailable: 'El reconocimiento local no está disponible para este idioma. Activa o descarga el idioma de dictado en los ajustes de macOS, o escribe el mensaje.',
   localRecognitionUnverified: 'El motor de voz no confirmó una transcripción local. No se usará ese resultado.',
-  dictadoMacDesactivado: 'El dictado está desactivado en tu Mac. Actívalo en Ajustes del Sistema › Teclado › Dictado, o elige Parakeet en Faro.',
+  dictadoMacDesactivado: 'El dictado está desactivado en tu Mac. Actívalo en Ajustes del Sistema › Teclado › Dictado, o usa el dictado de Faro: Ajustes › Cómo trabajo.',
   dictadoMacSinPermiso: 'Faro necesita permiso de Reconocimiento de voz en Ajustes del Sistema › Privacidad y seguridad.',
   paraDictarPorVozConectaGroq: 'Para dictar por voz conecta Groq (gratis), Venice u OpenAI, o usa la voz de la Mac.',
   paraDictarConectaGroqVeniceUOpenAI: 'Para dictar por voz conecta Groq (gratis), Venice u OpenAI.',
@@ -18,15 +17,17 @@ export default {
   elMotorDeVozNoDevolvioAudio: 'El motor de voz no devolvió un audio que se pueda reproducir.',
   noPudeCrearLaImagen: 'No pude crear la imagen: {errorMessage}',
   servicioNoResponde: 'el servicio no responde ahora.',
-  // Dictation on this Mac with SenseVoice (services/local-stt.ts).
+  // Faro's own dictation, on her base (services/local-stt.ts).
   dictadoLocalNoAqui: 'El dictado local no está disponible en esta base.',
   dictadoLocalSinInstalar: 'Instala el dictado local en Ajustes › Cómo trabajo.',
   dictadoLocalDescarga: 'No pude descargar el modelo de dictado. Revisa la conexión y vuelve a intentarlo.',
+  dictadoLocalSinSitio: 'No queda sitio en el disco para el modelo de dictado. Libera espacio y vuelve a intentarlo.',
   dictadoLocalNoCuadra: 'Lo que se descargó no es el modelo de dictado que esperaba, y lo borré. Vuelve a intentarlo.',
   dictadoLocalTardo: 'El dictado local tardó demasiado y lo paré. Prueba con un audio más corto.',
   dictadoLocalFallo: 'El dictado local falló. Vuelve a intentarlo.',
   dictadoLocalCambiado: 'El modelo de dictado había cambiado en el disco y lo quité. Instálalo otra vez en Ajustes › Cómo trabajo.',
   dictadoLocalInstalado: 'Instalaste el dictado local ({model})',
   dictadoLocalQuitado: 'Quitaste el dictado local',
+  dictadoLocalRenovado: 'Cambié el modelo del dictado local por uno que entiende mejor ({model})',
   hazWav: 'el dictado en este equipo necesita audio WAV',
 }

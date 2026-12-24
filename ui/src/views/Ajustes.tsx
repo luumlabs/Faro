@@ -100,7 +100,7 @@ function Tu() {
 
 // ── «Cómo trabajo» ──
 
-function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation }) {
+function Trabajo({ dictation }: { dictation: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
   const host = useStore((s) => s.host)
   return (
@@ -149,9 +149,8 @@ function Trabajo({ dictation, older }: { dictation: Dictation; older: Dictation 
         <Line label={t('ajustes.contestarHablando')} detail={t('ajustes.contestarHablandoQue')}>
           <Switch label={t('ajustes.contestarHablando')} on={settings.voiceAutoSpeak === true} onChange={(on) => saveSetting({ voiceAutoSpeak: on })} />
         </Line>
-        <Dictado dictation={dictation} model="parakeet" />
-        <Dictado dictation={older} model="sensevoice" />
-        {choosesLanguage(dictationLine(dictation.status, settings, 'parakeet', host), dictationLine(older.status, settings, 'sensevoice', host)) && (
+        <Dictado dictation={dictation} />
+        {choosesLanguage(dictationLine(dictation.status, settings, host)) && (
           <Line label={t('ajustes.idiomaDictado')} detail={t('ajustes.idiomaDictadoQue')}>
             <Words
               label={t('ajustes.idiomaDictado')}
@@ -440,8 +439,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
   const afarUpdate = updateFromAfar(useLoad<UpdateState | null>(platform === 'desktop' ? null : '/api/mac/update', ['mac.update']).data)
   const wishes = useWishes()
   // Read here, with the first page: by the time «Cómo trabajo» is drawn its line is whole, and no line moves.
-  const dictation = useLocalDictation('parakeet')
-  const older = useLocalDictation('sensevoice')
+  const dictation = useLocalDictation()
   const connections = useConexionesLine()
   const phones = (devices.data ?? []).filter((d) => !d.revoked)
 
@@ -618,7 +616,7 @@ export function Ajustes({ onClose, start = 'root', jump = 0 }: { onClose: () => 
     ) : page === 'tu' ? (
       <Tu />
     ) : page === 'trabajo' ? (
-      <Trabajo dictation={dictation} older={older} />
+      <Trabajo dictation={dictation} />
     ) : page === 'reglas' ? (
       <ComoLoQuieres wishes={wishes} />
     ) : page === 'modelo' ? (

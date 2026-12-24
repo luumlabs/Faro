@@ -67,13 +67,13 @@ mv "$res/dist" "$res/ui"
 cp desktop/build/server-guard.cjs "$res/server/guard.cjs"
 cp server/package.json "$res/server/"
 cp server/dist/{main,attachment-reader,article-reader,backup-scrub,opened-host}.js "$res/server/dist/"
-cp server/dist/{sensevoice-worker.cjs,embed-worker.mjs} "$res/server/dist/"
+cp server/dist/{cohere-worker.mjs,embed-worker.mjs} "$res/server/dist/"
 cp -R server/build/vendor/node_modules "$res/server/"
 mkdir "$res/server/plugins"
 for plugin in productos plan-b resumen-matutino; do
   cp -R "server/plugins/$plugin" "$res/server/plugins/"
 done
-cp server/licenses/LICENSE-{llama.cpp,sherpa-onnx,onnxruntime} server/licenses/ThirdPartyNotices-{llama.cpp,sherpa-onnx,onnxruntime}.txt "$res/server/"
+cp server/licenses/LICENSE-{llama.cpp,transcribe.cpp,koffi} server/licenses/ThirdPartyNotices-{llama.cpp,transcribe.cpp}.txt "$res/server/"
 zsh native/notices/build.sh >/dev/null
 native/auth/build.sh >/dev/null
 native/voice/build.sh >/dev/null

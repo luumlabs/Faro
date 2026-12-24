@@ -108,8 +108,8 @@ El chat guarda qué ventanas miró, no lo que mostraban.
 ventana tenga una contraseña que puso Faro, no hay imagen. Una ventana privada de tu navegador se ve como cualquier
 otra.
 
-**Con qué oye.** Con Parakeet si lo [instalas](#voz-imágenes-plugins-y-conexiones), y con el reconocimiento de Apple en
-tu Mac hasta entonces. Si no hay ninguno de los dos, con el dictado que tengas conectado. El micrófono se apaga tras
+**Con qué oye.** Con el modelo de Faro si lo [instalas](#voz-imágenes-plugins-y-conexiones), y con el reconocimiento de
+Apple en tu Mac hasta entonces. Si no hay ninguno de los dos, con el dictado que tengas conectado. El micrófono se apaga tras
 ocho minutos sin oírte, y el panel se va antes si no pasa nada.
 
 ## Encárgale cosas
@@ -182,12 +182,13 @@ máximo. [Cómo se aplican tus límites](security-model.es.md)
 - **Dicta.** Toca el micrófono y vuelve a tocarlo al terminar, o mantenlo pulsado mientras hablas. Párate a pensar si te
   hace falta: tu frase se escucha entera. Corrige el texto antes de enviarlo, o toca la flecha mientras grabas y saldrá en
   cuanto esté transcrito. Si se corta la conexión, lo grabado se transcribe cuando vuelve.
-- **Que tu voz se quede en casa.** Instala Parakeet (670 MB) en *Ajustes › Cómo trabajo*. Tus palabras aparecen mientras
-  hablas, en español, inglés y otros idiomas europeos, y el audio no pasa de tu base, tampoco desde el teléfono.
-  Necesita una Mac con Apple silicon o [Faro Server en Linux](plataformas.es.md#instalar-faro-server-en-debian), no el
-  contenedor estándar de Docker.
-- **Sin Parakeet**, Faro te entiende con Groq, Venice, OpenAI, un servidor tuyo o el reconocimiento de tu Mac, según lo
-  que tengas.
+- **Que tu voz se quede en casa.** Instala el dictado de Faro en *Ajustes › Cómo trabajo*. Tus palabras aparecen mientras
+  hablas, en español, inglés y una docena más de idiomas, y el audio no pasa de tu base, tampoco desde el teléfono. En
+  una Mac con Apple silicon, el modelo es Cohere Transcribe 2 (1,4 GB); en
+  [Faro Server para Linux](plataformas.es.md#instalar-faro-server-en-debian), Parakeet (670 MB). El contenedor estándar
+  de Docker no lo tiene.
+- **Sin él**, Faro te entiende con Groq, Venice, OpenAI, un servidor tuyo o el reconocimiento de tu Mac, según lo que
+  tengas.
 - **Escucha la respuesta.** Activa *Contestar en voz alta* para tus mensajes de voz, o toca *Escuchar* en cualquier
   respuesta. Si quieres otra voz, pídela en el chat.
 - **Imágenes.** Faro crea imágenes con Venice, OpenAI o un servidor tuyo.

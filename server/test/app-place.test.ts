@@ -13,7 +13,7 @@ import { SandboxUnavailable, sandboxed, seatbelt } from '../src/tools/seatbelt.t
 import { linuxSandbox } from '../src/tools/bubblewrap.ts'
 import { Db } from '../src/db.ts'
 import { Plugins } from '../src/services/plugins.ts'
-import { LocalStt } from '../src/services/local-stt.ts'
+import { LocalStt, localModel } from '../src/services/local-stt.ts'
 import { say } from '../src/i18n/index.ts'
 
 // The server launches macctl itself, so the check that Faro.app is still the folders it was opened from
@@ -288,11 +288,11 @@ test('local dictation tells a swapped Faro.app as that (503, once), not as a wor
   const app = fakeApp()
   const dataDir = mkdtempSync(join(tmpdir(), 'faro-place-stt-'))
   // A ready model: its files in place, with their exact size and hash.
-  const model = join(dataDir, 'models', 'sensevoice')
+  const model = join(dataDir, 'models', localModel().id)
   mkdirSync(model, { recursive: true })
   const content = Buffer.from('model bytes')
-  writeFileSync(join(model, 'model.int8.onnx'), content)
-  const files = [{ name: 'model.int8.onnx', url: 'https://models.test/model.int8.onnx', bytes: content.length, sha256: createHash('sha256').update(content).digest('hex') }]
+  writeFileSync(join(model, 'model.gguf'), content)
+  const files = [{ name: 'model.gguf', url: 'https://models.test/model.gguf', bytes: content.length, sha256: createHash('sha256').update(content).digest('hex') }]
   const stt = new LocalStt(dataDir, { files, supported: true, worker: join(app.folder, 'worker.cjs') })
   const warn = console.warn
   const warned: unknown[][] = []
@@ -300,7 +300,7 @@ test('local dictation tells a swapped Faro.app as that (503, once), not as a wor
   try {
     await withRecord(app, true, async (told) => {
       await withFakeNode(app, async () => {
-        assert.deepEqual(await stt.transcribe(Buffer.from('RIFF take')), { text: 'hola', lang: 'es' })
+        assert.deepEqual(await stt.transcribe(Buffer.from('RIFF take')), { text: 'hola' })
         assert.deepEqual(told, [])
         rmSync(app.mark)
 

@@ -983,10 +983,11 @@ export const Composer = forwardRef<
       // A new take replaces the one she was offered to try again.
       dropVoiceRetry()
     }
-    // A parked take and a new one must be decoded together, not just the last part.
+    // Only Faro's own model writes as she speaks: a base older than this app calls it by its name, «parakeet».
     const engine = getState().settings?.dictationEngine
     liveVoice.current = undefined
-    if (!follows && !noLink.current && (!engine || engine === 'auto' || engine === 'parakeet')) {
+    // A parked take and a new one must be decoded together, not just the last part.
+    if (!follows && !noLink.current && (!engine || ['auto', 'faro', 'parakeet'].includes(engine))) {
       const client = api()
       const host = window.faroDesktop ?? pairedDictation((body, signal) =>
         client.request('POST', '/api/voice/preview', body, {}, 'json', signal))

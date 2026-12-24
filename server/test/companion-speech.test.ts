@@ -11,7 +11,7 @@ const { App } = await import('../src/app.ts')
 const { Auth } = await import('../src/api/auth.ts')
 const { createApi } = await import('../src/api/http.ts')
 const { createConversation } = await import('../src/agents/conversations.ts')
-const { localStt } = await import('../src/services/local-stt.ts')
+const { localStt, MODELS } = await import('../src/services/local-stt.ts')
 const { deskSpeech } = await import('../src/services/companion-speech.ts')
 const { leavePanel, openPanel } = await import('../src/services/companion-live.ts')
 const { previewDictation } = await import('../src/services/preview-dictation.ts')
@@ -36,35 +36,26 @@ async function fixture(t: TestContext, host: 'app' | 'server' = 'app') {
   const key = randomUUID()
   const lock = (locked: boolean) => reportAvailability(app, app, 1, { mode: 'working', holding: true, suspended: false, locked, error: false, onBattery: false })
   lock(false)
-  const model = join(dataDir, 'models', 'parakeet')
+  const model = join(dataDir, 'models', 'cohere')
   mkdirSync(model, { recursive: true })
-  const weights = join(model, 'tokens.txt')
-  const files = [{ name: 'tokens.txt', bytes: 2, sha256: createHash('sha256').update('ok').digest('hex'), url: 'https://invalid.test/model' }]
-  const worker = join(root, 'worker.cjs')
-  copyFileSync(new URL('../src/services/sensevoice-worker.cjs', import.meta.url), worker)
-  mkdirSync(join(root, 'node_modules'))
-  writeFileSync(join(root, 'node_modules/sherpa-onnx-node.js'), `
+  const weights = join(model, 'model.gguf')
+  const files = [{ name: 'model.gguf', bytes: 2, sha256: createHash('sha256').update('ok').digest('hex'), url: 'https://invalid.test/model' }]
+  const worker = join(root, 'worker.mjs')
+  copyFileSync(new URL('../src/services/cohere-worker.mjs', import.meta.url), worker)
+  mkdirSync(join(root, 'node_modules/transcribe-cpp'), { recursive: true })
+  writeFileSync(join(root, 'node_modules/transcribe-cpp/package.json'), JSON.stringify({ type: 'module', exports: './index.js' }))
+  // It answers with who read it and how many samples it was given, without the silence that a short one gets around it;
+  // of silence alone it writes nothing.
+  writeFileSync(join(root, 'node_modules/transcribe-cpp/index.js'), `
     if (process.argv.includes('--wav') || !process.argv.includes('--companion')) process.exit(2)
-    exports.Vad = class {
-      constructor() { this.reset() }
-      reset() { this.count = 0; this.empty = true }
-      acceptWaveform(samples) {
-        if (samples.length !== 512) throw new Error('wrong VAD window')
-        if (samples[0]) this.count += samples.length
-      }
-      flush() { if (this.count) this.empty = false }
-      isEmpty() { return this.empty }
-      front() { return { start: 0, samples: { length: this.count } } }
-      pop() { this.empty = true }
+    const run = async (samples) => {
+      const n = samples.filter(v => v).length
+      return { text: !n ? '' : n === 6400 ? 'prefix ' + 'long '.repeat(60) + 'tail' : process.pid + '/' + n }
     }
-    exports.OfflineRecognizer = class {
-      createStream() { return { acceptWaveform({samples}) { this.n = samples.filter(v => v).length } } }
-      decode() {}
-      getResult(stream) { return { text: stream.n === 6400 ? 'prefix ' + 'long '.repeat(60) + 'tail' : process.pid + '/' + stream.n } }
-    }
+    export const TranscribeModel = { load: async () => ({ createSession: () => ({ run }) }) }
   `)
-  localStt(app, { model: 'parakeet', worker, files, supported: true, fetch: () => { throw new Error('Unexpected download') } })
-  app.media.chooseStt('parakeet')
+  localStt(app, { model: MODELS.cohere, worker, files, supported: true, fetch: () => { throw new Error('Unexpected download') } })
+  app.media.chooseStt('faro')
   const auth = new Auth(app.db, { admin, strong, bridge: 'b'.repeat(32) })
   const api = createApi(app, auth, { get: () => null, set() {} })
   const server = createServer((req, res) => void api(req, res))
@@ -146,7 +137,7 @@ test('paired audio remains bound to its device and sequence, including when ever
   assert.deepEqual(await f.chat({ start: true }), { ready: true })
   await f.chat({ stop: true })
   assert.equal(f.app.conversations.messages(f.id).length, 0)
-  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.deepEqual(readdirSync(f.model), ['model.gguf'])
 })
 
 test('a phone whose link went in the middle can dictate again at once, and nobody else takes its place', boxed, async t => {
@@ -202,7 +193,7 @@ test('the end of a take waits for the packet it overtook, brings the last of the
       await assert.rejects(call('pcm', 1, pcm(6)), { status: 409 })
     } finally { t.mock.timers.reset() }
   }
-  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.deepEqual(readdirSync(f.model), ['model.gguf'])
 })
 
 test('a server base needs no desktop session and passes the full prefix for the client’s sensitive-input check', boxed, async t => {
@@ -291,7 +282,7 @@ test('panel speech requires Electron main, an unlocked Mac and verified local we
   assert.deepEqual(await f.send({ start: true }), { ready: false })
   writeFileSync(f.weights, 'no')
   assert.deepEqual(await f.send({ start: true }), { ready: false })
-  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.deepEqual(readdirSync(f.model), ['model.gguf'])
 })
 
 test('a single resident worker decodes fresh prefixes and a final, with no audio file or chat message', boxed, async t => {
@@ -305,7 +296,7 @@ test('a single resident worker decodes fresh prefixes and a final, with no audio
   assert.deepEqual(await f.send({ pcm: pcm(150), final: true }), { text: pid + '/76800' })
   assert.deepEqual(await f.send({ pcm: Buffer.alloc(16000).toString('base64'), final: true }), { text: '' })
   assert.equal(f.app.conversations.messages(f.id).length, 0)
-  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.deepEqual(readdirSync(f.model), ['model.gguf'])
   for (const data of [{ pcm: 'AB==', final: false }, { pcm: 'x', final: true }, { pcm: '   !', final: false }, { pcm: pcm(3) }, { pcm: '', final: false }]) await f.send(data, 400)
   await f.send({ pcm: pcm(940), final: true }, 413)
   await f.send({ key: randomUUID(), pcm: pcm(20), final: true }, 409)
@@ -378,7 +369,7 @@ test('the chat mic requires the desktop main proof, a fresh unlocked Mac and a s
   f.lock(false)
   assert.deepEqual(await f.chat({ start: true }), { ready: false })
   writeFileSync(f.weights, 'ok')
-  for (const engine of ['mac', 'groq', 'openai', 'sensevoice'] as const) {
+  for (const engine of ['mac', 'groq', 'openai'] as const) {
     f.app.media.chooseStt(engine)
     assert.deepEqual(await f.chat({ start: true }), { ready: false })
     assert.deepEqual(await f.send({ start: true }), { ready: false })
@@ -400,7 +391,7 @@ test('chat and panel keep distinct microphone owners even with matching keys and
   // Chat dictation does not need access to the user's apps or create a private panel session.
   f.app.db.setSetting('capabilities.disabled', ['mac'])
   assert.deepEqual(await f.chat({ start: true }), { ready: true })
-  const local = localStt(f.app, undefined, 'parakeet')
+  const local = localStt(f.app)
   await local.prepare()
   await assert.rejects(local.transcribe(Buffer.from('test')), { status: 409 })
   assert.equal(await local.openCompanion(new AbortController().signal), undefined)
@@ -412,13 +403,12 @@ test('chat and panel keep distinct microphone owners even with matching keys and
   const chat = await f.chat(sample)
   assert.notEqual(panel.text, chat.text)
   const pid = chat.text!.split('/')[0]
-  // A non-aligned final frame must be included exactly once, without any VAD padding in the answer.
+  // A non-aligned final frame must be included exactly once.
   const short = Buffer.alloc(1024 * 11 + 242, 12).toString('base64')
   assert.deepEqual(await f.chat({ pcm: short, final: true }), { text: pid + '/5753' })
   assert.deepEqual(await f.chat({ pcm: Buffer.alloc(242, 12).toString('base64'), final: true }), { text: pid + '/121' })
-  // She pressed to be heard: no detector decides for the model that there was nothing.
-  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(1400).toString('base64'), final: true }), { text: pid + '/0' })
-  assert.deepEqual(readdirSync(f.model), ['tokens.txt'])
+  assert.deepEqual(await f.chat({ pcm: Buffer.alloc(1400).toString('base64'), final: true }), { text: '' })
+  assert.deepEqual(readdirSync(f.model), ['model.gguf'])
   assert.equal(f.app.conversations.messages(f.id).length, 0)
   f.lock(true)
   f.lock(false)
@@ -426,7 +416,7 @@ test('chat and panel keep distinct microphone owners even with matching keys and
   assert.deepEqual(await f.chat({ start: true }), { ready: true })
   f.app.media.chooseStt('mac')
   await f.chat(sample, 409)
-  f.app.media.chooseStt('parakeet')
+  f.app.media.chooseStt('faro')
   await f.chat(sample, 409)
 })
 
@@ -477,7 +467,7 @@ test('closing the client while a reading is prepared cancels that synthesis', { 
 
 test('foreground prepares an empty worker and successive paired takes never share a decoder', boxed, async t => {
   const f = await fixture(t)
-  const model = localStt(f.app, undefined, 'parakeet')
+  const model = localStt(f.app)
   const state = model as unknown as { liveStandby?: { child: { pid: number; killed: boolean } }; priming?: Promise<void> }
   writeFileSync(f.weights, 'ok')
   const { token } = f.pair('phone')

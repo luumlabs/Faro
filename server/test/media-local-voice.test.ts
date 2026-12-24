@@ -4,12 +4,11 @@ import fs, { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
-import type { LocalStt } from '../src/services/local-stt.ts'
 import { Media } from '../src/services/media.ts'
 import { say } from '../src/i18n/index.ts'
 import { UserError } from '../src/util.ts'
 
-function fixture(t: any, status: unknown, output: unknown, engine = 'mac', parakeet?: (audio: Buffer) => Promise<{ text: string; lang: string }>, cloud = true) {
+function fixture(t: any, status: unknown, output: unknown, engine = 'mac', own?: (audio: Buffer) => Promise<{ text: string }>, cloud = true) {
   const dir = mkdtempSync(join(tmpdir(), 'faro-voice-contract-'))
   const helper = join(dir, 'voice.cjs'), calls = join(dir, 'calls.jsonl')
   writeFileSync(helper, `#!${process.execPath}
@@ -31,7 +30,7 @@ if (result?.error) {
   const media = new Media({ setting: () => settings } as any, {
     list: () => cloud ? [{ id: 'openai', configured: true, enabled: true }] : [],
     config: async () => { configured++; return { baseUrl: 'https://speech.example', apiKey: 'synthetic-only' } },
-  } as any, parakeet ? (name) => ({ ready: () => name === 'parakeet', transcribe: parakeet } as LocalStt) : undefined)
+  } as any, own && (() => ({ ready: () => true, transcribe: own })))
   return { media, configured: () => configured, calls: () => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(s => JSON.parse(s)) : [] }
 }
 
@@ -99,13 +98,13 @@ test('A configured cloud provider remains usable for an ordinary non-local-only 
   assert.equal(called, true); assert.equal(f.configured(), 1); assert.deepEqual(f.calls(), [])
 })
 
-test('automatic private dictation uses installed Parakeet when the Mac cannot hear the requested language', async t => {
+test('automatic private dictation uses Faro\'s own when it is installed and the Mac cannot hear the requested language', async t => {
   const take = pcmRecording()
   let local = 0
   const f = fixture(t, { available: true, onDevice: false, authorized: false }, {}, 'auto', async audio => {
     assert.deepEqual(audio, take)
     local++
-    return { text: 'Dictado en español', lang: 'es' }
+    return { text: 'Dictado en español' }
   })
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network request') })
   assert.equal(await f.media.transcribe(take, 'audio/wav', 'es', { onDevice: true }), 'Dictado en español')
@@ -131,7 +130,7 @@ test('automatic dictation recovers when the Mac passes status but rejects the re
       const native = f.calls().at(-1)
       assert.equal(existsSync(native[native.indexOf('--file') + 1]), false, 'Apple’s temporary copy is already gone')
       calls++
-      return { text: 'Dictado de prueba', lang: 'es' }
+      return { text: 'Dictado de prueba' }
     }, cloud)
     t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network request') })
     assert.equal(await f.media.transcribe(take, 'audio/wav', 'es', { onDevice }), 'Dictado de prueba')
@@ -154,7 +153,7 @@ test('no speech, unusable WAV and generic recognition errors do not trigger anot
     const f = fixture(t, READY, { code: 'no_speech', error: 'Aucune parole reconnue.' }, 'auto', fallback, false)
     assert.equal(await f.media.transcribe(pcmRecording(), 'audio/wav'), '')
   })
-  await t.test('a malformed or silent WAV is not passed to Parakeet', async t => {
+  await t.test('a malformed or silent WAV is not passed to it', async t => {
     const f = fixture(t, READY, DISABLED, 'auto', fallback, false)
     for (const audio of [pcmRecording().subarray(0, 50), pcmRecording(true)]) {
       await assert.rejects(f.media.transcribe(audio, 'audio/wav'), { status: 412, message: say('media.dictadoMacDesactivado') })
@@ -213,7 +212,7 @@ test('with no way to dictate, a base without the Mac voice (Debian, Docker) name
 })
 
 test('on-device playback refuses redirects and cancellation reaches an in-flight local voice server', async t => {
-  const settings = { tts: { engine: 'local', url: 'http://127.0.0.1:8877/v1' } }
+  const settings = { stt: { engine: 'auto' }, tts: { engine: 'local', url: 'http://127.0.0.1:8877/v1' } }
   const media = new Media({ setting: () => settings } as any, {} as any)
   const began = Promise.withResolvers<void>()
   const controller = new AbortController()
@@ -236,7 +235,7 @@ test('on-device playback refuses redirects and cancellation reaches an in-flight
 
 test('a voice or image service that cannot be reached is told in words, not as an error of the network library', async t => {
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed') })
-  const media = (engine: string) => new Media({ setting: () => ({ engine, tts: { engine } }) } as any, { config: async () => ({ baseUrl: 'https://service.example', apiKey: 'fixture-key' }) } as any)
+  const media = (engine: string) => new Media({ setting: () => ({ engine, stt: { engine: 'auto' }, tts: { engine } }) } as any, { config: async () => ({ baseUrl: 'https://service.example', apiKey: 'fixture-key' }) } as any)
   const told = (failed: 'media.noPudeGenerarLaVoz' | 'media.noPudeCrearLaImagen') => (e: any) =>
     e instanceof UserError && e.status === 502 && e.message === say(failed, { errorMessage: say('media.servicioNoResponde') })
   for (const engine of ['venice', 'openai']) {

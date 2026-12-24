@@ -7,8 +7,6 @@ import { assertMicrophoneInput } from './companion-media.ts'
 import { localStt, type LocalStt } from './local-stt.ts'
 
 const PCM_BYTES = 30 * 16000 * 2
-/** In a request's length, for the worker: a dictation (sensevoice-worker.cjs). */
-const DICTATION = 2 ** 31
 // The desktop releases an idle microphone first. Active dictation can keep going past that interval.
 const IDLE_MS = 9 * 60_000
 const BASE64_MAX = Math.ceil(PCM_BYTES / 3) * 4
@@ -57,7 +55,7 @@ function renew(app: App, active: Listening) {
 }
 
 async function open(app: App, active: Listening) {
-  const child = await localStt(app, undefined, 'parakeet').openCompanion(active.controller.signal)
+  const child = await localStt(app).openCompanion(active.controller.signal)
   if (!child) return false
   active.child = child
   const lines = createInterface({ input: child.stdout })
@@ -126,7 +124,7 @@ async function liveSpeech(app: App, id: string, body: Record<string, unknown>, s
     }
   } else {
     checkScope()
-    if (app.media.sttNow()?.engine !== 'parakeet' || (prior && (paired || prior.id !== id))) return { ready: false }
+    if (!app.media.hearsItself() || (prior && (paired || prior.id !== id))) return { ready: false }
     stopCompanionSpeech(app)
   }
   const active: Listening = starting ? { id, key, controller: new AbortController(), ready: false } : prior!
@@ -136,7 +134,7 @@ async function liveSpeech(app: App, id: string, body: Record<string, unknown>, s
   const timeout = setTimeout(cancel, starting ? 12_000 : 6000)
   const checkInput = () => {
     checkScope()
-    if (app.media.sttNow()?.engine !== 'parakeet') throw unavailable()
+    if (!app.media.hearsItself()) throw unavailable()
   }
   try {
     if (bytes) {
@@ -144,7 +142,7 @@ async function liveSpeech(app: App, id: string, body: Record<string, unknown>, s
       if (!active.child?.stdin.writable) throw unavailable()
       renew(app, active)
       const header = Buffer.allocUnsafe(4)
-      header.writeUInt32LE(bytes.length + (id === 'panel' ? 0 : DICTATION))
+      header.writeUInt32LE(bytes.length)
       const result = wait(active)
       active.child.stdin.write(header)
       active.child.stdin.write(bytes)

@@ -1,8 +1,7 @@
 export default {
-  dictadoEspanolParakeet: 'To dictate in Spanish with a local model, choose Parakeet in Settings.',
   localRecognitionUnavailable: 'On-device recognition is unavailable for this language. Enable or download the dictation language in macOS settings, or type your message.',
   localRecognitionUnverified: 'The speech engine did not confirm on-device transcription. That result will not be used.',
-  dictadoMacDesactivado: 'Dictation is turned off on your Mac. Turn it on in System Settings › Keyboard › Dictation, or choose Parakeet in Faro.',
+  dictadoMacDesactivado: 'Dictation is turned off on your Mac. Turn it on in System Settings › Keyboard › Dictation, or use Faro’s own dictation: Settings › How I work.',
   dictadoMacSinPermiso: 'Faro needs Speech Recognition permission in System Settings › Privacy & Security.',
   paraDictarPorVozConectaGroq: 'To dictate, connect Groq (free), Venice or OpenAI, or use the Mac’s voice.',
   paraDictarConectaGroqVeniceUOpenAI: 'To dictate, connect Groq (free), Venice or OpenAI.',
@@ -21,11 +20,13 @@ export default {
   dictadoLocalNoAqui: 'Local dictation is unavailable on this base.',
   dictadoLocalSinInstalar: 'Install local dictation in Settings › How I work.',
   dictadoLocalDescarga: 'I couldn’t download the dictation model. Check the connection and try again.',
+  dictadoLocalSinSitio: 'There’s no room left on the disk for the dictation model. Free some space and try again.',
   dictadoLocalNoCuadra: 'What was downloaded isn’t the dictation model I expected, so I deleted it. Try again.',
   dictadoLocalTardo: 'Local dictation took too long and I stopped it. Try a shorter recording.',
   dictadoLocalFallo: 'Local dictation failed. Try again.',
   dictadoLocalCambiado: 'The dictation model had changed on disk, so I removed it. Install it again in Settings › How I work.',
   dictadoLocalInstalado: 'You installed local dictation ({model})',
   dictadoLocalQuitado: 'You removed local dictation',
+  dictadoLocalRenovado: 'I replaced the local dictation model with one that understands better ({model})',
   hazWav: 'dictation on this computer needs WAV audio',
 }

@@ -1,5 +1,5 @@
 // Copies the runtime closure of the packages the bundled server loads at run time on the Mac (not bundled:
-// sherpa-onnx with ONNX Runtime, for dictation; node-llama-cpp with its prebuilt llama.cpp for Metal, for search by
+// transcribe.cpp for Metal, for dictation; node-llama-cpp with its prebuilt llama.cpp for Metal, for search by
 // meaning) from the workspace node_modules into server/build/vendor/node_modules, for the .app. The Linux build
 // stages its own target-specific speech libraries in server/deploy/Dockerfile.
 //
@@ -32,6 +32,10 @@ function find(name, from) {
 // hashed at every start and carried by every update. `follow`: the only dependencies worth copying; `only`: the
 // entries of the package that are copied.
 const RUNTIME = {
+  // transcribe.cpp, as the dictation worker uses it (services/cohere-worker.mjs): its binding, its prebuilt libraries and
+  // the compiled module that calls them (koffi), without the C++ that one is built from.
+  'transcribe-cpp': { follow: ['koffi', '@transcribe-cpp/darwin-arm64-metal'], only: ['package.json', 'LICENSE', 'dist'] },
+  koffi: { follow: ['@koromix/koffi-darwin-arm64'], only: ['package.json', 'LICENSE.txt', 'index.js', 'src/koffi/index.js', 'src/koffi/src/static.js'] },
   // node-llama-cpp, as its worker uses it (services/embed-worker.mjs): what Node loads when it embeds a text, traced on
   // the real model (its dist/index.js imports all of it), and the prebuilt Metal binary. Not what only its command line
   // and its build from source use (cmake-js, yargs, ignore, validate-npm-package-name, node-addon-api's headers, the
@@ -52,7 +56,7 @@ const RUNTIME = {
 const SKIPPED = new Set(['test', 'tests', 'docs', '.github'])
 const seen = new Set()
 // The Mac runtime also carries the Metal embedding worker.
-const macPackages = ['sherpa-onnx-node', 'node-llama-cpp']
+const macPackages = ['transcribe-cpp', 'node-llama-cpp']
 const queue = macPackages.map((name) => ({ name, from: workspace, optional: false, by: 'server' }))
 while (queue.length) {
   const { name, from, optional, by } = queue.shift()
@@ -95,8 +99,9 @@ while (queue.length) {
   }
 }
 // What the server needs from the copy must be there.
-const must = ['sherpa-onnx-node/package.json',
-  'sherpa-onnx-darwin-arm64/sherpa-onnx.node', 'sherpa-onnx-darwin-arm64/libonnxruntime.dylib',
+const must = ['transcribe-cpp/dist/index.js', 'koffi/src/koffi/src/static.js',
+  '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node', '@transcribe-cpp/darwin-arm64-metal/contract.json',
+  '@transcribe-cpp/darwin-arm64-metal/libtranscribe.dylib', '@transcribe-cpp/darwin-arm64-metal/libggml-metal.dylib',
   'node-llama-cpp/dist/index.js', 'node-llama-cpp/llama/binariesGithubRelease.json',
   '@node-llama-cpp/mac-arm64-metal/dist/index.js', '@node-llama-cpp/mac-arm64-metal/bins/mac-arm64-metal/llama-addon.node',
   '@node-llama-cpp/mac-arm64-metal/bins/mac-arm64-metal/libggml-metal.so']

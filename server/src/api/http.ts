@@ -31,7 +31,7 @@ import { alike, found, listed, momentAt } from '../agents/sheet.ts'
 import { approvalMessage, autonomyMessage, ruleDeleteMessage, ruleMessage, STRONG_RULE_CATEGORIES, verifyDeviceSignature, type Decision } from '../gate/approvals.ts'
 import { endIncognito, eraseAll, eraseMessage, erasePhrase, erasePhraseOk, exportChunks } from '../gate/privacy.ts'
 import { staysOnMac } from '../services/side-providers.ts'
-import { isLocalModel, localStt, type LocalModelId, type LocalSttStatus } from '../services/local-stt.ts'
+import { localStt } from '../services/local-stt.ts'
 import { localEmbeddings } from '../services/local-embeddings.ts'
 import { bus } from '../bus.ts'
 import { macAccessStatus, nativeComputerEngine } from '../tools/computer.ts'
@@ -363,8 +363,8 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
     // Load weights in parallel with opening the chat, never audio. No additional
     // heartbeat, device permission, content or third-party call is involved.
     if (body.reason === 'foreground' && (who.kind === 'device' || app.host === 'server')
-        && !app.runtime.isClosing() && !app.runtime.isPaused() && app.media.sttNow()?.engine === 'parakeet') {
-      void localStt(app, undefined, 'parakeet').prepareLive().catch(() => {})
+        && !app.runtime.isClosing() && !app.runtime.isPaused() && app.media.hearsItself()) {
+      void localStt(app).prepareLive().catch(() => {})
     }
     return { ok, quiet, wake }
   })
@@ -466,43 +466,31 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
       res?.off('close', cancel)
     }
   })
-  // Dictation on this Mac with SenseVoice (services/local-stt.ts): how it stands, and installing, cancelling and
-  // removing it, from any of her apps like the rest of Ajustes. Installing answers at once; `voice.local` follows it.
-  // `model`: which of the two (parakeet: Spanish and English; sensevoice, also when not said: an app from before
-  // there were two).
-  const localModel = (asked: unknown): LocalModelId => (isLocalModel(asked) ? asked : 'sensevoice')
-  // Every answer says which model it speaks of: an app that asked for one and is answered about another (a server
-  // from before there were two only knew SenseVoice) shows nothing rather than the wrong model's line.
-  const about = (model: LocalModelId, status: LocalSttStatus) => ({ ...status, model })
-  on('GET', '/api/voice/local', ({ query }) => {
-    const model = localModel(query.get('model'))
-    return about(model, localStt(app, undefined, model).status())
-  })
-  on('POST', '/api/voice/local/install', ({ who, body }) => {
-    const model = localModel(body?.model)
-    return about(model, localStt(app, undefined, model).install(() => {
+  // Faro's own dictation (services/local-stt.ts): how it stands, and installing, cancelling and removing it, from any of
+  // her apps like the rest of Ajustes. Each answer says which model this base hears with, by name and size. Installing
+  // answers at once; `voice.local` follows it.
+  on('GET', '/api/voice/local', () => localStt(app).status())
+  on('POST', '/api/voice/local/install', ({ who }) => {
+    const local = localStt(app)
+    return local.install(() => {
       // She installed it to use it: dictation moves to it, through the registry like any change of a setting.
-      applySetting(app, 'dictationEngine', model, { by: 'api', who })
-      app.activity.add(null, 'settings', say('media.dictadoLocalInstalado', { model: model === 'parakeet' ? 'Parakeet' : 'SenseVoice' }))
+      applySetting(app, 'dictationEngine', 'faro', { by: 'api', who })
+      app.activity.add(null, 'settings', say('media.dictadoLocalInstalado', { model: local.model.name }))
       bus.publish({ type: 'settings.updated' })
-    }))
+    })
   })
-  on('POST', '/api/voice/local/cancel', ({ body }) => {
-    const model = localModel(body?.model)
-    return about(model, localStt(app, undefined, model).cancel())
-  })
-  on('DELETE', '/api/voice/local', ({ who, query }) => {
-    const model = localModel(query.get('model'))
-    const local = localStt(app, undefined, model)
+  on('POST', '/api/voice/local/cancel', () => localStt(app).cancel())
+  on('DELETE', '/api/voice/local', ({ who }) => {
+    const local = localStt(app)
     const was = local.status().installed
     const status = local.remove()
     if (was) app.activity.add(null, 'settings', say('media.dictadoLocalQuitado'))
     // Dictation that ran on it goes back to what Faro picks by itself.
-    if (app.media.voice().stt.engine === model) {
+    if (app.media.voice().stt.engine === 'faro') {
       applySetting(app, 'dictationEngine', 'auto', { by: 'api', who })
       bus.publish({ type: 'settings.updated' })
     }
-    return about(model, status)
+    return status
   })
 
   // Search by meaning on this Mac (services/local-embeddings.ts): how it stands, for any of her apps (Ajustes ›

@@ -70,7 +70,7 @@ export async function previewDictation(app: App, owner: string | null, body: Rec
     // A phone has one microphone: a take of its own that it left without a word, when the link went, is over.
     if (previous && owner !== null && previous.owner === owner && previous.key !== key) close(app, previous)
     // Paused, Faro keeps no engine open for her; what she says is written down when she ends, as with any other.
-    if (sessions.has(app) || app.runtime.isPaused() || app.media.sttNow()?.engine !== 'parakeet') return { ready: false }
+    if (sessions.has(app) || app.runtime.isPaused() || !app.media.hearsItself()) return { ready: false }
     const controller = new AbortController()
     // Only this take can stop the worker it opened, even if two clients use the same key.
     const stream = randomUUID()
@@ -84,7 +84,7 @@ export async function previewDictation(app: App, owner: string | null, body: Rec
     take.unwatch = bus.subscribe(e => {
       if (e.type !== 'devices.updated' && e.type !== 'settings.updated') return
       if (!app.db.raw.isOpen || app.runtime.isClosing()) return cancel()
-      if (e.type === 'settings.updated' && (app.runtime.isPaused() || app.media.sttNow()?.engine !== 'parakeet')) cancel()
+      if (e.type === 'settings.updated' && (app.runtime.isPaused() || !app.media.hearsItself())) cancel()
       if (e.type === 'devices.updated' && revoked()) cancel()
     })
   } else {
@@ -121,8 +121,8 @@ export async function previewDictation(app: App, owner: string | null, body: Rec
       close(app, take)
       // Warm a fresh decoder only after a successful dictation. Never hand
       // decoder state or an earlier recording to the next microphone.
-      if (heard && !app.runtime.isClosing() && !app.runtime.isPaused() && app.media.sttNow()?.engine === 'parakeet') {
-        void localStt(app, undefined, 'parakeet').prepareLive('next')
+      if (heard && !app.runtime.isClosing() && !app.runtime.isPaused() && app.media.hearsItself()) {
+        void localStt(app).prepareLive('next')
       }
       return { text: heard }
     }

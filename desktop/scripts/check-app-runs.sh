@@ -5,7 +5,7 @@
 #   - Faro --faro-self-check: the app's own files against its list; it exits 0 with {"ok":true} and touches nothing else
 #   - the bundled Node loads node:sqlite; its npm can package and install a local connector offline
 #   - the bundled server starts as the desktop starts it, answers, and goes when the desktop goes (server-starts.mjs)
-#   - the dictation and search-by-meaning runtimes load from the bundled server (sherpa-onnx; node-llama-cpp, started)
+#   - the dictation and search-by-meaning runtimes load from the bundled server (transcribe.cpp; node-llama-cpp, started)
 #   - macctl --version
 # Usage: check-app-runs.sh <Faro.app>
 set -uo pipefail
@@ -49,9 +49,12 @@ CONNECTOR
 )"; rc=$?
 (( rc == 0 )) || fail "el npm de la app no puede empaquetar, instalar y ejecutar un conector local (código $rc): ${out: -500}"
 
-# Resolve from the bundled server, as its dictation worker does, rather than from the build checkout.
-out="$(run "$RES/node/bin/node" -e "require(require('node:module').createRequire(process.argv[1]).resolve('sherpa-onnx-node'))" "$RES/server/sensevoice-worker.cjs")"; rc=$?
-(( rc == 0 )) || fail "el dictado de la app no carga sherpa-onnx-node (código $rc): ${out:0:300}"
+# Dictation: from the bundled server rather than from the build checkout, transcribe.cpp opens its prebuilt libraries,
+# signed as the app is, and finds the graphics chip it reads with.
+SPEECH="import(require('node:url').pathToFileURL(process.argv[1]).href)
+  .then((speech) => process.exit(speech.backendAvailable('metal') ? 0 : 1), (e) => { console.error(String(e?.message ?? e)); process.exit(1) })"
+out="$(run "$RES/node/bin/node" -e "$SPEECH" "$RES/server/node_modules/transcribe-cpp/dist/index.js")"; rc=$?
+(( rc == 0 )) || fail "el dictado de la app no carga transcribe.cpp (código $rc): ${out:0:300}"
 
 # Search by meaning on the Mac: from the bundled server, as its worker does, node-llama-cpp loads and starts its prebuilt
 # llama.cpp (Metal), signed as the app is, without building or downloading anything.

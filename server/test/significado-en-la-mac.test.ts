@@ -821,7 +821,7 @@ test('the worker asks for node-llama-cpp and nothing that reaches the network; t
   assert.match(worker, /x \/ norm/)
   const pkg = JSON.parse(read('package.json'))
   assert.equal(pkg.dependencies['node-llama-cpp'], '3.22.3')
-  assert.match(pkg.scripts.build, /&& cp src\/services\/embed-worker\.mjs dist\/ &&/)
+  assert.match(pkg.scripts.build, /&& cp [^&]*src\/services\/embed-worker\.mjs dist\/ &&/)
   // Its install script (which would download or build llama.cpp) never runs.
   assert.equal(JSON.parse(read('../package.json')).allowScripts['node-llama-cpp'], false)
   const lock = JSON.parse(read('../package-lock.json'))

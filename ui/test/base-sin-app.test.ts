@@ -178,11 +178,12 @@ test('on a Faro Server base the screens say «tu base» (or «este equipo» at t
     // …and, once read with nothing running there, how to start one.
     assert.match(readFileSync(new URL('../src/ajustes/Modelo.tsx', import.meta.url), 'utf8'), /\{t\(server \? 'ajustes\.abreOllamaEnTuBase' : 'ajustes\.sinLocalComo'\)\}/)
     // Dictation, once read where it can run: its name and what it does.
-    const installed = { status: { model: 'parakeet', supported: true, installed: true }, set() {} }
-    const dictado = await draw('src/ajustes/Dictado.tsx', 'Dictado', host, 'mobile', {}, { dictation: installed, model: 'parakeet' })
-    names(dictado, host, [[said('ajustes.dictadoEnTuMac'), said('ajustes.dictadoEnTuBase')], [said('ajustes.dictadoParakeetQue'), said('ajustes.parakeetSeTranscribeEnTuBase')]], 'Dictado')
+    const installed = { status: { name: 'Parakeet', bytes: 670_000_000, supported: true, installed: true }, set() {} }
+    const dictado = await draw('src/ajustes/Dictado.tsx', 'Dictado', host, 'mobile', {}, { dictation: installed })
+    const its = { model: 'Parakeet', size: '670 MB' }
+    names(dictado, host, [[said('ajustes.dictadoEnTuMac'), said('ajustes.dictadoEnTuBase')], [said('ajustes.dictadoQue', its), said('ajustes.dictadoSeTranscribeEnTuBase', its)]], 'Dictado')
     // …and while it is read, a line waits for it on the Mac app only.
-    const reading = await draw('src/ajustes/Dictado.tsx', 'Dictado', host, 'mobile', {}, { dictation: { status: undefined, set() {} }, model: 'parakeet' })
+    const reading = await draw('src/ajustes/Dictado.tsx', 'Dictado', host, 'mobile', {}, { dictation: { status: undefined, set() {} } })
     assert.equal(reading.includes(said('ajustes.dictadoEnTuMac')), host === 'app', `Dictado while it is read, ${host}`)
     if (host === 'server') assert.equal(reading, '')
     // Conexiones, on a phone: what is not done there.

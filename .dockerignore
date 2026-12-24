@@ -54,8 +54,9 @@ native/tsnet/*_test.go
 !server/src/**/*.ts
 !server/src/providers/prices.json
 !server/src/services/connectors.json
+!server/src/services/cohere-worker.mjs
 !server/src/services/embed-worker.mjs
-!server/src/services/sensevoice-worker.cjs
+!server/src/services/parakeet-worker.cjs
 !server/src/services/connector-preload/keys.cjs
 !server/src/services/connector-preload/sitecustomize.py
 !server/scripts/build-proton.mjs

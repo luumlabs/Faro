@@ -200,8 +200,8 @@ cp "$ROOT/server/dist/article-reader.js" "$RES/server/dist/"
 cp "$ROOT/server/dist/backup-scrub.js" "$RES/server/dist/"
 # Cold code-site history checks run off the server thread too.
 cp "$ROOT/server/dist/opened-host.js" "$RES/server/dist/"
-# The process that transcribes one dictation with SenseVoice and ends (server/src/services/local-stt.ts).
-cp "$ROOT/server/dist/sensevoice-worker.cjs" "$RES/server/dist/"
+# The process that hears one dictation, or one microphone as it speaks, and ends (server/src/services/local-stt.ts).
+cp "$ROOT/server/dist/cohere-worker.mjs" "$RES/server/dist/"
 # The process that embeds texts for search by meaning on this Mac, kept a few minutes (server/src/services/local-embeddings.ts).
 cp "$ROOT/server/dist/embed-worker.mjs" "$RES/server/dist/"
 # Loaded first by a gallery connector's own process, to set its keys inside it instead of in its environment (services/connector-keys.ts).
@@ -212,10 +212,10 @@ python3 "$ROOT/server/scripts/provision-agent-reach.py" "$RES/server/agent-reach
 cp build/server-guard.cjs "$RES/server/guard.cjs"
 cp -R "$ROOT/server/plugins" "$RES/server/plugins"
 cp -R "$ROOT/server/build/vendor/node_modules" "$RES/server/node_modules"
-# The local dictation runtime ships inside the app (sherpa-onnx with ONNX Runtime): their licences, and the notices of
-# what each compiles in, travel with it.
-cp "$ROOT/server/licenses/LICENSE-sherpa-onnx" "$ROOT/server/licenses/ThirdPartyNotices-sherpa-onnx.txt" \
-  "$ROOT/server/licenses/LICENSE-onnxruntime" "$ROOT/server/licenses/ThirdPartyNotices-onnxruntime.txt" "$RES/server/"
+# The local dictation runtime ships inside the app (transcribe.cpp, and koffi, which calls it): their licences, and the
+# notices of what it compiles in, travel with it.
+cp "$ROOT/server/licenses/LICENSE-transcribe.cpp" "$ROOT/server/licenses/ThirdPartyNotices-transcribe.cpp.txt" \
+  "$ROOT/server/licenses/LICENSE-koffi" "$RES/server/"
 # So does the runtime of search by meaning on the Mac (node-llama-cpp's prebuilt llama.cpp with Metal): llama.cpp's
 # license, and the notices of what its binaries compile in.
 cp "$ROOT/server/licenses/LICENSE-llama.cpp" "$ROOT/server/licenses/ThirdPartyNotices-llama.cpp.txt" "$RES/server/"
@@ -394,7 +394,7 @@ sign_inside() {
       *) sign "$helper" "$ENT/helper.plist" || return 1 ;;
     esac
   done
-  # Native add-ons and anything else compiled inside Resources (dictation's sherpa-onnx and ONNX Runtime, llama.cpp's
+  # Native add-ons and anything else compiled inside Resources (dictation's transcribe.cpp and koffi, llama.cpp's
   # backends, which it loads as .so bundles…).
   while IFS= read -r -d '' f; do
     case "$f" in "$RES/bin/"*|"$RES/node/bin/node"|"$RES/LockedUse/"*) continue ;; esac
