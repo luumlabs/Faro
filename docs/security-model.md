@@ -16,7 +16,8 @@ server on your base enforces that in code, whatever the model says.
 | What the connectors you added answer (your budget, if you connected YNAB or PocketSmith) | Your API keys and sign-in tokens |
 | The names of your saved accounts: label, site, username, last four digits | What a password manager's page shows: hidden from what it reads, and no screenshots there |
 
-With a cloud model, the left column travels to the provider you chose. With a model on your base, nothing leaves it.
+With a cloud model, the left column travels to the provider you chose. With a model on your base, it stays there. A web
+search still goes to whoever answers it: see [privacy](privacy.md).
 
 Faro spots a password in the chat on your base, without asking a model, by how it is written: a label such as
 "password:", or an email with the password on the next line. A password mentioned in passing, without either, reaches
@@ -40,7 +41,7 @@ on that site only. Then the Vault fills the card.
 
 ## Permissions by tier
 
-Choose a mode in **Settings → How I work**. It applies to all devices connected to the same base.
+Choose a mode in **Settings › How I work**. It applies to all devices connected to the same base.
 **Autonomous** is the default. Ask Faro to research a topic and send the result, and it does both.
 In **Careful**, Faro does the research independently and checks with you before sending. Your device
 verifies your identity once when switching back to Autonomous.
@@ -55,27 +56,38 @@ The server evaluates each action against the assignment and the access you have 
 | 3 · money | pay | asks you, with Face ID or Touch ID | asks you, with Face ID or Touch ID |
 | 3 · credentials | sign in with the Vault | does it | asks you, with Face ID or Touch ID |
 
-- **In Autonomous mode, an assignment can finish while your phone is locked.** If you ask Faro to investigate and send the result, your model interprets the request. During that turn Faro can operate apps, submit forms, send messages, delete items or schedule tasks without another card. There is no second model verifying each step. A misunderstanding or a misleading page could lead to an unintended action.
-- **Browser uploads.** In Autonomous mode, Faro can upload files it created for the assignment, a unique result from its latest local search, or unambiguous filenames you explicitly named among those results. It checks the destination and files again before sending. A web page cannot authorize a different set of personal files.
-- **Browser downloads.** A file that a page hands over after a step of Faro’s is saved in Faro’s own work folder, with the mark macOS gives to files from the internet, and never opens by itself. Faro keeps none from a password manager, none in an incognito conversation, and none that carries something the Vault filled into that page.
-- **Only payments open approval cards in Autonomous.** A payment can also be authorized ahead of time. Switching to Autonomous retires pending nonpayment cards without executing their steps. Pending payments still require authorization.
-- **Your limits still apply.** If a step needs access Faro lacks or requires a separate confirmation under a rule you set, Faro skips that step in Autonomous and continues with the access it has. An unsolicited background review cannot borrow authority from your last chat. Device permissions and account sign-in remain under the control of the operating system and the service.
-- **Faro checks the request again before acting.** It verifies the instruction is current and the tool is still enabled. For connectors it also checks the operation and its arguments. These checks cannot tell whether the model understood your intent. Connect only trusted services. Faro may be unaware of costs a third-party tool incurs.
-- **“Show me first”** tells Faro to prepare a draft for review. A conversational preference cannot grant permissions.
-- **Standing instructions** are kept in your own words ("always show me work emails"). Faro reads them, and you can
-  see and remove them in Settings.
-- **Rules** allow, ask or block a kind of action or one tool, and optionally only on one site, store or app,
-  under an amount per purchase and within a budget per day, week or month. A "never" always wins. Between allowing and
-  asking, the most specific rule wins. A tie requires confirmation. In Autonomous a nonpayment step requiring confirmation is skipped.
-- **A purchase authorized ahead** ("find it, and if it is under 60, buy it") shows one card right then, with what, the
+- **Autonomous takes your request to the end**, even with your phone locked. During that turn Faro can use apps, fill in
+  forms, send messages, delete items and schedule tasks without a card for each. No second model checks every step: if
+  it misunderstands you, or a page misleads it, it could do something you did not want.
+- **Only payments open a card in Autonomous.** You can also authorize one ahead. When you switch to Autonomous, the
+  other cards that were waiting go away without running. Payments stay.
+- **Your limits still hold.** If a step needs access Faro lacks, or a rule of yours wants a confirmation, Autonomous
+  skips it and goes on with the rest. The system and each service keep their own permissions and sign-ins.
+- **It checks again right before acting**: that your request still stands, that the tool is still on and, in a
+  connector, which operation it is and with what. That cannot tell whether the model understood you. Connect only
+  services you trust: Faro may not know that a tool made by others costs money.
+- **What it uploads.** In Autonomous, only files it made for you, the one result of its last search of your files, or
+  files you named that cannot be mistaken for others. It checks the site and the files again before sending. A page
+  cannot choose another file of yours.
+- **What it downloads** goes to Faro’s own work folder, with the mark macOS gives to files from the internet, and never
+  opens by itself. Faro keeps nothing from a password manager, nothing in an incognito chat, and nothing that carries
+  what the Vault filled into that page.
+- **Rules** allow, ask or block a kind of action or one tool and, if you like, only on one site, store or app, under an
+  amount per purchase and within a budget per day, week or month. A “never” always wins. Between allowing and asking,
+  the most specific rule wins, and a tie asks you.
+- **Standing instructions** are kept in your own words (“always show me work emails”). Faro reads them, and you can see
+  and remove them in Settings. They guide Faro. They never give it a permission.
+- **A purchase authorized ahead** (“find it, and if it is under 60, buy it”) shows one card right then, with what, the
   maximum, the currency and until when (30 days at most). With your yes, Faro pays once, within the maximum, and the
-  total has to be on the payment page. Authorization stays with that request in that chat. A follow-up scheduled
-  as part of the request can use it when due. A separate order needs its own authorization.
-- **When Faro checks an app on its own**, it can open the app and navigate to read. If the review continues in
-  another round or after a question, Faro keeps the task context and checks that the assignment still applies.
-- **Your scheduled work has its own instructions.** Faro checks that the job is active and still has the same assignment, conversation, agent and access. For a watch or a routine composed after reading external material, the additional automatic access covers observation, internal bookkeeping and commands in the isolated workspace. When sending requires separate confirmation, Autonomous skips that step and Careful asks you. A retired navigation or terminal card from an earlier run is never replayed.
-- **Background reviews have a separate scope.** A background pass may read, and may tell you or ask you. It does not send,
-  delete, pay or reorganize your things. These restrictions also apply to follow-ups Faro inferred.
+  total has to be on the payment page. The authorization stays with that request in that chat, or with the task you
+  scheduled for it. Another order needs its own.
+- **A routine runs with its own instructions.** Faro checks that it is still on and that its task, its conversation and
+  its access are still the same. In a watch, or in a routine written after reading something from outside, what it may
+  do without asking is looking, its own bookkeeping and commands in its work folder. Sending is skipped in Autonomous
+  and asked in Careful.
+- **What Faro does by itself** may read, open an app to look, and tell you or ask you. It does not send, delete, pay or
+  rearrange your things, it cannot borrow the authority of your last chat, and it looks at a connector only once you
+  have said yes to that one.
 
 ## Face ID and Touch ID, only where it counts
 
@@ -111,23 +123,26 @@ One rule sits under all of it: narrowing what Faro may do is free from anywhere;
   wrote could carry your data to someone else's site. It opens links exactly as they came from outside (your words, a
   search result, a page, an email), the home page of a site that came up (in Autonomous, of any site) and any page of
   your own sites (one Faro opened for you before reading anything from outside, one with a login in the Vault, one
-  where you took control). When it turns an address down, Faro is told what it can open instead.
+  where you took control, Reddit once you let Faro read it with your account). When it turns an address down, Faro is
+  told what it can open instead.
 - Faro's web tools and its own browser reach the public internet only. Every address and every redirect is resolved
   and refused if it points at the base or your local network.
-- The terminal, the plugins and local connectors run inside the macOS sandbox (Seatbelt), and without it nothing runs.
-  The Keychain and Faro's own database and secrets are closed to them in every mode. The one exception is Faro's own
-  Proton connector, which can use the Keychain, where Proton's official tools keep their sessions. Plugins and
-  connectors, and the terminal in "Ask me first", are also kept out of `~/.ssh`, your mail, your messages and your
-  browsers' profiles. Connectors made by others (npx, uvx, any program) are also kept out of the files where your own
-  tools keep tokens (`~/.npmrc`, your shell's startup files and history, other assistants' folders, other clouds'
-  command-line tools, password managers and chat apps) and out of the copies Faro makes of the files it uploads to a
-  web page. When they have network (local connectors always do), they can also reach your local network. Local
-  connectors, and the terminal in Autonomous, can also reach other services on your Mac (Proton Mail Bridge, a local
-  database), never Faro's own server.
-- Faro Server never offers the terminal or the Mac's apps. On Linux, where there is no Seatbelt, it does not run plugins
-  or local connectors either.
+- The terminal, the plugins and local connectors run in a sandbox (Seatbelt on macOS, Bubblewrap on Linux), and without
+  it they do not run. The Keychain and Faro's own database and secrets are closed to them in every mode. The one
+  exception is Faro's own Proton connector, which can use the Keychain, where Proton's official tools keep their
+  sessions.
+- Plugins and connectors, and the terminal in Careful, are also kept out of `~/.ssh`, your mail, your messages and your
+  browsers' profiles. Connectors made by others (npx, uvx, any program) are kept out of the files where your own tools
+  keep tokens too (`~/.npmrc`, your shell's startup files and history, other assistants' folders, other clouds'
+  command-line tools, password managers and chat apps) and out of the copies Faro makes of what it uploads.
+- When they have network (local connectors always do), they can also reach your local network. Local connectors, and the
+  terminal in Autonomous, can reach other services on your Mac (Proton Mail Bridge, a local database), never Faro's own
+  server.
 - In Autonomous the terminal works across your home folder and can open apps and script them (macOS asks you the first
-  time Faro scripts each app). In routines and after a turn reads external content, automatic commands run inside the agent’s workspace without control of other apps or access to local services.
+  time for each app). In routines, and after a turn has read something from outside, its commands run inside Faro's work
+  folder, with no control of other apps and no access to local services.
+- Faro Server never offers the terminal or the Mac's apps. The standard Docker image has no sandbox, so plugins and
+  local connectors stay off there.
 - Faro's app tools never drive the Keychain, password managers and authenticators, Proton Mail Bridge, the security
   panes of System Settings, or Faro itself. That list binds those tools, not the terminal in Autonomous.
 - The installed app checks its own files before it runs: anything changed, missing or added since it was built, and Faro
@@ -205,22 +220,9 @@ This fingerprint identifies the signing key. Each APK has its own file checksum.
 
 **iPhone and iPad.** Check the original IPA first. [Signing it yourself](mobile-source.md) changes its checksum. The GitHub edition does not include push notifications.
 
-**Linux.** The two archives contain the command-line base. Choose `amd64` for x86-64 or `arm64` for AArch64. The optional `install-node` script checks the Node download separately. See [Linux options](plataformas.md).
-
-### Inspect the bundled npm tools in 0.2.0
-
-For new Mac and Linux container builds, the [packager](../desktop/scripts/bundle-npm.py) verifies npm’s SHA-512 digest against the [recipe](../desktop/npm-runtime/package.json) and skips its private dependency tree. It installs the [locked dependencies](../desktop/npm-runtime/package-lock.json) with lifecycle scripts disabled, applies the [tar compatibility patch](../desktop/npm-runtime/npm-11.21.3-tar8.patch) and checks every installed package against the lockfile, including nested copies.
-
-New Mac and Linux container builds omit the interactive project templates from the bundled connector CLI. This removes `init-package-json` and `promzard` ([security advisory](https://github.com/advisories/GHSA-fc4x-77cm-c82f)). For project scaffolding with `npm init`, use your system installation of npm.
-
-The signed 0.2.0 build replaced four packages after installation. To inspect the actual versions in the signed Mac download, run this in the folder containing `Faro.app`.
+**Linux.** GitHub signs where each package was built: from which commit of this repository and by which workflow. With the
+[GitHub CLI](https://cli.github.com) you can check it yourself.
 
 ```sh
-dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules
-for pkg in tar glob minimatch node-gyp; do
-  printf '%s ' "$pkg"
-  plutil -extract version raw -o - "$dir/$pkg/package.json"
-done
+gh attestation verify faro-server_0.4.0-1_amd64.deb --repo luumlabs/Faro
 ```
-
-For 0.2.0, expect tar 8.1.6, glob 14.0.8, minimatch 11.0.11 and node-gyp 13.2.0. The portable Linux archives omit npm.

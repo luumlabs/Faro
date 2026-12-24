@@ -16,8 +16,8 @@ lo hace cumplir el servidor de tu base, en código, diga lo que diga el modelo.
 | Lo que responden los conectores que añadiste (tu presupuesto, si conectaste YNAB o PocketSmith) | Las llaves de API ni los tokens de sesión |
 | Los nombres de tus cuentas guardadas: etiqueta, sitio, usuario, últimos cuatro dígitos | Lo que enseña la página de un gestor de contraseñas: se tapa en lo que lee, y ahí no hay capturas |
 
-Con un modelo en la nube, la columna izquierda viaja al proveedor que elegiste. Con un modelo en tu base, nada sale de
-ella.
+Con un modelo en la nube, la columna izquierda viaja al proveedor que elegiste. Con un modelo en tu base, se queda ahí.
+Una búsqueda en la web sí llega a quien la contesta: está en [privacidad](privacy.es.md).
 
 Faro reconoce una contraseña en el chat en tu base, sin preguntarle a ningún modelo, por cómo está escrita: con una
 etiqueta como «contraseña:», o un correo con la contraseña en la línea siguiente. Una contraseña dicha de pasada, sin
@@ -42,7 +42,7 @@ ese sitio. Entonces el Cofre rellena la tarjeta.
 
 ## Permisos por niveles
 
-Elige el modo en **Ajustes → Cómo trabajo**. Se aplica en todos los dispositivos de la misma base.
+Elige el modo en **Ajustes › Cómo trabajo**. Se aplica en todos los dispositivos de la misma base.
 **Autónomo** es el modo inicial. Si le encargas investigar y enviar el resultado, Faro hace ambas cosas.
 En **Cuidadoso**, Faro investiga por su cuenta y te consulta antes de enviar. Al volver a Autónomo,
 el dispositivo comprueba tu identidad una vez para proteger el cambio de acceso.
@@ -57,27 +57,38 @@ El servidor evalúa las acciones según el encargo y los permisos que ya concedi
 | 3 · dinero | pagar | te pregunta, con Face ID o Touch ID | te pregunta, con Face ID o Touch ID |
 | 3 · credenciales | iniciar sesión con el Cofre | lo hace | te pregunta, con Face ID o Touch ID |
 
-- **En Autónomo, tu encargo puede completarse con el teléfono bloqueado.** Si pides investigar algo y comunicar el resultado, el modelo interpreta el encargo. Durante ese turno, Faro puede escribir y enviar mensajes, manejar apps y formularios, borrar o programar tareas sin otra tarjeta. No verifica cada instrucción con un segundo modelo. Un error de interpretación o una página engañosa podría provocar una acción que no querías.
-- **Entregas desde el navegador.** En Autónomo, Faro puede subir los archivos que creó para tu encargo, el resultado único de su última búsqueda local o los archivos que nombraste expresamente si se distinguen sin ambigüedad entre esos resultados. Vuelve a comprobar el destino y los archivos justo antes de enviarlos. Leer una web no autoriza a esa página a elegir otros archivos personales.
-- **Descargas del navegador.** El archivo que una página entrega tras un paso de Faro se guarda en la carpeta de trabajo de Faro, con la marca que macOS pone a lo que viene de internet, y nunca se abre solo. No guarda ninguno de un gestor de contraseñas, ni en una conversación de incógnito, ni el que lleve dentro algo que el Cofre rellenó en esa página.
-- **En Autónomo, solo los pagos abren una tarjeta de autorización.** Puedes autorizar una compra concreta por adelantado. Al pasar a Autónomo, Faro retira las demás tarjetas pendientes sin ejecutar esas acciones. Los pagos pendientes siguen esperando tu autorización.
-- **Tus límites siguen vigentes.** Si falta un acceso o una regla tuya exige confirmar otro tipo de acción, Faro omite ese paso en Autónomo y sigue con lo que puede hacer. Las revisiones espontáneas tienen su propio alcance. El sistema operativo y cada servicio gestionan sus permisos e inicios de sesión.
-- **El encargo se comprueba de nuevo antes de actuar.** Faro comprueba que siga vigente y que la función continúe conectada. En un conector comprueba además la operación y sus argumentos. El modelo interpreta la intención. Esas comprobaciones no garantizan que haya entendido bien el encargo. Conecta solo servicios de confianza. Faro puede desconocer que una función de terceros tiene coste.
-- **«Enséñamelo antes»** le indica a Faro que prepare un borrador para que lo revises.
-  Una preferencia de conversación no concede permisos.
-- **Las instrucciones permanentes** se guardan con tus palabras («los correos de trabajo enséñamelos siempre»). Faro
-  las lee, y tú las ves y las quitas en Ajustes.
-- **Las reglas** permiten, preguntan o bloquean un tipo de acción o una herramienta, y si quieres solo en un sitio, una tienda o una app, bajo un monto por compra y dentro de un presupuesto por día, semana o mes. Un «nunca»
-  gana siempre. Entre permitir y preguntar gana la regla más específica. Si empatan, hace falta autorización. En Autónomo, Faro omite el paso si requiere confirmación y no es un pago.
+- **Autónomo lleva tu encargo hasta el final**, también con el teléfono bloqueado. Durante ese turno, Faro puede usar
+  apps, rellenar formularios, enviar mensajes, borrar cosas y programar tareas sin una tarjeta para cada paso. Ningún
+  segundo modelo revisa cada uno: si te entiende mal, o una página lo engaña, podría hacer algo que no querías.
+- **En Autónomo, solo los pagos abren una tarjeta.** También puedes autorizar uno por adelantado. Al pasar a Autónomo,
+  las demás tarjetas que esperaban se retiran sin ejecutarse. Las de pago se quedan.
+- **Tus límites siguen valiendo.** Si un paso necesita un acceso que Faro no tiene, o una regla tuya pide confirmarlo,
+  en Autónomo lo omite y sigue con lo demás. El sistema y cada servicio llevan sus propios permisos e inicios de sesión.
+- **Lo comprueba otra vez justo antes de actuar**: que tu encargo siga en pie, que la herramienta siga encendida y, en
+  un conector, qué operación es y con qué. Eso no dice si el modelo te entendió bien. Conecta solo servicios de
+  confianza: Faro puede no saber que una herramienta hecha por otros cuesta dinero.
+- **Lo que sube.** En Autónomo, solo archivos que hizo para ti, el único resultado de su última búsqueda entre tus
+  archivos, o los que nombraste y no se confunden con otros. Antes de enviarlos comprueba de nuevo el sitio y los
+  archivos. Una página no puede elegir otro archivo tuyo.
+- **Lo que descarga** va a la carpeta de trabajo de Faro, con la marca que macOS pone a lo que viene de internet, y
+  nunca se abre solo. Faro no guarda nada de un gestor de contraseñas, nada en un chat de incógnito, ni nada que lleve
+  dentro lo que el Cofre rellenó en esa página.
+- **Las reglas** permiten, preguntan o bloquean un tipo de acción o una herramienta y, si quieres, solo en un sitio, una
+  tienda o una app, bajo un monto por compra y dentro de un presupuesto por día, semana o mes. Un «nunca» gana siempre.
+  Entre permitir y preguntar gana la regla más específica, y un empate te pregunta.
+- **Las instrucciones permanentes** se guardan con tus palabras («los correos de trabajo enséñamelos siempre»). Faro las
+  lee, y tú las ves y las quitas en Ajustes. Lo orientan. Nunca le dan un permiso.
 - **Una compra autorizada por adelantado** («búscalo y, si vale hasta 60, cómpralo») enseña una sola tarjeta en ese
   momento, con qué es, el máximo, la moneda y hasta cuándo (30 días como mucho). Con tu sí, Faro paga una vez, dentro
-  del máximo, y el total tiene que verse en la página de pago. La autorización queda vinculada al encargo en ese
-  chat. Si programas la compra al hacer el pedido, esa tarea puede usarla cuando llegue la hora. Otro encargo queda fuera.
-- **Cuando Faro revisa una app por iniciativa propia**, puede abrirla y navegar para leer. Si la revisión continúa en
-  otra ronda o después de una consulta, Faro conserva el contexto de la tarea y comprueba que siga vigente.
-- **Una rutina tuya se ejecuta con su propio encargo.** Faro comprueba que siga activa, con la misma tarea, conversación, agente y accesos. En una rutina redactada a partir de contenido externo o una vigilancia, el permiso automático adicional se limita a consulta, organización interna y comandos en el espacio aislado de trabajo. Si un envío queda fuera de ese alcance y necesita confirmación, Faro lo omite en Autónomo y te consulta en Cuidadoso. Si se retira una tarjeta de navegación o terminal de una ejecución anterior, Faro no reproduce el paso viejo.
-- **Las revisiones automáticas tienen otro alcance.** Una pasada en segundo plano puede leer, y puede avisarte o preguntarte.
-  No envía, borra, paga ni reordena tus cosas. Esto también vale para los seguimientos que Faro dedujo.
+  del máximo, y el total tiene que verse en la página de pago. La autorización se queda con ese encargo en ese chat, o
+  con la tarea que programaste para él. Otro pedido necesita la suya.
+- **Una rutina se ejecuta con su propio encargo.** Faro comprueba que siga activa y que su tarea, su conversación y sus
+  accesos sean los mismos. En una vigilancia, o en una rutina escrita después de leer algo de fuera, lo que puede hacer
+  sin preguntar es mirar, su propia organización y comandos en su carpeta de trabajo. Un envío se omite en Autónomo y se
+  te consulta en Cuidadoso.
+- **Lo que Faro hace por su cuenta** puede leer, abrir una app para mirar, y avisarte o preguntarte. No envía, borra,
+  paga ni reordena tus cosas, no puede tomar prestada la autoridad de tu último chat, y solo mira un conector cuando
+  has dicho que sí a ese.
 
 ## Face ID y Touch ID, solo donde importa
 
@@ -116,24 +127,27 @@ tienes que probar que eres tú.
   escritas por él podrían llevar tus datos al sitio de otro. Abre los enlaces tal cual llegaron de fuera (tus palabras,
   un resultado de búsqueda, una página, un correo), la portada de un sitio que haya salido (en Autónomo, la de
   cualquier sitio) y cualquier página de tus propios sitios (uno que Faro abrió para ti antes de leer nada de fuera, uno
-  con un inicio de sesión en el Cofre, uno donde tomaste el control). Cuando rechaza una dirección, Faro recibe lo que
-  sí puede abrir.
+  con un inicio de sesión en el Cofre, uno donde tomaste el control, Reddit si dejas que Faro lo lea con tu cuenta).
+  Cuando rechaza una dirección, Faro recibe lo que sí puede abrir.
 - Las herramientas web de Faro y su propio navegador solo llegan a internet público. Cada dirección y cada
   redirección se resuelve, y se rechaza si apunta a la base o a tu red local.
-- La terminal, los plugins y los conectores locales corren dentro de la caja de seguridad de macOS (Seatbelt), y sin
-  ella no se ejecuta nada. El Llavero y la base de datos y los secretos de Faro están cerrados para ellos en cualquier
-  modo. La única excepción es el conector de Proton del propio Faro, que puede usar el Llavero, donde las herramientas
-  oficiales de Proton guardan sus sesiones. A los plugins y conectores, y a la terminal en Cuidadoso, también
-  se les cierra `~/.ssh`, tu correo, tus mensajes y los perfiles de tus navegadores. A los conectores de otros (npx, uvx,
-  cualquier programa) también se les cierran los archivos donde tus propias herramientas guardan tokens (`~/.npmrc`, los
-  archivos de arranque y el historial de tu shell, las carpetas de otros asistentes, las herramientas de otras nubes, los
-  gestores de contraseñas y las apps de chat) y las copias que Faro hace de los archivos que sube a una web. Cuando
-  tienen red (los conectores locales la tienen siempre), también llegan a tu red local. Los conectores locales, y la terminal en Autónomo,
-  también llegan a otros servicios de tu Mac (Proton Mail Bridge, una base de datos local), nunca al servidor de Faro.
-- Faro Server nunca ofrece la terminal ni las apps de la Mac. En Linux, donde no hay Seatbelt, tampoco ejecuta plugins
-  ni conectores locales.
-- En Autónomo la terminal trabaja en toda tu carpeta personal y puede abrir apps y controlarlas con scripts (macOS
-  puede pedirte acceso la primera vez). En las rutinas y después de leer contenido externo en el turno, los comandos automáticos se ejecutan en el espacio de trabajo del agente, sin control de otras apps ni acceso a servicios locales.
+- La terminal, los plugins y los conectores locales corren dentro de una caja de seguridad (Seatbelt en macOS, Bubblewrap
+  en Linux), y sin ella no se ejecutan. El Llavero y la base de datos y los secretos de Faro están cerrados para ellos en
+  cualquier modo. La única excepción es el conector de Proton del propio Faro, que puede usar el Llavero, donde las
+  herramientas oficiales de Proton guardan sus sesiones.
+- A los plugins y conectores, y a la terminal en Cuidadoso, también se les cierra `~/.ssh`, tu correo, tus mensajes y los
+  perfiles de tus navegadores. A los conectores de otros (npx, uvx, cualquier programa) también se les cierran los
+  archivos donde tus propias herramientas guardan tokens (`~/.npmrc`, los archivos de arranque y el historial de tu
+  shell, las carpetas de otros asistentes, las herramientas de otras nubes, los gestores de contraseñas y las apps de
+  chat) y las copias que Faro hace de lo que sube.
+- Cuando tienen red (los conectores locales la tienen siempre), también llegan a tu red local. Los conectores locales, y
+  la terminal en Autónomo, llegan a otros servicios de tu Mac (Proton Mail Bridge, una base de datos local), nunca al
+  servidor de Faro.
+- En Autónomo la terminal trabaja en toda tu carpeta personal y puede abrir apps y controlarlas con scripts (macOS te
+  pregunta la primera vez con cada app). En las rutinas, y cuando un turno ya leyó algo de fuera, sus comandos corren
+  dentro de la carpeta de trabajo de Faro, sin control de otras apps ni acceso a servicios locales.
+- Faro Server nunca ofrece la terminal ni las apps de la Mac. La imagen de Docker normal no tiene caja de seguridad, así
+  que ahí los plugins y los conectores locales están apagados.
 - Las herramientas de apps de Faro no manejan nunca el Llavero, los gestores de contraseñas y de códigos, Proton Mail
   Bridge, los paneles de seguridad de Ajustes del Sistema ni el propio Faro. Esa lista vale para esas herramientas, no
   para la terminal en Autónomo.
@@ -213,22 +227,9 @@ Esta huella identifica la clave de firma. Cada archivo APK tiene su propia suma 
 
 **iPhone y iPad.** Comprueba primero el IPA original. [Firmarlo con tu cuenta](mobile-source.es.md) cambia su suma. La versión de GitHub carece de notificaciones push.
 
-**Linux.** Los dos archivos contienen la base de línea de comandos. Elige `amd64` para x86-64 o `arm64` para AArch64. El instalador opcional `install-node` verifica por separado la descarga de Node. Consulta las [opciones para Linux](plataformas.es.md).
-
-### Revisa las herramientas de npm incluidas en 0.2.0
-
-En las nuevas compilaciones para Mac y los contenedores de Linux, el [empaquetador](../desktop/scripts/bundle-npm.py) verifica la huella SHA-512 de npm con la [configuración del proyecto](../desktop/npm-runtime/package.json) y omite las dependencias internas que trae npm. Instala las [versiones fijadas](../desktop/npm-runtime/package-lock.json) con los scripts de instalación desactivados, aplica el [parche de compatibilidad con tar](../desktop/npm-runtime/npm-11.21.3-tar8.patch) y contrasta cada paquete instalado con el archivo de dependencias, incluidas las copias anidadas.
-
-En las nuevas compilaciones de Mac y los contenedores de Linux, el npm interno de los conectores omite las plantillas interactivas. Así se eliminan `init-package-json` y `promzard` ([aviso de seguridad](https://github.com/advisories/GHSA-fc4x-77cm-c82f)). Para crear proyectos con `npm init`, usa el npm del sistema.
-
-La versión firmada 0.2.0 sustituyó cuatro paquetes después de instalarlos. Desde la carpeta que contiene `Faro.app`, comprueba las versiones de la descarga firmada para Mac.
+**Linux.** GitHub firma de dónde sale cada paquete: de qué commit de este repositorio y con qué proceso. Con la
+[herramienta de GitHub](https://cli.github.com) puedes comprobarlo.
 
 ```sh
-dir=Faro.app/Contents/Resources/node/lib/node_modules/npm/node_modules
-for pkg in tar glob minimatch node-gyp; do
-  printf '%s ' "$pkg"
-  plutil -extract version raw -o - "$dir/$pkg/package.json"
-done
+gh attestation verify faro-server_0.4.0-1_amd64.deb --repo luumlabs/Faro
 ```
-
-Para 0.2.0 deben aparecer tar 8.1.6, glob 14.0.8, minimatch 11.0.11 y node-gyp 13.2.0. Los paquetes portátiles de Linux omiten npm.
