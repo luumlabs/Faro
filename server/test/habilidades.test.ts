@@ -1129,6 +1129,27 @@ test('review: only skill tools work inside; exhausted reviews remain unfinished 
   await cleanup()
 })
 
+test('review: what one runs out on is not read whole again: half of it the next time and, if that is also too much, it is left', async () => {
+  const { app, faro, cleanup } = setup()
+  await app.providers.configure('fake-hab-pago', { apiKey: 'una-clave-cualquiera', enabled: true })
+  app.agents.update(faro.id, { provider: 'fake-hab-pago' })
+  const parts = (req: ChatRequest) => new Set(JSON.stringify(req.messages).match(/Parte \d+/g)).size
+  /** Reviews of a chat of eight messages, one after another, until nothing is left to read: how many each had in front. */
+  const read = async (most: number) => {
+    fake.requests = []
+    fake.review = (req) => (parts(req) > most ? { calls: [{ name: 'skills_list', args: {} }], usage: { input: 130_000 } } : { content: 'Nada que guardar.' })
+    const c = app.conversations.create(faro.id)
+    for (let i = 0; i < 8; i++) app.conversations.add(c.id, i % 2 ? { role: 'assistant', content: `Parte ${i}`, source: 'agent' } : { role: 'user', content: `Parte ${i}`, source: 'mac' })
+    const key = `skills.retry:${c.id}`
+    for (let i = 0; i < 9 && (await app.skills.review(c.id)).reason !== 'waiting'; i++) app.db.setSetting(key, app.db.setting(key, null) && { ...app.db.setting<object>(key, {}), next: 0 })
+    assert.equal(app.db.get('SELECT skill_review_due FROM conversations WHERE id = ?', c.id)?.skill_review_due, 0)
+    return reviews().map(parts)
+  }
+  assert.deepEqual(await read(4), [8, 4, 4])
+  assert.deepEqual(await read(0), [8, 4])
+  await cleanup()
+})
+
 test('review: skill_view inside always returns the whole text and leaves the read mark, so the patch after it applies', async () => {
   const { app, faro, cleanup } = setup()
   manage(app, faro, [{ action: 'create', name: 'resumir-correo', content: md('resumir-correo', 'Cuando pida un resumen del correo. Formato.') }])

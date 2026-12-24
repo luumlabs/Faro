@@ -400,7 +400,11 @@ export class SkillService {
       }
       // As much of the conversation as the model can read at once beside all that; what is left waits for the next one.
       const room = contextBudget(app, info, fixedTokens(standing() + REVIEW_PROMPT, toolSpecs)) / app.runtime.weighs(agent)
-      let end = Math.min(120, unread.length)
+      // One that ran out of steps, or of what they may read, is not read whole again: half of it and, if that is also too much, it is left.
+      const key = `skills.retry:${conversationId}`
+      const prior = app.db.setting<{ from: number; until: number; attempts: number; half?: number } | null>(key, null)
+      const again = prior?.half && prior.from === cursor ? prior : undefined
+      let end = Math.min(again?.half ?? 120, unread.length)
       while (end > 1 && storedTokens(forWindow(unread.slice(0, end), info)) > room) end = Math.ceil(end / 2)
       // Keep a tool call with all its results. Otherwise history() drops the orphaned result in the next chunk.
       while (unread[end]?.role === 'tool') end++
@@ -466,18 +470,19 @@ export class SkillService {
           valid: () => this.valid({ generation, forgets, personRevision, agentId: agent.id, conversationId, clean: !guarded }),
         },
       })
-      if (result.completed) {
-        app.db.run('UPDATE conversations SET skill_nudge_seq = ?, skill_reviewed_until = ?, skill_review_due = ? WHERE id = ?', until, until, until < latest ? 1 : 0, conversationId)
-        app.db.setSetting(`skills.retry:${conversationId}`, null)
-        if (until >= latest) recordReviewCompleted(app.db, conversationId)
-      } else if (['provider', 'budget', 'iterations', 'tokens'].includes(result.failure ?? '')) {
-        const key = `skills.retry:${conversationId}`
-        const prior = app.db.setting<{ until: number; attempts: number } | null>(key, null)
+      const ranOut = result.failure === 'iterations' || result.failure === 'tokens'
+      let half = window.length >> 1
+      while (window[half]?.role === 'tool') half--
+      if (result.completed || (ranOut && (again || half < 1))) {
+        const through = ranOut ? Math.max(until, again?.until ?? 0) : until
+        app.db.run('UPDATE conversations SET skill_nudge_seq = ?, skill_reviewed_until = ?, skill_review_due = ? WHERE id = ?', through, through, through < latest ? 1 : 0, conversationId)
+        app.db.setSetting(key, null)
+        if (through >= latest) recordReviewCompleted(app.db, conversationId)
+      } else if (ranOut || result.failure === 'provider' || result.failure === 'budget') {
         const attempts = prior?.until === until ? prior.attempts + 1 : 1
         const next = Date.now() + (attempts >= 3 ? 24 * 60 * MINUTE : RETRY_MS * attempts)
-        app.db.setSetting(key, { until, latest, attempts, next })
+        app.db.setSetting(key, { from: cursor, until, latest, attempts, next, half: ranOut ? half : again?.half })
         app.db.run('UPDATE conversations SET skill_review_due = 1 WHERE id = ?', conversationId)
-        this.retryAt.set(conversationId, next)
       }
       // Counts and codes only: what it learned never reaches the log.
       const codes = tally(result.codes)
