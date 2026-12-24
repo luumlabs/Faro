@@ -1153,6 +1153,9 @@ async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: 
       // A code sent to her, into its field: part of a sign-in, and no secret of her Cofre (were she asked, a tap).
       return { tool, category: 'credentials', tier: 2, verifiedSignIn: true, title: say('browserTools.escribirElCodigoQueTeLlego', { field, domain: domain ?? d.url }), details, domain }
     }
+    // Enter after it may only sign in: what sends, deletes or pays is a step of its own, judged for what it is.
+    const does = readEffect(effect, 'entrar')
+    if (submit && EFFECT_WEIGHT[does].rank) throw new ToolError(`Escríbela sin «submit» y pulsa después el botón, con su efecto («${does}»).`)
     // Her password into its field: signing in with credentials, as the Cofre's would be. Never shown on the card.
     return { tool, category: 'credentials', tier: 3, verifiedSignIn: true, title: say('browserTools.escribirLaContrasenaQueTeDio', { field, domain: domain ?? d.url }), details, domain }
   }

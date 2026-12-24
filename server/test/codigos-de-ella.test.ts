@@ -468,6 +468,9 @@ test('browser: what a code field refuses — a text that is not hers, a code a w
     w.say('El código es 902144')
     assert.equal((await web('browser_type').describe({ ref: 'e3', text: '902144' }, w.ctx)).tier, 3)
     assert.equal((await web('browser_type').describe({ ref: 'e2', text: '902144' }, w.ctx)).tier, 3)
+    // Enter after it signs in and nothing else: a payment behind it would have been judged as a sign-in.
+    assert.equal((await web('browser_type').describe({ ref: 'e2', text: '902144', submit: true, efecto: 'entrar' }, w.ctx)).category, 'credentials')
+    for (const efecto of ['pagar', 'enviar', 'borrar']) await assert.rejects(async () => web('browser_type').describe({ ref: 'e2', text: '902144', submit: true, efecto }, w.ctx), new RegExp(`sin «submit»[^.]*«${efecto}»`))
   } finally {
     w.cleanup()
   }
