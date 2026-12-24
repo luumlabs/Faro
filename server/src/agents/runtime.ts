@@ -904,7 +904,8 @@ export class Runtime {
 
   /**
    * Her words, stored once: a message she wrote while the agent worked is already there (Input.messageId) and is
-   * only marked as read, after everything said meanwhile (`readAfter`), where the model and the chat place it.
+   * only marked as read, after everything said meanwhile (`readAfter`), where the model and the chat place it. What
+   * else of hers waited beside it is no such thing: several messages are read in the order she wrote them.
    */
   private keep(conversationId: string, input: Input): Message {
     const app = this.app
@@ -912,15 +913,16 @@ export class Runtime {
     if (kept && kept.conversationId === conversationId) {
       const { queued: _queued, ...meta } = kept.meta ?? {}
       if (meta.steering === 'available' || meta.steering === 'requested') meta.steering = 'too_late'
-      const last = this.lastSeq(conversationId)
+      const last = this.lastSeq(conversationId, true)
       return app.conversations.updateMessage(kept.id, { meta: { ...meta, ...(last > kept.seq ? { readAfter: last } : {}) } }) ?? kept
     }
     const meta = { ...input.meta, ...(input.requestId ? { requestId: input.requestId } : {}), ...(input.refs?.length ? { refs: input.refs } : {}) }
     return app.conversations.add(conversationId, { role: 'user', content: input.text, images: input.images, files: input.files, source: input.source, hidden: input.hidden, ...(Object.keys(meta).length ? { meta } : {}) })
   }
 
-  private lastSeq(conversationId: string): number {
-    return Number(this.app.db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM messages WHERE conversation_id = ?', conversationId)?.seq ?? 0)
+  /** The last thing said there; `besidesHers`, by anyone but her. */
+  private lastSeq(conversationId: string, besidesHers = false): number {
+    return this.app.db.get<{ seq: number }>(`SELECT seq FROM messages WHERE conversation_id = ?${besidesHers ? " AND (role != 'user' OR hidden = 1)" : ''} ORDER BY seq DESC LIMIT 1`, conversationId)?.seq ?? 0
   }
 
   private burstMs(): number {
@@ -1050,13 +1052,13 @@ export class Runtime {
     const keptMessages: Message[] = []
     let corrected: string | undefined
     // Read lastSeq once so every message in this steering burst receives the same readAfter and preserves seq tie-break.
-    const markAfter = this.lastSeq(conversationId)
+    const markAfter = this.lastSeq(conversationId), said = this.lastSeq(conversationId, true)
     this.app.db.tx(() => {
       for (const q of hers) {
         const stored = this.app.conversations.message(q.input.messageId!)
         if (stored && stored.conversationId === conversationId && stored.meta?.queued === true && !stored.hidden) {
           const { queued: _queued, ...meta } = stored.meta
-          const after = q.input.delivery === 'queue' ? { steering: 'incorporated', readAfter: markAfter } : markAfter > stored.seq ? { readAfter: markAfter } : {}
+          const after = q.input.delivery === 'queue' ? { steering: 'incorporated', readAfter: markAfter } : said > stored.seq ? { readAfter: said } : {}
           const updated = this.app.conversations.updateMessage(stored.id, { meta: { ...meta, ...after, turnOf } }, false)!
           keptMessages.push(updated)
           if (stored.files?.length || stored.images?.length || refsTaint(storedRefs(stored.meta))) files = true

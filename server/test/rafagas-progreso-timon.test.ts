@@ -31,6 +31,7 @@ const { LiveDrafts } = await import('../src/api/live-drafts.ts')
 const { bus } = await import('../src/bus.ts')
 const { QueueStore } = await import('../src/agents/queue-store.ts')
 const { compactionCut } = await import('../src/memory/reflect.ts')
+const { readingOrder } = await import('../src/agents/conversations.ts')
 const { readPending } = await import('../../shared/task-progress.ts')
 
 import { asksWhatIsLeft, nothingLeft, writtenMeanwhile } from './support/left.ts'
@@ -189,6 +190,31 @@ test('burst while busy: multiple queued messages coalesce into one turn after cu
     assert.equal(app.conversations.messages(c.id).filter((m) => m.role === 'assistant').length, 2)
   } finally {
     app.db.close()
+  }
+})
+
+test('a burst is read, and kept in the chat, in the order she wrote it: with nothing said in between, and with something', async () => {
+  const { app, agent } = setup(0)
+  try {
+    for (const between of [false, true]) {
+      const c = app.conversations.create(agent.id)
+      requests.length = 0
+      app.db.setSetting('paused', true)
+      for (const text of ['Busca una mesa', 'de menos de 200', 'y que quepa en el patio']) {
+        app.runtime.send(c.id, { text, source: 'mac' })
+        if (between && text === 'Busca una mesa') app.conversations.add(c.id, { role: 'assistant', content: 'Estoy en pausa.', source: 'agent' })
+      }
+      await until(() => !app.runtime.running().length)
+      app.db.setSetting('paused', false)
+      app.runtime.resumeHeld()
+      await until(() => !app.runtime.isRunning(c.id) && requests.length > 0)
+      assert.equal(requests.length, 1)
+      const hers = (list: { role: string; content: string }[]) => list.filter((m) => m.role === 'user').map((m) => m.content.split('\n')[0])
+      assert.deepEqual(hers(requests[0]!.messages), ['Busca una mesa', 'de menos de 200', 'y que quepa en el patio'])
+      assert.deepEqual(hers(readingOrder(app.conversations.messages(c.id))), ['Busca una mesa', 'de menos de 200', 'y que quepa en el patio'])
+    }
+  } finally {
+    await app.stop()
   }
 })
 
