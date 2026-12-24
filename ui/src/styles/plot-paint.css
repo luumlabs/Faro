@@ -617,6 +617,10 @@ text.pf-name .pf-v {
   font-variant-numeric: tabular-nums;
   fill: var(--ink-faint);
 }
+/* Over its light, today's number is in full ink, as in the month's sheet. */
+.plot tspan.pc-now {
+  fill: var(--ink);
+}
 /* A day with nothing keeps its name, quiet; several in a row are one line with its words beside it. */
 .plot .pc-quiet text.pc-name {
   fill: var(--ink-faint);

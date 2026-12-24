@@ -155,6 +155,9 @@ export function formatPair(value: number, whole: number, f: ValueFormat | undefi
   return `${bare(value)} / ${full(whole)}`
 }
 
+/** Its values are percentages already: a share beside each would say the same figure twice, or another that contradicts it. */
+export const inPercent = (f: ValueFormat | undefined): boolean => f?.format === 'percent' || f?.unit?.trim() === '%'
+
 /** A share of a whole («12 %»), for pies, funnels and progress. */
 export function formatShare(part: number, whole: number, locale: string): string {
   if (!whole) return '—'

@@ -151,7 +151,7 @@ test('a lone day with nothing keeps only its faint name, days with nothing in a 
   const none = week({ ...WEEK, events: [] }, 350)
   assert.deepEqual(none.days, [])
   assert.deepEqual(none.blocks, [])
-  assert.equal(none.empty?.words, 'Nada apuntado esta semana')
+  assert.equal(none.empty?.words, 'Nada apuntado')
   assert.ok(none.H < 80, 'one line, not seven')
   // Things outside the week do not make it a busy one.
   assert.ok(week({ ...WEEK, events: [{ date: '2026-12-24', title: 'Nochebuena' }] }, 350).empty)
@@ -185,7 +185,7 @@ test('what falls outside the month or the week is written under its sheet, with 
   for (const W of [350, 720]) {
     const none = week({ ...december, view: 'week', start: '2026-12-14' }, W)
     const said = words(html(createElement(CalendarPlot, { L: none, label: 'x' } as never)))
-    assert.deepEqual(said.filter((w) => /^(Nada|Dentista|Vuelo|Comida)/.test(w)), ['Nada apuntado esta semana', 'Dentista', 'Vuelo a Tenerife', 'Comida con Marta y Leo'])
+    assert.deepEqual(said.filter((w) => /^(Nada|Dentista|Vuelo|Comida)/.test(w)), ['Nada apuntado', 'Dentista', 'Vuelo a Tenerife', 'Comida con Marta y Leo'])
   }
 })
 
@@ -598,6 +598,7 @@ test('a list is drawn with its hours, its thread, a dot for each thing, its word
   assert.equal(text.filter((w) => w === 'nada apuntado').length, 1, 'said once, for the run')
   assert.equal((svg.match(/class="pc-ring"/g) ?? []).length, 1, 'only today is marked, by its ring')
   assert.equal((svg.match(/class="pp-now"/g) ?? []).length, 1, 'over its glow, as in the month')
+  assert.deepEqual([...svg.matchAll(/<tspan class="pc-when pc-now"[^>]*>([^<]*)/g)].map((m) => m[1]), ['23'], 'and its number is in full ink: the quiet one of the others is lost on the light')
   assert.equal((svg.match(/class="pc-thread"/g) ?? []).length, 2, 'a thread for each day that has several things to join')
   assert.deepEqual(dots(svg), [true, false, true, true], 'a dot for each thing, in full ink when it was marked')
   assert.doesNotMatch(svg, /[A-ZÁÉÍÓÚ]{4,}/, 'no word in capitals')
@@ -755,7 +756,7 @@ test('in the chat a calendar is one explorable sheet that lights its own days; w
   }
   const nothing = html(createElement(Plot as never, { chart: { ...WEEK, events: [] }, locale: 'es', width: 350 }))
   assert.doesNotMatch(nothing, /ex-surface/)
-  assert.match(nothing, /Nada apuntado esta semana/)
+  assert.match(nothing, /Nada apuntado/)
   assert.doesNotMatch(nothing, /Sin eventos/)
 })
 

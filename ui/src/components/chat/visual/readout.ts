@@ -4,7 +4,7 @@ import type { Spot } from '../../explore/hits.ts'
 import type { Exploring, Readout } from '../../explore/state.ts'
 import { layoutCalendar } from './calendar.ts'
 import { flowModel } from './flow.ts'
-import { categoryLabels, formatDateLabel, formatShare, formatValue } from './format.ts'
+import { categoryLabels, formatDateLabel, formatShare, formatValue, inPercent } from './format.ts'
 import { dotSeries } from './layout.ts'
 import { finite, histogram, list } from './plot.ts'
 import { comboBar, FALL, ONE, seriesStyles } from './tones.ts'
@@ -126,7 +126,7 @@ function reading(c: Chart, locale: string, solo: number | undefined): Reading | 
         columns: [{ name: '', series: 0, tone: ONE, values: stages.map((x) => x.value), along: 'sum' }],
         stacked: false,
         fmt,
-        one: (i) => ({ value: fmt(stages[i]!.value), note: i && first ? t('visual.delInicio', { pct: formatShare(stages[i]!.value, first, locale) }) : undefined }),
+        one: (i) => ({ value: fmt(stages[i]!.value), note: i && first && !inPercent(c) ? t('visual.delInicio', { pct: formatShare(stages[i]!.value, first, locale) }) : undefined }),
       }
     }
     case 'progress': {
@@ -160,7 +160,7 @@ function reading(c: Chart, locale: string, solo: number | undefined): Reading | 
         columns: [{ name: '', series: 0, tone: ONE, values: slices.map((x) => x.value), along: 'sum' }],
         stacked: false,
         fmt,
-        one: (i) => ({ value: fmt(slices[i]!.value), delta: t('visual.delTotal', { pct: formatShare(slices[i]!.value, total, locale) }) }),
+        one: (i) => ({ value: fmt(slices[i]!.value), delta: inPercent(c) ? undefined : t('visual.delTotal', { pct: formatShare(slices[i]!.value, total, locale) }) }),
       }
     }
     default:

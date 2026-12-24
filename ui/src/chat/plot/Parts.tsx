@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react'
-import { formatShare, formatValue } from '../../components/chat/visual/format.ts'
+import { formatShare, formatValue, inPercent } from '../../components/chat/visual/format.ts'
 import { fit, sectorPath } from '../../components/chat/visual/geometry.ts'
 import { FS, layoutParts } from '../../components/chat/visual/layout.ts'
 import { hatched, seriesStyles } from '../../components/chat/visual/tones.ts'
@@ -17,11 +17,11 @@ import { hatchId, Hatches, paintsAll, Shape, shapeSeed } from './Paint.tsx'
 /** The hole of a ring for its radius: a pie has none. */
 export const ringInner = (c: PieChart, R: number) => (c.type === 'pie' ? 0 : R * 0.62)
 
-/** Each part's words, with what it weighs: its value and its share of the whole. */
+/** Each part's words, with what it weighs: its value and, unless that is a percentage itself, its share of the whole. */
 export function partsLegend(c: PieChart, locale: string): LegendItem[] {
   const { slices, total } = layoutParts(c, 0)
   const styles = seriesStyles(c)
-  return slices.map((x, i) => ({ label: String(x.label), tone: styles[i]!.tone, value: `${formatValue(x.value, c, locale, { compact: true })} · ${formatShare(x.value, total, locale)}` }))
+  return slices.map((x, i) => ({ label: String(x.label), tone: styles[i]!.tone, value: [formatValue(x.value, c, locale, { compact: true }), !inPercent(c) && formatShare(x.value, total, locale)].filter(Boolean).join(' · ') }))
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10

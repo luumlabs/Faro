@@ -587,7 +587,7 @@ function layoutWeek(c: CalendarChart, events: CalendarEventItem[], W: number, lo
   if (!isos.some((iso) => mine.has(iso))) {
     const H = title ? 56 : 32
     const { heads, rows, bottom } = lineOfHours(outside, W, H + 6)
-    return { kind: 'week', W, H: outside.length ? Math.ceil(bottom + 6) : H, title, titleBase: 16, stacked: true, empty: { words: tx('visual.semanaVacia'), base: title ? 44 : 22 }, days: heads, blocks: rows }
+    return { kind: 'week', W, H: outside.length ? Math.ceil(bottom + 6) : H, title, titleBase: 16, stacked: true, empty: { words: tx('visual.agendaVacia'), base: title ? 44 : 22 }, days: heads, blocks: rows }
   }
 
   if (W < WEEK_COLUMNS_FROM) {

@@ -1,5 +1,5 @@
 import { t } from '../../../i18n/index.ts'
-import { categoryLabels, formatPair, formatShare, formatValue } from './format.ts'
+import { categoryLabels, formatPair, formatShare, formatValue, inPercent } from './format.ts'
 import { addReadings, linear, stack, waterfall, type Curve } from './geometry.ts'
 import { comboBar, FALL, ONE, seriesTones } from './tones.ts'
 import type { BarChart, Chart, ComboChart, FunnelChart, HistogramChart, Kpi, KpiChart, LineChart, ProgressChart, Target, ValueFormat, WaterfallChart } from './types.ts'
@@ -361,7 +361,7 @@ export function funnel(c: FunnelChart, locale: string): Lying {
   const stages = list(c.stages).filter((x) => x && finite(x.value))
   const first = stages[0]?.value ?? 0
   return {
-    rows: stages.map((x, i) => ({ label: String(x.label), bars: [{ segs: [{ from: 0, to: Math.max(0, x.value), series: 0, tone: ONE }], text: `${formatValue(x.value, c, locale, { compact: true })}${i && first ? ` · ${formatShare(x.value, first, locale)}` : ''}` }] })),
+    rows: stages.map((x, i) => ({ label: String(x.label), bars: [{ segs: [{ from: 0, to: Math.max(0, x.value), series: 0, tone: ONE }], text: `${formatValue(x.value, c, locale, { compact: true })}${i && first && !inPercent(c) ? ` · ${formatShare(x.value, first, locale)}` : ''}` }] })),
     domain: [0, Math.max(1e-9, ...stages.map((x) => x.value))],
     track: false,
   }

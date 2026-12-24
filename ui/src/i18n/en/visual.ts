@@ -51,7 +51,6 @@ export default {
   // What the calendar says of what is empty, in a low voice: after several days in a row with nothing («Thursday 26 – Sunday 29 …») and,
   // on its own, a whole week or agenda with nothing.
   nadaApuntado: 'nothing planned',
-  semanaVacia: 'Nothing planned this week',
   agendaVacia: 'Nothing planned',
   // Under the name of what has no hour, in the calendar.
   todoElDia: 'all day',

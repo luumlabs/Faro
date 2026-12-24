@@ -9,7 +9,7 @@ import { temporalCategories } from '../src/components/chat/visual/format.ts'
 import { firstColumnNamesRows } from '../src/components/chat/table-heading.ts'
 import { lyingHits, ringHits, splitHits, uprightHits } from '../src/components/chat/visual/chart-hits.ts'
 import { layoutLying, layoutParts, layoutUpright } from '../src/components/chat/visual/layout.ts'
-import { asFigures, falls, lying, progress, upright } from '../src/components/chat/visual/plot.ts'
+import { asFigures, falls, funnel, lying, progress, upright } from '../src/components/chat/visual/plot.ts'
 import { readout } from '../src/components/chat/visual/readout.ts'
 import { columnKind, sortOrder, tsv } from '../src/components/chat/visual/sort.ts'
 import { summary } from '../src/components/chat/visual/summary.ts'
@@ -107,6 +107,22 @@ test('each kind says what it is: a waterfall\'s step and running total, a slice\
   const g: C<'progress'> = { type: 'progress', items: [{ label: 'Ahorro', value: 300, max: 1200 }] }
   const pr = readout(g, lit(cat(0)), 'es')!
   assert.deepEqual([plain(pr.value), plain(pr.note)], ['300 / 1200', '25 % de la meta'])
+})
+
+test('what is a percentage already is said once: beside its part, under the finger, in a funnel and in its table', async () => {
+  const power: Extract<Chart, { type: 'pie' | 'donut' }> = { type: 'pie', title: 'De dónde sale la luz', unit: '%', slices: [{ label: 'Viento', value: 41 }, { label: 'Sol', value: 22 }, { label: 'Otras', value: 37 }] }
+  const { Plot } = await load<{ Plot: Comp }>('src/chat/Chart.tsx')
+  const said = (c: Chart) => plain(html(createElement(Plot as never, { chart: c, locale: 'es', width: 640 }))).match(/\d+ [%€](?: · \d+ %)?(?=<)/g)
+  assert.deepEqual(said(power), ['41 %', '22 %', '37 %'])
+  assert.deepEqual(said({ ...power, unit: undefined, format: 'percent' }), ['41 %', '22 %', '37 %'])
+  assert.deepEqual(said({ ...power, unit: '€' }), ['41 € · 41 %', '22 € · 22 %', '37 € · 37 %'], 'any other value goes with its share')
+  const p = readout(power, { lit: { spot: { k: 'part', i: 0 }, by: 'mouse' }, picked: [] }, 'es')!
+  assert.deepEqual([plain(p.value), p.delta], ['41 %', undefined])
+  assert.deepEqual(chartTable(power, 'es').rows.map((r) => r.map(plain)), [['Viento', '41 %'], ['Sol', '22 %'], ['Otras', '37 %']])
+  const f: C<'funnel'> = { type: 'funnel', format: 'percent', stages: [{ label: 'Abren', value: 60 }, { label: 'Contestan', value: 12 }] }
+  assert.equal(readout(f, lit(cat(1)), 'es')!.note, undefined, '20 % of 60 % would contradict the 12 % it stands beside')
+  assert.deepEqual(funnel(f, 'es').rows.map((r) => plain(r.bars[0]!.text)), ['60 %', '12 %'])
+  assert.deepEqual(chartTable(f, 'es').columns.length, 2)
 })
 
 test('no state, no chart, no category ever reads as NaN or undefined', () => {

@@ -6,7 +6,7 @@ import { fichaOf } from './facts.ts'
 import { quadrantWords } from './quadrant.ts'
 import { routeStops, travelWords } from './route.ts'
 import { skyWords, weatherDays } from './weather.ts'
-import { categoryLabels, formatDateLabel, formatShare, formatValue } from './format.ts'
+import { categoryLabels, formatDateLabel, formatShare, formatValue, inPercent } from './format.ts'
 import { clockText } from '../../../fmt.ts'
 import { withTotal } from '../../../../../shared/table-total.ts'
 import { t as tx } from '../../../i18n/index.ts'
@@ -65,9 +65,9 @@ export function chartTable(c: Chart, locale: string): DataTable {
     case 'donut':
     case 'funnel': {
       const items = c.type === 'funnel' ? c.stages : c.slices
-      const total = items.reduce((n, s) => n + s.value, 0)
-      const base = items[0]?.value ?? 0
-      return make(['', tx('chat.vValor'), c.type === 'funnel' ? tx('chat.vDelInicio') : tx('chat.vParte')], items.map((s) => [s.label, s.value, c.type === 'funnel' ? (base ? s.value / base : null) : total ? s.value / total : null]), (v, j) => (j === 0 ? asIs(v) : j === 1 ? f(v as number) : v === null ? '—' : formatShare(v as number, 1, locale)))
+      const whole = c.type === 'funnel' ? (items[0]?.value ?? 0) : items.reduce((n, s) => n + s.value, 0)
+      const shares = inPercent(c) ? [] : [c.type === 'funnel' ? tx('chat.vDelInicio') : tx('chat.vParte')]
+      return make(['', tx('chat.vValor'), ...shares], items.map((s) => [s.label, s.value, ...shares.map(() => (whole ? s.value / whole : null))]), (v, j) => (j === 0 ? asIs(v) : j === 1 ? f(v as number) : v === null ? '—' : formatShare(v as number, 1, locale)))
     }
     case 'scatter3d':
     case 'bar3d':

@@ -112,7 +112,7 @@ function Head({ h }: { h: DayHead }) {
                 {h.when.slice(0, at.at)}
               </tspan>
             )}
-            <tspan ref={when} className="pc-when" dx={at.at > 0 ? RING_AIR.after : RING_AIR.alone}>
+            <tspan ref={when} className="pc-when pc-now" dx={at.at > 0 ? RING_AIR.after : RING_AIR.alone}>
               {h.when.slice(at.at, at.at + at.len)}
             </tspan>
             {at.at + at.len < h.when.length && (

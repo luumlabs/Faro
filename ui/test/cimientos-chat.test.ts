@@ -191,7 +191,7 @@ const paint = {
   Now: 'Now',
 }
 const plotDeps = (extra: Record<string, unknown> = {}) => ({
-  '../../components/chat/visual/format.ts': { formatValue: (v: number) => String(v), formatShare: () => '' },
+  '../../components/chat/visual/format.ts': { formatValue: (v: number) => String(v), formatShare: () => '', inPercent: () => false },
   '../../components/chat/visual/geometry.ts': { ...geometry, fit: (s: string) => s },
   '../../components/chat/visual/layout.ts': layout,
   '../../components/chat/visual/labels.ts': labels,

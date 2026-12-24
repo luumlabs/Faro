@@ -51,7 +51,6 @@ export default {
   // Lo que dice el calendario de lo vacío, en voz baja: tras varios días seguidos sin nada («Jueves 26 – domingo 29 …») y,
   // sola, una semana o una agenda enteras sin nada.
   nadaApuntado: 'nada apuntado',
-  semanaVacia: 'Nada apuntado esta semana',
   agendaVacia: 'Nada apuntado',
   // Bajo el nombre de lo que no tiene hora, en el calendario.
   todoElDia: 'todo el día',
