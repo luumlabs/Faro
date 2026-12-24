@@ -45,7 +45,7 @@ run "iPhone: guion de compilación con avisos (test:build-push)" npm run test:bu
 
 if command -v swift >/dev/null 2>&1; then
   if [[ "$(uname -s)" == Darwin ]]; then
-    run "Reproducción de los vídeos e imágenes de ambos README" swift -swift-version 6 scripts/check-previews.swift
+    run "Las imágenes de la página, enteras" swift -swift-version 6 scripts/pictures/check.swift
   fi
   run "iPhone: firma (test:secure)" npm run test:secure -w mobile
   run "iPhone: entorno de avisos (test:aps)" npm run test:aps -w mobile

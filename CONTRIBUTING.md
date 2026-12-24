@@ -49,9 +49,11 @@ swift test --package-path native/locked-use    # if you touched native/locked-us
 `npm run check` runs all of it at once (the tests of Faro's own browser in Electron, the iPhone app's Swift tests and
 faro-tsnet's Go tests too), says what it skipped for want of `swift` or `go`, and lists what failed.
 The browser tests (`npm run test:browser -w desktop`) open hidden Electron windows on a temporary profile, so
-they need no one at the Mac and run in CI too. On macOS, `swift -swift-version 6 scripts/check-previews.swift`
-decodes the README images, animated GIF and both videos. It verifies playback through the advertised
-duration and checks for audible sound. Run it from the project root after changing the previews.
+they need no one at the Mac and run in CI too.
+
+The README's pictures are the demo (`npm run demo`), photographed by `npm run pictures` in both languages, by day and by
+night. If you change something they show, take them again on a Mac, look at them, and run
+`swift -swift-version 6 scripts/pictures/check.swift`, which reads each one whole.
 
 Before making a repository public, fetch its branches and tags in a full checkout and run
 `python3 scripts/check-index.py --history`. It checks the index, then looks for credential patterns

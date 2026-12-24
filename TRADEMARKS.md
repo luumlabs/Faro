@@ -8,7 +8,7 @@ not part of that grant**. They are reserved, so that people always know which ap
 - The name **«Faro»** for this app and its companions, and the name **«Luum Labs»**.
 - Faro's **lighthouse icon and logo**: the painted lighthouse in `desktop/build/icon.png`, `desktop/build/AppIcon.icon/`,
   `shared/faro-beacon.png`, `shared/faro-mark.ts` and `mobile/ios/App/App/Assets.xcassets/`, and the lighthouse drawn in the interface
-  (`ui/src/art/Lighthouse.tsx`) and in the short film when it is used as the app's mark.
+  (`ui/src/art/Lighthouse.tsx`) and in the README's pictures when it is used as the app's mark.
 
 ## What you can do
 

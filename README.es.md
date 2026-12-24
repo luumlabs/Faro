@@ -1,66 +1,97 @@
-![Faro — el icono de la app y un faro que ilumina la costa](.github/media/preview/faro.gif)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/media/faro-dark.webp">
+    <img src=".github/media/faro-light.webp" alt="Faro. Un faro sobre su roca, con la luz dando vueltas sobre el mar.">
+  </picture>
+</p>
 
-<p align="center"><strong>Tu agente personal de IA, siempre activo. Gratis y de código abierto.</strong><br>Empieza una tarea en Mac o Linux. Retómala en iPhone, iPad o Android.</p>
+<p align="center"><strong>Un asistente personal que no duerme, en tu propio ordenador.</strong><br>Gratis y de código abierto. Pensado primero para modelos que funcionan en casa.</p>
 
-<p align="center"><a href="#primeros-pasos"><strong>Descargar</strong></a> · <a href=".github/media/preview/faro-es.mp4?raw=1">Demo · 20 s</a> · <a href="docs/features.es.md">Funciones</a> · <a href="README.md" lang="en">English</a></p>
+<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip"><strong>Descargar para Mac</strong></a> · <a href="#empieza">Linux, iPhone, iPad y Android</a> · <a href="#míralo-antes">Míralo antes</a> · <a href="README.md" lang="en">English</a></p>
 
-## Faro en pantalla · Mac 0.4.0
+## Trabaja mientras tú no
 
-> Añade una bandeja de arándanos frescos por menos de seis dólares.
+> Vigila mi vuelo. Si tengo que salir antes, avísame.
 
-[![Ver cómo Faro compara precios en Safari y llena el carrito sin pasar por caja.](.github/media/preview/faro-on-screen.jpg)](https://luumlabs.github.io/Faro/Faro-by-Voice-1080p.mp4)
+Faro repasa de día y de noche lo que tienes entre manos. Mira, toma notas, vuelve a mirar, y solo te llama para lo que no puede esperar. Lo demás queda en la **Bitácora** para cuando quieras, y las horas de silencio las pones tú.
 
-[**El desayuno por voz · 1 min 55 s · en inglés**](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-by-Voice-1080p.mp4) · Demo editada de la 0.3.2, antes de rehacer el panel, con ayuda manual en algunos pasos. Pasamos a DeepSeek las transcripciones de una voz sintética.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/logbook-es-dark.webp">
+  <img src=".github/media/logbook-es-light.webp" alt="La Bitácora en una Mac: un aviso sobre el vuelo de mañana, lo que Faro lleva entre manos con sus últimas notas y la agenda de hoy. Al lado, un móvil bloqueado con el mismo aviso: sal hacia las 7:30, hay obras.">
+</picture>
 
-[Descarga Faro para Mac](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip) y pulsa **Control + Espacio** sobre otra app. Faro te oye desde la tecla. Pregunta dónde está algo y una luz va hasta ahí. Pídelo hecho y Faro pulsa y escribe en esa ventana, sin quitarte el puntero.
+## Faro en pantalla
 
-**Háblale encima, o detenlo.** Di «no, el otro» y Faro cambia de rumbo. **Esc dos veces** lo detiene. Lo que dices ahí es uno más de tus chats, también en el móvil. Instala **Parakeet** en *Ajustes → Cómo trabajo* para que tu voz no salga de la Mac. [Guía y permisos](docs/features.es.md#faro-en-pantalla)
+> ¿Dónde cambio el tipo de gráfico?
 
-## Mientras estás fuera
+Pulsa **Control + Espacio** sobre cualquier app de tu Mac y dilo. Una luz va al control por el que preguntas. O pídeselo hecho, y Faro pulsa y escribe en esa ventana sin quitarte el puntero. Háblale encima para cambiar de idea. **Esc dos veces** lo detiene. [Cómo ve y cómo oye](docs/features.es.md#faro-en-pantalla)
 
-> Estate pendiente de mi vuelo. Si tengo que salir antes, avísame.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/screen-es-dark.webp">
+  <img src=".github/media/screen-es-light.webp" alt="Un pequeño faro aparece sobre una hoja con las facturas de la luz. Le preguntan dónde está el tipo de gráfico y su luz rodea el botón Gráfico. Le piden que lo ponga en línea y añada noviembre, hace las dos cosas y dice que es el mes más bajo desde mayo.">
+</picture>
 
-Faro repasa todo el día lo que tienes entre manos, apunta lo que encuentra y te llama solo por lo que no puede esperar. El correo nuevo y los cambios del calendario se ven en minutos, y tus horas de descanso las pones tú. Ponte al día en la **Bitácora**.
+## Primero, tu modelo
 
-![Hay obras de camino al aeropuerto. Faro sugiere salir a las 7:30, muestra la comparativa de seguros en curso y pasa a la agenda de mañana.](.github/media/preview/logbook-es.gif)
+Faro está hecho para modelos que funcionan en tu ordenador. Encuentra por su cuenta **Ollama, LM Studio, oMLX, Splash y llama.cpp**, deja que tu conversación pase por delante de su propio trabajo y la va leyendo mientras escribes, para empezar antes a contestar. Con un modelo tuyo no hay contador. Puede pensar todo el día.
 
-## Sigue hablando mientras Faro trabaja
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/model-es-dark.webp">
+  <img src=".github/media/model-es-light.webp" alt="Ajustes, Modelo de IA: pienso con Qwen4 35B A3B, oMLX, en tu Mac.">
+</picture>
 
-Pregunta por hoteles mientras otros agentes comparan vuelos y trenes. Mira cómo van o cambia el plan. Si vuelves al viaje dentro de un mes, Faro recuerda en qué quedó y te lleva al mensaje donde lo hablasteis.
+También puedes traer una clave o una suscripción compatible para un modelo en la nube, y [cambiar a mitad de una conversación](docs/models.es.md).
 
-![Cuatro agentes preparan un viaje a Japón. Se ven las fuentes consultadas y una propuesta para abrir otra conversación.](.github/media/preview/helpers-es.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/models-dark.webp">
+  <img src=".github/media/models-light.webp" alt="Ollama, LM Studio, oMLX, Splash, Claude, OpenAI, Gemini y DeepSeek">
+</picture>
 
-**De una nota de voz a un itinerario.** Pasa las diapositivas y elige una ruta sin salir del chat.
+## Hace las cosas
 
-![Plan de tres días en Tenerife. Al elegir el bosque de Anaga, la ruta se incorpora al viaje.](.github/media/preview/slides-es.gif)
+> Necesito una mochila para subir al Teide, con sitio para agua y chaqueta.
 
-**¿Qué mochila pesa menos? ¿Por qué subió la luz?** Selecciona productos para compararlos o convierte una hoja de cálculo en un gráfico.
+Faro tiene su propio navegador. Busca, compara y llena la cesta mientras tú haces otra cosa. Cuando hay dinero de por medio se para y pregunta: nunca paga sin tu sí.
 
-![Mochilas con precios, dos de ellas seleccionadas, junto a un gráfico interactivo de consumo eléctrico mensual.](.github/media/preview/compare-es.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/chat-es-dark.webp">
+  <img src=".github/media/chat-es-light.webp" alt="Tres mochilas, una al lado de otra, en un chat de la Mac, con sus precios y lo que las distingue. En el móvil, la elegida espera en la cesta y Faro pregunta si puede pagarla.">
+</picture>
 
-**¿Dejaste el Mac en casa?** Desde el móvil, pide a Faro que consulte una web o busque una foto en tus archivos.
+## Te lo enseña
 
-![El navegador muestra los horarios de un sendero. Al lado aparecen una foto del Teide y un vídeo del Mac.](.github/media/preview/field-es.webp)
+Gráficos que se vuelven tabla. Láminas que puedes contestar. Artículos que se leen ahí mismo. Cuando una imagen lo dice mejor que un párrafo, te da la imagen.
 
-## Tu modelo y tus aplicaciones
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/answers-es-dark.webp">
+  <img src=".github/media/answers-es-light.webp" alt="Tres móviles: la luz de cada mes con noviembre en color cálido, una lámina que pregunta qué ruta preparar y artículos para leer sin salir del chat.">
+</picture>
 
-[Cambia de modelo en el chat](docs/models.es.md). Usa un modelo local, una clave API o una suscripción compatible. Algunos proveedores cobran por el uso.
+## Lee antes de contestar
 
-![Selector de modelos de Faro con Qwen4 35B A3B. En local, Ollama, LM Studio y Splash. En la nube, OpenAI, Claude, Gemini y DeepSeek.](.github/media/preview/models-es.webp)
+> ¿Merece la pena el teleférico del Teide en diciembre?
 
-Elige entre [más de 50 conexiones](server/src/services/connectors.json). En Mac también puedes usar Mail, Mensajes, Notas y Atajos.
+Faro pregunta a la web de varias formas a la vez y abre las páginas en vez de fiarse de su resumen. También lee **Reddit**, con tu cuenta y cuando le dices que sí, porque muchas veces lo útil es lo que la gente se cuenta. Cada cita te lleva a donde se dijo.
 
-![Gmail, Google Calendar, Drive, Notion, GitHub, Slack, Outlook y Home Assistant](.github/media/preview/connections.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/search-es-dark.webp">
+  <img src=".github/media/search-es-light.webp" alt="Una respuesta sobre el teleférico que cita por su nombre a dos personas de Reddit y enumera sus cinco fuentes.">
+</picture>
 
-[Voz, imágenes, habilidades y MCP](docs/features.es.md) · [Ver el recorrido completo en inglés](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-launch.mp4)
+## Conoce tus apps
 
-[![Ver el viaje en la Bitácora del Mac, el chat del iPhone y el itinerario del iPad.](.github/media/preview/devices-es.png)](https://luumlabs.github.io/Faro/Faro-Codex.mp4)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/apps-dark.webp">
+  <img src=".github/media/apps-light.webp" alt="Gmail, Google Calendar, Drive, Notion, GitHub, Slack, Outlook y Home Assistant">
+</picture>
 
-*Los ejemplos de viajes usan datos ficticios y muestran Qwen.*
+[Más de 50 conexiones](server/src/services/connectors.json), tus propios [plugins y servidores MCP](docs/features.es.md#voz-imágenes-plugins-y-conexiones), y en la Mac también Mail, Mensajes, Notas y Atajos.
 
-## Primeros pasos
+## Empieza
 
-Mantén activa tu **base** en Mac o Linux. Elige un modelo y [empareja el móvil o la tableta](docs/building.es.md#emparejar-con-la-base) por tu red privada de Tailscale.
+1. Instala Faro en un ordenador que se quede encendido. Es tu **base**: ahí viven tus chats, tu memoria y tus rutinas.
+2. Elige un modelo en **Ajustes › Modelo de IA**.
+3. [Empareja el móvil o la tableta](docs/building.es.md#emparejar-con-la-base) por tu red privada de Tailscale y sigue cualquier conversación donde la dejaste.
 
 | Dispositivo | Descarga |
 | --- | --- |
@@ -71,18 +102,30 @@ Mantén activa tu **base** en Mac o Linux. Elige un modelo y [empareja el móvil
 
 [Última versión](https://github.com/luumlabs/Faro/releases/latest) · [Verificar descargas](docs/security-model.es.md#verifica-una-descarga-de-faro) · [Código para móviles](docs/mobile-source.es.md) · [Ayuda](https://luumlabs.github.io/Faro/index.html) · [Política de privacidad](https://luumlabs.github.io/Faro/privacidad.html)
 
-Faro empieza en modo **Autónomo** y puede enviar mensajes si se lo pides. Elige **Cuidadoso** para revisar acciones sensibles. Los pagos requieren autorización.
+### Míralo antes
 
-<details>
-<summary><strong>Dónde van tus datos</strong></summary>
+Sin modelo, sin clave y sin nada que preparar. Esto abre el Faro de verdad en tu navegador, con una semana, un modelo y una web inventados. No envía nada a ningún sitio y todo desaparece al cerrarlo. Necesitas [Node 26](docs/building.es.md#qué-necesitas).
 
-La base guarda tus chats, recuerdos y rutinas. Puedes revisar lo que Faro recuerda o abrir un chat efímero. Los modelos en la nube reciben el contexto de la petición. Las búsquedas y las aplicaciones conectadas pueden enviar datos a servicios externos aunque uses un modelo local.
+```sh
+git clone https://github.com/luumlabs/Faro.git
+cd Faro
+npm ci
+npm run demo
+```
+
+## Es tuyo
+
+**Lo guarda tu base.** Los chats, la memoria y las rutinas se quedan en tu ordenador. Puedes leer lo que Faro recuerda, cambiarlo o hacer que lo olvide. Los chats efímeros no dejan nada.
+
+**Tú decides hasta dónde llega.** Faro empieza en modo **Autónomo** y puede enviar un mensaje cuando se lo pides. Elige **Cuidadoso** para ver antes los pasos delicados. Los pagos siempre necesitan tu autorización.
+
+**Lo que sale de tu ordenador.** Un modelo en la nube recibe la petición que contesta. Las búsquedas y las apps conectadas llegan a sus propios servicios, también con un modelo local.
 
 [Privacidad por función](docs/privacy.es.md) · [Seguridad y Cofre](docs/security-model.es.md) · [Desinstalación y recuperación](docs/privacy.es.md#acceso-con-la-pantalla-bloqueada-y-desinstalación) · [Comunicar una vulnerabilidad en privado](SECURITY.md)
 
-</details>
+## Ayuda a mejorarlo
 
-[Cuéntame qué falló](https://github.com/luumlabs/Faro/issues/new) con un ejemplo breve sin datos privados.
+[Cuenta qué falló](https://github.com/luumlabs/Faro/issues/new) con un ejemplo breve sin datos privados, o lee cómo [contribuir](CONTRIBUTING.md), [cómo funciona Faro](docs/how-it-works.es.md), [hacia dónde va](ROADMAP.es.md) y [qué ha cambiado](CHANGELOG.md).
 
 <details>
 <summary><strong>Ejecutar la versión de desarrollo en Mac</strong></summary>
@@ -99,6 +142,6 @@ La versión de desarrollo guarda las claves en un archivo de texto. Usa credenci
 
 </details>
 
-[Contribuir](CONTRIBUTING.md) · [Arquitectura](docs/how-it-works.es.md) · [Hoja de ruta](ROADMAP.es.md) · [Cambios](CHANGELOG.md)
+*Las imágenes son Faro tal como es, tomadas de la muestra de arriba. La semana, las tiendas y las personas citadas son inventadas, y también la hoja de cuentas que hay debajo de Faro en pantalla.*
 
 <a href="LICENSE.md">AGPL-3.0-only</a> · <a href="TRADEMARKS.md">Marcas</a> · <a href="NOTICE.md">Aviso</a> · <a href="THIRD_PARTY_NOTICES.md">Créditos</a>

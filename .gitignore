@@ -69,8 +69,6 @@ docs/support/*
 !docs/plataformas.es.md
 !docs/plataformas.md
 
-# The short film: renders, stills and captured screens (rebuilt by scripts/film/render.ts and scripts/film/shots.ts)
-scripts/film/work/
 
 # Local tools and screenshots
 .claude/

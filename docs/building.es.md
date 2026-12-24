@@ -248,13 +248,13 @@ En el iPhone o iPad, configura Face ID o Touch ID, abre Faro e inicia sesión en
 
 | Carpeta | Qué es |
 |---|---|
-| `server/` | El servidor de Faro (Node; el TypeScript se ejecuta tal cual): el bucle de Faro, herramientas, la puerta de permisos, memoria, proveedores y servicios. `server/mcp/proton` es el conector de Proton; `server/plugins` guarda los dos plugins que vienen de serie. `server/deploy` empaqueta Faro Server: los paquetes Debian con la ventana **Base Faro**, las imágenes de contenedor y el archivo independiente para la Mac. |
+| `server/` | El servidor de Faro (Node; el TypeScript se ejecuta tal cual): el bucle de Faro, herramientas, la puerta de permisos, memoria, proveedores y servicios. `server/mcp/proton` es el conector de Proton; `server/plugins` guarda los seis plugins que vienen de serie. `server/deploy` empaqueta Faro Server: los paquetes Debian con la ventana **Base Faro**, las imágenes de contenedor y el archivo independiente para la Mac. |
 | `ui/` | La interfaz (React, Vite), compartida por la app de la Mac, la ventana Base Faro de Linux, el iPhone, el iPad y Android: Bitácora, Faro y Ajustes. En `ui/src/art` están el faro y la acuarela. |
 | `desktop/` | La app de la Mac (Electron): ventana, barra de menús, panel de <kbd>⌥</kbd> <kbd>Espacio</kbd>, el navegador propio de Faro, el almacén de secretos, el túnel y las actualizaciones. `desktop/scripts` arma `Faro.app`. |
 | `mobile/` | La app de iPhone, iPad y Android: una envoltura de Capacitor alrededor de `ui/dist`, con dos plugins nativos, `faro-secure` (la llave de aprobación: Secure Enclave y Face ID en iOS, Android Keystore y biometría en Android) y `faro-tailscale` (el túnel). La parte de iOS está en `mobile/plugins` y `mobile/ios`, la de Android en `mobile/android`. |
 | `native/` | Componentes nativos: `macctl`, `cua`, `tsnet`, `ios` (TailscaleKit), `voice`, `auth`, `pdftext`, `notices`, y `locked-use` con `protected-peer` (trabajar con la pantalla bloqueada). |
 | `shared/` | Código que comparten servidor, interfaz y escritorio para que no se separen: las pruebas firmadas, las reglas de ampliación, el modelo del calendario, la vista en vivo. |
-| `scripts/` | El supervisor que mantiene Faro encendido, el buscador de textos sin traducir y el corto animado (`scripts/film/`). |
+| `scripts/` | El supervisor que mantiene Faro encendido, el buscador de textos sin traducir, la muestra (`scripts/demo`) y las imágenes del README (`scripts/pictures`). |
 
 **Trabajar en la interfaz desde un navegador**, contra un servidor de desarrollo con su propia carpeta de datos (los
 tokens de aquí son valores de desarrollo local, nada más):
@@ -299,14 +299,14 @@ Contra el servidor de desarrollo de arriba, con los mismos `FARO_ADMIN_TOKEN` y 
 `node server/test/e2e-security.ts` (los límites de la API), `node server/test/e2e-queue.ts` (la cola y «Detener») y
 `node server/test/e2e-chat.ts "<mensaje>"`.
 
-**La demostración larga.** En una Mac con pantalla Retina, ejecuta `node scripts/film/shots.ts --lang es` para capturar
-la interfaz actual con datos ficticios y respuestas de guion. La escena del navegador abre páginas públicas. El rodaje usa
-un perfil temporal, un servidor local de prueba y un modelo simulado. Para probar solo el traslado de un tema y los enlaces
-de ida y vuelta, añade `--only aparte`.
+**Faro con una semana inventada.** `npm run demo es` abre el Faro de verdad en tu navegador, con una semana inventada, un
+modelo de guion y una web inventada (`scripts/demo`). No necesita modelo ni clave, no pregunta nada a nadie de fuera de tu
+ordenador, y sus datos son una carpeta temporal que se quita al cerrarla. La página se recarga cuando guardas un cambio,
+así que también es un buen sitio para trabajar en la interfaz. `npm run demo en` la abre en inglés.
 
-Después de capturar todas las escenas, ejecuta `node scripts/film/render.ts --lang es` para crear el vídeo con música
-instrumental. Usa `--lang en` en ambos comandos para la versión inglesa. Los archivos se guardan en `scripts/film/work/`.
-Para guardarlos en otro sitio, pasa `--work <carpeta>` a ambos comandos. El vídeo breve del README se conserva intacto.
+**Las imágenes del README** son esa misma muestra, fotografiada en ventanas ocultas por `npm run pictures`
+(`scripts/pictures`): en los dos idiomas, de día y de noche, en `.github/media/`. Necesita una Mac y tarda unos minutos.
+Para repetir una sola, di su álbum y su nombre: `npm run pictures es chat`. Mira lo que hizo antes de guardarlo.
 
 Los pull requests son bienvenidos. Lee antes [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 

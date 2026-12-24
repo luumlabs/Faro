@@ -25,7 +25,7 @@ you convey, modified or not.
 1. **Names and icon — section 7(e).** This License grants no rights under trademark law to use the names «Faro» and
    «Luum Labs», or Faro's lighthouse logo and app icon (`desktop/build/icon.png`, `desktop/build/AppIcon.icon/`,
    `shared/faro-beacon.png`, `shared/faro-mark.ts`, `mobile/ios/App/App/Assets.xcassets/`, and the lighthouse drawn in the interface by
-   `ui/src/art/Lighthouse.tsx` and in the short film, when it is used as Faro's mark), except for reasonable and
+   `ui/src/art/Lighthouse.tsx` and in the README's pictures, when it is used as Faro's mark), except for reasonable and
    customary use in describing the origin of the work and in reproducing this notice. The files themselves are licensed
    under the GNU AGPL v3 like the rest of Faro: what is withheld is only the right to use them as a name or a mark.
 2. **Modified versions — section 7(c).** A modified version of the program (an app, a download or a service) that you

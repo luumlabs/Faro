@@ -77,7 +77,7 @@ def public_commit(root):
 def public_target(url, root):
     parts = urlsplit(url)
     if parts.hostname == "raw.githubusercontent.com" and parts.path.startswith("/luumlabs/faro/"):
-        media = re.fullmatch(r"/luumlabs/faro/[0-9a-f]{40}/(\.github/media/preview/[\w.-]+)", parts.path)
+        media = re.fullmatch(r"/luumlabs/faro/[0-9a-f]{40}/(\.github/media/[\w.-]+)", parts.path)
         return bool(media and fetch(url) == (root / media[1]).read_bytes())
     if parts.hostname == "github.com" and parts.path.startswith("/luumlabs/faro/releases/tag/"):
         if not re.fullmatch(r"https://github\.com/luumlabs/faro/releases/tag/[\w.-]+", url):
@@ -128,9 +128,9 @@ def targets_in(readme):
     return links.targets
 
 
-def unused_previews(root, targets):
-    """Only README demos live in preview/. Count both languages, including video links."""
-    preview = root / ".github/media/preview"
+def unused_media(root, targets):
+    """Only what the READMEs show lives in .github/media. Count both languages, including video links."""
+    media = root / ".github/media"
     used = set()
     for target in targets:
         url = urlsplit(target)
@@ -141,7 +141,7 @@ def unused_previews(root, targets):
             continue
         used.add((root / path).resolve())
     return [f"{file.relative_to(root)}: unused README media"
-            for file in sorted(preview.rglob("*"))
+            for file in sorted(media.rglob("*"))
             if file.is_file() and file.suffix.lower() in MEDIA_HEADERS and file.resolve() not in used]
 
 
@@ -164,7 +164,7 @@ def check(readme, public=False, *, root=None):
             errors.append(f"{readme.name}: {target}")
         elif not valid_media(path):
             errors.append(f"{readme.name}: {target}: invalid media header")
-        elif public and path.resolve().is_relative_to(root / ".github/media/preview"):
+        elif public and path.resolve().is_relative_to(root / ".github/media"):
             # Relative README links use the bytes at this commit, including videos linked with ?raw=1.
             try:
                 asset = path.resolve().relative_to(root).as_posix()
@@ -188,7 +188,7 @@ if __name__ == "__main__":
         raise SystemExit("Invalid GitHub social preview")
     pages = [root / name for name in ("README.md", "README.es.md")]
     broken = [error for page in pages for error in check(page, options.public)]
-    broken.extend(unused_previews(root, set().union(*(targets_in(page) for page in pages))))
+    broken.extend(unused_media(root, set().union(*(targets_in(page) for page in pages))))
     guides = [*(root / "docs").glob("*.md"), *root.glob("ROADMAP*.md"), *root.glob("CHANGELOG.md")]
     for guide in sorted(guides):
         broken.extend(check(guide, options.public, root=root))

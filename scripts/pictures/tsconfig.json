@@ -1,0 +1,9 @@
+{
+  "extends": "../../server/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"]
+  },
+  "include": ["*.ts", "*.tsx"]
+}

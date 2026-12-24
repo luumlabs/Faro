@@ -59,12 +59,12 @@ test('ci.yml parses, every job has a runner, a time limit and well-formed steps,
 
 test('documentation-only pushes and pull requests use the lightweight public page check', () => {
   const ci = parseYaml(readFileSync(workflow, 'utf8')) as any
-  const docs = ['README.md', 'README.es.md', '.github/media/preview/**', '.github/social.png', 'ROADMAP.md', 'ROADMAP.es.md', 'docs/*.md']
+  const docs = ['README.md', 'README.es.md', '.github/media/**', '.github/social.png', 'ROADMAP.md', 'ROADMAP.es.md', 'docs/*.md']
   const page = parseYaml(readFileSync(join(ROOT, '.github', 'workflows', 'readme.yml'), 'utf8')) as any
   for (const event of ['push', 'pull_request']) {
     assert.deepEqual(ci.on[event]['paths-ignore'], docs)
     assert.deepEqual(page.on[event].paths, page.on.push.paths)
-    assert.ok(['README*.md', 'ROADMAP*.md', 'CHANGELOG.md', '.github/media/preview/**', '.github/social.png', 'docs/*.md'].every(path => page.on[event].paths.includes(path)))
+    assert.ok(['README*.md', 'ROADMAP*.md', 'CHANGELOG.md', '.github/media/**', '.github/social.png', 'docs/*.md'].every(path => page.on[event].paths.includes(path)))
   }
   const check = (args: string) => page.jobs.links.steps.find(
     (step: { run?: string }) => step.run === 'python3 scripts/check-readme.py' + args)
@@ -76,7 +76,7 @@ test('documentation-only pushes and pull requests use the lightweight public pag
 test('the README check follows linked thumbnails, both languages and links back from the guides', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'faro-readme-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const media = join(root, '.github/media/preview')
+  const media = join(root, '.github/media')
   for (const dir of [media, join(root, 'scripts'), join(root, 'docs')]) mkdirSync(dir, { recursive: true })
   const script = join(root, 'scripts/check-readme.py')
   writeFileSync(script, readFileSync(join(ROOT, 'scripts/check-readme.py')))
@@ -84,8 +84,8 @@ test('the README check follows linked thumbnails, both languages and links back 
   writeFileSync(join(media, 'poster.gif'), 'GIF89a')
   writeFileSync(join(media, 'demo.mp4'), '0000ftypisom')
   writeFileSync(join(media, 'chat.png'), Buffer.from('89504e470d0a1a0a', 'hex'))
-  writeFileSync(join(root, 'README.md'), '# Start\n[![demo](.github/media/preview/poster.gif)](.github/media/preview/demo.mp4?raw=1)')
-  writeFileSync(join(root, 'README.es.md'), '<img srcset=".github/media/preview/chat.png 2x">')
+  writeFileSync(join(root, 'README.md'), '# Start\n[![demo](.github/media/poster.gif)](.github/media/demo.mp4?raw=1)')
+  writeFileSync(join(root, 'README.es.md'), '<img srcset=".github/media/chat.png 2x">')
   const guide = join(root, 'docs/guide.md')
   writeFileSync(guide, '[Start](../README.md#start)')
   const check = () => spawnSync('python3', [script], { encoding: 'utf8' })

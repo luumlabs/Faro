@@ -1,5 +1,5 @@
 name: CI
-# Types (the short film's scripts too), text left untranslated, the server, interface and desktop tests, the builds of
+# Types (the scripts of the demo and of the page's pictures too), text left untranslated, the server, interface and desktop tests, the builds of
 # the interface and the server, the license text of every third-party package the server carries, the Swift tests of
 # the Mac helper (macctl) and of locked use (native/locked-use), the iPhone's signing core (faro-secure), notice code
 # and push environment, and the script that builds the TestFlight .ipa, on every push to main and every pull request
@@ -12,7 +12,7 @@ on:
     paths-ignore:
       - 'README.md'
       - 'README.es.md'
-      - '.github/media/preview/**'
+      - '.github/media/**'
       - '.github/social.png'
       - 'ROADMAP.md'
       - 'ROADMAP.es.md'
@@ -21,7 +21,7 @@ on:
     paths-ignore:
       - 'README.md'
       - 'README.es.md'
-      - '.github/media/preview/**'
+      - '.github/media/**'
       - '.github/social.png'
       - 'ROADMAP.md'
       - 'ROADMAP.es.md'
@@ -438,8 +438,8 @@ jobs:
           ln -s "$cli/bin/npm-cli.js" "$runtime/bin/npm"
           ln -s "$cli/bin/npx-cli.js" "$runtime/bin/npx"
           PATH="$runtime/bin:$PATH" HOME="$runtime" sh server/scripts/test-connector-npm.sh
-      - name: Decode both README videos, soundtrack and images
-        run: swift -swift-version 6 scripts/check-previews.swift
+      - name: Read the README's pictures whole
+        run: swift -swift-version 6 scripts/pictures/check.swift
       - name: Untranslated text
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run i18n:check

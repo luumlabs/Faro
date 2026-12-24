@@ -1,66 +1,97 @@
-![Faro — the app icon and a lighthouse sweeping the coast](.github/media/preview/faro.gif)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/media/faro-dark.webp">
+    <img src=".github/media/faro-light.webp" alt="Faro. A lighthouse on its rock, its light going round over the sea.">
+  </picture>
+</p>
 
-<p align="center"><strong>Your always-on personal AI agent. Free and open source.</strong><br>Start a task on Mac or Linux. Pick it up on iPhone, iPad or Android.</p>
+<p align="center"><strong>A personal assistant that stays awake on your own computer.</strong><br>Free and open source. Made first for models that run at home.</p>
 
-<p align="center"><a href="#get-started"><strong>Download</strong></a> · <a href=".github/media/preview/faro-en.mp4?raw=1">Demo · 20 s</a> · <a href="docs/features.md">Features</a> · <a href="README.es.md" lang="es">Español</a></p>
+<p align="center"><a href="https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip"><strong>Download for Mac</strong></a> · <a href="#get-started">Linux, iPhone, iPad and Android</a> · <a href="#look-around-first">Look around first</a> · <a href="README.es.md" lang="es">Español</a></p>
 
-## Faro on Screen · Mac 0.4.0
-
-> Add one pack of fresh blueberries for under six dollars.
-
-[![Watch Faro compare groceries in Safari and fill a cart without checking out.](.github/media/preview/faro-on-screen.jpg)](https://luumlabs.github.io/Faro/Faro-by-Voice-1080p.mp4)
-
-[**Breakfast by voice · 1 min 55 s**](https://github.com/luumlabs/faro/releases/download/v0.3.2/Faro-by-Voice-1080p.mp4) · Edited demo of 0.3.2, before the panel was made again, with some manual navigation. We passed transcripts of synthetic speech to DeepSeek.
-
-[Download Faro for Mac](https://github.com/luumlabs/faro/releases/download/v0.4.0/Faro-0.4.0-mac.zip) and press **Control + Space** over any app. Faro hears you from the key. Ask where something is and a light goes to it. Ask for it done and Faro clicks and types in that window, without taking your pointer.
-
-**Talk over it, or stop it.** Say “no, the other one” and Faro changes course. Press **Esc twice** to stop. What you say there is one of your chats, on your phone too. Install **Parakeet** in *Settings → How I work* to be heard on your Mac alone. [Setup and permissions](docs/features.md#faro-on-screen)
-
-## While you’re away
+## It works while you don’t
 
 > Keep an eye on my flight. If I need to leave early, let me know.
 
-Faro goes through what you have in hand all day, keeps notes of what it finds and calls you only for what cannot wait. New mail and calendar changes are seen within minutes, and quiet hours are yours to set. Catch up in the **Logbook**.
+Faro goes back over what you have in hand, day and night. It looks, takes notes, looks again, and calls you only for what can’t wait. The rest is in the **Logbook** when you want it, and the quiet hours are yours to set.
 
-![Roadworks on the way to the airport. Faro suggests leaving at 7:30, shows an insurance comparison in progress and scrolls to tomorrow’s agenda.](.github/media/preview/logbook-en.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/logbook-en-dark.webp">
+  <img src=".github/media/logbook-en-light.webp" alt="The Logbook on a Mac: a notice about tomorrow’s flight, what Faro has in hand with its latest notes, and today’s agenda. Beside it, a locked phone with the same notice: leave around 7:30, there’s road work.">
+</picture>
 
-## Keep talking while Faro works
+## Faro on Screen
 
-Ask about hotels while helpers compare flights and trains. Check their progress or change the plan. Come back to the trip a month later and Faro remembers how it stood, with a link to the message where you talked about it.
+> Where do I change the chart type?
 
-![Four helpers working on a Japan trip, a progress report with sources and a suggestion to start a dedicated conversation.](.github/media/preview/helpers-en.webp)
+Press **Control + Space** over any app on your Mac and say it. A light goes to the control you asked about. Or ask for it done, and Faro clicks and types in that window without taking your pointer. Talk over it to change its mind. **Esc twice** stops it. [How it sees and hears](docs/features.md#faro-on-screen)
 
-**Go from a voice note to a plan.** Swipe through the slides and pick a route right in the chat.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/screen-en-dark.webp">
+  <img src=".github/media/screen-en-light.webp" alt="A small lighthouse appears over a spreadsheet of electricity bills. Asked where the chart type is, its light draws a circle round the Chart button. Asked to make it a line and add November, Faro does both and says it is the lowest month since May.">
+</picture>
 
-![A three-day itinerary for Tenerife. Selecting the Anaga cloud forest adds the route to the plan.](.github/media/preview/slides-en.gif)
+## Your own model first
 
-**Which bag is lighter? Why did my bill jump?** Select products to compare or chart a spreadsheet.
+Faro is made for models that run on your computer. It finds **Ollama, LM Studio, oMLX, Splash and llama.cpp** by itself, lets your chat go ahead of its own work, and reads the conversation while you type so that the answer starts sooner. With a model of yours there is no meter. It can think all day.
 
-![A row of daypacks with prices and two selected, beside an interactive chart of monthly electricity use.](.github/media/preview/compare-en.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/model-en-dark.webp">
+  <img src=".github/media/model-en-light.webp" alt="Settings, AI model: I think with Qwen4 35B A3B, oMLX, on your Mac.">
+</picture>
 
-**Away from your Mac?** Ask Faro to check a website or find a photo in your files right from your phone.
+You can also bring a key or a supported subscription for a model in the cloud, and [switch in the middle of a chat](docs/models.md).
 
-![A browser showing available trail passes, a photo of Teide and a video from the Mac.](.github/media/preview/field-en.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/models-dark.webp">
+  <img src=".github/media/models-light.webp" alt="Ollama, LM Studio, oMLX, Splash, Claude, OpenAI, Gemini and DeepSeek">
+</picture>
 
-## Your model, your apps
+## It gets things done
 
-[Switch models mid-chat](docs/models.md). Run locally, bring an API key or use a supported subscription. Provider fees may apply.
+> I need a daypack for Mount Teide, with room for water and a jacket.
 
-![Faro’s model picker with Qwen4 35B A3B. Local options include Ollama, LM Studio and Splash. Cloud options include OpenAI, Claude, Gemini and DeepSeek.](.github/media/preview/models-en.webp)
+Faro has a browser of its own. It looks, compares and fills the basket while you do something else. When there is money involved it stops and asks: it never pays without your yes.
 
-Choose from [50+ connections](server/src/services/connectors.json). On Mac, use Mail, Messages, Notes and Shortcuts too.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/chat-en-dark.webp">
+  <img src=".github/media/chat-en-light.webp" alt="Three daypacks side by side in a chat on the Mac, with their prices and what tells them apart. On the phone, the chosen one waits in the basket and Faro asks whether it can pay.">
+</picture>
 
-![Gmail, Google Calendar, Drive, Notion, GitHub, Slack, Outlook and Home Assistant](.github/media/preview/connections.webp)
+## It shows you
 
-[Voice, images, skills and MCP](docs/features.md) · [Watch the full tour](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-launch.mp4)
+Charts that turn into tables. Slides you can answer. Articles you can read right there. When a picture says it better than a paragraph, you get the picture.
 
-[![Watch the trip unfold across Faro’s Logbook on Mac, chat on iPhone and itinerary on iPad.](.github/media/preview/devices-en.png)](https://luumlabs.github.io/Faro/Faro-Codex.mp4)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/answers-en-dark.webp">
+  <img src=".github/media/answers-en-light.webp" alt="Three phones: electricity by month with November in warm light, a slide that asks which walk to prepare, and articles to read without leaving the chat.">
+</picture>
 
-*The travel examples use sample data and show Qwen.*
+## It reads before it answers
+
+> Is the Teide cable car worth it in December?
+
+Faro asks the web in several ways at once and opens the pages instead of trusting their summaries. It reads **Reddit** too, with your account and once you say yes, because the useful part is often what people tell each other. Every quote takes you to where it was said.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/search-en-dark.webp">
+  <img src=".github/media/search-en-light.webp" alt="An answer about the cable car that quotes two people from Reddit by name and lists its five sources.">
+</picture>
+
+## It knows your apps
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/apps-dark.webp">
+  <img src=".github/media/apps-light.webp" alt="Gmail, Google Calendar, Drive, Notion, GitHub, Slack, Outlook and Home Assistant">
+</picture>
+
+[More than 50 connections](server/src/services/connectors.json), your own [plugins and MCP servers](docs/features.md#voice-images-plugins-and-connections), and on the Mac also Mail, Messages, Notes and Shortcuts.
 
 ## Get started
 
-Leave your Mac or Linux **base** running. Pick a model and [pair your phone or tablet](docs/building.md#pair-with-your-base) over your private Tailscale network.
+1. Install Faro on a computer that stays on. It is your **base**: your chats, memory and routines live there.
+2. Choose a model in **Settings › AI model**.
+3. [Pair your phone or tablet](docs/building.md#pair-with-your-base) over your private Tailscale network, and pick up any chat where you left it.
 
 | Device | Download |
 | --- | --- |
@@ -71,18 +102,30 @@ Leave your Mac or Linux **base** running. Pick a model and [pair your phone or t
 
 [Latest release](https://github.com/luumlabs/Faro/releases/latest) · [Verify downloads](docs/security-model.md#verify-a-faro-download) · [Mobile source](docs/mobile-source.md) · [Help](https://luumlabs.github.io/Faro/support.html) · [Privacy policy](https://luumlabs.github.io/Faro/privacy.html)
 
-**Autonomous** by default, Faro can send messages on request. Choose **Careful** to review sensitive actions. Payments require authorization.
+### Look around first
 
-<details>
-<summary><strong>Where your data goes</strong></summary>
+No model, no key and nothing to set up. This opens the real Faro in your browser with an invented week, an invented model and an invented web. It sends nothing anywhere, and it is all gone when you close it. You need [Node 26](docs/building.md#what-you-need).
 
-Your base stores chats, memory and routines. Review what Faro remembers or start an ephemeral chat. Hosted models receive request context. Searches and connected apps can share data with external services even with a local model.
+```sh
+git clone https://github.com/luumlabs/Faro.git
+cd Faro
+npm ci
+npm run demo
+```
+
+## It is yours
+
+**Your base keeps it.** Chats, memory and routines stay on your computer. You can read what Faro remembers, change it, or make it forget. Ephemeral chats leave nothing behind.
+
+**You decide how far it goes.** Faro starts **Autonomous** and can send a message when you ask for it. Choose **Careful** to look at sensitive steps first. Payments always need your authorization.
+
+**What leaves your computer.** A model in the cloud receives the request it answers. Searches and connected apps reach their own services, also with a local model.
 
 [Privacy by feature](docs/privacy.md) · [Security and the Vault](docs/security-model.md) · [Removal and recovery](docs/privacy.md#locked-screen-access-and-uninstalling) · [Report a vulnerability privately](SECURITY.md)
 
-</details>
+## Make it better
 
-[Report a bug](https://github.com/luumlabs/Faro/issues/new) with a short example free of private data.
+[Report a bug](https://github.com/luumlabs/Faro/issues/new) with a short example free of private data, or read how to [contribute](CONTRIBUTING.md), [how Faro works](docs/how-it-works.md), [where it is going](ROADMAP.md) and [what has changed](CHANGELOG.md).
 
 <details>
 <summary><strong>Run the development app on a Mac</strong></summary>
@@ -99,6 +142,6 @@ Development builds store keys in a plain file. Use test credentials. For everyda
 
 </details>
 
-[Contribute](CONTRIBUTING.md) · [Architecture](docs/how-it-works.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+*The pictures are Faro as it is, taken from the demo above. The week, the shops and the people quoted in them are invented, and so is the spreadsheet under Faro on Screen.*
 
 <a href="LICENSE.md">AGPL-3.0-only</a> · <a href="TRADEMARKS.md">Trademarks</a> · <a href="NOTICE.md">Notice</a> · <a href="THIRD_PARTY_NOTICES.md">Credits</a>

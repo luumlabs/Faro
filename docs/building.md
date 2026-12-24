@@ -243,13 +243,13 @@ On the iPhone or iPad, set up Face ID or Touch ID, open Faro and sign in to the 
 
 | Folder | What it is |
 |---|---|
-| `server/` | The Faro server (Node; TypeScript run as it is): Faro's loop, tools, the permission gate, memory, providers and services. `server/mcp/proton` is the Proton connector; `server/plugins` holds the two bundled plugins. `server/deploy` packages Faro Server: the Debian packages with the **Faro Base** window, the container images and the standalone Mac archive. |
+| `server/` | The Faro server (Node; TypeScript run as it is): Faro's loop, tools, the permission gate, memory, providers and services. `server/mcp/proton` is the Proton connector; `server/plugins` holds the six plugins Faro comes with. `server/deploy` packages Faro Server: the Debian packages with the **Faro Base** window, the container images and the standalone Mac archive. |
 | `ui/` | The interface (React, Vite), shared by the Mac app, the Faro Base window on Linux, the iPhone, the iPad and Android: Logbook, Faro and Settings. `ui/src/art` holds the lighthouse and the watercolor. |
 | `desktop/` | The Mac app (Electron): window, menu bar, <kbd>⌥</kbd> <kbd>Space</kbd> panel, Faro's own browser, the secret store, the tunnel and updates. `desktop/scripts` assembles `Faro.app`. |
 | `mobile/` | The iPhone, iPad and Android app: a Capacitor shell around `ui/dist`, with two native plugins, `faro-secure` (the approval key: Secure Enclave and Face ID on iOS, Android Keystore and biometrics on Android) and `faro-tailscale` (the tunnel). The iOS side lives in `mobile/plugins` and `mobile/ios`, the Android side in `mobile/android`. |
 | `native/` | Native helpers: `macctl`, `cua`, `tsnet`, `ios` (TailscaleKit), `voice`, `auth`, `pdftext`, `notices`, and `locked-use` with `protected-peer` (working with the screen locked). |
 | `shared/` | Code that server, interface and desktop share so they cannot drift: proofs, widening rules, the calendar model, the live view. |
-| `scripts/` | The stay-running supervisor, the scanner for untranslated text, and the short film (`scripts/film/`). |
+| `scripts/` | The stay-running supervisor, the scanner for untranslated text, the demo (`scripts/demo`) and the README's pictures (`scripts/pictures`). |
 
 **Work on the interface in a browser**, against a development server with its own data folder (the tokens here are
 local development values, nothing more):
@@ -294,13 +294,14 @@ Against the development server above, with the same `FARO_ADMIN_TOKEN` and `FARO
 `node server/test/e2e-security.ts` (the API's boundaries), `node server/test/e2e-queue.ts` (the queue and "Stop") and
 `node server/test/e2e-chat.ts "<message>"`.
 
-**The longer demo.** On a Mac with a Retina display, run `node scripts/film/shots.ts --lang en` to capture the current
-interface with fictional data and scripted replies. The browser scene opens public pages. The other scenes use a temporary
-profile, a local demo server and a simulated model. To test moving a topic and navigating both ways, add `--only aparte`.
+**Faro with an invented week.** `npm run demo` opens the real Faro in your browser with an invented week, a scripted model
+and an invented web (`scripts/demo`). It needs no model and no key, asks nothing of anybody outside your computer, and
+its data is a temporary folder that is removed when you close it. The page reloads as you save, so it is also a good
+place to work on the interface. `npm run demo es` opens it in Spanish.
 
-After a full capture, `node scripts/film/render.ts --lang en` renders the scenes with an instrumental score.
-Use `--lang es` on both commands for Spanish. They write to `scripts/film/work/` by default. Pass `--work <directory>`
-to both to keep a separate set of captures. These commands leave the short preview in the README unchanged.
+**The README's pictures** are that demo, photographed in hidden windows by `npm run pictures` (`scripts/pictures`): both
+languages, by day and by night, into `.github/media/`. It needs a Mac and takes a few minutes. To take one again, name
+its album and the picture: `npm run pictures es chat`. Look at what it made before you commit it.
 
 Pull requests are welcome. Please read [`CONTRIBUTING.md`](../CONTRIBUTING.md) first.
 

@@ -103,9 +103,10 @@ esbuild, TypeScript, Vite and `@vitejs/plugin-react`, `@electron/asar`, `@electr
 definitions (`@types/*`) and Electron's download helpers are used to build and test Faro and are not part of the apps
 (MIT, Apache-2.0, BSD, or MPL-2.0 for lightningcss, which Vite uses).
 
-## Content in the screenshots and the film
+## Content in the pictures and in earlier films
 
-The current workshop demos use fictional data and the interface from the manual preview. An earlier set of browsing clips and the earlier short film featured these pages:
+The README's pictures show Faro with the invented data of its demo (`scripts/demo`) and drawings made for this project.
+Earlier browsing clips and the earlier short film, which older versions still carry, featured these pages:
 
 - Wikivoyage: [Teide National Park](https://en.wikivoyage.org/wiki/Teide_National_Park) and
   [Tenerife](https://en.wikivoyage.org/wiki/Tenerife); Wikipedia in Spanish: [Teide](https://es.wikipedia.org/wiki/Teide)
@@ -134,8 +135,8 @@ The current workshop demos use fictional data and the interface from the manual 
   [Wikimedia Maps Terms of Use](https://foundation.wikimedia.org/wiki/Policy:Maps_Terms_of_Use) say.
 
 Those clips and that scene of the film are offered under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under the AGPL. Everything else in the screenshots
-and the film is made-up demo data.
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under the AGPL. Everything else in them is
+made-up demo data.
 
 ## Third-party marks
 
