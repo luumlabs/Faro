@@ -19,6 +19,7 @@ const { looksIn, noteLooks, unseenNote } = await import('../src/services/run-loo
 const { webTools } = await import('../src/tools/web.ts')
 const { looked, source, sources } = await import('../src/services/sources.ts')
 const { health } = await import('../src/services/health.ts')
+const { markWoke } = await import('../src/services/rhythm.ts')
 const { internalCalendar } = await import('../src/services/internal-calendar.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
@@ -273,9 +274,10 @@ function withRun(t: any) {
   return { ...x, chat: x.app.conversations.create(x.agent.id).id }
 }
 
-/** Her mail, read before from here, and the vigía looking at it. */
+/** She is up; her mail, read before from here, and the vigía looking at it. */
 function withMail(t: any, at = NOON) {
   const x = setup(t, at)
+  markWoke(x.app.db, new Date(at))
   x.app.db.setSetting('consent.mail', true)
   x.app.db.setSetting('vigia.enabled', true)
   x.app.db.setSetting('vigia.lastRunAt', new Date(at).toISOString())

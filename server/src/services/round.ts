@@ -17,7 +17,7 @@ import { ASLEEP, backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, 
 import { hersFirst } from './pass-tools.ts'
 import { DID, reactions } from './reactions.ts'
 import { looksIn } from './run-looks.ts'
-import { isQuiet, lastAt, nextAt, proactivityMode, restsUntil, rhythm, vigiaConfig, wakeDay, type QuietHours } from './rhythm.ts'
+import { isQuiet, isUp, lastAt, nextAt, proactivityMode, restsUntil, rhythm, vigiaConfig, wakeDay, type QuietHours } from './rhythm.ts'
 
 /*
  * The round. Whoever looks after somebody's things does not wait to be asked: they take them up one by one, see how
@@ -367,9 +367,8 @@ const TELLS = 'Avísala con notify_user de lo que le cambia lo que va a hacer, d
 const day = (d: Date) => d.toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric', month: 'long' })
 
 export function lookPrompt(app: App, agentId: string, s: Subject & { folder: Folder }, notes: FolderNote[], at: Date, quotes: Quote[]): string {
-  const night = isQuiet(rhythm(app.db, at).quiet, at)
   const { folder: f, matter: m } = s
-  const head = `[Ronda · ${m ? 'algo que tenéis entre manos' : s.kind === 'day' ? 'el día que viene' : 'algo que vigilas por tu cuenta'}] ${localNow(at)}. ${night ? ASLEEP : 'Tu persona está despierta; su próximo resumen, mañana al despertar.'} Tienes ${meansOf(app.agents.get(agentId)).steps} pasos.`
+  const head = `[Ronda · ${m ? 'algo que tenéis entre manos' : s.kind === 'day' ? 'el día que viene' : 'algo que vigilas por tu cuenta'}] ${localNow(at)}. ${isUp(app.db, at) ? 'Tu persona está despierta; su próximo resumen, mañana al despertar.' : ASLEEP} Tienes ${meansOf(app.agents.get(agentId)).steps} pasos.`
   const about: string[] = []
   if (m) {
     about.push(`${howItStands(m, true)} (${m.id}; lo último que dijo de esto, ${agoWords(m.newsAt, at)}, en r${m.seq}: ${quote(m.evidence)})`)

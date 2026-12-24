@@ -12,6 +12,7 @@ const { createAsk } = await import('../src/services/attention.ts')
 const { heldBack, savesBattery } = await import('../src/services/means.ts')
 const { reportAvailability } = await import('../src/services/availability.ts')
 const { backgroundConversation } = await import('../src/services/pass.ts')
+const { markWoke } = await import('../src/services/rhythm.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { bus } = await import('../src/bus.ts')
 PROVIDERS.push({
@@ -165,6 +166,11 @@ test('at night it goes on, and lets her sleep', async (t) => {
   await go(f, 10 * MIN)
   const [notice] = f.app.notifications.list()
   assert.deepEqual([notice!.alert, notice!.held], [false, 'horas tranquilas'])
+  // Up before her hour, her day has begun.
+  markWoke(f.app.db, new Date())
+  inHand(f, 'Comparar seguros')
+  await go(f, 20 * MIN)
+  assert.match(sent(looks().at(-1)), /\[Ronda · algo que tenéis entre manos\].*Tu persona está despierta/)
 })
 
 test('which one is next: what has a date near, what is on Faro, what moved; not what she is talking about now, nor what is delicate or carries her bank data', async (t) => {

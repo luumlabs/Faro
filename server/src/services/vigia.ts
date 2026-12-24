@@ -1317,7 +1317,7 @@ function glanceFacts(app: App, agentId: string, at: Date, lastPass?: number): st
   const did = reactions(app.db, new Date(at.getTime() - 7 * 86_400_000), at).filter((r) => r.agentId === agentId && !r.hers && r.did).slice(0, 8)
   const facts = [
     `${localNow()}.`,
-    isUp(app.db, at) ? '' : `Tu persona duerme hasta las ${rhythm(app.db, at).quiet.end}: ahora es solo lo que no aguanta hasta entonces.`,
+    isUp(app.db, at) ? '' : `Tu persona duerme (suele levantarse a las ${rhythm(app.db, at).wakeTypical}): ahora es solo lo que no aguanta hasta que se levante.`,
     list('Lo que tenéis entre manos', hands.map((t) => t.text)),
     list('Lo que te apuntaste para mirar', checks.map((c) => `${oneLine(c.what, 120)}${c.source?.kind === 'mail' ? ' (llegará por correo)' : ''}`)),
     ...knownToday(app, agentId, at),

@@ -12,7 +12,7 @@ import { join } from 'node:path'
 process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { notePresence, planCheck, proactiveTick } = await import('../src/services/vigia.ts')
-const { markWoke, passesToday, reviewSchedule, rhythmView } = await import('../src/services/rhythm.ts')
+const { isUp, markWoke, passesToday, reviewSchedule, rhythmView } = await import('../src/services/rhythm.ts')
 const { deliverNotice } = await import('../src/services/attention.ts')
 const { reacted } = await import('../src/services/reactions.ts')
 const { looked, source } = await import('../src/services/sources.ts')
@@ -234,7 +234,7 @@ test('while she sleeps what comes in is judged too: what cannot wait is looked a
   mail('Aquí tienes el presupuesto')
   await go(10 * MINUTE)
   assert.deepEqual(since(), [0, 1])
-  assert.match(model.glances.at(-1)!.told[0]!, /Tu persona duerme hasta las 08:00: ahora es solo lo que no aguanta hasta entonces\./)
+  assert.match(model.glances.at(-1)!.told[0]!, /Tu persona duerme \(suele levantarse a las 08:00\): ahora es solo lo que no aguanta hasta que se levante\./)
   mail('Se ha cambiado tu contraseña', 'Banco Sur <avisos@bancosur.example>')
   await go(10 * MINUTE)
   assert.deepEqual(since(), [1, 2])
@@ -249,25 +249,45 @@ test('while she sleeps what comes in is judged too: what cannot wait is looked a
   assert.deepEqual([since()[0], handed()], [2, ['«Se ha cambiado tu contraseña»', '«Boletín del jueves»', '«Aquí tienes el presupuesto»']], 'the morning has the whole night in front')
 })
 
-test('with no morning summary, what a pass of the night left for later is looked at as she gets up, not so many hours after that pass', async (t) => {
+test('with no morning summary, what a pass left for later while she slept is looked at as she gets up, not so many hours after that pass', async (t) => {
   const { app, go, mail, handed } = await setup(t)
-  const at = (hour: number, minute = 0) => new Date(2027, 1, 11, hour, minute)
   model.glance = (said) => ({ ahora: pick(said, /contraseña/), luego: pick(said, /presupuesto/) })
-  t.mock.timers.setTime(at(7).getTime())
-  mail('Se ha cambiado tu contraseña', 'Banco Sur <avisos@bancosur.example>')
-  await go(10 * MINUTE)
-  mail('Aquí tienes el presupuesto')
-  await go(10 * MINUTE)
-  assert.equal(model.passes.length, 1)
-  t.mock.timers.setTime(at(8, 5).getTime())
-  await notePresence(app, { device: 'mac' }, at(8, 5)).delivery
+  // In her quiet hours; and once they are over, still in bed.
+  for (const [day, looks, rises] of [[11, 7 * 60, 8 * 60 + 5], [12, 8 * 60 + 2, 8 * 60 + 25]] as const) {
+    const at = (minute: number) => new Date(2027, 1, day, 0, minute)
+    const before = model.passes.length
+    t.mock.timers.setTime(at(looks).getTime())
+    mail('Se ha cambiado tu contraseña', 'Banco Sur <avisos@bancosur.example>')
+    await go(10 * MINUTE)
+    mail('Aquí tienes el presupuesto')
+    await go(10 * MINUTE)
+    assert.equal(model.passes.length, before + 1)
+    assert.match(model.glances.at(-1)!.told[0]!, /Tu persona duerme/)
+    t.mock.timers.setTime(at(rises).getTime())
+    await notePresence(app, { device: 'mac' }, at(rises)).delivery
+    await go(5 * MINUTE)
+    assert.equal(model.passes.length, before + 2, `the ${day}th`)
+    assert.deepEqual(handed(), ['«Aquí tienes el presupuesto»'])
+  }
+})
+
+test('up before her quiet hours end, her day has begun', async (t) => {
+  const { app, go, mail } = await setup(t)
+  const seven = new Date(2027, 1, 11, 7, 10)
+  t.mock.timers.setTime(seven.getTime())
+  await notePresence(app, { device: 'mac' }, seven).delivery
+  app.db.setSetting('vigia.lastRunAt', seven.toISOString())
+  await go(MINUTE)
+  mail('La reunión de las 9:00 pasa a las 8:15')
   await go(5 * MINUTE)
-  assert.equal(model.passes.length, 2)
-  assert.deepEqual(handed(), ['«Aquí tienes el presupuesto»'])
-  // Up before her quiet hours end, her day has begun: what Faro did with her then is the day's.
-  markWoke(app.db, at(7, 10))
-  app.db.setSetting('vigia.lastRunAt', at(7, 10).toISOString())
-  assert.equal(reviewSchedule(app.db, at(8, 15)).due, at(10, 10).getTime())
+  assert.equal(model.glances.length, 1)
+  assert.doesNotMatch(model.glances[0]!.told[0]!, /Tu persona duerme/)
+  // What Faro did with her then is the day's.
+  assert.equal(reviewSchedule(app.db, new Date(2027, 1, 11, 8, 15)).due, new Date(2027, 1, 11, 10, 10).getTime())
+  assert.deepEqual([7, 12, 22, 23].map((h) => isUp(app.db, new Date(2027, 1, 11, h, 30))), [true, true, true, false])
+  // Hours she then sets for a nap are quiet, though she got up today.
+  app.db.setSetting('rhythm.quiet', { start: '13:00', end: '15:00' })
+  assert.equal(isUp(app.db, new Date(2027, 1, 11, 14)), false)
 })
 
 test('Mail closed for a while does not have the same mail judged again', async (t) => {
