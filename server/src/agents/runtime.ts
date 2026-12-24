@@ -4644,8 +4644,10 @@ export class Runtime {
         })
       }
     }
-    const halfDone = cut && cut.tier >= 1 ? leftHalfDone(cut.title) : ''
-    const withdrawn = this.withdrawn.get(conversationId)
+    const left = cut && cut.tier >= 1 ? cut.title : undefined
+    const halfDone = left ? leftHalfDone(left) : ''
+    // The step she approved that was being done is the one left half-way: it was not withdrawn.
+    const withdrawn = this.withdrawn.get(conversationId)?.filter((title) => title !== left)
     this.withdrawn.delete(conversationId)
     if (why === 'stop') return stoppedNote(halfDone, withdrawn)
     if (why === 'pause') return pausedNote(halfDone)

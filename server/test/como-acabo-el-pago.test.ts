@@ -255,6 +255,7 @@ test('a purchase she approved is written before its press: stopped while its pag
   f.app.runtime.stop(conversationId)
   await buying
   assert.deepEqual([kept(), f.day()], [[[3490, 'submitted']], ['Envié el pago de 34,90 € en libros.example, sin confirmar']])
+  assert.equal(f.app.conversations.messages(conversationId).at(-1)!.content.replace(/\u00a0/g, ' '), 'Detenido. «Comprar el libro · 34,90 €» quedó a medias: puede que llegara a hacerse.', 'and it was not withdrawn')
   // The next press of that order, for more, does not reach the page either: it stays as it was.
   Object.assign(f.page, { covered: true, hangs: false, text: 'Total 39,80 €' })
   await f.buy(conversationId, 'Realizar pedido')
