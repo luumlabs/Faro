@@ -116,6 +116,24 @@ number.
 **Erase everything** deletes all that, the copies on the base, the data of your plugins and Faro’s work folder, and signs Faro’s
 browser out of every site. Your passwords and cards, the model and your paired devices stay.
 
+## Moving Faro to another Mac
+
+What Faro has is in your account of the Mac, in two places that need each other: its folder,
+`~/Library/Application Support/Faro`, and the **Faro Safe Storage** item of your login keychain, the only key to the passwords,
+API keys and sign-ins of that folder. A copy of the folder alone opens with your chats and your memory, and an empty Vault.
+
+1. On the old Mac, update Faro. If you gave it access with the screen locked, remove it in *Settings › This Mac*. Then quit Faro.
+2. Move your account with [Apple’s assistant](https://support.apple.com/en-us/102613) while you set the new Mac up for the first
+   time: that is when [your keychains go along](https://support.apple.com/guide/keychain-access/copy-keychains-to-another-mac-kyca1121/mac).
+   It can also read a Time Machine backup of the old one.
+3. Do not open Faro on the old Mac again. Both would do the same work, and your phone would find two bases that say they are the same one.
+4. Open Faro on the new Mac, give it its permissions again in *Settings › This Mac*, and turn on *Open at Login* from its icon in the
+   menu bar.
+5. Before you erase the old Mac, check on the new one that a password of your Vault opens and that your phone connects.
+
+If Faro says it couldn’t open your secrets, the key did not come along. They are set aside, not lost: when the key is in the
+keychain, Faro takes them back as it opens. That is why the old Mac goes last.
+
 ## Locked-screen access and uninstalling
 
 *Settings › This Mac › Use the Mac with the screen locked* is optional and asks for administrator approval. It installs a

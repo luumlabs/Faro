@@ -117,6 +117,25 @@ número de tarjeta.
 **Borrar todo** elimina todo eso, las copias de la base, los datos de tus plugins y la carpeta de trabajo de Faro, y cierra todas
 las sesiones de su navegador. Tus contraseñas y tarjetas, el modelo y tus dispositivos emparejados se quedan.
 
+## Pasar Faro a otra Mac
+
+Lo que Faro tiene está en tu cuenta de la Mac, en dos sitios que se necesitan: su carpeta,
+`~/Library/Application Support/Faro`, y el elemento **Faro Safe Storage** de tu llavero de inicio de sesión, la única llave de las
+contraseñas, las llaves de API y las sesiones de esa carpeta. Una copia de la carpeta sola se abre con tus chats y tu memoria, y con
+el Cofre vacío.
+
+1. En la Mac de antes, actualiza Faro. Si le diste acceso con la pantalla bloqueada, quítalo en *Ajustes › Esta Mac*. Después, sal de Faro.
+2. Pasa tu cuenta con [el asistente de Apple](https://support.apple.com/es-es/102613) mientras estrenas la Mac nueva: es entonces
+   cuando [viajan tus llaveros](https://support.apple.com/es-es/guide/keychain-access/kyca1121/mac). También puede leer una copia de
+   Time Machine de la de antes.
+3. No vuelvas a abrir Faro en la de antes. Las dos harían el mismo trabajo, y tu móvil encontraría dos bases que dicen ser la misma.
+4. Abre Faro en la nueva, dale otra vez sus permisos en *Ajustes › Esta Mac* y activa *Abrir al iniciar sesión* desde su icono de la
+   barra de menús.
+5. Antes de borrar la de antes, comprueba en la nueva que se abre una contraseña de tu Cofre y que tu móvil se conecta.
+
+Si Faro dice que no pudo abrir tus secretos, la llave no viajó. Están apartados, no perdidos: cuando la llave esté en el llavero,
+Faro los recupera al abrirse. Por eso la Mac de antes se borra al final.
+
 ## Acceso con la pantalla bloqueada y desinstalación
 
 *Ajustes › Esta Mac › Usar la Mac con la pantalla bloqueada* es opcional y pide autorización de administrador. Instala un servicio,
