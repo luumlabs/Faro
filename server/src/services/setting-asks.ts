@@ -67,11 +67,12 @@ export function settle(app: App, change: HerChange, who: Principal | undefined, 
     e?.declined?.(app, change.value)
     return 'No quiere: se queda como está. No se lo vuelvas a proponer.'
   }
-  const done = applySetting(app, change.name, change.value, { by: 'api', who, prove })
+  const done = applySetting(app, change.name, e?.agreed?.(change.value, e.read(app)) ?? change.value, { by: 'api', who, prove })
   // Ajustes shows what it changes itself; this one was changed somewhere else.
   bus.publish({ type: 'settings.updated' })
   const folder = change.folder ? app.folders.find(change.folder) : undefined
-  if (folder) void lookNow(app, folder)
+  // Unless she has left that since then. What it watches may be resting only because it could not look there.
+  if (folder && folder.status !== (folder.kind === 'watch' ? 'no' : 'rest')) void lookNow(app, folder)
   return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) ${(change.value && e!.then?.()) || 'Díselo en una línea; no hace falta que hagas nada más.'}`
 }
 

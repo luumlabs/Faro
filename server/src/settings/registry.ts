@@ -96,6 +96,10 @@ export interface SettingEntry<T = any> {
   asks?: (next: T, old: T, app: App) => string | undefined
   /** What she should know before she answers, when the question alone does not say it. */
   because?: () => string
+  /** The part of the change the question is about, when that is not all of it: what is kept with the question… */
+  asked?: (next: T, old: T) => T
+  /** …and what her yes makes of it with what there is by then: she may answer days later. */
+  agreed?: (asked: T, now: T) => T
   /** What the agent does with her yes. Without it, saying it to her is all. */
   then?(): string
   /** She was asked, and said no: what is remembered of it. */
@@ -150,6 +154,8 @@ const dollars = (n: number) =>
 
 /** The names said in one setting, separated by commas. */
 const namesIn = (said: string) => said.split(',').map((n) => n.trim()).filter(Boolean)
+/** Those that were not there. */
+const newIn = (next: string, old: string) => namesIn(next).filter((n) => !namesIn(old).includes(n))
 
 /**
  * Staying awake and keeping the display on are one decision for the Mac app (it follows `power.config`): saved
@@ -544,8 +550,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     default: '',
     description: 'Conectores en los que miras tú cuando trabajas por tu cuenta, solo para leer, separados por comas. Quitar es libre; añadir, con su sí.',
     who: 'chat',
-    whoFor: (next, old) => (namesIn(next).some((n) => !namesIn(old).includes(n)) ? 'confirm' : 'chat'),
-    asks: (next, old) => say('settings.preguntaMirar', { names: listed(namesIn(next).filter((n) => !namesIn(old).includes(n))) }),
+    whoFor: (next, old) => (newIn(next, old).length ? 'confirm' : 'chat'),
+    asks: (next, old) => say('settings.preguntaMirar', { names: listed(newIn(next, old)) }),
+    // Her yes adds the ones it names, and leaves as they are those she has changed since then.
+    asked: (next, old) => newIn(next, old).join(', '),
+    agreed: (asked, now) => [now, asked].filter(Boolean).join(', '),
     // Asked about each one once: a no is kept, and what she has not been asked about stays so.
     declined: (app, value) => noteLooks(app.db, Object.fromEntries(lookable(app).filter((c) => !c.looks && namesIn(value).includes(c.name)).map((c) => [c.id, false]))),
     read: (app) => lookable(app).filter((c) => c.looks).map((c) => c.name).join(', '),
@@ -874,7 +883,7 @@ export function herQuestion(app: App, name: string, value: unknown, from: Princi
   if (same(next, old) || (e.whoFor?.(next, old) ?? e.who) !== 'confirm') return undefined
   const phone = e.fromPhone?.(next, old) ?? 'free'
   const question = from === 'device' && phone === 'mac' ? undefined : e.asks(next, old, app)
-  return question ? { value: next, question, why: e.because?.(), proof: phone === 'proof' } : undefined
+  return question ? { value: e.asked?.(next, old) ?? next, question, why: e.because?.(), proof: phone === 'proof' } : undefined
 }
 
 /**

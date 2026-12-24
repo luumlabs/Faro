@@ -114,6 +114,7 @@ test('a look brings what they have in hand up to date; that it is over is hers t
 
 const { connectTo } = await import('./support/connector.ts')
 const { answerAsk, listAsks } = await import('../src/services/attention.ts')
+const { settle } = await import('../src/services/setting-asks.ts')
 const { readSettings, applySetting } = await import('../src/settings/registry.ts')
 const { mayLook, noteLooks } = await import('../src/services/connector-looks.ts')
 
@@ -201,6 +202,28 @@ test('taking the yes back works at once, and what it looks for never carries a s
   assert.equal(asks().length, 0)
   await f.app.mcp.remove('mcp_notion')
   assert.equal(mayLook(f.app.db, 'mcp_notion'), undefined)
+})
+
+test('her yes adds the connectors she was asked about, and leaves the others as she has them by then', async (t) => {
+  const { f, asks } = await connected(t)
+  applySetting(f.app, 'looksAt', 'Linear', { by: 'api', who: MAC })
+  await look(f, [SEARCH])
+  assert.equal(asks()[0]!.question, '¿Miro en Notion cuando trabajo por mi cuenta? Solo para leer.')
+  // Before she answers she takes Linear back, and lets it look in a new one.
+  await connectTo(f.app, { id: 'mcp_todo', name: 'Todoist', url: 'https://mcp.todoist.example/mcp' }, [{ name: 'list_tasks', annotations: { readOnlyHint: true } }])
+  applySetting(f.app, 'looksAt', 'Todoist', { by: 'api', who: MAC })
+  answerAsk(f.app, asks()[0]!.id, { option: asks()[0]!.options[0]!.id }, new Date(), MAC)
+  assert.equal(readSettings(f.app).looksAt, 'Notion, Todoist')
+})
+
+test('what she has left since she was asked does not come back with her yes', async (t) => {
+  const { f } = await connected(t)
+  const show = f.app.folders.watch(f.agent.id, { title: 'Exposición de Sorolla', why: 'Le gusta', ref: 'r1', nextAt: new Date().toISOString() })
+  for (const [folder, left] of [[f.app.folders.begin(bathroom(f)), 'rest'], [show, 'no']] as const) {
+    f.app.folders.set(folder.id, left)
+    settle(f.app, { name: 'looksAt', value: 'Notion', folder: folder.id }, MAC)
+    assert.equal(f.app.folders.get(folder.id).status, left)
+  }
 })
 
 test('what it was on when it missed that connector is looked at again as soon as she says yes', async (t) => {
