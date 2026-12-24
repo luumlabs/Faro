@@ -339,7 +339,8 @@ async function localModels(cfg: ProviderConfig): Promise<ModelInfo[]> {
   const byId = new Map(models.map(m => [m.id, m]))
   return oneRowPerModel(models, m => m.id, m => m.root).map(({ row, also }) => {
     const siblings = [row, ...also.map(id => byId.get(id)!)]
-    const card: ModelInfo = also.length ? { ...row, aliases: also } : { ...row }
+    const aliases = [...also, ...siblings.flatMap(m => m.aliases ?? [])]
+    const card: ModelInfo = aliases.length ? { ...row, aliases } : { ...row }
     card.localEngine ??= siblings.find(m => m.localEngine)?.localEngine
     card.context ??= siblings.find(m => m.context)?.context
     card.vision ??= siblings.find(m => m.vision !== undefined)?.vision

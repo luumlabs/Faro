@@ -281,6 +281,8 @@ export async function openAICompatModels(cfg: ProviderConfig, headers: Record<st
     const sees = m.input_modalities ?? m.architecture?.input_modalities
     const model: ModelInfo = {
       id, label: llamaCpp ? id : m.name ?? m.id,
+      // One chosen by its whole path is still this one.
+      ...(llamaCpp && id !== m.id && m.id ? { aliases: [m.id] } : {}),
       ...(m.owned_by === 'splash' ? { localEngine: 'splash' } : llamaCpp ? { localEngine: 'llamacpp' } : {}),
       ...(typeof m.root === 'string' && m.root && m.root !== (m.id ?? m.name) ? { root: m.root } : {}),
       context: m.context_window ?? m.max_model_len ?? m.context_length,

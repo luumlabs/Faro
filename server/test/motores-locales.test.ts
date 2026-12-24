@@ -269,6 +269,7 @@ test('llama.cpp: how much it reads is what it was started with, and its template
   assert.deepEqual([model!.id, model!.label, model!.localEngine, model!.context, model!.vision, model!.reasoningLevels], ['casa.gguf', 'Casa', 'llamacpp', 24_576, true, ['off', 'high']])
   await f.chat({ model: 'casa.gguf', reasoning: 'off' })
   await f.chat({ model: 'casa.gguf', reasoning: 'high' })
+  assert.equal((await f.app.providers.modelInfo('local', '../modelos/casa.gguf'))?.id, 'casa.gguf', 'chosen by its whole path, it is the same one')
   assert.deepEqual(f.sent('POST /v1/chat/completions').map((b) => [b.chat_template_kwargs, b.reasoning_effort]), [[{ enable_thinking: false }, undefined], [{ enable_thinking: true }, undefined]])
 })
 
