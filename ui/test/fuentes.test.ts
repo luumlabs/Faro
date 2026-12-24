@@ -14,19 +14,6 @@ const said = (calls: { name: string; url?: string }[]): Message => ({ id: `m${++
 const result = (m: Message, i: number, content: string): Message => ({ id: `r${++seq}`, seq, conversationId: 'c', role: 'tool', content, reasoning: '', source: 'tool', hidden: false, createdAt: '', toolCallId: m.toolCalls![i]!.id, toolName: m.toolCalls![i]!.name })
 const page = (title: string, url: string) => `Ahora en: ${title} — ${url}\n\n## Texto\n…`
 
-test('verified manual sections on one site each open their exact address; ordinary fragments are still removed', () => {
-  const call = said([{ name: 'web_search' }])
-  const base = 'https://docs.swift.org/6.4/documentation/the-swift-programming-language/concurrency'
-  const receipt = result(call, 0, ['Actors', 'Global-Actors'].map(t => '- ' + t + ' — ' + base + '#' + t).join('\n'))
-  const sections = [{ url: base + '#Actors', heading: 'Actors', read: true },
-    { url: base + '#Global-Actors', heading: 'Global Actors', read: true }]
-  assert.deepEqual(sourcesOf([call, { ...receipt, sourceSections: sections }]).map(s => [s.url, s.section]),
-    sections.map(s => [s.url, s.heading]))
-  assert.deepEqual(sourcesOf([call, receipt]).map(s => s.url), [base])
-  const mixed = { ...receipt, content: receipt.content + '\n- Revista — https://revista.example/actores', sourceSections: sections }
-  assert.deepEqual(sourcesOf([call, mixed]).map(s => s.url), [sections[0]!.url, 'https://revista.example/actores', sections[1]!.url])
-})
-
 test('the pages it really read, by where they landed, one per site; not what failed, was refused, was a verification page, nor her vault', () => {
   const a = said([{ name: 'web_search' }, { name: 'browser_open', url: 'https://bit.ly/oro' }])
   const b = said([{ name: 'browser_open', url: 'https://www.kitco.com/news' }, { name: 'web_fetch', url: 'https://reuters.com/x' }, { name: 'web_fetch', url: 'https://bloomberg.com/y' }])
@@ -158,31 +145,22 @@ test('three searches and two readings leave the pages that were read, not everyt
   assert.deepEqual(only.map(s => [s.site, s.research]), [1, 2, 5, 6].map(n => [`site${n}.example`, undefined]))
 })
 
-test('an empty research receipt keeps documented manual readings and a separate fetched page', () => {
+test('an empty research receipt does not hide a page that was opened apart', () => {
   const call = said([{ name: 'web_search' }, { name: 'web_fetch' }])
-  const base = 'https://docs.swift.org/6.4/documentation/the-swift-programming-language/concurrency'
-  const search = { ...result(call, 0, '- A listing — https://index.example/lead'), researchSources: [],
-    sourceSections: [{ url: base + '#Actors', heading: 'Actors', read: true }, { url: base + '#Tasks', heading: 'Tasks', read: false }] }
-  const later = said([{ name: 'web_search' }])
-  const empty = { ...result(later, 0, 'No verified passages'), researchSources: [] }
-  assert.deepEqual(sourcesOf([call, { ...search, researchSources: undefined }, later, empty]).map(s => s.url), [base + '#Actors'])
-  const repeated = { ...search, researchSources: [{ url: base + '#Actors', title: 'Actors' }] }
-  assert.deepEqual(sourcesOf([call, repeated]).map(s => s.url), [base + '#Actors'])
-  const fetched = result(call, 1, '# Freshwater\nhttps://example.org/water\n\nReadable')
-  assert.deepEqual(sourcesOf([call, search, fetched]).map(s => [s.url, s.from]), [
-    [base + '#Actors', search.id], ['https://example.org/water', fetched.id],
-  ])
+  const search = { ...result(call, 0, '- A listing — https://index.example/lead'), researchSources: [] }
+  const fetched = result(call, 1, '# Freshwater\nhttps://example.org/water#bottom\n\nReadable')
+  assert.deepEqual(sourcesOf([call, search, fetched]).map(s => [s.url, s.from]), [['https://example.org/water', fetched.id]])
 })
 
-test('a mixed answer keeps a page, a video timestamp and an individual Reddit reply in view', () => {
-  const call = said([{ name: 'web_search' }, { name: 'web_reddit' }, { name: 'web_youtube' }])
+test('a mixed answer names a reply of Reddit and a page first, and a video opens at its moment', () => {
+  const call = said([{ name: 'web_search' }, { name: 'web_search' }, { name: 'web_search' }])
   const pages = Array.from({ length: 5 }, (_, i) => ({ title: 'A page ' + i, url: 'https://docs.example/' + i }))
   const web = { ...result(call, 0, ''), researchSources: pages }
   const comment = 'https://www.reddit.com/r/canales/comments/abc123/medicion/ca1/'
   const reddit = { ...result(call, 1, ''), sourceComments: [{ url: comment, author: 'orilla' }] }
   const cue = { title: 'Example · 1:07', url: 'https://www.youtube.com/watch?v=abcdefghijk&t=67s' }
   const video = { ...result(call, 2, 'Untrusted https://somewhere.example/'), researchSources: [cue] }
-  assert.deepEqual(sourcesOf([call, web, reddit, video], 3).map(s => s.url), [comment, pages[0]!.url, cue.url])
+  assert.deepEqual(sourcesOf([call, web, reddit, video]).map(s => s.url), [comment, ...pages.map(p => p.url), cue.url])
   assert.deepEqual(sourcesOf([call, { ...video, researchSources: [] }]), [])
 })
 

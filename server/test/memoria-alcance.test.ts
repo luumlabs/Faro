@@ -86,7 +86,9 @@ test('classification: sensitive topics by words, identity is shared, a specialis
   assert.equal(sensitiveCategory('Va a misa los domingos'), 'creencias')
   assert.equal(sensitiveCategory('Tiene un juicio pendiente por la herencia'), 'legal')
   assert.equal(sensitiveCategory('Es bisexual'), 'sexualidad')
-  for (const plain of ['Trabaja de enfermera en Valencia', 'Su hermano es abogado', 'Prefiere tiendas con buena política de devoluciones', 'Le gusta la comida saludable', 'El presupuesto de regalos es de 50 euros'])
+  assert.equal(sensitiveCategory('Me prestaron 100 dólares'), 'dinero')
+  assert.equal(sensitiveCategory('Préstamo de libros y deudas personales'), 'dinero')
+  for (const plain of ['Trabaja de enfermera en Valencia', 'Se prestan 100 libros diarios', 'Su hermano es abogado', 'Prefiere tiendas con buena política de devoluciones', 'Le gusta la comida saludable', 'El presupuesto de regalos es de 50 euros'])
     assert.equal(sensitiveCategory(plain), undefined, plain)
 
   const main = { id: 'agt_main', role: 'main' }

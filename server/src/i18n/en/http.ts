@@ -97,5 +97,4 @@ export default {
   codigoEsperaCambiada: 'That request changed or ended. Check which site or app is still waiting.',
   codigoSinEspera: 'I don’t know which page that code is for: type it in the box that asks for it. I didn’t put it anywhere.',
   nombrarConversacion: 'Name this conversation',
-  pasarAParte: 'Move the topic to its own conversation',
 }

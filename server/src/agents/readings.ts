@@ -6,8 +6,8 @@ const IN_ALL = 3
 const IN_ALL_PARALLEL = 6
 
 /**
- * The places for the short readers of a turn (tools/read-sections.ts, agents/turn-helpers.ts), shared by every
- * conversation. What a reader does lives only in the turn that asked for it, and is gone when that turn is cancelled.
+ * The places for the short readers of a turn (agents/turn-helpers.ts), shared by every conversation. What a reader does
+ * lives only in the turn that asked for it, and is gone when that turn is cancelled.
  */
 export class Readings {
   private app: App

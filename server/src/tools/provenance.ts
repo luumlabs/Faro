@@ -350,7 +350,7 @@ function attachedSaid(ctx: ToolContext, m: any): Said[] {
 
 /** Verified result URLs stored by a successful web search tool (never parse errors, denials or LLM prose). */
 function searchUrlsIn(m: any): string[] | undefined {
-  if (m.role !== 'tool' || (m.toolName !== 'web_search' && m.toolName !== 'parallel_work' && m.toolName !== 'web_reddit' && m.toolName !== 'web_youtube')) return undefined
+  if (m.role !== 'tool' || (m.toolName !== 'web_search' && m.toolName !== 'parallel_work')) return undefined
   const raw = m.meta?.searchUrls
   if (!Array.isArray(raw) || !raw.length) return undefined
   const urls: string[] = []

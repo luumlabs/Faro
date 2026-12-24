@@ -278,12 +278,12 @@ function acts(call: { name: string; arguments: string }): boolean {
 
 /**
  * Where an answer came from, for the line under it: the pages a turn read (their final address, not the one asked
- * for; never one that failed, was refused or was a human-verification page: steps.ts turnSources), up to five.
- * Ordinary pages share a button per site. Verified manual sections keep their headings and exact addresses.
- * Without the address's tokens or credentials, never a password manager's page nor one of this Mac. A
- * turn that acted (bought, sent, filled) read pages to do it, not to answer: none.
+ * for; never one that failed, was refused or was a human-verification page: steps.ts turnSources). Ordinary pages
+ * share a button per site; a comment of Reddit keeps its author and its exact address. Without the address's tokens
+ * or credentials, never a password manager's page nor one of this Mac. A turn that acted (bought, sent, filled) read
+ * pages to do it, not to answer: none.
  */
-export function sourcesOf(messages: readonly Message[], max = Infinity): Source[] {
+export function sourcesOf(messages: readonly Message[]): Source[] {
   if (messages.some((m) => m.toolCalls?.some(acts))) return []
   const out: Source[] = []
   for (const found of turnSources(messages as Message[])) {
@@ -299,7 +299,7 @@ export function sourcesOf(messages: readonly Message[], max = Infinity): Source[
     const site = url.hostname.replace(/^(www|m|amp)\./, '')
     const title = found.title.replace(/\s+/g, ' ').trim().slice(0, 200)
     const duplicate = out.some(x => found.section || found.research || x.research ? x.url === url.href : x.site === site && !redditCommentIdentity(x.url))
-    if (out.length < max && !duplicate) out.push({ url: url.href, site, ...(found.research ? { research: true } : {}), ...(found.section ? { section: found.section } : {}), ...(found.from ? { from: found.from } : {}), ...(title ? { title } : {}) })
+    if (!duplicate) out.push({ url: url.href, site, ...(found.research ? { research: true } : {}), ...(found.section ? { section: found.section } : {}), ...(found.from ? { from: found.from } : {}), ...(title ? { title } : {}) })
   }
   return out
 }

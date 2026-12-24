@@ -314,7 +314,7 @@ function settle(app: App, s: Subject & { folder: Folder }, res: BackgroundResult
 // ── Whether it was ready ──
 
 /** Every tool that only reads or shows: a turn that used another was an order, not a question. */
-const READS = /^(?:memory_(?:search|open)|web_\w+|mail_(?:search|read)|(?:apple_)?calendar_events|contacts_find|notes_(?:search|read)|messages_recent|attachment_read|find_files|read_sections|browser_(?:open|snapshot|scroll|find|wait|back|screenshot)|show_\w+|conversation_title|more_tools)$/
+const READS = /^(?:memory_(?:search|open)|web_\w+|mail_(?:search|read)|(?:apple_)?calendar_events|contacts_find|notes_(?:search|read)|messages_recent|attachment_read|find_files|browser_(?:open|snapshot|scroll|find|wait|back|screenshot)|show_\w+|conversation_title|more_tools)$/
 
 /**
  * A turn of hers has ended. Did she ask about something Faro looks after, and did it have the answer or had it to go and

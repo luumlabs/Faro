@@ -30,7 +30,7 @@ import { livePopup, type LivePopup } from '../../../shared/live-popup'
 import { KEEPS_PICTURE, STREAM_STATES, type BrowserStream } from './live-preview'
 import type { ActiveHandoff } from '../../../shared/handoffs.ts'
 import type { TaskProgress } from '../../../shared/task-progress.ts'
-import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
+import type { Quotation, ResearchSource, StoredRef } from '../../../shared/articles.ts'
 import type { Pointed } from '../components/chat/refs.ts'
 
 export type { ActiveHandoff, TaskProgress }
@@ -75,7 +75,6 @@ export interface Usage {
 export interface Message {
   /** Section addresses and headings verified by the base on this search receipt. */
   sourceComments?: import('../../../shared/reddit-comment.ts').RedditCommentCitation[]
-  sourceSections?: SourceSection[]
   researchSources?: ResearchSource[]
   /** What an answer quotes word for word from something its turn read. */
   quotes?: Quotation[]

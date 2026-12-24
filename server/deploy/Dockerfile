@@ -70,7 +70,6 @@ RUN --mount=type=bind,from=build,source=/src,target=/src \
     --mount=type=bind,from=tunnel,source=/out,target=/tunnel \
     PATH="/usr/local/go/bin:$PATH" GOMODCACHE=/go/pkg/mod GOTOOLCHAIN=local \
     node scripts/licenses.mjs --strict --out /THIRD_PARTY_LICENSES.md --texts server/licenses/packages.json --copied /speech \
-    --dir "The Swift Programming Language|6.4|Apache-2.0 with Swift Runtime Library Exception|server/licenses/swift-book" \
     --meta server:build/meta-server.json --meta server:build/meta-proton.json --go /tunnel/faro-tsnet --go /tunnel/sandbox-net
 
 # npm is needed by connectors. Only the reviewed CLI tree crosses into the published image.

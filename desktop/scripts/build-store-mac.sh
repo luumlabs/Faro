@@ -91,7 +91,6 @@ cp "$work/runtime/LICENSE" "$res/LICENSE-electron"
 cp "$work/runtime/LICENSES.chromium.html" "$res/"
 cp LICENSE.md NOTICE.md TRADEMARKS.md THIRD_PARTY_NOTICES.md "$res/"
 licenses=(--out "$res/THIRD_PARTY_LICENSES.md" --texts server/licenses/packages.json --strict
-  --dir "The Swift Programming Language|6.4|Apache-2.0 with Swift Runtime Library Exception|$root/server/licenses/swift-book"
   --meta "$root/server:build/meta-server.json" --meta "$root/server:build/meta-proton.json"
   --meta "$root/desktop:$work/meta-store.json" --copied "$res/server/node_modules" --go "$res/bin/faro-tsnet")
 for meta in preload remote-pointer-preload browser-storage-preload pass-preload; do

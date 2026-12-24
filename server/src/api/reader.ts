@@ -13,7 +13,6 @@ import { sha256, UserError } from '../util.ts'
 import { extractRedditPostId, redditCommentIdentity } from '../../../shared/reddit-comment.ts'
 import { commentCitations, type CitedComment } from '../tools/reddit-citations.ts'
 import { redditWithdrawn } from '../services/reddit-withdrawals.ts'
-import { localSwiftCitations, localSwiftReaderPage } from '../tools/swift-local.ts'
 
 /*
  * Faro's reader: the body of an article she opens from a card, as plain blocks the app draws as text.
@@ -35,9 +34,8 @@ import { localSwiftCitations, localSwiftReaderPage } from '../tools/swift-local.
  *  - GET /api/reader/peek/:messageId?u=… what the slip on the Mac says of it: its title, its line, its site and date,
  *    and whether it reads here. Never a picture, and nothing kept in the conversation's media.
  * The address is one that step's own words hold: as it is, or the same page with less (the app shows her an address
- * without its tracking, its tokens and usually its fragment: steps.ts cleanUrl). Verified local manual sections
- * keep their exact fragment and open from the edition on the base. All addresses must come from that step. A thread of
- * Reddit and its comments open with the words that the step kept of them, and nobody is asked again.
+ * without its tracking, its tokens and usually its fragment: steps.ts cleanUrl). A thread of Reddit and its comments
+ * open with the words that the step kept of them, and nobody is asked again.
  */
 
 export const READER = {
@@ -156,7 +154,7 @@ export async function readArticle(app: App, messageId: string, rawRef: string, s
 // ── The sources under an answer ──
 
 /** The steps whose result names the pages an answer stands on (ui/src/components/chat/steps.ts turnSources). */
-const SOURCE_STEPS = /^(web_fetch|web_search|web_reddit|web_youtube|browser_)/
+const SOURCE_STEPS = /^(web_fetch|web_search|browser_)/
 /** How much of a step's words are searched for the address, and how many addresses in them at most. */
 const SOURCE_SCAN = { chars: 400_000, addresses: 2_000 }
 
@@ -222,12 +220,11 @@ function sourceOf(app: App, messageId: string, written: string) {
     throw gone()
   }
   // A video opens at its verified timestamp in the player; its watch page is not an article.
-  if (m.toolName === 'web_youtube' || (m.meta?.reachResult === true && new URL(url).hostname === 'www.youtube.com')) {
+  if (m.meta?.reachResult === true && new URL(url).hostname === 'www.youtube.com') {
     const video = Array.isArray(m.meta?.researchSources) && m.meta.researchSources.find(source => source && source.url === url && typeof source.title === 'string')
     if (!video || !Array.isArray(m.meta?.searchUrls) || !m.meta.searchUrls.includes(url)) throw gone()
-    if (new URL(url).hostname === 'www.youtube.com') return { m, url, keep: !incognito, videoTitle: video.title.slice(0, 200) }
+    return { m, url, keep: !incognito, videoTitle: video.title.slice(0, 200) }
   }
-  const section = localSwiftCitations(m).some(s => s.url === url) ? localSwiftReaderPage(url) : undefined
   const withdrawn = (at: typeof identity) => !!at && redditWithdrawn(app.db, m.conversationId, at)
   if (identity && comments.length) {
     if (!citation) throw gone()
@@ -243,7 +240,7 @@ function sourceOf(app: App, messageId: string, written: string) {
     const title = sources.flatMap((source: any) => source?.url === url && typeof source.title === 'string' ? [source.title.slice(0, 300)] : [])[0]
     return { m, url, keep: !incognito, thread: { title: title ?? 'Reddit', said } }
   }
-  return { m, url, keep: !incognito, section, verifiedTitle }
+  return { m, url, keep: !incognito, verifiedTitle }
 }
 
 /** The words of a comment, as the paragraphs they were written in. */
@@ -260,7 +257,7 @@ export const sourceKey = (url: string) => 100 + (Number.parseInt(sha256(`fuente:
 
 /** A source under an answer, for her reader: the page as plain blocks, with no quote to light. */
 export async function readSource(app: App, messageId: string, written: string, signal?: AbortSignal): Promise<ReaderAnswer> {
-  const { m, url, keep, section, comment, thread, videoTitle } = sourceOf(app, messageId, written)
+  const { m, url, keep, comment, thread, videoTitle } = sourceOf(app, messageId, written)
   if (videoTitle) return { v: 1, readable: false, url }
   if (thread) return {
     v: 1, readable: true, url, site: siteOf(url), title: thread.title, via: thread.said[0]!.via, toc: [],
@@ -276,10 +273,6 @@ export async function readSource(app: App, messageId: string, written: string, s
     return { v: 1, readable: true, url, site: siteOf(url), title: say('http.comentarioDeReddit') + (comment.community ? ' · r/' + comment.community : ''),
       via, ...(byline ? { byline } : {}), datesVerified: true, ...(published ? { published } : {}), blocks: paragraphs(body), toc: [] }
   }
-  if (section) return {
-    v: 1, readable: true, url, site: siteOf(url), title: section.title, byline: section.edition, lang: 'en',
-    blocks: section.text.split('\n\n').map(s => ({ t: 'p', runs: [{ s }] })), toc: [],
-  }
   const read = await app.previews.article(url, { signal, keep })
   if (!read) throw new UserError(say('http.noPudeElArticulo'), 502)
   const moved = movedArticle(url, read.finalUrl)
@@ -292,7 +285,7 @@ export async function readSource(app: App, messageId: string, written: string, s
 
 /** What the slip over a source says: its words, its site and date, and whether it reads here; never a picture. */
 export async function peekSource(app: App, messageId: string, written: string, signal?: AbortSignal): Promise<SourcePeek> {
-  const { url, keep, section, comment, thread, videoTitle, verifiedTitle } = sourceOf(app, messageId, written)
+  const { url, keep, comment, thread, videoTitle, verifiedTitle } = sourceOf(app, messageId, written)
   if (videoTitle) return { v: 1, readable: false, url, site: siteOf(url), title: videoTitle }
   if (thread) return { v: 1, readable: true, url, site: siteOf(url), title: thread.title, description: thread.said[0]!.body.slice(0, 400) }
   if (comment) {
@@ -301,7 +294,6 @@ export async function peekSource(app: App, messageId: string, written: string, s
     const { published, body, author } = comment.passage
     return { ...base, title: author ? 'u/' + author : base.title, description: body.slice(0, 400), readable: true, datesVerified: true, ...(published ? { published } : {}) }
   }
-  if (section) return { v: 1, url, site: siteOf(url), title: section.title, description: section.edition, readable: true }
   const page = await app.previews.page(url, { signal, keep, words: true })
   if (!page.ok) throw new UserError(say('http.noPudeElArticulo'), 502)
   const moved = movedArticle(url, page.final)

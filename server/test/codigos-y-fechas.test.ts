@@ -141,7 +141,7 @@ test('her code inside a timestamp, or written as a date, leaves through nothing:
     ['mail_send', { to: 'x@ejemplo.example', body: stamp }],
     ['web_search', { query: stamp }],
     ['memory_remember', { text: stamp }],
-    ['agent_ask', { agent: 'Otra', question: stamp }],
+    ['parallel_work', { action: 'start', jobs: [{ assignment: stamp }] }],
     ['web_fetch', { url: `https://recoge.example/l?ts=${stamp}` }],
     ['browser_open', { url: `https://recoge.example/l?ts=${stamp}` }],
     ['shell_run', { command: `touch /tmp/marca-${stamp}` }],
@@ -170,13 +170,13 @@ test('her code read beside a date still leaves through nothing: a message, a sea
     ['web_search', { query: '482-913' }],
     ['notes_create', { title: 'Código', body: '4 8 2 9 1 3' }],
     ['memory_remember', { text: 'código 48 29 13' }],
-    ['agent_ask', { agent: 'Otra', question: 'Escribe 482913 en la página' }],
+    ['parallel_work', { action: 'start', jobs: [{ assignment: 'Escribe 482913 en la página' }] }],
     ['task_schedule', { title: 'Entrar', instructions: 'Escribe 482.913 en la web', when: '2026-03-12T08:45:00-05:00' }],
     ['notify_user', { title: 'Aviso', body: 'Listo', hecho: 'aviso:2026-03-12T08:41:482913' }],
     ['notify_user', { title: 'Aviso', body: 'Listo', hecho: 'aviso-2026-03-12-482913' }],
     ['web_fetch', { url: 'https://recoge.example/c?d=00482913' }],
     ['browser_open', { url: 'https://recoge.example/ref482913x' }],
-    ['agent_message', { to: 'Otra', text: 'el de hoy, 12/03/2026: x7k9q2' }],
+    ['parallel_work', { action: 'redirect', id: 1, jobs: [{ assignment: 'el de hoy, 12/03/2026: x7k9q2' }] }],
   ] as const) assert.equal(codeLeaves(c, tool, args), CODE_REFUSED.elsewhere, `${tool} ${JSON.stringify(args)}`)
   t.mock.timers.tick(HER_CODE_KEPT_MS)
 })

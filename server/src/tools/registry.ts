@@ -1,6 +1,5 @@
 import { inMacAppSandbox } from '../host-paths.ts'
 import { parallelWork } from './parallel-work.ts'
-import { readSections } from './read-sections.ts'
 import { localSandboxAvailable, sandboxMissing } from './seatbelt.ts'
 import { bankConnector, moneyConnector } from '../services/mcp-money.ts'
 export { moneyConnector } from '../services/mcp-money.ts'
@@ -64,7 +63,7 @@ export function toolWords(name: string): string {
 }
 
 // The skill tools sit right after the core ones: their place in this order is part of every agent's cached prefix.
-const STATIC: Tool[] = [...coreTools, readSections, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentResult, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
+const STATIC: Tool[] = [...coreTools, parallelWork, ...conversationTools, ...skillTools, ...webTools, ...browserTools, paymentResult, paymentTrust, purchaseAuthorize, ...preferenceTools, ...selfTools, ...providerTools, ...protonTools, vaultManage, vaultAccounts, vaultPrepareAccount, vaultImportFile, ...macTools, findFilesTool, ...appTools, ...appleTools, ...createTools, ...visualTools, ...shellTools, ...attachmentTools]
 
 export { pluginTier }
 

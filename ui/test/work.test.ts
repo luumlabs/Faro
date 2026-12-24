@@ -125,13 +125,11 @@ test('a search and a reading say what came of them, and are never left «unconfi
   assert.deepEqual(told('browser_open', { url: page(1).url }, {}, 'Error: el sitio no respondió').slice(1), ['no se pudo abrir', 'No pude abrir sitio1.example'])
 })
 
-test('a file search is said as one on every base, and so is one an older chat kept under its Mac name', () => {
-  for (const name of ['find_files', 'mac_find_files']) {
-    const f = call(name, { query: 'playa', kind: 'video' })
-    const text = workSummary([f, result(f, '~/Vídeos/Playa.mp4 · video · 48.2 MB · 2026-08-14')]).text
-    assert.match(text, /tus archivos/, name)
-    assert.doesNotMatch(text, /Mac|find_files/, name)
-  }
+test('a file search is said as one on every base', () => {
+  const f = call('find_files', { query: 'playa', kind: 'video' })
+  const text = workSummary([f, result(f, '~/Vídeos/Playa.mp4 · video · 48.2 MB · 2026-08-14')]).text
+  assert.match(text, /tus archivos/)
+  assert.doesNotMatch(text, /Mac|find_files/)
 })
 
 test('words that already say what went wrong, and how many, are not said again beside them', () => {
@@ -254,7 +252,7 @@ test('a call whose name, action or step is one every object inherits is drawn li
   const odd = ['__proto__', 'constructor', 'toString', 'valueOf', '__defineGetter__', 'hasOwnProperty']
   const calls = [
     ...odd.flatMap((action) => [call('mac_actions', { steps: [{ action }] }), call('browser_actions', { steps: [{ action }] })]),
-    ...odd.flatMap((paso) => [call('proton_connect', { paso }), call('agent_task_update', { state: paso })]),
+    ...odd.map((paso) => call('proton_connect', { paso })),
     ...odd.map((type) => call('show_chart', { charts: [{ type }] })),
     ...odd.map((name) => call(name)),
   ]

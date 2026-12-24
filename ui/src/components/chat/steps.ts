@@ -31,7 +31,6 @@ export const WORDS: Record<string, Words> = {
   search: { did: tx('chat.buscoEnLaWeb'), many: tx('chat.hizoNBusquedas'), doing: tx('chat.buscandoEnLaWeb'), icon: 'search' },
   read: { did: tx('chat.leyoUnaPagina'), many: tx('chat.leyoNPaginas'), doing: tx('chat.leyendoUnaPagina'), icon: 'globe' },
   helpers: { did: tx('chat.helpersDid'), doing: tx('chat.helpersDoing'), icon: 'layers' },
-  passages: { did: tx('chat.revisoLosTextos'), doing: tx('chat.revisandoLosTextos'), icon: 'layers' },
   browser: { did: tx('chat.usoElNavegador'), doing: tx('chat.usandoElNavegador'), icon: 'globe' },
   handoff: { did: tx('chat.tePasoElControl'), doing: tx('chat.esperandote'), icon: 'handoff' },
   upload: { did: tx('chat.subioUnArchivo'), many: tx('chat.subioNArchivos'), doing: tx('chat.subiendoUnArchivo'), icon: 'attach' },
@@ -43,7 +42,6 @@ export const WORDS: Record<string, Words> = {
   remember: { did: tx('chat.guardoAlgoSobreTi'), many: tx('chat.guardoNCosasSobreTi'), doing: tx('chat.tomandoNota'), icon: 'memory' },
   note: { did: tx('chat.anotoComoTrabajas'), doing: tx('chat.tomandoNota'), icon: 'edit' },
   title: { did: tx('chat.nombroLaConversacion'), doing: tx('chat.nombrandoLaConversacion'), icon: 'edit' },
-  apart: { did: tx('chat.pasoElTemaAParte'), doing: tx('chat.pasandoElTemaAParte'), icon: 'chat' },
   schedule: { did: tx('chat.programoUnaTarea'), many: tx('chat.programoNTareas'), doing: tx('chat.programandoUnaTarea'), icon: 'tasks' },
   tasks: { did: tx('chat.revisoSusTareas'), doing: tx('chat.revisandoSusTareas'), icon: 'tasks' },
   cancel: { did: tx('chat.canceloUnaTarea'), many: tx('chat.canceloNTareas'), doing: tx('chat.cancelandoUnaTarea'), icon: 'tasks' },
@@ -64,7 +62,6 @@ export const WORDS: Record<string, Words> = {
   shortcut: { did: tx('chat.ejecutoUnAtajo'), many: tx('chat.ejecutoNAtajos'), doing: tx('chat.ejecutandoUnAtajo'), icon: 'layers' },
   shortcuts: { did: tx('chat.revisoTusAtajos'), doing: tx('chat.mirandoTusAtajos'), icon: 'layers' },
   notify: { did: tx('chat.teAviso'), doing: tx('chat.avisandote'), icon: 'bell' },
-  ask: { did: tx('chat.consultoAOtroAgente'), doing: tx('chat.consultandoAOtroAgente'), icon: 'chat' },
   shell: { did: tx('chat.usoLaTerminal'), doing: tx('chat.usandoLaTerminal'), icon: 'wrench' },
   image: { did: tx('chat.dibujoUnaImagen'), many: tx('chat.dibujoNImagenes'), doing: tx('chat.dibujando'), icon: 'camera' },
   chart: { did: tx('chat.preparoUnaGrafica'), many: tx('chat.preparoNGraficas'), doing: tx('chat.preparandoUnaGrafica'), icon: 'activity' },
@@ -93,19 +90,7 @@ export const WORDS: Record<string, Words> = {
   skill: { did: tx('chat.aprendioAlgoNuevo'), doing: tx('chat.aprendiendoAlgoNuevo'), icon: 'spark' },
   skills: { did: tx('chat.revisoSusHabilidades'), doing: tx('chat.revisandoSusHabilidades'), icon: 'spark' },
   connection: { did: tx('chat.usoUnaConexion'), doing: tx('chat.usandoUnaConexion'), icon: 'plug' },
-  team: { did: tx('chat.miroElEquipo'), doing: tx('chat.mirandoElEquipo'), icon: 'team' },
-  agentmsg: { did: tx('chat.escribioAOtroAgente'), many: tx('chat.escribioNMensajesAOtros'), doing: tx('chat.escribiendoAOtroAgente'), icon: 'chat' },
-  errand: { did: tx('chat.revisoUnEncargo'), many: tx('chat.revisoNEncargos'), doing: tx('chat.revisandoUnEncargo'), icon: 'tasks' },
-  errandcancel: { did: tx('chat.canceloUnEncargo'), many: tx('chat.canceloNEncargos'), doing: tx('chat.cancelandoUnEncargo'), icon: 'tasks' },
-  report: { did: tx('chat.informoDelEncargo'), doing: tx('chat.informandoDelEncargo'), icon: 'tasks' },
-  artifact: { did: tx('chat.leyoUnDocumentoDeUnEncargo'), doing: tx('chat.leyendoUnDocumento'), icon: 'book' },
   attachment: { did: tx('chat.leyoTuArchivo'), doing: tx('chat.leyendoTuArchivo'), icon: 'book' },
-  handover: { did: tx('chat.pasoLaConversacionAOtro'), doing: tx('chat.pasandoLaConversacion'), icon: 'team' },
-  grant: { did: tx('chat.pidioAccesoAOtroAgente'), doing: tx('chat.pidiendoAcceso'), icon: 'approvals' },
-  newagent: { did: tx('chat.creoUnAgente'), doing: tx('chat.creandoUnAgente'), icon: 'team' },
-  board: { did: tx('chat.creoUnTablero'), doing: tx('chat.creandoUnTablero'), icon: 'layers' },
-  boardpost: { did: tx('chat.publicoEnUnTablero'), many: tx('chat.publicoNVecesEnUnTablero'), doing: tx('chat.publicandoEnUnTablero'), icon: 'layers' },
-  boardread: { did: tx('chat.leyoUnTablero'), doing: tx('chat.leyendoUnTablero'), icon: 'layers' },
   question: { did: tx('chat.preguntoAlgo'), many: tx('chat.preguntoNCosas'), doing: tx('chat.preguntandoteAlgo'), icon: 'chat' },
   questionend: { did: tx('chat.cerroUnaPregunta'), doing: tx('chat.cerrandoUnaPregunta'), icon: 'chat' },
   faro: { did: tx('chat.miroComoEstaFaro'), doing: tx('chat.mirandoComoEstaFaro'), icon: 'wrench' },
@@ -131,10 +116,7 @@ export const TOOL_KIND: Record<string, string> = {
   proton_connect: 'connection',
   provider_connect: 'connection',
   web_search: 'search',
-  web_reddit: 'search',
-  web_youtube: 'search',
   web_fetch: 'read',
-  read_sections: 'passages',
   parallel_work: 'helpers',
   attachment_read: 'attachment',
   browser_open: 'read',
@@ -148,9 +130,7 @@ export const TOOL_KIND: Record<string, string> = {
   mac_code: 'code',
   browser_fill_card: 'pay',
   payment_authorize: 'pay',
-  // A file search works on every base; older chats kept it under its Mac name.
   find_files: 'filesearch',
-  mac_find_files: 'filesearch',
   memory_search: 'recall',
   memory_open: 'recall',
   memory_remember: 'remember',
@@ -178,8 +158,6 @@ export const TOOL_KIND: Record<string, string> = {
   shortcuts_list: 'shortcuts',
   shortcuts_run: 'shortcut',
   notify_user: 'notify',
-  agent_ask: 'ask',
-  agent_task_create: 'ask',
   shell_run: 'shell',
   image_generate: 'image',
   show_chart: 'chart',
@@ -188,18 +166,6 @@ export const TOOL_KIND: Record<string, string> = {
   show_image: 'showimage',
   plugin_create: 'skill',
   plugin_list: 'skills',
-  agent_directory: 'team',
-  agent_message: 'agentmsg',
-  agent_task_status: 'errand',
-  agent_task_cancel: 'errandcancel',
-  agent_task_update: 'report',
-  agent_artifact_read: 'artifact',
-  agent_handoff: 'handover',
-  agent_grant_request: 'grant',
-  agent_create: 'newagent',
-  board_create: 'board',
-  board_post: 'boardpost',
-  board_read: 'boardread',
   ask_person: 'question',
   ask_resolve: 'questionend',
   plan_check: 'schedule',
@@ -211,7 +177,6 @@ export const TOOL_KIND: Record<string, string> = {
   branch_search: 'recall',
   dossier_inspect: 'recall',
   conversation_title: 'title',
-  conversation_apart: 'apart',
   preference_save: 'remember',
   preference_remove: 'remember',
   faro_status: 'faro',
@@ -230,8 +195,6 @@ export const TOOL_KIND: Record<string, string> = {
   attachment_save: 'attachsave',
   shell_processes: 'shell',
   shell_stop: 'shell',
-  agent_collaborate: 'ask',
-  agent_collaboration_status: 'ask',
   skills_list: 'skills',
   skill_view: 'skills',
   skill_manage: 'skill',
@@ -759,19 +722,10 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
   const app = a.app ? String(a.app) : (r?.match(/^App: (.+?) \(/m)?.[1] ?? tx('chat.laAppAlFrente'))
   const aim = aimOf(a, done)
   switch (s.name) {
-    case 'web_search':
-    // Conversations of earlier versions name the same search in these two ways.
-    case 'web_youtube':
-    case 'web_reddit': {
-      const where = s.name === 'web_youtube' ? 'youtube' : s.name === 'web_reddit' ? 'reddit' : a.source
-      if (s.name === 'web_reddit' && (a.action === 'thread' || (a.thread && !a.action))) {
-        const page = pageOf(r)
-        return { icon: 'globe', host: 'reddit.com', title: vt(tx('chat.leyendoHiloReddit'), tx('chat.leyoHiloReddit')), detail: clip(page.title ?? a.thread, 72), href: page.url ? cleanUrl(page.url) : undefined }
-      }
-      const title = where === 'youtube' ? vt(tx('chat.buscandoEnYouTube'), tx('chat.buscoEnYouTube'))
-        : where === 'reddit' ? vt(tx('chat.buscandoEnReddit'), tx('chat.buscoEnReddit')) : vt(tx('chat.buscandoEnLaWeb2'), tx('chat.buscoEnLaWeb'))
-      const detail = quoted(a.query ?? a.url) ?? (a.subreddit ? `r/${String(a.subreddit).replace(/^r\//i, '')}` : undefined)
-      return { icon: 'search', title, detail, note: done ? broughtBack(s.result) : undefined }
+    case 'web_search': {
+      const title = a.source === 'youtube' ? vt(tx('chat.buscandoEnYouTube'), tx('chat.buscoEnYouTube'))
+        : a.source === 'reddit' ? vt(tx('chat.buscandoEnReddit'), tx('chat.buscoEnReddit')) : vt(tx('chat.buscandoEnLaWeb2'), tx('chat.buscoEnLaWeb'))
+      return { icon: 'search', title, detail: quoted(a.query), note: done ? broughtBack(s.result) : undefined }
     }
     case 'web_fetch':
     case 'browser_open':
@@ -840,8 +794,6 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
         : vt(tx('chat.usandoLaPagina'), tx('chat.usoLaPagina')))
       return { icon: 'globe', host, title, detail: (aim || fields) && !done ? undefined : stepWords(list, BROWSER_STEP) }
     }
-    case 'browser_show':
-      return a.visible === false ? { icon: 'globe', title: vt(tx('chat.escondiendoElNavegador'), tx('chat.escondioElNavegador')) } : { icon: 'globe', title: vt(tx('chat.mostrandoteElNavegador'), tx('chat.teMostroElNavegador')) }
     case 'browser_fill_login':
       return { icon: 'vault', title: vt(tx('chat.iniciandoSesionConTuCuenta'), tx('chat.inicioSesionConTuCuenta')) }
     case 'browser_code':
@@ -899,10 +851,6 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       return { icon: 'sun', title: vt(tx('chat.preparandoTuResumenDelDia'), tx('chat.preparoTuResumenDelDia')) }
     case 'notify_user':
       return { icon: 'bell', title: vt(tx('chat.avisandote2'), tx('chat.teAviso')), detail: quoted(a.title) }
-    case 'agent_ask':
-      return { icon: 'chat', title: a.agent ? vt(tx('chat.consultandoAQ', { q: q(a.agent, 30) }), tx('chat.consultoAQ', { q: q(a.agent, 30) })) : vt(tx('chat.consultandoAOtroAgente2'), tx('chat.consultoAOtroAgente')), detail: quoted(a.question ?? a.task, 50) }
-    case 'agent_task_create':
-      return { icon: 'tasks', title: a.to ? vt(tx('chat.encargandoleAQ', { q: q(a.to, 30) }), tx('chat.leEncargoAQ', { q: q(a.to, 30) })) : vt(tx('chat.encargandoAOtroAgente'), tx('chat.encargoAOtroAgente')), detail: quoted(a.title, 50) }
     case 'calendar_events':
       return { icon: 'tasks', title: vt(tx('chat.mirandoTuCalendario2'), tx('chat.miroTuCalendario')), detail: Number(a.days) > 0 ? tx('chat.pluralDesdeHoy', { plural: plural(Number(a.days), tx('chat.dia'), tx('chat.dias')) }) : undefined }
     case 'calendar_create_event':
@@ -926,7 +874,6 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
     case 'notes_search':
       return { icon: 'edit', title: vt(tx('chat.buscandoEnNotas'), tx('chat.buscoEnNotas')), detail: quoted(a.query, 40) }
     case 'find_files':
-    case 'mac_find_files':
       return { icon: 'search', title: vt(tx('chat.buscandoEnTusArchivos2'), tx('chat.buscoEnTusArchivos')), detail: quoted(a.query, 40) }
     case 'notes_read':
       return { icon: 'edit', title: vt(tx('chat.leyendoUnaNota'), tx('chat.leyoUnaNota')) }
@@ -1007,37 +954,6 @@ function describeOperation(s: Step, names: Map<string, ToolName>, done: boolean)
       const title = w ? vt(w.doing, w.did) : n > 1 ? vt(tx('chat.mostrandoUnasImagenes'), tx('chat.mostroNImagenes', { n })) : vt(tx('chat.mostrandoUnaImagen2'), tx('chat.mostroUnaImagen'))
       return { icon: 'camera', title, detail: quoted(a.title ?? a.caption, 50) }
     }
-    case 'agent_directory':
-      return { icon: 'team', title: a.agent ? vt(tx('chat.mirandoLaTarjetaDeQ', { q: q(a.agent, 30) }), tx('chat.miroLaTarjetaDeQ', { q: q(a.agent, 30) })) : vt(tx('chat.mirandoElEquipo2'), tx('chat.miroElEquipo')) }
-    case 'agent_message':
-      return { icon: 'chat', title: a.to ? vt(tx('chat.escribiendoleAQ', { q: q(a.to, 30) }), tx('chat.leEscribioAQ', { q: q(a.to, 30) })) : vt(tx('chat.escribiendoSobreUnEncargo'), tx('chat.escribioSobreUnEncargo')), detail: quoted(a.text, 50) }
-    case 'agent_task_status':
-      return { icon: 'tasks', title: a.task ? vt(tx('chat.revisandoUnEncargo2'), tx('chat.revisoUnEncargo')) : vt(tx('chat.revisandoEncargos'), tx('chat.revisoSusEncargos')) }
-    case 'agent_task_cancel':
-      return { icon: 'tasks', title: vt(tx('chat.cancelandoUnEncargo2'), tx('chat.canceloUnEncargo')), detail: quoted(a.reason, 50) }
-    case 'agent_task_update': {
-      const said: Record<string, [string, string]> = {
-        completed: [tx('chat.entregandoElEncargo'), tx('chat.entregoElEncargo')],
-        'input-required': [tx('chat.preguntandoSobreElEncargo'), tx('chat.preguntoSobreElEncargo')],
-        failed: [tx('chat.diciendoQueNoPudoConEl'), tx('chat.dijoQueNoPudoConElEncargo')],
-        rejected: [tx('chat.rechazandoElEncargo'), tx('chat.rechazoElEncargo')],
-      }
-      return { icon: 'tasks', title: vt(...(listed(said, a.state) ?? [tx('chat.informandoDelAvance'), tx('chat.informoDelAvance')])), detail: quoted(a.message, 50) }
-    }
-    case 'agent_artifact_read':
-      return { icon: 'book', title: vt(tx('chat.leyendoUnDocumentoDelEncargo'), tx('chat.leyoUnDocumentoDelEncargo')) }
-    case 'agent_handoff':
-      return { icon: 'team', title: a.to ? vt(tx('chat.pasandoleLaConversacionAQ', { q: q(a.to, 30) }), tx('chat.lePasoLaConversacionAQ', { q: q(a.to, 30) })) : vt(tx('chat.pasandoLaConversacion2'), tx('chat.pasoLaConversacion')), detail: quoted(a.reason, 50) }
-    case 'agent_grant_request':
-      return { icon: 'approvals', title: a.agent ? vt(tx('chat.pidiendoAccesoAQ', { q: q(a.agent, 30) }), tx('chat.pidioAccesoAQ', { q: q(a.agent, 30) })) : vt(tx('chat.pidiendoAcceso2'), tx('chat.pidioAcceso')), detail: quoted(a.reason, 50) }
-    case 'agent_create':
-      return { icon: 'team', title: vt(tx('chat.creandoUnAgente2'), tx('chat.creoUnAgente')), detail: quoted(a.name, 30) }
-    case 'board_create':
-      return { icon: 'layers', title: vt(tx('chat.creandoUnTablero2'), tx('chat.creoUnTablero')), detail: quoted(a.title, 40) }
-    case 'board_post':
-      return { icon: 'layers', title: vt(tx('chat.publicandoEnUnTablero2'), tx('chat.publicoEnUnTablero')), detail: quoted(a.text, 50) }
-    case 'board_read':
-      return { icon: 'layers', title: vt(tx('chat.leyendoUnTablero2'), tx('chat.leyoUnTablero')), detail: /^[a-z]{2,4}_[a-z0-9]{6,}$/i.test(String(a.board ?? '')) ? undefined : quoted(a.board, 40) }
   }
   if (s.name.startsWith('mcp__') || s.name.startsWith('plugin__')) {
     const known = names.get(s.name)
@@ -1155,7 +1071,6 @@ export function turnSources(messages: Message[]): Source[] {
   let hasResearchReceipt = false
   const fetchedPages: Source[] = []
   const verifiedPages: Source[] = []
-  const videos: Source[] = []
   const read: Source[] = []
   const found: Source[] = []
   /** What a search named and nobody opened. */
@@ -1191,49 +1106,24 @@ export function turnSources(messages: Message[]): Source[] {
         // A human-verification page was not read (Faro never reads one): it is no source.
         if (page.url && !page.failed && hostOf(page.url) && !/página de verificación humana/.test(m.content)) read.push({ title: page.title ?? '', url: page.url, from: m.id })
       }
-    } else if (name === 'web_youtube') {
-      for (const source of m.researchSources ?? []) {
-        if (hostOf(source.url)) videos.push({ ...source, research: true, from: m.id })
-      }
-    } else if (name === 'web_search' || name === 'web_reddit') {
-      // Current Reddit results can contain several threads. A structured empty result is authoritative too.
-      if (name === 'web_reddit' && m.researchSources !== undefined) {
-        hasResearchReceipt = true
-        for (const source of m.researchSources) {
-          if (hostOf(source.url)) verifiedPages.push({ ...source, research: true, from: m.id })
-        }
+    } else if (name === 'web_search') {
+      if (m.researchSources === undefined) {
+        found.push(...searchSources(m.content).map(s => ({ ...s, from: m.id })))
         continue
       }
-      const page = name === 'web_reddit' ? pageOf(m.content) : {}
-      if (page.url && hostOf(page.url)) read.push({ title: page.title ?? '', url: page.url, from: m.id })
-      else {
-        const sections = name === 'web_search' ? (m.sourceSections ?? []).filter(s =>
-          /^https:\/\/docs\.swift\.org\/\d+\.\d+\/documentation\/the-swift-programming-language\/[a-z0-9-]+#[A-Za-z][A-Za-z0-9_-]{0,159}$/.test(s.url)
-        ) : []
-        const passages = sections.filter(s => s.read)
-        const local = (passages.length ? passages : sections).map(s => ({ url: s.url, title: s.heading, section: s.heading, from: m.id }))
-        if (passages.length) verifiedPages.push(...local)
-        if (name === 'web_search' && m.researchSources !== undefined) {
-          hasResearchReceipt = true
-          for (const { url, title, listing } of m.researchSources) {
-            if (passages.some(s => s.url === url) || !hostOf(url)) continue
-            if (listing) listed.push({ url, title, from: m.id })
-            else verifiedPages.push({ url, title, research: true, from: m.id })
-          }
-          continue
-        }
-        const verified = new Set(sections.map(s => s.url))
-        const others = searchSources(m.content).filter(s => !verified.has(s.url)).map(s => ({ ...s, from: m.id }))
-        // Keep a place for another publisher in a search with several sections from the same manual.
-        found.push(...local.slice(0, 1), ...others.slice(0, 1), ...local.slice(1), ...others.slice(1))
+      hasResearchReceipt = true
+      for (const { url, title, listing } of m.researchSources) {
+        if (!hostOf(url)) continue
+        if (listing) listed.push({ url, title, from: m.id })
+        else verifiedPages.push({ url, title, research: true, from: m.id })
       }
     }
   }
   const seen = new Set<string>()
   const opened = [...fetchedPages, ...verifiedPages, ...read]
-  const ordinary = hasResearchReceipt ? (opened.length || comments.length ? opened : listed.slice(0, 4)) : read.length ? read : found.slice(0, found.some(s => s.section) ? 5 : 4)
+  const ordinary = hasResearchReceipt ? (opened.length || comments.length ? opened : listed.slice(0, 4)) : read.length ? read : found.slice(0, 4)
   const others = ordinary.filter(s => !comments.some(c => c.url === s.url))
-  return [...comments.slice(0, 1), ...others.slice(0, 1), ...videos.slice(0, 1), ...comments.slice(1), ...others.slice(1), ...videos.slice(1)].filter((s) => {
+  return [...comments.slice(0, 1), ...others.slice(0, 1), ...comments.slice(1), ...others.slice(1)].filter((s) => {
     const key = s.section ? s.url : cleanUrl(s.url).replace(/\/$/, '')
     if (seen.has(key)) return false
     seen.add(key)

@@ -97,5 +97,4 @@ export default {
   codigoEsperaCambiada: 'Esa solicitud cambió o ya terminó. Comprueba qué página o app está esperando.',
   codigoSinEspera: 'No sé para qué página es ese código: escríbelo en la casilla que lo pide. No lo puse en ninguna parte.',
   nombrarConversacion: 'Nombrar esta conversación',
-  pasarAParte: 'Pasar el tema a su propia conversación',
 }

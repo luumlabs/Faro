@@ -141,7 +141,7 @@ export function burstLine(rows: StepRow[]): string {
   if (['browser_click', 'mac_click', 'mac_press'].includes(name)) return tx('chat.pulseNBotones', { n })
   if (['browser_type', 'mac_set_text'].includes(name)) return tx('chat.escribiEnNCampos', { n })
   if (name === 'browser_key' || name === 'mac_keyboard') return tx('chat.pulseNTeclas', { n })
-  if (name === 'web_search' || name === 'web_reddit' || name === 'web_youtube') return tx('chat.hiceNBusquedas', { n })
+  if (name === 'web_search') return tx('chat.hiceNBusquedas', { n })
   if (name === 'show_image') return mine(tx('chat.mostroNImagenes', { n: rows.reduce((sum, r) => sum + picturesOf(r.step), 0) }))
   if (name === 'memory_search') return tx('chat.busqueNVecesEnTuMemoria', { n })
   if (name === 'browser_scroll' || name === 'mac_scroll') return mine(last.view.title)
@@ -294,7 +294,7 @@ export interface WorkSummary {
 }
 
 /** Steps that only look at something, or show it: when one does not come out Faro looks elsewhere, and nothing is left undone. */
-const LOOKS = /^(web_|show_|read_sections$|find_files$|memory_(search|open)$|browser_(open|snapshot|find|scroll|wait|back|screenshot)$|mac_(ui|apps|screenshot|scroll)$|(\w+_)?(search|read|list|recent|events|processes|accounts|status|observe)$|contacts_find$|wait$)/
+const LOOKS = /^(web_|show_|find_files$|memory_(search|open)$|browser_(open|snapshot|find|scroll|wait|back|screenshot)$|mac_(ui|apps|screenshot|scroll)$|(\w+_)?(search|read|list|recent|events|processes|accounts|status|observe)$|contacts_find$|wait$)/
 /** Steps that open a page: one that did not come out is a page that did not open. */
 const OPENS = new Set(['web_fetch', 'browser_open'])
 /** Steps on the way to something, tried again in another way when one does not come out. */
@@ -358,9 +358,8 @@ export function workSummary(messages: Message[], { live = false, liveTools = [] 
   if (hosts.read.size && !worked) kinds.delete('browser')
   const sites = (of: Set<string>) => ({ site: [...of][0]!, more: of.size > 1 ? tx('chat.sumYMas', { n: of.size - 1 }) : '' })
   // One search says what it looked for («busqué «precio del oro»»); several are counted.
-  const searchCall = calls.find((c) => c.name === 'web_search' || c.name === 'web_reddit' || c.name === 'web_youtube')
-  const searchArgs = parseArgs(searchCall?.arguments ?? '')
-  const query = clip(searchArgs.query ?? (searchArgs.subreddit ? `r/${String(searchArgs.subreddit).replace(/^r\//i, '')}` : undefined), 32)
+  const searchCall = calls.find((c) => c.name === 'web_search')
+  const query = clip(parseArgs(searchCall?.arguments ?? '').query, 32)
   // What was shown is in sight: it is only told when there is no other work to tell.
   const work = [...kinds].filter(([k]) => !SHOWN.has(k))
   const done = shareVerb(

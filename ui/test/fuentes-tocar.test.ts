@@ -88,7 +88,7 @@ test('one accessible button shows miniature sites and the source total', () => {
 })
 
 test('Reddit carries every structured thread and distinguishes a blocked read from links in the result text', () => {
-  const asking = said([{ name: 'web_reddit' }])
+  const asking = said([{ name: 'web_search' }])
   const threads = ['maps', 'geography'].map((name, i) => ({
     title: 'Discussion ' + i, url: 'https://www.reddit.com/r/' + name + '/comments/abc' + i + '/map/'
   }))

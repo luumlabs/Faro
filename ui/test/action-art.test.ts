@@ -17,7 +17,7 @@ test('nothing under way is the lighthouse; a step is painted by what it does', (
   assert.equal(actionKind({ name: 'proton_mail_read', icon: 'plug' }), 'mail')
   assert.equal(actionKind({ name: 'mail_send', icon: 'send' }), 'mail')
   // A family with no painting of its own is the lighthouse, never nothing.
-  assert.equal(actionKind({ name: 'agent_ask', icon: 'team' }), 'think')
+  assert.equal(actionKind({ name: 'una_nueva', icon: 'cometa' }), 'think')
 })
 
 test('the real steps land on a painting through their own icon', () => {

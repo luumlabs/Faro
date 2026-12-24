@@ -27,8 +27,6 @@ export interface ToolContext {
     recheck?: () => Promise<void>
     left?: (state: unknown, asMeant: boolean) => import('../agents/companion.ts').Glimpse
   }
-  /** A one-use, memory-only capability for exactly this opening human message. */
-  readSections?: (ctx: ToolContext) => Promise<ToolResult>
   /** Present only on a search command dispatched directly by the host for this human message. */
   commandMessageId?: string
   commandInstanceUrl?: string

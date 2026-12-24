@@ -15,13 +15,12 @@ import { shownOfResult } from '../../../shared/tool-shown.ts'
 import { plainTitle } from '../../../shared/plain-title.ts'
 import { commentCitations } from '../tools/reddit-citations.ts'
 import type { RedditCommentCitation } from '../../../shared/reddit-comment.ts'
-import { localSwiftCitations } from '../tools/swift-local.ts'
 import { forModel, rasterKind } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
 import { picturePx, SmallPictures } from '../services/small-pictures.ts'
 import { MEDIA_TYPES } from '../services/shared-media.ts'
 import { refsBlock, refsTaint, storedRefs } from '../services/refs.ts'
-import type { Quotation, ResearchSource, SourceSection, StoredRef } from '../../../shared/articles.ts'
+import type { Quotation, ResearchSource, StoredRef } from '../../../shared/articles.ts'
 import { HELPER_PAGE_BUDGET, PAGE_BATCH_LIMIT, helperViews, type HelperView } from '../../../shared/helpers.ts'
 import { normalizeTaskProgress, parseTaskProgress, withoutClosedProgress, type TaskProgress } from '../../../shared/task-progress.ts'
 import { herWord } from '../../../shared/her-words.ts'
@@ -205,12 +204,7 @@ export function publicMessage(m: Message) {
     out.source = 'note' // Older clients already display Faro's own notes.
     out.watchConfirmation = true
   }
-  // Older bases appended a host-authored audit paragraph to the assistant's words.
-  if (m.role === 'assistant' && typeof meta?.researchFooterOf === 'string') {
-    const receipt = /(?:^|\n\n)\*\*(?:Fuentes de la investigación\*\*\n\nFichas pertinentes|Research sources\*\*\n\nRelevant listings): \d+\./u.exec(m.content)
-    if (receipt) out.content = m.content.slice(0, receipt.index).trimEnd()
-  }
-  if (m.role === 'tool' && (m.toolName === 'parallel_work' || m.toolName === 'web_search' || m.toolName === 'web_fetch' || m.toolName === 'web_youtube' || m.toolName === 'web_reddit') && Array.isArray(meta?.researchSources)) {
+  if (m.role === 'tool' && (m.toolName === 'parallel_work' || m.toolName === 'web_search' || m.toolName === 'web_fetch') && Array.isArray(meta?.researchSources)) {
     const allowed = new Set(Array.isArray(meta.searchUrls) ? meta.searchUrls : [])
     const sources: ResearchSource[] = []
     // All jobs publish to a single tool message. The ordinary search limit
@@ -260,9 +254,7 @@ export function publicMessage(m: Message) {
   if (next) out.next = next
   const comments = commentCitations(m)
   if (comments.length) out.sourceComments = comments.map(({ url, passage }) => ({ url, ...(passage?.author ? { author: passage.author } : {}) }))
-  const sections = localSwiftCitations(m)
-  if (sections.length) out.sourceSections = sections
-  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceSections?: SourceSection[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; verificationReply?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
+  return out as Omit<Message, 'meta' | 'context'> & { visual?: unknown; watchConfirmation?: true; helpers?: HelperView[]; researchSources?: ResearchSource[]; sourceComments?: RedditCommentCitation[]; quotes?: Quotation[]; queued?: boolean; delivery?: 'queue'; steering?: 'available' | 'requested' | 'incorporated' | 'too_late'; readAfter?: number; requestId?: string; verificationReply?: string; refs?: StoredRef[]; codePlace?: string; outcome?: ToolOutcome; effect?: ToolEffect; next?: ToolNext }
 }
 
 /** The most picture bytes a request carries (base64 adds a third) when the provider is not known: under the 20 MB the strictest one takes inline. */

@@ -178,13 +178,11 @@ test('at most twenty, the newest; the hint to show one only for an agent that ca
   // An agent without the visuals is not told about a piece it does not have.
   const noVisuals = { ...ctx, agent: { ...agent, tools: agent.tools.filter((g: string) => g !== 'visuals') } }
   assert.doesNotMatch((await tool('find_files').run({ kind: 'video' }, noVisuals)).content, /show_chart/)
-  // A file search in an older chat still counts as neither a window nor a page.
-  for (const toolName of ['find_files', 'mac_find_files']) {
-    app.conversations.add(ctx.conversationId, { role: 'tool', content: lines.join('\n'), toolCallId: 'call_' + toolName, toolName, source: 'tool' })
-    for (const image of ['screen', 'screen:mac']) {
-      const shown = await tool('show_chart').run({ charts: [{ type: 'gallery', images: [image] }] }, ctx)
-      assert.match(shown.content, /No tienes ninguna (página ni app|app de la Mac) abierta en esta conversación/)
-    }
+  // A file search is neither a window nor a page.
+  app.conversations.add(ctx.conversationId, { role: 'tool', content: lines.join('\n'), toolCallId: 'call_find', toolName: 'find_files', source: 'tool' })
+  for (const image of ['screen', 'screen:mac']) {
+    const shown = await tool('show_chart').run({ charts: [{ type: 'gallery', images: [image] }] }, ctx)
+    assert.match(shown.content, /No tienes ninguna (página ni app|app de la Mac) abierta en esta conversación/)
   }
 })
 

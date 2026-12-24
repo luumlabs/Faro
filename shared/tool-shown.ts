@@ -15,9 +15,9 @@ const FURTHER: [tool: RegExp, lines: RegExp][] = [
   [/^mac_/, /^App: .+? \(/gm], // the app it was in
   [/^browser_/, /(?:^|\s)Ahora en: .*? — https?:\/\/\S+/gm], // the page it ended on
   [/^(?:web_fetch$|browser_)/, /página de verificación humana/g], // a page that was not read
-  [/^(?:web_(?:fetch|reddit)$|browser_)/, /^# .*\nhttps?:\/\/\S+/gm], // each page read
-  [/^web_(?:search|reddit|youtube)$/, /^- .+? — https?:\/\/\S+\s*$/gm], // each page found
-  [/^web_(?:search|reddit|youtube)$/, /\nFuentes:\n[^]*/g], // the pages found, as older searches listed them
+  [/^(?:web_fetch$|browser_)/, /^# .*\nhttps?:\/\/\S+/gm], // each page read
+  [/^web_search$/, /^- .+? — https?:\/\/\S+\s*$/gm], // each page found
+  [/^web_search$/, /\nFuentes:\n[^]*/g], // the pages found, as older searches listed them
 ]
 
 export function shownOfResult(tool: string | undefined, text: string): string {

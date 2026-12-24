@@ -56,8 +56,6 @@ if __name__ == "__main__":
         "server/deploy/debian/faro-sandbox.socket", "server/deploy/debian/faro-sandbox@.service", "server/deploy/debian/sandbox-ns.c", "server/deploy/debian/faro-sandbox.apparmor", "server/deploy/debian/preinst", "server/deploy/debian/postinst", "server/deploy/debian/prerm", "server/deploy/debian/postrm",
         "server/tsconfig.json", "server/mcp/tsconfig.json", "server/src/main.ts",
         "server/src/services/connectors.json", "server/licenses/packages.json",
-        "server/src/tools/data/swift-book-6.4.json", "server/licenses/swift-book/LICENSE.txt",
-        "server/licenses/swift-book/NOTICE.txt",
         "server/deploy/debian/build.sh", "server/deploy/linux-dependencies.json",
         "server/scripts/prepare-linux-dependencies.mjs", "scripts/licenses.mjs",
         "server/scripts/provision-agent-reach.py", "server/scripts/agent-reach.lock.json",
@@ -69,7 +67,7 @@ if __name__ == "__main__":
         "server/agent-reach/data/private.json", "server/build/vendor/sample.log", "server/mcp/proton/dist/index.mjs",
         "native/tsnet/sandbox-net/streams_test.go", "native/tsnet/sandbox-net/isolation_linux_test.go", "native/tsnet/sandbox-net/internal/networkpolicy/policy_test.go",
         "native/tsnet/sandbox-net/sandbox-net", "server/test/local.txt", "server/src/debug.log", "server/src/.draft.ts", "server/src/.drafts/work.ts",
-        "server/src/tools/data/private.json", "server/licenses/swift-book/temp.txt",
+        "server/src/tools/data/private.json", "server/licenses/notes/temp.txt",
         "server/src/node_modules/example/index.ts", "mobile/plugins/faro-secure/build/output",
         "server/deploy/debian/tmp/local-output.log",
     ])

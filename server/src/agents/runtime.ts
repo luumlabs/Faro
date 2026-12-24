@@ -3,7 +3,6 @@ import { beside, leavePanel, quick, settled, type Beside } from '../services/com
 import { isBeside } from '../services/companion-there.ts'
 import { stopCompanionSpeech } from '../services/companion-speech.ts'
 import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
-import { readingSections, readWithHelpers } from '../tools/read-sections.ts'
 import type { App } from '../app.ts'
 import { assertSafeAskChatReply } from '../services/attention.ts'
 import { isQwen4, resolveEffort, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
@@ -2094,19 +2093,6 @@ export class Runtime {
       incognito: conversation.incognito || !!opts.incognito,
       researchReads: new ResearchReads(),
     }
-    const sections = openedList.length === 1 && directHuman(opened) && conversation.kind === 'chat' && opts.depth === 0 &&
-      !opts.background && !opts.round && !opts.pass && !opts.alone && !opts.tainted && !opts.instructionRevoked && !bankCarried(app.db, conversationId)
-      ? readingSections(opened.content) : undefined
-    if (sections) {
-      let used = false
-      ctx.readSections = async (current) => {
-        if (used || current.humanMessageId !== opened.id || current.readOutside || bankCarried(app.db, conversationId) ||
-          (current.incognito && !isOnThisComputer(cfg.baseUrl)))
-          return { content: 'Continúa con el texto original de la persona.', outcome: 'blocked' }
-        used = true
-        return readWithHelpers(sections, current, provider, cfg, reasoning)
-      }
-    }
     opts.paymentIntentId = ctx.paymentIntentId
     opts.humanMessageId = ctx.humanMessageId
     opts.workMessageId = ctx.workMessageId
@@ -2549,8 +2535,6 @@ export class Runtime {
           && !ending && !this.oversized.has(conversationId)
         const visualsPaused = rejectedVisualSteps >= VISUAL_RETRY_LIMIT
         // Keep the tool block stable for provider caching and silent skill review.
-        // The one-use reading capability belongs only to the opening human step.
-        if (step !== 0) delete ctx.readSections
         const profileSpecs = chatSpecs(toolSpecs, {
           storeWeb: app.storeWeb,
           attachments: attachmentsHere, incognito: !!ctx.incognito, privateSearch: app.db.setting('web.privateSearchOnly', false),

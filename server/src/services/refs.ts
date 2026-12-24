@@ -27,7 +27,7 @@ const KINDS = new Set<RefKind>(['card', 'page', 'answer', 'source'])
 /** What came from a page: it taints the conversation, as an attached document does. */
 const OUTSIDE = new Set<RefKind>(['card', 'page', 'source'])
 /** The tools whose result names the sources under an answer. */
-const SOURCE_TOOLS = /^(web_fetch|web_search|web_reddit|web_youtube|browser_)/
+const SOURCE_TOOLS = /^(web_fetch|web_search|browser_)/
 
 const siteOf = (url: string) => {
   const host = new URL(url).hostname.toLowerCase().replace(/^www\./, '')

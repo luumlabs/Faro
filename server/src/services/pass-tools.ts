@@ -12,7 +12,7 @@ import type { UnattendedKind } from './pass.ts'
  */
 
 const NEAR = new Set([
-  'memory_search', 'memory_open', 'memory_update', 'skill_view', 'attachment_read', 'read_sections',
+  'memory_search', 'memory_open', 'memory_update', 'skill_view', 'attachment_read',
   'notify_user', 'ask_person', 'ask_resolve',
   'web_search', 'web_fetch',
   'mail_search', 'mail_read', 'calendar_events', 'apple_calendar_events', 'messages_recent', 'contacts_find', 'notes_search', 'notes_read', 'find_files',

@@ -159,18 +159,6 @@ test('one unavailable private index stops keyword retries, permits a known page 
 })
 
 
-test('history removes only the old host receipt and never edits a user-authored quotation', async t => {
-  const w = chatWorld(t)
-  for (const receipt of ['**Fuentes de la investigación**\n\nFichas pertinentes: 2.', '**Research sources**\n\nRelevant listings: 2.']) {
-    const content = 'La medición fue de 32 minutos.\n\n' + receipt
-    const base = w.app.conversations.add(w.chat.id, {role:'assistant',content,source:'agent',meta:{researchFooterOf:'old'}})
-    assert.equal(publicMessage(base).content, 'La medición fue de 32 minutos.')
-    assert.equal(publicMessage({...base, role:'user'}).content, content)
-    assert.equal(publicMessage({...base, meta:{}}).content, content)
-  }
-})
-
-
 test('a denied ordinary search and a search approved after tightening its scope send no terms outside the gate', async t => {
   const w = chatWorld(t, (_req, n) => n === 1 || n === 3 ? [{id:'gate-' + n,name:'web_search',arguments:JSON.stringify({query:'Cobalt survey'})}] : undefined)
   const rule = (effect:'deny'|'ask') => w.app.policy.addRule({agentId:w.agent.id, category:'web', tool:'web_search', effect, conditions:{}, note:'QA', expiresAt:null})
@@ -483,9 +471,9 @@ test('the configured SearXNG instance remains pinned between the two same-origin
   assert.match(w.replies().at(-1)!.content, /scope changed|ámbito de búsqueda/i)
 })
 
-test('the public projection of a historical Reddit receipt exposes only index-confirmed source rows', t => {
+test('what the page is given of a search names only the addresses that the search found', t => {
   const w = chatWorld(t)
-  const row = w.app.conversations.add(w.chat.id, {role:'tool', source:'tool', toolName:'web_reddit', content:thread,
+  const row = w.app.conversations.add(w.chat.id, {role:'tool', source:'tool', toolName:'web_search', content:thread,
     meta:{searchUrls:[thread], researchSources:[{url:thread,title:'A public discussion'}, {url:'https://unverified.example',title:'Invented'}]}})
   assert.deepEqual(publicMessage(row).researchSources, [{url:thread, title:'A public discussion'}])
   assert.equal(publicMessage({...row, toolName:'other_tool'}).researchSources, undefined)

@@ -116,42 +116,6 @@ async function api(app: AppT) {
 }
 const q = (u: string) => `?u=${encodeURIComponent(u)}`
 
-test('two sections on one search receipt open offline as different sources with their original text', async () => {
-  const { app, agent, calls, previews } = scene()
-  const chat = app.conversations.create(agent.id)
-  const { publicMessage } = await import('../src/agents/conversations.ts')
-  const base = 'https://docs.swift.org/6.4/documentation/the-swift-programming-language/concurrency#'
-  const sections = [
-    ['Defining-and-Calling-Asynchronous-Functions', 'Defining and Calling Asynchronous Functions', 'An asynchronous function or asynchronous method is a special kind'],
-    ['Asynchronous-Sequences', 'Asynchronous Sequences', 'The listPhotos(inGallery:) function in the previous section'],
-  ] as const
-  const urls = sections.map(([anchor]) => base + anchor)
-  const content = sections.map(([, heading, passage], i) =>
-    `### [${i + 1}] Concurrency · ${heading} (Swift 6.4 · copia local)\n${urls[i]}\n\n${passage}`,
-  ).join('\n\n')
-  const m = app.conversations.add(chat.id, { role: 'tool', toolName: 'web_search', toolCallId: 'swift',
-    content, meta: { searchUrls: urls }, source: 'tool' })
-  const published = publicMessage(m)
-  const read = published.sourceSections?.filter(s => s.read) ?? []
-  assert.equal(read.length, 2)
-  assert(!('meta' in published))
-  const get = await api(app)
-  const bodies = new Set<string>()
-  for (const s of read) {
-    const peek = await get('/api/reader/peek/' + m.id + q(s.url))
-    const page = await get('/api/reader/source/' + m.id + q(s.url))
-    assert.equal(peek.status, 200)
-    assert.equal(page.status, 200)
-    assert.deepEqual([peek.json.readable, peek.json.url, peek.json.title], [true, s.url, s.heading])
-    assert.deepEqual([page.json.url, page.json.title, page.json.byline], [s.url, s.heading, 'Swift 6.4 · copia local'])
-    bodies.add(page.json.blocks[0].runs[0].s)
-  }
-  assert.equal(bodies.size, 2)
-  const other = read[0]!.url.replace(/#.*$/, '#Unobserved-Section')
-  assert.equal((await get('/api/reader/source/' + m.id + q(other))).status, 404)
-  assert.deepEqual(calls, [])
-  assert.deepEqual(previews(), [])
-})
 
 test('only a page a step of the turn read or found, by that step: anything else is a 404 with her sentence, and nothing is fetched', async () => {
   const { app, agent, calls } = scene()
@@ -364,11 +328,9 @@ test('an archived Reddit citation opens its own saved passage offline and a late
   assert.equal((await open(initial.id, missing)).json.commentUnavailable, 'missing')
   assert.equal((await open(initial.id, prefix + 'otro3/')).status, 404)
 
-  // This previous version stored the exact withdrawal message but no structured removal IDs.
-  app.conversations.add(room.id, { role: 'assistant', source: 'agent', content: '', toolCalls: [
-    { name: 'web_reddit', id: 'lookup', arguments: JSON.stringify({ action: 'thread', thread: red }) }] })
-  app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_reddit', toolCallId: 'lookup',
-    content: 'El archivo indica que este comentario fue retirado.' })
+  // What the archive said was withdrawn, as a chat of before keeps it: one comment, and later its whole post.
+  app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_search', content: 'Sin resultados.',
+    meta: { redditWithdrawals: ['abc123/rojo2'] } })
   for (const route of ['peek','source']) {
     const hidden = (await open(initial.id, red, route)).json
     assert.equal(hidden.commentUnavailable, 'withdrawn')
@@ -413,41 +375,6 @@ test('a thread opens with the comments that its step kept, each with its votes a
   assert.equal(publicMessage(bare).sourceComments, undefined)
 })
 
-test('the legacy Reddit thread keeps each nested comment, the date precision it received, and only verified URL rows', async () => {
-  const { app, agent } = scene()
-  const room = app.conversations.create(agent.id)
-  const parent = 'https://www.reddit.com/r/canales/comments/abc123/medicion/'
-  const first = parent + 'ca1/', child = parent + 'ca2/', other = parent + 'ca3/'
-  const content = ['Fuente: archivo Arctic Shift. Estado actual en Reddit sin verificar.', '', '# Un hilo', parent, '',
-    '## Comentarios destacados (1 principales)', '- **u/azul** (▲7 · 2025-11-13): Primer comentario.', '  ' + first,
-    '  - **u/roja** (▲3 · 2025-11-14): Una respuesta distinta.', '    ' + child,
-    '  - **u/otro** (▲2 · 2025-11-15): Fila sin cita comprobada.', '    ' + other].join('\n')
-  const m = app.conversations.add(room.id, { role: 'tool', source: 'tool', toolName: 'web_reddit', toolCallId: 'tree',
-    content, meta: {searchUrls: [parent, first, child]} })
-  const read = await api(app)
-  const get = async (url: string) => read('/api/reader/source/' + m.id + q(url))
-  const two = (await get(child)).json
-  assert.equal(two.published, '2025-11-14')
-  assert.equal(two.byline, 'u/roja')
-  assert.equal(two.blocks[0].runs[0].s, 'Una respuesta distinta.')
-  assert.equal((await get(other)).status, 404)
-})
-
-test('legacy archived listings bind a comment to its own community and distinguish an indexed parent', async () => {
-  const { commentCitations } = await import('../src/tools/reddit-citations.ts')
-  const parent = 'https://www.reddit.com/r/canales/comments/abc123/medicion/'
-  const url = parent + 'ca1/'
-  const citation = (content: string) => commentCitations({ role: 'tool', toolName: 'web_reddit', hidden: false, content, meta: { searchUrls: [parent, url] } })
-  const heading = 'Resultados en Reddit para «medición» · r/canales'
-  const header = '- [r/canales] Medición (Archivo Arctic Shift · comentarios recuperados · estado actual en Reddit sin verificar) — ' + parent
-  const line = '  > u/orilla (▲2 · 2025-11-16): La lectura fue de 6 cm. — ' + url
-  assert.equal(citation([heading, header, line].join('\n'))[0]?.passage?.body, 'La lectura fue de 6 cm.')
-  assert.equal(citation([heading, header.replace('Archivo Arctic Shift','Enlace indexado'), line].join('\n'))[0]?.passage, undefined)
-  assert.equal(citation([heading, header.replace('[r/canales]','[r/otros]'), line].join('\n'))[0]?.passage, undefined)
-  const listing = ['Comentarios del archivo Arctic Shift para «medición» (1):','- [r/canales] u/orilla (▲2 · 2025-11-16) — ' + url,'  La lectura fue de 6 cm.'].join('\n')
-  assert.equal(citation(listing)[0]?.passage?.published, '2025-11-16')
-  assert.equal(citation(listing.replace('[r/canales]','[r/otros]'))[0]?.passage, undefined)
-})
 
 test('historical icon URLs cannot trigger a publisher request', async () => {
   const { app, agent, calls } = scene()

@@ -93,14 +93,12 @@ async function screenPicture(ctx: ToolContext, target: ScreenTarget = 'auto'): P
     if (!used || !open('browser')) throw new ToolError('No tienes ninguna página abierta en el navegador en esta conversación.')
     return page()
   }
-  // Older chats kept searches as mac_find_files. Neither name opens a window the person can see.
-  const usedMac = (name = '') => name.startsWith('mac_') && name !== 'mac_find_files'
   if (target === 'mac') {
-    const used = msgs.some((m) => m.role === 'tool' && usedMac(m.toolName))
+    const used = msgs.some((m) => m.role === 'tool' && m.toolName?.startsWith('mac_'))
     if (!used || !open('mac')) throw new ToolError('No tienes ninguna app de la Mac abierta en esta conversación.')
     return window()
   }
-  const last = msgs.findLast((m) => m.role === 'tool' && (m.toolName?.startsWith('browser_') || usedMac(m.toolName)))?.toolName
+  const last = msgs.findLast((m) => m.role === 'tool' && /^(?:browser|mac)_/.test(m.toolName ?? ''))?.toolName
   if (!last || !open(last.startsWith('browser_') ? 'browser' : 'mac')) throw new ToolError('No tienes ninguna página ni app abierta en esta conversación.')
   return last.startsWith('browser_') ? page() : window()
 }

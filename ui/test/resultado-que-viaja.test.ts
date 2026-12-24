@@ -27,7 +27,7 @@ const argsOf = (name: string): object[] => [
   {},
   { query: 'lámparas', app: 'Notas', url: 'https://pedida.example/a', para_que: 'mirar el precio', steps: [{ action: 'click' }, { action: 'type', text: 'hola' }] },
   ...(name === 'web_fetch' ? [{ urls: ['https://a.example/1', 'https://b.example/2'] }] : []),
-  ...(name === 'web_reddit' ? [{ action: 'thread', thread: 'abc' }, { action: 'subreddit', subreddit: 'r/lamparas' }] : []),
+  ...(name === 'web_search' ? [{ query: 'lámparas', source: 'reddit' }, { query: 'lámparas', source: 'youtube' }] : []),
 ]
 
 const long = (n: number) => 'x'.repeat(n)
@@ -72,7 +72,7 @@ const ends = [
 ]
 
 test('what is drawn from what travels is what the whole result would draw', () => {
-  assert.ok(tools.length > 80)
+  assert.ok(tools.length > 70)
   for (const name of tools)
     for (const args of argsOf(name))
       for (const start of starts)
@@ -87,7 +87,7 @@ test('what is drawn from what travels is what the whole result would draw', () =
 
 test('wherever the start is cut, a line that was not a result does not become one', () => {
   const lines = '- Lámpara — https://a.example/1\n- no lo es — https://no.example/2 y sigue\n- Otra — https://b.example/3\r\n# Una página\nhttps://c.example/4\n'
-  for (const name of ['web_search', 'web_reddit', 'web_fetch'])
+  for (const name of ['web_search', 'web_fetch'])
     for (let before = 380; before < 620; before++) {
       const whole = `${prose(before)}\n${lines}${prose(3000)}`
       for (const args of argsOf(name)) assert.deepEqual(drawn(name, args, shownOfResult(name, whole)), drawn(name, args, whole), `${name}, ${before} characters before`)
