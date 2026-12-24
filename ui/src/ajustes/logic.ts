@@ -370,7 +370,6 @@ export interface BudgetStatus {
   dailyUsd: number | null
   monthlyUsd: number | null
   thisMonth: SpendTotals
-  agents: { agentId: string; name: string; dailyUsd: number | null; monthlyUsd: number | null }[]
 }
 
 /** «Este mes llevo gastado 1,24 $» («≈ 1,24 $» si una parte es aproximada), y debajo lo que hace falta saber: lo que queda hasta el tope y lo que no se pudo contar. */
@@ -415,17 +414,11 @@ export function parseCap(text: string, sep = separators()): { ok: true; usd: num
 }
 
 /**
- * Topes que puso en la interfaz de antes y que la nueva no ofrece (uno al día, o el de un agente): siguen parando a
- * Faro, así que se dicen y se pueden quitar. `clear` es lo que se le envía a `PUT /api/budget` para quitarlo.
+ * El tope que puso en la interfaz de antes y que la nueva no ofrece (uno al día): sigue parando a Faro, así que se dice
+ * y se puede quitar. `clear` es lo que se le envía a `PUT /api/budget` para quitarlo.
  */
 export function otherCaps(b: BudgetStatus): { key: string; words: string; clear: Record<string, unknown> }[] {
-  const out: { key: string; words: string; clear: Record<string, unknown> }[] = []
-  if (b.dailyUsd !== null) out.push({ key: 'day', words: t('ajustes.topeAlDia', { money: money(b.dailyUsd) }), clear: { dailyUsd: null } })
-  for (const a of b.agents ?? []) {
-    const parts = [a.dailyUsd !== null && a.dailyUsd !== undefined ? t('ajustes.topeParteDia', { money: money(a.dailyUsd) }) : '', a.monthlyUsd !== null && a.monthlyUsd !== undefined ? t('ajustes.topeParteMes', { money: money(a.monthlyUsd) }) : ''].filter(Boolean)
-    if (parts.length) out.push({ key: `agent:${a.agentId}`, words: t('ajustes.topeDeAgente', { name: clip(a.name, 40), caps: list(parts) }), clear: { agents: { [a.agentId]: null } } })
-  }
-  return out
+  return b.dailyUsd === null ? [] : [{ key: 'day', words: t('ajustes.topeAlDia', { money: money(b.dailyUsd) }), clear: { dailyUsd: null } }]
 }
 
 /** Nothing was paid for this month and nothing is capped: with a model of her own there is no money to speak of. */

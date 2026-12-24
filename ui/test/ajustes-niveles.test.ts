@@ -171,7 +171,7 @@ test('the cap is shown exactly, and what Faro writes can be read back', () => {
 })
 
 const totals = (t: Partial<BudgetStatus['thisMonth']> = {}): BudgetStatus['thisMonth'] => ({ spentUsd: 0, heldUsd: 0, unknownCalls: 0, remainingUsd: null, ...t })
-const budget = (b: Partial<BudgetStatus> = {}): BudgetStatus => ({ dailyUsd: null, monthlyUsd: null, thisMonth: totals(), agents: [], ...b })
+const budget = (b: Partial<BudgetStatus> = {}): BudgetStatus => ({ dailyUsd: null, monthlyUsd: null, thisMonth: totals(), ...b })
 
 test('with a model of hers there is no money to speak of until something is paid for, or capped', () => {
   assert.equal(nothingSpent(budget()), true)
@@ -194,23 +194,9 @@ test('what was spent this month, and only what needs saying under it', () => {
   })
 })
 
-test('caps set in the old interface still stop Faro: they are said and can be removed', () => {
+test('a daily cap set in the old interface still stops Faro: it is said and can be removed', () => {
   assert.deepEqual(otherCaps(budget({ monthlyUsd: 20 })), [], 'the monthly cap has its own line')
-  const caps = otherCaps(
-    budget({
-      dailyUsd: 2,
-      agents: [
-        { agentId: 'agt_1', name: 'Compras', dailyUsd: 1, monthlyUsd: null },
-        { agentId: 'agt_2', name: 'Viajes', dailyUsd: 0.5, monthlyUsd: 10 },
-        { agentId: 'agt_3', name: 'Sin tope', dailyUsd: null, monthlyUsd: null },
-      ],
-    }),
-  )
-  assert.deepEqual(caps, [
-    { key: 'day', words: `Además, como mucho ${money(2)} al día.`, clear: { dailyUsd: null } },
-    { key: 'agent:agt_1', words: `Compras: como mucho ${money(1)} al día.`, clear: { agents: { agt_1: null } } },
-    { key: 'agent:agt_2', words: `Viajes: como mucho ${money(0.5)} al día y ${money(10)} al mes.`, clear: { agents: { agt_2: null } } },
-  ])
+  assert.deepEqual(otherCaps(budget({ dailyUsd: 2 })), [{ key: 'day', words: `Además, como mucho ${money(2)} al día.`, clear: { dailyUsd: null } }])
 })
 
 // ── Contraseñas y tarjetas ──

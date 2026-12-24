@@ -326,9 +326,6 @@ export default {
   dolares: '{amount} $',
   topeNoValido: 'Escribe una cantidad en dólares, como 20 o 12,50. Déjalo vacío para no tener tope.',
   topeAlDia: 'Además, como mucho {money} al día.',
-  topeDeAgente: '{name}: como mucho {caps}.',
-  topeParteDia: '{money} al día',
-  topeParteMes: '{money} al mes',
   topeSinPrecio: 'Con un tope puesto, no uso modelos cuyo precio no conozco.',
 
   // Contraseñas y tarjetas: cada cosa por dentro, y las sesiones abiertas

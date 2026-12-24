@@ -133,7 +133,7 @@ export async function observe(app: App, agent: Agent, conversation: Conversation
   let text = ''
   try {
     const price = await app.providers.price(agent.provider, agent.model)
-    if (!app.providers.budget.roomFor({ agentId: agent.id, price, estimateUsd: price ? maxCost(agent.provider, req, price) : 0 })) {
+    if (!app.providers.budget.roomFor({ price, estimateUsd: price ? maxCost(agent.provider, req, price) : 0 })) {
       drop('budget')
       return out
     }

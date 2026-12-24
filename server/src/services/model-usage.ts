@@ -159,7 +159,7 @@ export async function getModelUsage(app: App, opts: { agentId?: string; refresh?
 
   const summary =
     providerId && model
-      ? app.providers.budget.modelUsageSummary({ provider: providerId, model, agentId: agent?.id })
+      ? app.providers.budget.modelUsageSummary({ provider: providerId, model })
       : { model: { todayUsd: 0, monthUsd: 0, callsToday: 0, tokensToday: 0, unknownCalls: 0 }, provider: { callsToday: 0, tokensToday: 0, calls7d: 0, tokens7d: 0 }, caps: { capDailyUsd: undefined, capMonthlyUsd: undefined, tightest: undefined } }
 
   const spend: ModelUsageSpend = {

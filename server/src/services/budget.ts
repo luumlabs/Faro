@@ -7,11 +7,10 @@ import { say } from '../i18n/index.ts'
 
 /*
  * The spending cap. Every model call passes here (ProviderService.get wraps each adapter's chat): before it is
- * sent, its most expensive possible cost is reserved against the person's caps (per day and/or month, overall
- * and per agent) in one SQLite transaction, so parallel agents cannot overshoot together. When it finishes,
- * the reservation is settled with the real cost. A call that failed after it was sent stays reserved for the most
- * it can have cost by then (it may have been billed). The ledger lives in SQLite, so restarting Faro does not reset
- * what was spent.
+ * sent, its most expensive possible cost is reserved against the person's caps (per day and/or month) in one SQLite
+ * transaction, so parallel calls cannot overshoot together. When it finishes, the reservation is settled with the
+ * real cost. A call that failed after it was sent stays reserved for the most it can have cost by then (it may have
+ * been billed). The ledger lives in SQLite, so restarting Faro does not reset what was spent.
  *
  * Unknown prices are never zero: without a cap the call goes through and is marked unknown; with a cap it is
  * refused, because nothing could be reserved for it. A plan (ChatGPT) and a local model cost 0 and never
@@ -21,10 +20,6 @@ import { say } from '../i18n/index.ts'
 export interface Caps {
   dailyUsd: number | null
   monthlyUsd: number | null
-}
-
-export interface BudgetSettings extends Caps {
-  agents: Record<string, Caps>
 }
 
 export interface Ticket {
@@ -39,7 +34,6 @@ type Period = 'day' | 'month'
 
 interface Cap {
   period: Period
-  agentId?: string
   usd: number
 }
 
@@ -99,7 +93,7 @@ export class Budget {
 
   // ── Settings ──
 
-  settings(): BudgetSettings {
+  settings(): Caps {
     const raw = this.db.setting<any>('budget', {}) ?? {}
     const safe = (v: unknown) => {
       try {
@@ -108,27 +102,17 @@ export class Budget {
         return null
       }
     }
-    const agents: Record<string, Caps> = {}
-    for (const [agentId, c] of Object.entries((raw.agents ?? {}) as Record<string, any>)) {
-      const caps = { dailyUsd: safe(c?.dailyUsd), monthlyUsd: safe(c?.monthlyUsd) }
-      if (caps.dailyUsd !== null || caps.monthlyUsd !== null) agents[agentId] = caps
-    }
-    return { dailyUsd: safe(raw.dailyUsd), monthlyUsd: safe(raw.monthlyUsd), agents }
+    // An older base may keep a cap on Faro itself beside the overall one: the lowest of the two holds.
+    const own = raw.agents?.[String(this.db.get("SELECT id FROM agents WHERE role = 'main' AND archived = 0 ORDER BY created_at LIMIT 1")?.id)]
+    const lowest = (a: number | null, b: number | null) => (a === null || b === null ? (a ?? b) : Math.min(a, b))
+    return { dailyUsd: lowest(safe(raw.dailyUsd), safe(own?.dailyUsd)), monthlyUsd: lowest(safe(raw.monthlyUsd), safe(own?.monthlyUsd)) }
   }
 
   /** Partial update: a field left out keeps its value; null removes that cap. */
-  configure(input: { dailyUsd?: unknown; monthlyUsd?: unknown; agents?: Record<string, { dailyUsd?: unknown; monthlyUsd?: unknown } | null> }): BudgetSettings {
-    const current = this.settings()
-    const next: BudgetSettings = { ...current, agents: { ...current.agents } }
+  configure(input: { dailyUsd?: unknown; monthlyUsd?: unknown }): Caps {
+    const next = this.settings()
     if (input.dailyUsd !== undefined) next.dailyUsd = capValue(input.dailyUsd)
     if (input.monthlyUsd !== undefined) next.monthlyUsd = capValue(input.monthlyUsd)
-    for (const [agentId, c] of Object.entries(input.agents ?? {})) {
-      if (typeof agentId !== 'string' || agentId.length > 100) continue
-      const before = next.agents[agentId] ?? { dailyUsd: null, monthlyUsd: null }
-      const caps = c === null ? { dailyUsd: null, monthlyUsd: null } : { dailyUsd: c.dailyUsd === undefined ? before.dailyUsd : capValue(c.dailyUsd), monthlyUsd: c.monthlyUsd === undefined ? before.monthlyUsd : capValue(c.monthlyUsd) }
-      if (caps.dailyUsd === null && caps.monthlyUsd === null) delete next.agents[agentId]
-      else next.agents[agentId] = caps
-    }
     this.db.setSetting('budget', next)
     return next
   }
@@ -147,7 +131,7 @@ export class Budget {
 
   // ── The ledger ──
 
-  private totals(period: Period, key: string, agentId?: string): SpendTotals {
+  private totals(period: Period, key: string): SpendTotals {
     const col = period === 'day' ? 'day' : 'month'
     const r = this.db.get(
       `SELECT
@@ -156,8 +140,8 @@ export class Budget {
          COALESCE(SUM(CASE WHEN cost_usd IS NULL THEN reserved_usd ELSE 0 END), 0) AS held,
          COALESCE(SUM(unknown), 0) AS unknown,
          COUNT(*) AS calls
-       FROM model_spend WHERE ${col} = ?${agentId ? ' AND agent_id = ?' : ''}`,
-      ...(agentId ? [key, agentId] : [key]),
+       FROM model_spend WHERE ${col} = ?`,
+      key,
     )
     const spent = Number(r?.spent ?? 0)
     const held = Number(r?.held ?? 0)
@@ -213,26 +197,18 @@ export class Budget {
     return Number(r?.usd ?? 0)
   }
 
-  private capsFor(agentId: string | undefined): Cap[] {
+  private caps(): Cap[] {
     const s = this.settings()
     const caps: Cap[] = []
     if (s.dailyUsd !== null) caps.push({ period: 'day', usd: s.dailyUsd })
     if (s.monthlyUsd !== null) caps.push({ period: 'month', usd: s.monthlyUsd })
-    const a = agentId ? s.agents[agentId] : undefined
-    if (a?.dailyUsd != null) caps.push({ period: 'day', agentId, usd: a.dailyUsd })
-    if (a?.monthlyUsd != null) caps.push({ period: 'month', agentId, usd: a.monthlyUsd })
     return caps
   }
 
-  private agentName(agentId: string): string {
-    return String(this.db.get('SELECT name FROM agents WHERE id = ?', agentId)?.name ?? 'Este agente')
-  }
-
   private refusal(cap: Cap, committed: number, estimate: number): string {
-    const whose = cap.agentId ? `del tope ${cap.period === 'day' ? 'diario' : 'mensual'} de ${this.agentName(cap.agentId)}` : `de tu tope de gasto ${cap.period === 'day' ? 'diario' : 'mensual'}`
     const when = cap.period === 'day' ? 'Hoy' : 'Este mes'
     const wait = cap.period === 'day' ? 'esperar a mañana' : 'esperar al mes que viene'
-    return `Paré para no pasarme ${whose} (${usd(cap.usd)}). ${when} ${cap.agentId ? 'lleva' : 'van'} ${usd(committed)} y esta respuesta podría costar hasta ${usd(estimate)}. Puedes subir el tope en Ajustes › Modelo de IA, elegir un modelo más barato o ${wait}.`
+    return `Paré para no pasarme de tu tope de gasto ${cap.period === 'day' ? 'diario' : 'mensual'} (${usd(cap.usd)}). ${when} van ${usd(committed)} y esta respuesta podría costar hasta ${usd(estimate)}. Puedes subir el tope en Ajustes › Modelo de IA, elegir un modelo más barato o ${wait}.`
   }
 
   /**
@@ -246,7 +222,7 @@ export class Budget {
     const day = localDay()
     const month = localMonth()
     const verdict = this.db.tx((): { ticket: Ticket } | { message: string; key: string } => {
-      const caps = billable ? this.capsFor(input.agentId) : []
+      const caps = billable ? this.caps() : []
       if (caps.length && !input.price) {
         return {
           key: `unknown:${input.provider}/${input.model}:${day}`,
@@ -254,8 +230,8 @@ export class Budget {
         }
       }
       for (const cap of caps) {
-        const committed = this.totals(cap.period, cap.period === 'day' ? day : month, cap.agentId).committedUsd
-        if (committed + estimate > cap.usd + 1e-9) return { key: `${cap.agentId ?? 'all'}:${cap.period}:${cap.period === 'day' ? day : month}`, message: this.refusal(cap, committed, estimate) }
+        const committed = this.totals(cap.period, cap.period === 'day' ? day : month).committedUsd
+        if (committed + estimate > cap.usd + 1e-9) return { key: `all:${cap.period}:${cap.period === 'day' ? day : month}`, message: this.refusal(cap, committed, estimate) }
       }
       const ticket: Ticket = { id: id('spd'), estimateUsd: estimate, agentId: input.agentId, quiet: input.quiet }
       this.db.insert('model_spend', {
@@ -284,14 +260,14 @@ export class Budget {
    * caps, always; caps and no price, never; otherwise only while every cap keeps at least half of itself for her
    * own work. Never notifies.
    */
-  roomFor(input: { agentId?: string; price: Price | undefined; estimateUsd: number }): boolean {
+  roomFor(input: { price: Price | undefined; estimateUsd: number }): boolean {
     if (input.price && FREE_SOURCES.has(input.price.source)) return true
-    const caps = this.capsFor(input.agentId)
+    const caps = this.caps()
     if (!caps.length) return true
     if (!input.price) return false
     const day = localDay()
     const month = localMonth()
-    return caps.every((cap) => this.totals(cap.period, cap.period === 'day' ? day : month, cap.agentId).committedUsd + Math.max(0, input.estimateUsd) <= cap.usd / 2 + 1e-9)
+    return caps.every((cap) => this.totals(cap.period, cap.period === 'day' ? day : month).committedUsd + Math.max(0, input.estimateUsd) <= cap.usd / 2 + 1e-9)
   }
 
   /**
@@ -359,7 +335,7 @@ export class Budget {
     // that settles above it stays recorded as it cost (reserved_usd keeps what was assumed) and she is told, so the
     // overrun of a cap is never silent. The call itself is never cut or refused for it. A ticket settles once, so
     // this needs no entry in the list that keeps the once-a-day notices from repeating (and would push them out).
-    if (cost !== null && ticket.estimateUsd > 0 && cost > ticket.estimateUsd + 1e-6 && !ticket.quiet && this.capsFor(ticket.agentId).length) {
+    if (cost !== null && ticket.estimateUsd > 0 && cost > ticket.estimateUsd + 1e-6 && !ticket.quiet && this.caps().length) {
       this.tell(ticket.agentId, say('budget.pasoLoReservado', { costo: usd(cost), reservado: usd(ticket.estimateUsd) }), say('budget.gastoMayorQueLoPrevisto'))
     }
     return { costUsd: cost ?? undefined, source, unknown }
@@ -405,30 +381,22 @@ export class Budget {
     const remaining = (cap: number | null, t: SpendTotals) => (cap === null ? null : Math.max(0, cap - t.committedUsd))
     const today = this.totals('day', day)
     const thisMonth = this.totals('month', month)
-    const agentIds = new Set<string>([...Object.keys(s.agents), ...this.db.all<{ agent_id: string }>('SELECT DISTINCT agent_id FROM model_spend WHERE month = ? AND agent_id IS NOT NULL', month).map((r) => r.agent_id)])
-    const agents = [...agentIds].map((agentId) => {
-      const caps = s.agents[agentId] ?? { dailyUsd: null, monthlyUsd: null }
-      const t = this.totals('day', day, agentId)
-      const m = this.totals('month', month, agentId)
-      return { agentId, name: this.agentName(agentId), ...caps, today: { ...t, remainingUsd: remaining(caps.dailyUsd, t) }, month: { ...m, remainingUsd: remaining(caps.monthlyUsd, m) } }
-    })
     return {
       day,
       month,
       dailyUsd: s.dailyUsd,
       monthlyUsd: s.monthlyUsd,
-      active: s.dailyUsd !== null || s.monthlyUsd !== null || Object.keys(s.agents).length > 0,
+      active: s.dailyUsd !== null || s.monthlyUsd !== null,
       today: { ...today, remainingUsd: remaining(s.dailyUsd, today) },
       thisMonth: { ...thisMonth, remainingUsd: remaining(s.monthlyUsd, thisMonth) },
-      agents,
     }
   }
 
   /**
-   * Read-only usage and cap summary for a single `(provider, model)` and optional `agentId`, backing the
-   * usage endpoint (GET /api/model-usage). Never writes to SQLite.
+   * Read-only usage and cap summary for a single `(provider, model)`, backing the usage endpoint
+   * (GET /api/model-usage). Never writes to SQLite.
    */
-  modelUsageSummary(input: { provider: string; model: string; agentId?: string }) {
+  modelUsageSummary(input: { provider: string; model: string }) {
     const todayDate = new Date()
     const day = localDay(todayDate)
     const month = localMonth(todayDate)
@@ -466,18 +434,9 @@ export class Budget {
     )
 
     const s = this.settings()
-    const agentCaps = input.agentId ? s.agents[input.agentId] : undefined
-    const minCap = (a: number | null | undefined, b: number | null | undefined): number | undefined => {
-      if (a != null && b != null) return Math.min(a, b)
-      if (a != null) return a
-      if (b != null) return b
-      return undefined
-    }
-
-    const activeCaps = this.capsFor(input.agentId)
     let tightest: { capUsd: number; usedUsd: number; remainingUsd: number; ratio: number; period: Period } | undefined
-    for (const cap of activeCaps) {
-      const committed = this.totals(cap.period, cap.period === 'day' ? day : month, cap.agentId).committedUsd
+    for (const cap of this.caps()) {
+      const committed = this.totals(cap.period, cap.period === 'day' ? day : month).committedUsd
       const remainingUsd = Math.max(0, cap.usd - committed)
       const ratio = cap.usd > 0 ? remainingUsd / cap.usd : 0
       // The real spending ceiling for the next call is the cap with the least remaining USD (tie-break: lower ratio, then day over month).
@@ -507,8 +466,8 @@ export class Budget {
         tokens7d: Number(provider7d?.tokens ?? 0),
       },
       caps: {
-        capDailyUsd: minCap(s.dailyUsd, agentCaps?.dailyUsd),
-        capMonthlyUsd: minCap(s.monthlyUsd, agentCaps?.monthlyUsd),
+        capDailyUsd: s.dailyUsd ?? undefined,
+        capMonthlyUsd: s.monthlyUsd ?? undefined,
         tightest,
       },
     }

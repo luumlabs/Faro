@@ -101,7 +101,7 @@ export async function runSkillLoop(
     const req = { model: agent.model, system: withoutAuthenticationAnswers(o.system), messages: authenticationSafeMessages(o.messages), tools: o.tools, reasoning: o.reasoning, cacheKey: o.cacheKey, userId: app.installId, host: app.host, agentId: agent.id, purpose: 'skills' as const, ...(isCurator ? { background: true } : {}), ...(ownModel(agent) ? { withinMs: STEP_MS } : {}), signal }
     // Her caps, with half of each left for her own work, and never a notice (services/budget.ts roomFor).
     const price = await app.providers.price(agent.provider, agent.model)
-    if (!app.providers.budget.roomFor({ agentId: agent.id, price, estimateUsd: price ? maxCost(agent.provider, req, price) : 0 })) return end('budget')
+    if (!app.providers.budget.roomFor({ price, estimateUsd: price ? maxCost(agent.provider, req, price) : 0 })) return end('budget')
     let done: { message: ChatMessage; usage: Usage } | undefined
     try {
       const cfg = await app.providers.config(agent.provider)

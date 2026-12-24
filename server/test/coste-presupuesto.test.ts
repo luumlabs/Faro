@@ -13,6 +13,7 @@ process.env.FARO_SECRETS = 'file'
 
 const { App } = await import('../src/app.ts')
 const { Db } = await import('../src/db.ts')
+const { AgentService } = await import('../src/agents/agents.ts')
 const { createSecretStore } = await import('../src/secrets.ts')
 const { ProviderService } = await import('../src/providers/service.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
@@ -358,27 +359,26 @@ test('three calls in parallel against $0.05 never spend more than the cap togeth
   cleanup()
 })
 
-test('monthly and per-agent caps', async () => {
+test('a monthly cap', async () => {
   const { providers, cleanup } = setup()
-  providers.budget.configure({ agents: { agt_uno: { dailyUsd: 0.01 } } })
-  await assert.rejects(run(providers, 'fake-priced'), (e: any) => /del tope diario de Este agente \(0,01 \$\)/.test(e.friendly))
-  await run(providers, 'fake-priced', req({ cacheKey: 'agent:agt_dos' }))
-  providers.budget.configure({ agents: { agt_uno: null }, monthlyUsd: 0.03 })
+  providers.budget.configure({ monthlyUsd: 0.03 })
   await assert.rejects(run(providers, 'fake-priced'), (e: any) => /tope de gasto mensual/.test(e.friendly) && /esperar al mes que viene/.test(e.friendly))
-  const s = providers.budget.status()
-  assert.equal(s.monthlyUsd, 0.03)
-  assert.ok(s.agents.some((a) => a.agentId === 'agt_dos' && a.today.calls === 1))
+  assert.equal(calls, 0, 'refused before the call')
+  assert.equal(providers.budget.status().monthlyUsd, 0.03)
   assert.throws(() => providers.budget.configure({ dailyUsd: -1 }), /0 o mayor/)
   cleanup()
 })
 
-test('an agent\'s monthly cap stops that agent only', async () => {
-  const { providers, cleanup } = setup()
-  providers.budget.configure({ agents: { agt_uno: { monthlyUsd: 0.03 } } })
-  await assert.rejects(run(providers, 'fake-priced'), (e: any) => /del tope mensual de Este agente \(0,03 \$\)/.test(e.friendly) && /esperar al mes que viene/.test(e.friendly))
-  assert.equal(calls, 0, 'refused before the call')
-  await run(providers, 'fake-priced', req({ cacheKey: 'agent:agt_dos' }))
-  assert.equal(calls, 1, 'another agent still runs')
+test('a cap an older base kept on Faro itself still holds, the lowest of the two, until she removes it', async () => {
+  const { db, providers, cleanup } = setup()
+  const faro = new AgentService(db).create({ provider: 'fake-priced', model: 'm' })
+  db.setSetting('budget', { dailyUsd: 5, monthlyUsd: null, agents: { [faro.id]: { dailyUsd: 0.01, monthlyUsd: 9 }, agt_otro: { dailyUsd: 0.001 } } })
+  assert.deepEqual(providers.budget.settings(), { dailyUsd: 0.01, monthlyUsd: 9 })
+  await assert.rejects(run(providers, 'fake-priced'), (e: any) => /tope de gasto diario \(0,01 \$\)/.test(e.friendly))
+  providers.budget.configure({ monthlyUsd: 8 })
+  assert.deepEqual(providers.budget.settings(), { dailyUsd: 0.01, monthlyUsd: 8 }, 'another change keeps it')
+  providers.budget.configure({ dailyUsd: null })
+  assert.deepEqual(providers.budget.settings(), { dailyUsd: null, monthlyUsd: 8 })
   cleanup()
 })
 

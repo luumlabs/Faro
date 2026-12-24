@@ -22,7 +22,7 @@ export function moneyRoutes(app: App, port: number): MoneyRoute[] {
   const budget = () => app.providers.budget
   const chatgpt = () => app.providers.chatgpt
   return [
-    // The cap: per day and/or month, overall and per agent.
+    // The cap: per day and/or month.
     { method: 'GET', path: '/api/budget', handler: () => budget().status() },
     // Remaining balance, plan usage or cap for the active chat model: read-only, no proof.
     {
@@ -36,8 +36,9 @@ export function moneyRoutes(app: App, port: number): MoneyRoute[] {
       method: 'PUT',
       path: '/api/budget',
       handler: ({ body, prove }) => {
-        if (budgetWidens(budget().settings(), { dailyUsd: body.dailyUsd, monthlyUsd: body.monthlyUsd, agents: body.agents && typeof body.agents === 'object' && !Array.isArray(body.agents) ? body.agents : undefined })) prove()
-        budget().configure({ dailyUsd: body.dailyUsd, monthlyUsd: body.monthlyUsd, agents: body.agents && typeof body.agents === 'object' && !Array.isArray(body.agents) ? body.agents : undefined })
+        const caps = { dailyUsd: body.dailyUsd, monthlyUsd: body.monthlyUsd }
+        if (budgetWidens(budget().settings(), caps)) prove()
+        budget().configure(caps)
         bus.publish({ type: 'budget.updated' })
         return budget().status()
       },

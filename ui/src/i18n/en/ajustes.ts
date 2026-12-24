@@ -326,9 +326,6 @@ export default {
   dolares: '${amount}',
   topeNoValido: 'Write an amount in dollars, like 20 or 12.50. Leave it empty for no cap.',
   topeAlDia: 'Also, at most {money} a day.',
-  topeDeAgente: '{name}: at most {caps}.',
-  topeParteDia: '{money} a day',
-  topeParteMes: '{money} a month',
   topeSinPrecio: 'With a cap set, I don’t use models whose price I don’t know.',
 
   // Passwords and cards: each item inside, and the open sessions

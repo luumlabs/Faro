@@ -523,24 +523,21 @@ test('API with her caps: no cap invents no balance; a cap is what is left, low u
   assert.equal(spent.balance?.remainingUsd, 0)
 })
 
-test('a global and a per-agent cap together stay coherent: the one that would stop the next call first is the one shown', async () => {
+test('a daily and a monthly cap together stay coherent: the one that would stop the next call first is the one shown', async () => {
   const app = makeApp()
-  const other = mainAgent(app, 'openai', 'gpt-5')
-  const spec = app.agents.create({ template: 'specialist', role: 'specialist', name: 'S', provider: 'openai', model: 'gpt-5', reasoning: 'off' } as any)
-  app.providers.budget.configure({ dailyUsd: 10, agents: { [spec.id]: { dailyUsd: 3 } } })
-  seedSpend(app, { id: 'g1', provider: 'openai', model: 'gpt-5', agentId: other.id, costUsd: 5 })
+  const agent = mainAgent(app, 'openai', 'gpt-5')
+  app.providers.budget.configure({ dailyUsd: 3, monthlyUsd: 10 })
+  const thisMonth = await getModelUsage(app, { agentId: agent.id })
+  assert.equal(thisMonth.spend.capUsd, 3)
+  assert.equal(thisMonth.spend.remainingCapUsd, 3, 'today stops it before the 10 that are left of the month')
 
-  const own = await getModelUsage(app, { agentId: spec.id })
-  assert.equal(own.spend.capUsd, 3)
-  assert.equal(own.spend.remainingCapUsd, 3, 'its own cap of 3 stops it before the 5 that are left of the global one')
-
-  seedSpend(app, { id: 'g2', provider: 'openai', model: 'gpt-5', agentId: other.id, costUsd: 3.5 })
-  const global = await getModelUsage(app, { agentId: spec.id })
-  assert.equal(cents(global.spend.remainingCapUsd), 150)
-  assert.equal(global.spend.capUsd, 10)
-  assert.ok((global.spend.remainingCapUsd ?? 0) <= global.spend.capUsd!)
-  assert.equal(global.balance?.totalUsd, 10)
-  assert.equal(global.tone, 'low')
+  app.providers.budget.configure({ dailyUsd: 10, monthlyUsd: 10 })
+  seedSpend(app, { id: 'g1', provider: 'openai', model: 'gpt-5', agentId: agent.id, costUsd: 8.5 })
+  const low = await getModelUsage(app, { agentId: agent.id })
+  assert.equal(cents(low.spend.remainingCapUsd), 150)
+  assert.equal(low.spend.capUsd, 10)
+  assert.equal(low.balance?.totalUsd, 10)
+  assert.equal(low.tone, 'low')
 })
 
 // ── Plans, free models, and what a provider's headers say ────────────────────────────────────────────────

@@ -57,22 +57,9 @@ export interface Caps {
   monthlyUsd?: number | null
 }
 
-/** PUT /api/budget: any cap raised or removed, hers or one agent's (`null` for an agent removes both of its caps). */
-export function budgetWidens(current: Caps & { agents?: Record<string, Caps | undefined> }, input: { dailyUsd?: unknown; monthlyUsd?: unknown; agents?: unknown }): boolean {
-  if (capRaised(current.dailyUsd, input.dailyUsd) || capRaised(current.monthlyUsd, input.monthlyUsd)) return true
-  if (input.agents === undefined || input.agents === null) return false
-  if (typeof input.agents !== 'object' || Array.isArray(input.agents)) return false
-  for (const [agentId, caps] of Object.entries(input.agents as Record<string, unknown>)) {
-    const now = current.agents?.[agentId] ?? {}
-    if (caps === null) {
-      if ((now.dailyUsd ?? null) !== null || (now.monthlyUsd ?? null) !== null) return true
-      continue
-    }
-    if (typeof caps !== 'object') return true
-    const c = caps as { dailyUsd?: unknown; monthlyUsd?: unknown }
-    if (capRaised(now.dailyUsd, c.dailyUsd) || capRaised(now.monthlyUsd, c.monthlyUsd)) return true
-  }
-  return false
+/** PUT /api/budget: any cap raised or removed. */
+export function budgetWidens(current: Caps, input: { dailyUsd?: unknown; monthlyUsd?: unknown }): boolean {
+  return capRaised(current.dailyUsd, input.dailyUsd) || capRaised(current.monthlyUsd, input.monthlyUsd)
 }
 
 // ── Faro ──
