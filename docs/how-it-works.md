@@ -47,8 +47,8 @@ On the phone you write “move my dentist to Thursday”.
 
 ## What it does by itself
 
-While you are awake, some code, with no model, looks at your mail and your calendar every five minutes. If there is something
-new, a short question to the model says whether it deserves a proper look.
+Day and night, some code, with no model, looks at your mail and your calendar every five minutes. If there is something new, a
+short question to the model says whether it deserves a proper look.
 
 That look is a turn like the others with nobody in front of it, so it may read, and tell you or ask you, but not act. It
 starts on a clean page. What it needs to know is in a folder, with the notes of the last look, and it leaves its own for the

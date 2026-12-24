@@ -51,8 +51,9 @@ esperar. Lo demás queda en la **Bitácora**.
   Lo que sigue una cita termina cuando borras la cita.
 - **Dale una rutina.** «Avísame cada lunes de las citas de la semana». Faro también se fija en tus costumbres. Pídele lo
   mismo en tres días distintos a una hora parecida, y puede mirarlo antes de que se lo vuelvas a pedir.
-- **Correo nuevo y cambios en tu calendario.** En la Mac, Faro comprueba cada cinco minutos si hay algo nuevo, y solo
-  entonces acude a tu modelo. En Mail empieza cuando ya le pediste alguna vez que buscara algo ahí.
+- **Correo nuevo y cambios en tu calendario.** En la Mac, Faro comprueba cada cinco minutos si hay algo nuevo, de día y de
+  noche, y solo entonces acude a tu modelo. Mientras duermes, mira en el momento solo lo que no puede esperar a que te
+  levantes. En Mail empieza cuando ya le pediste alguna vez que buscara algo ahí.
 - **Te dice cuándo no puede mirar.** Si tu correo, tu calendario o una conexión deja de responder, te lo dice una vez, y
   otra cuando vuelve. Lo que llegó entretanto sigue contando como nuevo.
 - **Horas de silencio.** Van de las 23:00 a las 7:30 hasta que Faro aprende las tuyas o le dices otras. Lo que podía

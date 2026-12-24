@@ -13,7 +13,7 @@ import { localNow, log, parseJson } from '../util.ts'
 import { bankCarried } from './bank-context.ts'
 import { horizonDue, lookAtHorizon } from './horizon.ts'
 import { canLook, meansOf, ownModel, readyToLook, savesBattery, usageMode } from './means.ts'
-import { backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
+import { ASLEEP, backgroundConversation, backgroundRun, knownToday, ONLY_LOOKS, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
 import { hersFirst } from './pass-tools.ts'
 import { DID, reactions } from './reactions.ts'
 import { looksIn } from './run-looks.ts'
@@ -369,7 +369,7 @@ const day = (d: Date) => d.toLocaleDateString(language().locale, { weekday: 'lon
 export function lookPrompt(app: App, agentId: string, s: Subject & { folder: Folder }, notes: FolderNote[], at: Date, quotes: Quote[]): string {
   const night = isQuiet(rhythm(app.db, at).quiet, at)
   const { folder: f, matter: m } = s
-  const head = `[Ronda · ${m ? 'algo que tenéis entre manos' : s.kind === 'day' ? 'el día que viene' : 'algo que vigilas por tu cuenta'}] ${localNow(at)}. ${night ? 'Tu persona duerme: lo que le cuentes lo leerá al despertar.' : 'Tu persona está despierta; su próximo resumen, mañana al despertar.'} Tienes ${meansOf(app.agents.get(agentId)).steps} pasos.`
+  const head = `[Ronda · ${m ? 'algo que tenéis entre manos' : s.kind === 'day' ? 'el día que viene' : 'algo que vigilas por tu cuenta'}] ${localNow(at)}. ${night ? ASLEEP : 'Tu persona está despierta; su próximo resumen, mañana al despertar.'} Tienes ${meansOf(app.agents.get(agentId)).steps} pasos.`
   const about: string[] = []
   if (m) {
     about.push(`${howItStands(m, true)} (${m.id}; lo último que dijo de esto, ${agoWords(m.newsAt, at)}, en r${m.seq}: ${quote(m.evidence)})`)

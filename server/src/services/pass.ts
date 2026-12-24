@@ -590,6 +590,8 @@ export function withoutModel(app: Pick<App, 'db' | 'agents'>, agentId: string, e
 /** What every pass is told: it only looks (the runtime enforces it). */
 export const ONLY_LOOKS =
   'Esta pasada es de fondo y solo mira: no borras, no envías, no pagas, no organizas ni creas nada en sus apps ni en sus webs (Faro no lo ejecuta). Reserva ask_person para una decisión que solo tu persona pueda tomar, sin volver a pedir autorización para un encargo.'
+/** At night. What may wake her is weighed by her quiet hours (services/attention.ts), whatever a pass thinks of it. */
+export const ASLEEP = 'Tu persona duerme: lo que le cuentes lo leerá al despertar.'
 /** And those that plan what comes after by themselves. */
 export const PASS_RULE = `${ONLY_LOOKS} Organiza y programa tú el seguimiento interno con plan_check, sin preguntar. Usa notify_user para el resumen.`
 /** And how it ends: her, by a notice; itself, by a note. */

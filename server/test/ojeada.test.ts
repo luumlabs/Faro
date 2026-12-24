@@ -220,6 +220,33 @@ test('new mail is judged within minutes: what cannot wait is looked at then, wha
   assert.deepEqual(handed().sort(), ['«Boletín de febrero»', '→ «Fotos del domingo»'].sort())
 })
 
+test('while she sleeps what comes in is judged too: what cannot wait is looked at then, the rest is in her morning, and no review runs', async (t) => {
+  const { app, go, mail, handed } = await setup(t)
+  await go(15 * HOUR + 10 * MINUTE, 5 * MINUTE) // 23:11
+  const [passes, glances] = [model.passes.length, model.glances.length]
+  const since = () => [model.passes.length - passes, model.glances.length - glances]
+  model.glance = (said) => ({ ahora: pick(said, /contraseña/), luego: pick(said, /presupuesto/), mirar: true })
+  await go(4 * HOUR, 5 * MINUTE)
+  assert.deepEqual(since(), [0, 0], 'a night with nothing new asks nothing')
+  mail('Boletín del jueves', 'Kiosco <boletin@kiosco.example>')
+  mail('Aquí tienes el presupuesto')
+  await go(10 * MINUTE)
+  assert.deepEqual(since(), [0, 1])
+  assert.match(model.glances.at(-1)!.told[0]!, /Tu persona duerme hasta las 08:00: ahora es solo lo que no aguanta hasta entonces\./)
+  mail('Se ha cambiado tu contraseña', 'Banco Sur <avisos@bancosur.example>')
+  await go(10 * MINUTE)
+  assert.deepEqual(since(), [1, 2])
+  assert.match(model.passes.at(-1)!.told.at(-1)!, /^\[Vigía[^\]]*\] [^\n]*Tu persona duerme: lo que le cuentes lo leerá al despertar\./)
+  assert.deepEqual(handed(), ['→ «Se ha cambiado tu contraseña»', '«Boletín del jueves»', '→ «Aquí tienes el presupuesto»'])
+  await go(4 * HOUR, 5 * MINUTE)
+  assert.deepEqual(since(), [1, 2], 'and it is not looked at twice')
+  app.setMorningBrief(true)
+  const morning = new Date(2027, 1, 11, 8, 5)
+  t.mock.timers.setTime(morning.getTime())
+  await notePresence(app, { device: 'mac' }, morning).delivery
+  assert.deepEqual([since()[0], handed()], [2, ['«Se ha cambiado tu contraseña»', '«Boletín del jueves»', '«Aquí tienes el presupuesto»']], 'the morning has the whole night in front')
+})
+
 test('Mail closed for a while does not have the same mail judged again', async (t) => {
   const { go, mail, inbox } = await setup(t)
   model.glance = (said) => ({ luego: pick(said, /fotos/i) })

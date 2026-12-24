@@ -47,8 +47,8 @@ Desde el móvil escribes «pásame el dentista al jueves».
 
 ## Lo que hace por su cuenta
 
-Durante tu día, un poco de código, sin ningún modelo, mira tu correo y tu calendario cada cinco minutos. Si hay algo nuevo,
-una pregunta corta al modelo dice si merece un vistazo de verdad.
+De día y de noche, un poco de código, sin ningún modelo, mira tu correo y tu calendario cada cinco minutos. Si hay algo
+nuevo, una pregunta corta al modelo dice si merece un vistazo de verdad.
 
 Ese vistazo es un turno como los demás con nadie delante, así que puede leer, contarte o preguntarte, pero no actuar.
 Empieza en una página en blanco. Lo que necesita saber está en una carpeta con las notas que dejó el vistazo anterior, y él

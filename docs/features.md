@@ -50,8 +50,9 @@ wait. The rest is in the **Logbook**.
   an appointment ends when you delete the appointment.
 - **Give it a routine.** “Every Monday, remind me of this week’s appointments.” Faro notices habits too. Ask for the
   same thing on three different days at about the same time, and it may look before you ask again.
-- **New mail and changes in your calendar.** On the Mac, Faro checks every five minutes whether anything is new, and
-  only then turns to your model. For Mail, it starts once you have asked it to find something there.
+- **New mail and changes in your calendar.** On the Mac, Faro checks every five minutes whether anything is new, day and
+  night, and only then turns to your model. While you sleep, it looks right away only at what can’t wait for you to get up.
+  For Mail, it starts once you have asked it to find something there.
 - **It says when it can’t look.** If your mail, your calendar or a connection stops answering, Faro tells you once, and
   again when it is back. What came meanwhile still counts as new.
 - **Quiet hours.** They go from 23:00 to 7:30 until Faro learns yours, or until you tell it others. What could wait
