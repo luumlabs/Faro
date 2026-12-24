@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { setTimeout as wait } from 'node:timers/promises'
+import { setImmediate as turn, setTimeout as wait } from 'node:timers/promises'
 import { CompanionHearing, type HearingEvent } from '../src/companion-hearing.ts'
 import type { StartHelper } from '../src/companion-helper.ts'
 import { FRAME, loud, noise } from './support/made-voice.ts'
@@ -129,6 +129,31 @@ test('her dictation engine is the last one, and what it needs is said in its own
   hear(16, 0)
   await said(() => events.some(e => 'voice' in e))
   assert.deepEqual(events.at(-1), { voice: 'failed', why: 'Falta la clave de voz.' })
+})
+
+test('a sentence waits a moment for an input that went, and is never taken for whole when it does not come back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { ear, hear, events } = hearing(t, body => body.start ? { ready: true } : body.stop ? {} : words('borra los correos de ayer', body))
+  const speak = async () => { for (let i = 0; i < 20; i++) { hear(1, 2400); await turn() } }
+  ear.open(KEY, 'es')
+  await turn()
+  await speak()
+  t.mock.timers.tick(3500)
+  await speak()
+  assert.deepEqual(events.at(-1), { partial: 'borra los correos de' })
+  t.mock.timers.tick(4000)
+  await turn()
+  assert.deepEqual(events.at(-1), { lost: true })
+  assert.ok(ear.audio(KEY, noise(0)), 'and the microphone is still hers')
+})
+
+test('more than can wait for a recogniser that does not open is told, and not only dropped', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { ear, events } = hearing(t, () => { throw new Error('connect ECONNREFUSED') })
+  ear.open(KEY, 'es')
+  let frames = 0
+  while (ear.audio(KEY, noise(2400))) assert.ok(++frames < 3000)
+  assert.deepEqual(events, [{ hearing: true }, { voice: 'failed' }])
 })
 
 test('with nothing said for a while the microphone does not stay open, and only its own audio is taken', async t => {

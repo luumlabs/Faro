@@ -162,6 +162,13 @@ test('Faro is held while she speaks, for as long as she does, and let go when it
   assert.deepEqual(f.said(), ['abre la última factura.'])
   assert.equal(f.log.at(-1), 'say abre la última factura.')
   assert.ok(events.some(e => 'partial' in e))
+
+  // The microphone closes in the middle of a phrase: Faro goes on, and none of it stays on the glass.
+  await hear(20, 2400)
+  await came(() => 'partial' in events.at(-1)!)
+  talk.mute()
+  assert.deepEqual(events.at(-1), { hearing: false })
+  await came(() => f.log.at(-1) === 'listen false')
 })
 
 test('a yes or a no answers what she has in front of her, and is a request like any other when nothing there asks', async t => {

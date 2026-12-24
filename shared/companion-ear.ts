@@ -153,6 +153,12 @@ export class Ear {
     return true
   }
 
+  /** No more sound comes: a phrase it was in the middle of is not all she said. */
+  cut() {
+    this.phrase.lost = true
+    if (!this.done()) this.next([])
+  }
+
   private frame(packet: Buffer) {
     const voice = this.room.voice(level(packet), !!this.chunks.length)
     if (!this.chunks.length) {

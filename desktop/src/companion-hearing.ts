@@ -12,6 +12,8 @@ const AGAIN_MS = 400
 const HELPER_MS = 4000
 /** With nothing said for this long, the microphone is not left open. */
 const IDLE_MS = 8 * 60_000
+/** An input that goes is asked for again at once and more than once (ui screen-mic.ts): her sentence waits this long for it. */
+const GONE_MS = 4000
 
 /** What the base says to her, as it is. */
 class Told extends Error {}
@@ -27,6 +29,7 @@ interface Mic {
   ear: Ear
   recogniser?: Recogniser
   idle?: NodeJS.Timeout
+  gone?: NodeJS.Timeout
 }
 
 /** 16 kHz mono PCM as a file any recogniser takes. */
@@ -88,8 +91,12 @@ export class CompanionHearing {
     const mic = this.mic
     if (!mic || mic.key !== key || !(samples instanceof Uint8Array)) return false
     // PCM packets keep coming even during silence. Only recognised speech renews the microphone.
-    if (mic.ear.push(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength))) return true
-    this.mute()
+    if (mic.ear.push(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength))) {
+      clearTimeout(mic.gone)
+      mic.gone = setTimeout(() => mic.ear.cut(), GONE_MS)
+      return true
+    }
+    this.fail(mic, new Error('speech_closed'))
     return false
   }
 
@@ -100,6 +107,7 @@ export class CompanionHearing {
     const mic = this.mic
     this.mic = undefined
     clearTimeout(mic?.idle)
+    clearTimeout(mic?.gone)
     mic?.ear.close()
     mic?.recogniser?.close()
   }

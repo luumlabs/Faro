@@ -119,12 +119,16 @@ export class CompanionTalk {
 
   // ── Her voice ──
 
-  listen(key: unknown) { this.hearing.open(key, this.host.language()) }
+  listen(key: unknown) {
+    this.mute()
+    this.hearing.open(key, this.host.language())
+  }
 
-  /** The microphone closes, and a phrase it was in the middle of is let go of. */
+  /** The microphone closes, and a phrase it was in the middle of is let go of, on the glass too. */
   mute() {
     this.hearing.mute()
     this.quiet()
+    this.host.emit({ hearing: false })
   }
 
   private heard(event: HearingEvent) {
