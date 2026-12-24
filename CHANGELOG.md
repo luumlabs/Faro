@@ -3,6 +3,24 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.3] - 2026-12-24 · Mac early access
+
+What you ask Faro to watch never goes quiet. Your data keeps the format of 0.4.0, and what leaves your Mac has not changed.
+[Privacy](docs/privacy.md)
+
+- **A watch never goes quiet.** If what you asked Faro to watch brought something new at every look, such as a project’s stars
+  and downloads, Faro took it for broken and stopped reading it. Now it goes on looking, less often if it has to, and tells you
+  what is worth telling.
+
+### En español · 0.4.3 · 2026-12-24
+
+Lo que le pides vigilar nunca se queda callado. Tus datos siguen en el formato de la 0.4.0, y lo que sale de tu Mac no cambia.
+[Privacidad](docs/privacy.es.md)
+
+- **Una vigilancia nunca se queda callada.** Si lo que le pediste vigilar traía algo nuevo en cada mirada, como las estrellas y
+  las descargas de un proyecto, Faro lo daba por estropeado y dejaba de leerlo. Ahora sigue mirando, más espaciado si hace
+  falta, y te cuenta lo que merece la pena.
+
 ## [0.4.2] - 2026-12-24 · Mac early access
 
 Faro keeps an eye on your things at night too, goes by your hour when you travel, and has room to learn again. Your data keeps
