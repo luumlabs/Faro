@@ -95,8 +95,8 @@ Faro brings its memory and all its tools to the screen. When it asks for permiss
 are approved in Faro’s own window.
 
 **What it sees.** With the Accessibility permission, Faro reads the controls of the window in front and uses them. With
-Screen Recording it also sees the screen the panel is on. Faro asks you before your model’s provider sees it for the
-first time, and the eye on the panel closes that view. With a model on your Mac, the picture stays there. The chat keeps
+Screen Recording it also sees the screen the panel is on. Faro asks you before that goes to your model’s
+provider, and again if you change to another. The eye on the panel closes that view. With a model on your Mac, the picture stays there. The chat keeps
 which windows Faro looked at, not what they showed.
 
 **What stays out of the picture.** Password managers, System Settings and terminals. While a window holds a password
@@ -217,8 +217,9 @@ for one purchase with a maximum. [How your limits work](security-model.md)
 - **By meaning, not only by words.** Faro searches its memory by meaning if your model’s provider can do it. If not,
   turn on *Search by meaning on this Mac* in *Settings › AI model*. It is a free 635 MB model for Apple silicon, and
   nothing leaves the Mac. Your memories never go to a provider you did not choose for Faro.
-- **Skills.** When Faro works out how to do something, it writes it down and improves it with use. Ask “Show your
-  archived skills”, “Show what changed in X” or “Undo that change in X”.
+- **Skills.** When Faro works out how to do something, it writes it down and improves it with use. Once a week it puts in
+  order what it learned by itself: it joins what repeats and archives what it has not used in a month. What you taught it
+  stays as it is. Ask “Show your archived skills”, “Show what changed in X” or “Undo that change in X”.
 - **Long conversations** are summed up as they grow. Your latest words, the instructions of the job and the skills in
   use stay as they were.
 - **Forgetting.** Ask Faro to forget something and it clears it from every place it was kept, and stops looking into it.

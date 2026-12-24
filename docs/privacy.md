@@ -91,7 +91,8 @@ is off.
 - **Your model gets** those words, and the text and controls of the window in front.
 - **It can also see** the windows on the display where the panel is, or the text your Mac reads in them. With a model in the cloud
   Faro asks you first, and asks again if you change to another. The eye on the panel closes that view.
-- **Pages with passwords, password managers and private windows stay out.** Other apps and notifications can be seen.
+- **Password managers, System Settings, terminals and the notifications that pop up stay out of that picture.** Any other app can be
+  seen, and so can a private window of your browser. If it is not for Faro, close it or close the panel.
 - **Closing the panel or locking the Mac** ends the microphone and the view.
 - **What you say and what Faro answers** stay in a chat like any other. Of your screen, Faro keeps only which window it was.
 

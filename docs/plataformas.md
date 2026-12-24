@@ -75,7 +75,7 @@ Join the group and log back in, as [above](#install-faro-server-on-debian), and 
 1. Open **Faro Base** from the applications menu and choose **Start Faro at sign-in**. Faro keeps running when you close the window.
 2. **Open Faro** opens the chat. The first time, you choose the model it thinks with. You do not need Tailscale for this.
 3. To use Faro from your phone, choose **Connect to Tailscale** and sign in with the same account as on the phone. Then choose
-   **Pair a device** and scan the code.
+   **Connect a device** and scan the code.
 4. **Remove**, beside the name of a device, takes away its access.
 
 Steps that need to verify that it is you are approved from a paired phone or tablet.

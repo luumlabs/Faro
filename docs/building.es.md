@@ -127,7 +127,7 @@ La base y el móvil se encuentran en tu propia red privada de Tailscale, así qu
 de Tailscale.
 
 1. **Consigue un código.** En Faro para Mac, abre **Ajustes › Dispositivos móviles › Conectar un dispositivo**. En la ventana de un PC con
-   Debian, elige **Base Faro › Vincular un dispositivo**. Con [Faro Server](plataformas.es.md), ejecuta `faro-server pair`.
+   Debian, elige **Base Faro › Conectar un dispositivo**. Con [Faro Server](plataformas.es.md), ejecuta `faro-server pair`.
 2. **En el iPhone o iPad**, configura Face ID o Touch ID, abre Faro e inicia sesión en la misma red de Tailscale cuando la app lo pida.
    [Android](plataformas.es.md#compilar-y-verificar-faro-en-android) se empareja igual.
 3. **Escanea el código** o elige **Pegar el código**. Si ha caducado, pide otro a la base.

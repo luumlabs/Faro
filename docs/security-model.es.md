@@ -71,7 +71,7 @@ El servidor evalúa las acciones según el encargo y los permisos que ya concedi
   archivos, o los que nombraste y no se confunden con otros. Antes de enviarlos comprueba de nuevo el sitio y los
   archivos. Una página no puede elegir otro archivo tuyo.
 - **Lo que descarga** va a la carpeta de trabajo de Faro, con la marca que macOS pone a lo que viene de internet, y
-  nunca se abre solo. Faro no guarda nada de un gestor de contraseñas, nada en un chat de incógnito, ni nada que lleve
+  nunca se abre solo. Faro no guarda nada de un gestor de contraseñas, nada en un chat efímero, ni nada que lleve
   dentro lo que el Cofre rellenó en esa página.
 - **Las reglas** permiten, preguntan o bloquean un tipo de acción o una herramienta y, si quieres, solo en un sitio, una
   tienda o una app, bajo un monto por compra y dentro de un presupuesto por día, semana o mes. Un «nunca» gana siempre.

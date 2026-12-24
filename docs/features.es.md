@@ -96,8 +96,8 @@ Faro lleva a la pantalla su memoria y todas sus herramientas. Cuando te pida per
 se aprueban en la ventana de Faro.
 
 **Qué ve.** Con el permiso de Accesibilidad, Faro lee y usa los controles de la ventana que tienes delante. Con
-Grabación de pantalla ve además la pantalla en la que está el panel. Faro te pregunta antes de que el proveedor de tu
-modelo la vea por primera vez, y el ojo del panel cierra esa vista. Con un modelo en tu Mac, la imagen no sale de ella.
+Grabación de pantalla ve además la pantalla en la que está el panel. Faro te pregunta antes de que eso llegue al
+proveedor de tu modelo, y otra vez si cambias a otro. El ojo del panel cierra esa vista. Con un modelo en tu Mac, la imagen no sale de ella.
 El chat guarda qué ventanas miró, no lo que mostraban.
 
 **Qué queda fuera de la imagen.** Los gestores de contraseñas, los Ajustes del Sistema y las terminales. Mientras una
@@ -219,8 +219,9 @@ máximo. [Cómo se aplican tus límites](security-model.es.md)
 - **Por significado, no solo por palabras.** Faro busca en su memoria por significado si el proveedor de tu modelo puede
   hacerlo. Si no, activa *Buscar por significado en esta Mac* en *Ajustes › Modelo de IA*. Es un modelo gratuito de 635
   MB para Apple silicon, y nada sale de la Mac. Tus recuerdos nunca van a un proveedor que no elegiste para Faro.
-- **Habilidades.** Cuando Faro descubre cómo hacer algo, lo apunta y lo mejora con el uso. Pídele «Enséñame tus
-  habilidades archivadas», «Qué cambió en X» o «Deshaz ese cambio en X».
+- **Habilidades.** Cuando Faro descubre cómo hacer algo, lo apunta y lo mejora con el uso. Una vez por semana pone en
+  orden lo que aprendió por su cuenta: junta lo que se repite y archiva lo que no usó en un mes. Lo que le enseñaste tú
+  se queda como está. Pídele «Enséñame tus habilidades archivadas», «Qué cambió en X» o «Deshaz ese cambio en X».
 - **Las conversaciones largas** se resumen a medida que crecen. Tus últimas palabras, las instrucciones del encargo y
   las habilidades en uso siguen como estaban.
 - **Olvidar.** Pídele a Faro que olvide algo y lo borra de todos los sitios donde lo guardaba, y deja de mirarlo. Tus

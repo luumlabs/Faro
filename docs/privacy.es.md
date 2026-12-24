@@ -91,8 +91,8 @@ apagado.
 - **Tu modelo recibe** esas palabras, y el texto y los controles de la ventana que tienes delante.
 - **También puede ver** las ventanas de la pantalla donde está el panel, o el texto que tu Mac lee en ellas. Con un modelo en la
   nube, Faro te pregunta antes, y vuelve a preguntarte si cambias a otro. El ojo del panel cierra esa vista.
-- **Las páginas con contraseñas, los gestores de contraseñas y las ventanas privadas quedan fuera.** Otras apps y los avisos sí
-  pueden verse.
+- **Los gestores de contraseñas, los Ajustes del Sistema, las terminales y los avisos que saltan quedan fuera de esa imagen.** Las
+  demás apps pueden verse, y también una ventana privada de tu navegador. Si no es para Faro, ciérrala o cierra el panel.
 - **Cerrar el panel o bloquear la Mac** termina el micrófono y la vista.
 - **Lo que dices y lo que Faro contesta** se queda en un chat como los demás. De tu pantalla, Faro solo guarda qué ventana era.
 

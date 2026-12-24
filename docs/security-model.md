@@ -70,7 +70,7 @@ The server evaluates each action against the assignment and the access you have 
   files you named that cannot be mistaken for others. It checks the site and the files again before sending. A page
   cannot choose another file of yours.
 - **What it downloads** goes to Faro’s own work folder, with the mark macOS gives to files from the internet, and never
-  opens by itself. Faro keeps nothing from a password manager, nothing in an incognito chat, and nothing that carries
+  opens by itself. Faro keeps nothing from a password manager, nothing in an ephemeral chat, and nothing that carries
   what the Vault filled into that page.
 - **Rules** allow, ask or block a kind of action or one tool and, if you like, only on one site, store or app, under an
   amount per purchase and within a budget per day, week or month. A “never” always wins. Between allowing and asking,

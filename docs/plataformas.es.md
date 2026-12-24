@@ -77,7 +77,7 @@ Entra en el grupo y vuelve a iniciar sesión, como [más arriba](#instalar-faro-
 1. Abre **Base Faro** en el menú de aplicaciones y elige **Iniciar Faro al abrir sesión**. Faro sigue en marcha cuando cierras la ventana.
 2. **Abrir Faro** abre el chat. La primera vez eliges con qué modelo piensa. Para esto no necesitas Tailscale.
 3. Para usar Faro desde el móvil, elige **Conectar con Tailscale** y entra con la misma cuenta que en el móvil. Después elige
-   **Vincular un dispositivo** y escanea el código.
+   **Conectar un dispositivo** y escanea el código.
 4. **Quitar**, junto al nombre de un dispositivo, le retira el acceso.
 
 Los pasos que necesitan comprobar que eres tú se aprueban desde un móvil o una tableta emparejados.
