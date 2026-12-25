@@ -100,14 +100,14 @@ PROVIDERS.push({
 
 // ── A fake shop in the agents' browser: its checkout, what was filled and what was clicked ──
 
-const shop = { total: 5490, filled: [] as { ref: string; value: string; kind: string }[], clicked: [] as string[] }
+const shop = { total: 5490, /** Its total is written without a currency. */ unsaid: false, filled: [] as { ref: string; value: string; kind: string }[], clicked: [] as string[] }
 const euros = (cents: number) => `${(cents / 100).toFixed(2).replace('.', ',')} €`
 const ELEMENTS: Record<string, { role: string; tag: string; type?: string; label: string; submit?: boolean; sensitive?: boolean }> = {
   e1: { role: 'textbox', tag: 'input', type: 'text', label: 'Número de tarjeta', sensitive: true },
   e2: { role: 'textbox', tag: 'input', type: 'text', label: 'CVC', sensitive: true },
   e3: { role: 'button', tag: 'button', type: 'submit', label: 'Pagar', submit: true },
 }
-const pageText = () => shop.clicked.length ? `¡Gracias por tu compra!\nPedido n.º ${ORDER}\nTe llegará el jueves.` : `Almacenes del Sur · Tu pedido\nMaleta de cabina 55 × 40 × 20 cm · ${euros(shop.total)}\nEnvío · gratis\nTotal ${euros(shop.total)}`
+const pageText = () => shop.clicked.length ? `¡Gracias por tu compra!\nPedido n.º ${ORDER}\nTe llegará el jueves.` : `Almacenes del Sur · Tu pedido\nMaleta de cabina 55 × 40 × 20 cm · ${euros(shop.total)}\nEnvío · gratis\nTotal ${euros(shop.total).slice(0, shop.unsaid ? -2 : undefined)}`
 
 async function bridge(op: string, p: any): Promise<any> {
   switch (op) {
@@ -150,6 +150,7 @@ async function until(cond: () => boolean, ms = 10_000) {
 async function setup() {
   n = 0
   turns.length = 0
+  shop.unsaid = false
   shop.filled = []
   shop.clicked = []
   const dir = mkdtempSync(join(tmpdir(), 'faro-encargo-'))
@@ -253,6 +254,31 @@ test('«cómprala mañana si está por menos de 60 €»: the next day the follo
     }
   } finally {
     setLanguage('auto')
+    t.mock.timers.reset()
+    await e.close()
+  }
+})
+
+test('a shop that does not say its currency is asked once the next morning, and her yes spends the one purchase she had authorized', async (t) => {
+  const e = await setup()
+  try {
+    const { task, rule } = await errandAndYes(e)
+    shop.unsaid = true
+    await nextMorning(t, e, task.id, task.conversationId!)
+    assert.equal(e.app.vault.ledger().length, 0)
+    const [card, ...more] = e.app.approvals.list('pending')
+    assert.deepEqual([card!.tool, card!.tier, more.length], ['payment_authorize', 3, 0])
+    assert.equal(card!.details['Total en la página'], 'Total 54,90')
+    assert.match(card!.details.Aviso!, /la página no dice claro el total o su moneda/)
+    assert.equal((await e.call('POST', `/api/approvals/${card!.id}/decide`, { decision: 'approve' }, true)).status, 200)
+    await until(() => e.app.vault.ledger().length === 1 && !e.app.runtime.isRunning(task.conversationId!))
+    const [paid] = e.app.vault.ledger()
+    assert.deepEqual([paid!.approvalId, paid!.ruleId, paid!.amountCents, paid!.status], [card!.id, rule.id, 5490, 'authorized'])
+    // It is hers, whatever becomes of the rule; and the rule is spent.
+    assert.ok(e.app.vault.activeAuthorization(e.main.id, task.conversationId!, SHOP), 'the button can be pressed')
+    assert.equal(e.app.policy.purchaseSpent(rule.id), true)
+    assert.equal(e.app.policy.evaluate(e.main.id, card!.action.askAlways ? { ...card!.action, askAlways: undefined } : card!.action, true).effect, 'ask', 'a second one goes back to her')
+  } finally {
     t.mock.timers.reset()
     await e.close()
   }

@@ -114,6 +114,9 @@ function toLedger(r: any): LedgerEntry {
   }
 }
 
+/** An authorization she may have paid with herself: she had the window while it was live (Vault.leaveToHer). */
+export const leftToHer = (p: Pick<LedgerEntry, 'status' | 'expiresAt' | 'createdAt'>): boolean => p.status === 'authorized' && p.expiresAt === p.createdAt
+
 /** «29,99 €», «US$ 12.50», «£8» → cents and currency (a price as a page writes it). */
 function priceOf(text: string): { cents: number; currency: string } | undefined {
   const currency = /€|eur/i.test(text) ? 'EUR' : /£|gbp/i.test(text) ? 'GBP' : /\$|usd/i.test(text) ? 'USD' : undefined
@@ -586,7 +589,8 @@ export class Vault {
     const previous = this.activeAuthorization(input.agentId, input.conversationId, input.domain, { paymentIntentId: input.intentId, routineRef: input.routineId ? { id: input.routineId } : undefined })
     if (previous && previous.ruleId === input.ruleId && previous.approvalId === input.approvalId && previous.amountCents === input.amountCents && previous.currency === input.currency.toUpperCase() && previous.description === input.description && previous.vaultItem === input.vaultItem) return previous
     if (attempt && this.entry(attempt.ledger_id).status === 'filled') throw new UserError(say('vault.pagoYaEnviado'))
-    if (input.ruleId) {
+    // With her own yes to this one, the rule is only what it counts in: its limits, and the one purchase it lets through.
+    if (input.ruleId && !input.approvalId) {
       const verdict = policy.evaluate(input.agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId: input.conversationId, requestId: input.intentId, routineId: input.routineId }, domain: input.domain, merchant: input.domain, amountCents: input.amountCents, currency: input.currency.toUpperCase() }, true, [], previous?.status === 'authorized' ? previous.id : '')
       if (verdict.effect !== 'allow' || verdict.rule?.id !== input.ruleId) throw new UserError(say('vault.permisoPagoCambio'))
     }
@@ -714,10 +718,21 @@ export class Vault {
     const policy = new Policy(this.db)
     return rows.map(toLedger).find((e) => {
       if (!e.domain || normalizeDomain(domain) !== normalizeDomain(e.domain)) return false
-      if (!e.ruleId) return true
+      if (!e.ruleId || e.approvalId) return true
       const verdict = policy.evaluate(agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId, requestId: scope?.paymentIntentId, routineId: scope?.routineRef?.id }, domain, merchant: domain, amountCents: e.amountCents, currency: e.currency }, true, [], e.id)
       return verdict.effect === 'allow' && verdict.rule?.id === e.ruleId
     })
+  }
+
+  /**
+   * The window is hers, to finish what the agent could not or because she took it: a payment authorized and not sent may
+   * be sent by her there. It no longer lets the agent press pay (that takes another yes), and what the shop says of it
+   * can still be written down (tools/payment-result.ts).
+   */
+  leaveToHer(conversationId: string) {
+    const live = this.payments(conversationId, 60 * 60_000).filter((p) => p.status === 'authorized')
+    for (const p of live) this.db.run('UPDATE ledger SET expires_at = created_at WHERE id = ?', p.id)
+    if (live.length) bus.publish({ type: 'ledger.updated' })
   }
 
   mark(entryId: string, status: LedgerEntry['status']) {

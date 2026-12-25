@@ -16,7 +16,8 @@ process.env.FARO_SECRETS = 'file'
 const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { buyLabel, guardScreenStep, looksLikePurchase, totalOn, substance } = await import('../src/agents/step-guards.ts')
-const { approvedTotalShown, finalTotalMatches, pageTotal } = await import('../src/gate/payment-total.ts')
+const { approvedTotal, finalTotalMatches, pageTotal } = await import('../src/gate/payment-total.ts')
+const approvedTotalShown = (...a: Parameters<typeof approvedTotal>) => approvedTotal(...a).says === 'shown'
 const { toolsFor } = await import('../src/tools/registry.ts')
 
 import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
@@ -745,6 +746,116 @@ test('her authorization at what such a row says, not what the page charges: the 
       e.app.db.close()
     }
   }
+})
+
+// ── A total in the words of each site: paid, or asked; never stuck ──
+
+/** Her yes to `amount` on the checkout, reserved: the card she read, and the pay click as the agent makes it. */
+async function authorized(e: ReturnType<typeof setup>, text: string, amount: number, currency: string) {
+  e.web.PAGES[TIENDA]!.text = text
+  const r = await e.web.read(TIENDA)
+  await e.exec('payment_authorize', { merchant: 'Portal', amount, currency, description: 'Cuota', saved_method: true })
+  const [card] = e.pending()
+  e.yes(card!.id)
+  await until(() => e.app.vault.ledger().length === 1 && !e.app.runtime.running().length)
+  return { card: card!, press: (efecto = 'pagar') => e.exec('browser_click', { ref: r.order, efecto, para_que: 'Enviar el pago' }) }
+}
+const paid = (e: ReturnType<typeof setup>) => e.app.vault.ledger().map((l: any) => [l.amountCents, l.currency, l.status])
+
+test('a portal that writes «Total Payment» over its amount is paid once she says yes, at the first press', async (t) => {
+  for (const efecto of ['pagar', 'enviar']) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    const { card, press } = await authorized(e, 'Make a payment\n\nPayment Date\n\nTotal Payment\n\n$812.40\n\nSubmit Payment\n\nPayment history\n\n$810.15\n\nPago: Visa •••• 4242', 812.4, 'USD')
+    assert.equal(card.details['Total en la página'], '$812.40')
+    assert.equal(card.details.Aviso, undefined)
+    await press(efecto)
+    assert.equal(e.web.clicked.length, 1, efecto)
+    assert.deepEqual(e.pending(), [], efecto)
+    assert.deepEqual(paid(e), [[81240, 'USD', 'submitted']], efecto)
+  }
+})
+
+test('a page that charges another amount is refused with what it writes, and the way on', async (t) => {
+  const e = setup()
+  t.after(() => e.app.db.close())
+  const { press } = await authorized(e, 'Tu pedido\nEsterilla 29,99 €\nEnvío 4,91 €\nTotal del pedido 34,90 €', 29.99, 'EUR')
+  const out = await press()
+  assert.match(out.content, /no muestra el total que se autorizó \(29,99\s€\); pone: Total del pedido 34,90 €/)
+  assert.match(out.content, /payment_authorize[\s\S]*browser_handoff/)
+  assert.deepEqual([e.web.clicked, e.pending(), paid(e)], [[], [], [[2999, 'EUR', 'authorized']]])
+})
+
+test('a page that stops making the total clear is asked, with what it writes; her yes presses it once, on the authorization she gave', async (t) => {
+  for (const efecto of ['pagar', 'enviar']) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    const { press } = await authorized(e, 'Cuota 34,90 €\nTotal 34,90 €\nPago: Visa •••• 4242', 34.9, 'EUR')
+    e.web.PAGES[TIENDA]!.text = 'Cuota 29,99 €\nSeguro 5,20 €\nTotal garantizado 34,90 €\nPago: Visa •••• 4242'
+    await press(efecto)
+    assert.deepEqual(e.web.clicked, [], 'nothing is pressed before she answers')
+    const [ask] = e.pending()
+    assert.match(ask!.title, /^Pagar 34,90\s€ en tienda\.es: la página no deja claro el total$/)
+    assert.match(ask!.details.Total!, /34,90/)
+    assert.equal(ask!.details['Total en la página'], 'Total garantizado 34,90 €')
+    assert.match(ask!.details.Aviso!, /No puedo confirmar en la página/)
+    assert.equal(ask!.always?.offered, false, 'no «Siempre» on it')
+    e.yes(ask!.id)
+    await until(() => e.web.clicked.length > 0 && !e.app.runtime.running().length)
+    assert.equal(e.web.clicked.length, 1)
+    assert.deepEqual(paid(e), [[3490, 'EUR', 'submitted']], 'one payment, on the authorization she gave')
+    await press(efecto)
+    assert.equal(e.web.clicked.length, 1, 'spent: another press needs another yes')
+  }
+})
+
+test('what she read on the card of the authorization is not asked again at the button, unless the page writes something else by then', async (t) => {
+  const page = 'Cuota 29,99 €\nSeguro 5,20 €\nTotal garantizado 34,90 €\nPago: Visa •••• 4242'
+  for (const [later, pressed, asked] of [[page, 1, 0], [page.replace('garantizado', 'orientativo'), 0, 1]] as const) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    const { card, press } = await authorized(e, page, 34.9, 'EUR')
+    assert.equal(card.details['Total en la página'], 'Total garantizado 34,90 €')
+    assert.match(card.details.Aviso!, /No puedo confirmar en la página/)
+    e.web.PAGES[TIENDA]!.text = later
+    await press()
+    assert.deepEqual([e.web.clicked.length, e.pending().length], [pressed, asked])
+    assert.deepEqual(paid(e), [[3490, 'EUR', pressed ? 'submitted' : 'authorized']])
+  }
+})
+
+test('the button to press says what it charges: hers is paid, another amount is refused', async (t) => {
+  for (const [label, pressed, asked] of [['Pagar 36,30 €', 1, 0], ['Pagar 40,30 €', 0, 0], ['Realizar pedido', 0, 1]] as const) for (const efecto of ['pagar', 'enviar']) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    e.web.PAGES[TIENDA]!.els.find((el) => el.id === 'order')!.label = label
+    const { press } = await authorized(e, 'Recibo de noviembre\nBase 30,00 €\nIVA 6,30 €\nPago con tarjeta: 36,30 €\nVisa •••• 4242', 36.3, 'EUR')
+    await press(efecto)
+    // The authorization's card did not know the button: its notice covers this one while the page says the same.
+    assert.deepEqual([e.web.clicked.length, e.pending().length], label === 'Realizar pedido' ? [1, 0] : [pressed, asked], `${label} · ${efecto}`)
+  }
+})
+
+test('a page that stops making the total clear between its reading and the press is not pressed', async (t) => {
+  const e = setup()
+  t.after(() => e.app.db.close())
+  const { press } = await authorized(e, 'Total 34,90 €\nPago: Visa •••• 4242', 34.9, 'EUR')
+  const call = (e.app.bridge as any).call
+  let read = 0
+  ;(e.app.bridge as any).call = async (op: string, ...rest: unknown[]) => (op === 'text' && ++read > 1 ? { url: TIENDA, text: 'Cuota 29,99 €\nTotal garantizado 34,90 €' } : call(op, ...rest))
+  assert.match((await press()).content, /La página cambió y ya no deja claro el total\. No se envió el pago/)
+  assert.deepEqual([e.web.clicked, paid(e)], [[], [[3490, 'EUR', 'authorized']]])
+})
+
+test('a page that cannot be read is not pressed, and the step says that, never that it shows no total', async (t) => {
+  const e = setup()
+  t.after(() => e.app.db.close())
+  const { press } = await authorized(e, 'Total 34,90 €\nPago: Visa •••• 4242', 34.9, 'EUR')
+  const call = (e.app.bridge as any).call
+  ;(e.app.bridge as any).call = (op: string, ...rest: unknown[]) => (op === 'text' ? Promise.reject(new Error('la ventana no contestó')) : call(op, ...rest))
+  const out = await press()
+  assert.match(out.content, /no pude leer la página para comprobar el total \(la ventana no contestó\)/)
+  assert.deepEqual([e.web.clicked, e.pending(), paid(e)], [[], [], [[3490, 'EUR', 'authorized']]])
 })
 
 // ── Selection checkboxes/radios («Pay» / «Pago») vs real payment buttons/links ──

@@ -3800,7 +3800,8 @@ export class Runtime {
    */
   private purchase(tool: Tool, ctx: ToolContext, action: Action, grant: ToolContext['grant']): ((went: boolean) => void) | undefined {
     const approvalId = grant?.approvalId
-    if (action.category !== 'payments' || tool.group === 'payments' || action.tier < 2 || !approvalId) return undefined
+    // The last step of a payment she had authorized is in her ledger already: that row is the one it spends.
+    if (action.category !== 'payments' || tool.group === 'payments' || action.tier < 2 || !approvalId || action.paymentAuthorization) return undefined
     const { app } = this
     const bought = safelyRead(() => app.vault.recordPurchase({ agentId: ctx.agent.id, conversationId: ctx.conversationId, approvalId, merchant: action.merchant ?? action.domain ?? action.app ?? '', domain: action.domain, prices: action.details?.Total ?? action.details?.['Importes en la página'], amountCents: action.amountCents, currency: action.currency, description: action.title }))
     return bought && ((went) => safely(() => (went ? tellPayment(app, bought.entry, ctx.conversationId) : bought.undo())))

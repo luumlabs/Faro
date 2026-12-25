@@ -48,6 +48,7 @@ export default {
   comprar: 'Buy: press {on}',
   comprarEn: 'Buy at {place}: press {on}',
   pagoYaAutorizado: 'Confirm on {place} the payment you already approved',
+  pagoSinComprobar: 'Pay {amount} at {place}: the page doesn’t make the total clear',
   dichoNavegar: 'open or read something',
   dichoEscribir: 'type',
   dichoBuscar: 'search',

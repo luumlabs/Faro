@@ -7,6 +7,7 @@ import { retryOpen, verificationRetryNote } from './browser-verification.ts'
 import { closeCodeWait, givenFor } from './codes.ts'
 import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoffsUpdated } from './native-view-state.ts'
 import { answerThread } from './notices.ts'
+import { leftToHerNote } from './paid.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
 import { goOnWorking } from '../tools/request-scope.ts'
 
@@ -135,6 +136,8 @@ export function wireHandoffs(app: App) {
     clearHandoffNotices(app, state.sessionKey)
     // The box for a code under its card goes with it (services/codes.ts).
     closeCodeWait(state.sessionKey)
+    // She took it herself: a payment that was authorized and not sent may have been sent by her.
+    if (state.reason === 'person') app.vault?.leaveToHer?.(state.sessionKey)
     // Tests and older embeddings wire this without the challenge service: the ordinary handoff must keep working.
     const challenge = (app as Partial<Pick<App, 'challenge'>>).challenge
     if (how !== 'done' && how !== 'verified') {
@@ -154,7 +157,7 @@ export function wireHandoffs(app: App) {
     const resume = (note: string) => goOnWorking(app, state.sessionKey, note, 'browser')
     // A code she gave under the card waits for its field: the turn that goes on is told where it is (never the code).
     const code = givenFor(state.sessionKey)?.surface === 'browser' ? `\n${CODE_GIVEN_NOTE}` : ''
-    const said = `${how === 'verified' ? VERIFIED_NOTE : RESUME_NOTE}${code}`
+    const said = [`${how === 'verified' ? VERIFIED_NOTE : RESUME_NOTE}${code}`, leftToHerNote(app, state.sessionKey)].filter(Boolean).join('\n')
     const live = challenge?.lease(state.sessionKey)
     if (!live || !challenge) return resume(said)
     // Exact resumption: the lease knows the document and the human step; the verdict is read before the agent goes on.

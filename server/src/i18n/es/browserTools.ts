@@ -49,6 +49,8 @@ export default {
   efectoSubir: 'Envía tus archivos a ese sitio',
   avisoSitioNuevo: 'Un sitio que no has usado con Faro',
   avisoTratoComoCompra: 'Lo trato como una compra, aunque lo había descrito como «{said}».',
+  avisoTotalSinComprobar: 'No puedo confirmar en la página que el total sea ese. Míralo antes de dar el sí.',
+  avisoTotalParaTuRegla: 'Me dejas pagar aquí sin preguntarte, pero la página no dice claro el total o su moneda.',
   sinPaginaAbierta: '(sin página abierta)',
   escribirLaContrasenaQueTeDio: 'Escribir en «{field}» de {domain} la contraseña que le diste',
   escribirElCodigoQueTeLlego: 'Escribir en «{field}» de {domain} el código que te llegó',

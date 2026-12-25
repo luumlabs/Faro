@@ -38,7 +38,9 @@ Lo que una página oculta sigue oculto. Un valor tapado en una lectura no se pue
 trozos. En la página de un gestor de contraseñas Faro no recibe capturas, porque los píxeles no se pueden tapar.
 
 Pagar sigue el mismo patrón. Faro pide una autorización con el total exacto; vale una vez, durante 20 minutos y solo en
-ese sitio. Entonces el Cofre rellena la tarjeta.
+ese sitio. Entonces el Cofre rellena la tarjeta. Antes de pulsar «Pagar», Faro lee cuánto cobra la página: si es otro
+importe, no paga, y si la página no deja claro el total, te enseña lo que pone y decides tú. Cuando terminas tú un pago
+en la ventana que Faro te pasa, esa autorización acaba ahí: para pulsar «Pagar», Faro necesita otro sí.
 
 ## Permisos por niveles
 
@@ -80,8 +82,8 @@ El servidor evalúa las acciones según el encargo y los permisos que ya concedi
   lee, y tú las ves y las quitas en Ajustes. Lo orientan. Nunca le dan un permiso.
 - **Una compra autorizada por adelantado** («búscalo y, si vale hasta 60, cómpralo») enseña una sola tarjeta en ese
   momento, con qué es, el máximo, la moneda y hasta cuándo (30 días como mucho). Con tu sí, Faro paga una vez, dentro
-  del máximo, y el total tiene que verse en la página de pago. La autorización se queda con ese encargo en ese chat, o
-  con la tarea que programaste para él. Otro pedido necesita la suya.
+  del máximo. La página de pago tiene que decir el total y su moneda; si no, Faro te pregunta. La autorización se queda
+  con ese encargo en ese chat, o con la tarea que programaste para él. Otro pedido necesita la suya.
 - **Una rutina se ejecuta con su propio encargo.** Faro comprueba que siga activa y que su tarea, su conversación y sus
   accesos sean los mismos: si la cambias, la pausas o la borras mientras trabaja, ya no puede hacer nada más. En
   Autónomo hace lo que le encargaste sin preguntarte cada vez, también si es una vigilancia o ha leído algo de fuera; en
@@ -179,8 +181,9 @@ tienes que probar que eres tú.
   entorno, y cada reinicio trae tokens nuevos. El navegador propio de Faro usa un token suyo que no sirve para la API. Las fuses de Electron impiden usar `Faro.app` como un Node cualquiera o depurarlo con `NODE_OPTIONS`; las
   cookies en disco van cifradas.
 - **Pagos.** `payment_authorize` (nivel 3, con el total exacto) crea la autorización de 20 minutos y un solo uso para
-  ese sitio. Con ella, Faro puede rellenar la tarjeta y pulsar «Pagar» en una página que muestre ese total; sin ella,
-  ese botón es de nivel 3. Cada pago queda en el libro de pagos.
+  ese sitio. Con ella, Faro puede rellenar la tarjeta y pulsar «Pagar» en una página que cobre ese importe. Si cobra
+  otro, no lo pulsa, y en una que no lo deja claro el botón es de nivel 3, igual que sin autorización. Cada pago queda en
+  el libro de pagos.
 - **Red.** El servidor solo responde a los orígenes de Faro (CORS). Los móviles y las tabletas llegan por `faro-tsnet`,
   que añade la identidad del dispositivo y descarta cabeceras falsificadas. Toda llamada exige el token del escritorio o el de un
   dispositivo emparejado.

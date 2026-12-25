@@ -479,8 +479,11 @@ test('el pago autorizado requiere importe y moneda visibles; el total acepta có
   // Her card approves one amount in one currency. Both must be visible on the merchant page.
   e.vault.authorize({ agentId: e.agent.id, conversationId: e.conversation.id, approvalId: 'apr_hers', ruleId: null, merchant: 'Best Buy', domain: 'bestbuy.com', amountCents: 600, currency: 'USD', description: 'Pedido', vaultItem: null })
   const click: Tool = browserTools.find((x) => x.name === 'browser_click')!
+  // Her card said 6,00 USD, and the page writes no currency: hers to settle, not Faro's.
   e.setPage('A pagar hoy: 6,00')
-  await assert.rejects(async () => click.describe({ ref: 'e1', efecto: 'pagar', para_que: 'Pagar' }, e.ctx), /no muestra el total/)
+  const open = await click.describe({ ref: 'e1', efecto: 'pagar', para_que: 'Pagar' }, e.ctx)
+  assert.deepEqual([open.tier, open.askAlways, open.details['Total en la página']], [3, true, 'A pagar hoy 6,00'])
+  assert.equal(e.policy.evaluate(e.agent.id, open, false).effect, 'ask')
   e.setPage('A pagar: 6,00 USD')
   assert.equal((await click.describe({ ref: 'e1', efecto: 'pagar', para_que: 'Pagar' }, e.ctx)).tier, 1)
   e.setPage('A pagar hoy: 7,00')
@@ -490,6 +493,41 @@ test('el pago autorizado requiere importe y moneda visibles; el total acepta có
   assert.equal(finalTotalMatches('Total USD 3,490', 349_000, 'JPY'), false)
   assert.equal(finalTotalMatches('Total JPY 3,490 (USD 23.10)', 349_000, 'JPY'), false)
   assert.equal(finalTotalMatches('Total SEKS 3,490', 349_000, 'SEK'), false)
+})
+
+test('una tienda de confianza que no dice la moneda («$») pregunta una vez, en vez de no poder pagar; la que sí la dice sigue sin preguntar', async (t) => {
+  const e = fresh(t)
+  const trust = e.rule()
+  const authorize: Tool = browserTools.find((x) => x.name === 'payment_authorize')!
+  const click: Tool = browserTools.find((x) => x.name === 'browser_click')!
+  const args = { merchant: 'Best Buy', amount: 20, currency: 'USD', description: 'Pedido', saved_method: true }
+  const pay = { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el pedido' }
+  e.setPage('Subtotal $18.00\nTax $2.00\nTotal USD 20.00')
+  const clear = await authorize.describe(args, e.ctx)
+  assert.deepEqual([clear.askAlways, clear.details.Aviso], [undefined, undefined])
+  assert.equal(e.policy.evaluate(e.agent.id, clear, false).rule?.id, trust.id)
+
+  e.setPage('Subtotal $18.00\nTax $2.00\nTotal $20.00')
+  const asked = await authorize.describe(args, e.ctx)
+  assert.equal(e.policy.evaluate(e.agent.id, asked, false).effect, 'ask')
+  assert.equal(asked.details['Total en la página'], 'Total $20.00')
+  assert.match(asked.details.Aviso!, /^Me dejas pagar aquí sin preguntarte, pero la página no dice claro el total o su moneda/)
+  // Her yes to it is one of her own: the button is not asked again.
+  await authorize.run(args, { ...e.ctx, action: asked, grant: { approvalId: 'apr_hers', ruleId: null } } as ToolContext)
+  assert.equal((await click.describe(pay, e.ctx)).tier, 1)
+
+  // Reserved under the trust on a page that said it, pressed on one that no longer does: she decides.
+  const reserved = e.reserve(trust.id, undefined, 2000)
+  const press = await click.describe(pay, e.ctx)
+  assert.deepEqual([press.tier, press.askAlways, press.paymentAuthorization], [3, true, reserved.id])
+  assert.match(press.details.Aviso!, /^Me dejas pagar aquí sin preguntarte/)
+  e.setPage('Subtotal $18.00\nTax $7.00\nTotal USD 25.00')
+  await assert.rejects(async () => click.describe(pay, e.ctx), /no muestra el total que se autorizó.*pone: Total USD 25\.00/)
+  // And a page that charges another amount is not asked under the trust either: the gate lets it by and the reserve refuses.
+  const other = await authorize.describe(args, e.ctx)
+  assert.equal(other.askAlways, undefined)
+  await assert.rejects(authorize.run(args, { ...e.ctx, action: other, grant: { approvalId: null, ruleId: trust.id } } as ToolContext), /no muestra el total/)
+  assert.equal(e.dispatches(), 0)
 })
 
 test('«Borrar todo» se lleva también una orden de confianza leída y aún sin aprobar', async (t) => {

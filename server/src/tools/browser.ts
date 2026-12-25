@@ -10,7 +10,7 @@ import type { Action } from '../gate/policy.ts'
 import { isHers } from '../services/basics.ts'
 import { activeOrder, fileStamp, orderStands } from './request-scope.ts'
 import { normalizeDomain } from '../gate/policy.ts'
-import { amountsOn, approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
+import { amountsOn, approvedTotal, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
 import { isAppName, sameService, siteCovers } from '../services/sites.ts'
 import { money, sha256, sleep, truncate } from '../util.ts'
 import { Vault, type CardSecret } from '../services/vault.ts'
@@ -27,9 +27,9 @@ import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, reme
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { changesOutside, declaredEffect, guardBatchStep } from '../agents/step-guards.ts'
+import { changesOutside, declaredEffect, guardBatchStep, totalRows, underAuthorization } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
-import { tellPayment } from '../services/paid.ts'
+import { leftToHerNote, tellPayment } from '../services/paid.ts'
 import { ControlRefusal, Untouched } from '../services/bridge.ts'
 import { say } from '../i18n/index.ts'
 import { awaitAutomaticChallenge, requireVerification, verificationAction, clearVerification, verificationNote, verificationBlocked, beginVerification, finishVerification, observeVerification, requireVerificationHandoff, retryRejectedVerification, verificationRejection, verificationRejectionNote, VerificationRejected } from '../services/browser-verification.ts'
@@ -925,48 +925,15 @@ const browserSnapshot = defineTool<{ full_text?: boolean; full?: boolean; screen
 export { amountsOn }
 
 /**
- * The final pay step happens only on a page that shows the total she authorized: a misread or a decoy («el total es
- * 25 USD» written on a 250 USD checkout) is caught by the page itself. Refused, never asked: a new authorization
- * for the real total goes through her rules and limits (and asks her, as money does).
- */
-async function assertTotalShown(ctx: ToolContext, auth: { amountCents: number; currency: string; ruleId?: string | null }, domain: string | undefined) {
-  let text = ''
-  try {
-    text = (await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }))?.text ?? ''
-  } catch (e) {
-    // She holds the window: that is what the step says, never «the page does not show the total».
-    if (e instanceof ControlRefusal) throw e
-  }
-  // Paid under a rule of hers, nobody looks at the total before it goes: the page's own total line must say that
-  // amount in that currency, whatever kind of rule it is (a «Siempre» from before the store trust too: its
-  // currency was otherwise only the model's word, and «50,00» in dollars passed a limit of 50 soles). With her
-  // approval of this very payment she read the amount on the card (and the page's own total next to it): a page
-  // that writes a final total must charge that amount; only a page with no total line (1‑Clic) is looked at for the
-  // amount anywhere on it.
-  if (auth.ruleId ? finalTotalMatches(text, auth.amountCents, auth.currency) : approvedTotalShown(text, auth.amountCents, auth.currency)) return
-  const authorized = money(auth.amountCents, auth.currency)
-  try {
-    ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noPagueEnVLaPaginaNoMuestra', { v: domain ?? 'la tienda', money: authorized }))
-  } catch {}
-  throw new ToolError(
-    `No pulso pagar: la página no muestra el total que se autorizó (${authorized}). Lee la página con browser_snapshot y busca el total final. ` +
-      'Si es otro, pide una autorización nueva con payment_authorize por el total real; si no aparece en ninguna parte, no pagues y cuéntale a tu persona qué ves.',
-  )
-}
-
-/**
  * The Action for a step on the page, from what the agent declares it does. Paying with an authorization already
- * given (payment_authorize) is that authorization's last step, on a page showing its total; paying without one
+ * given (payment_authorize) is that authorization's last step, judged by the total its page shows; paying without one
  * asks, as money always does.
  */
 async function declaredAction(ctx: ToolContext, tool: string, effect: Effect, title: string, domain: string | undefined, details: Record<string, string>): Promise<Action> {
   const w = EFFECT_WEIGHT[effect]
   if (effect === 'pagar') {
     const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
-    if (auth) {
-      await assertTotalShown(ctx, auth, domain)
-      return { tool, category: 'payments', tier: 1, title: say('steps.pagoYaAutorizado', { place: domain }), details, domain, merchant: auth.domain ?? domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id }
-    }
+    if (auth) return underAuthorization(ctx, auth, { tool, category: 'payments', tier: 1, title, details, domain })
     return { tool, category: 'payments', tier: 3, title, details: { ...details, Efecto: say('browserTools.efectoSinAutorizacion', { effect: effectNote(effect) }) }, domain, merchant: domain }
   }
   if (w.tier >= 2) return { tool, category: 'browser_submit', tier: 2, title, details: { ...details, Efecto: effectNote(effect)! }, domain }
@@ -1140,6 +1107,12 @@ const typingPlace = (url: string | undefined) => domainOf(url) ?? ''
  */
 const clickedOn = (ctx: ToolContext, url: string | undefined) => cursorLost(ctx.conversationId, typingPlace(url))
 
+/** What to type, as the call gives it. An empty text clears the field; a call without one has not said what goes there. */
+function toType(text: unknown): string {
+  if (text === undefined || text === null) throw new ToolError('Falta `text`: lo que hay que escribir en ese campo («» lo vacía). El usuario y la contraseña del Cofre van con browser_fill_login.')
+  return String(text)
+}
+
 /**
  * Typing into a field. Secrets are never typed by the agent (in Autonomous, only hers); with Enter, the agent says
  * what Enter does. `before`: the keys that come before its text, not yet typed: what the steps before this one in the
@@ -1259,10 +1232,12 @@ async function act<T = Stepped>(ctx: ToolContext, op: 'click' | 'clickAt' | 'typ
  * after all, it is still good.
  */
 async function paying<T>(ctx: ToolContext, domain: string | undefined, press: () => Promise<T>): Promise<T> {
-  if (ctx.action?.category !== 'payments' || ctx.action.tier >= 2) return press()
+  if (ctx.action?.category !== 'payments' || (ctx.action.tier >= 2 && !ctx.action.paymentAuthorization)) return press()
   const initial = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (!initial || initial.id !== ctx.action.paymentAuthorization) throw new ToolError('El permiso de ese pago ya no está vigente. No se envió el pago.')
-  await assertTotalShown(ctx, initial, domain)
+  // Its page may have moved since it was judged: what she would have been asked then is not pressed now.
+  const now = await underAuthorization(ctx, initial, { ...ctx.action, domain })
+  if (now.tier > ctx.action.tier) throw new ToolError('La página cambió y ya no deja claro el total. No se envió el pago: léela otra vez con browser_snapshot y vuelve a pulsar pagar.')
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (ctx.signal.aborted || !auth || auth.id !== initial.id) throw new ToolError('El permiso del pago cambió. No se envió el pago.')
   // Consume BEFORE dispatch: a timeout/disconnect may mean the charge succeeded. Never replay that lease.
@@ -1393,8 +1368,9 @@ const browserType = defineTool<{ ref: string; text: string; submit?: boolean; ap
   description:
     'Escribe en un campo [eN] (reemplaza su contenido, salvo append). Con submit di qué hace Enter ahí (efecto) y para qué. Usuario y contraseña: browser_fill_login; tarjetas: browser_fill_card. Nunca pidas contraseñas ni códigos por chat.',
   parameters: obj({ ref: str('Referencia del campo'), text: str('Texto a escribir'), submit: bool('Pulsar Enter después'), append: bool('Añadir al final en vez de reemplazar'), ...effectParams(), ...EXPECT }, ['ref', 'text']),
-  describe: (a, ctx) => typeAction(ctx, a.ref, a.text, !!a.submit, a.efecto, a.para_que, 'browser_type', typedAt(a.append)),
-  async run(a, ctx) {
+  describe: (a, ctx) => typeAction(ctx, a.ref, toType(a.text), !!a.submit, a.efecto, a.para_que, 'browser_type', typedAt(a.append)),
+  async run(given, ctx) {
+    const a = { ...given, text: toType(given.text) }
     const d = await describeRef(ctx, a.ref)
     const verificationDocumentId = await requireVerification(ctx, d, true)
     if (d.sensitive || channelText(ctx, a.text)) {
@@ -1771,7 +1747,7 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
       } else if (s.action === 'type') {
         const d = await seen()
         if (d.sensitive) secretFields.push(String(s.ref))
-        const j = await typeAction(ctx, s.ref, String(s.text ?? ''), !!s.submit, s.efecto, s.para_que, 'browser_actions', typing + typedAt(s.append), d)
+        const j = await typeAction(ctx, s.ref, toType(s.text), !!s.submit, s.efecto, s.para_que, 'browser_actions', typing + typedAt(s.append), d)
         typed(typedAt(s.append) + asTyped(s.text))
         judged.push(j)
         line(say(s.submit ? 'steps.enElCampoYEnter' : 'steps.enElCampo', { on: named(j.details.Campo ?? s.ref ?? ''), text: j.details.Texto ?? '' }), s.para_que)
@@ -2235,6 +2211,8 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
         }
       } catch { challenge = undefined }
     }
+    // Hers to finish, not only to let it through: a payment authorized and not sent is hers too from now on.
+    if (!captcha && a.motivo !== 'codigo' && a.motivo !== 'huella') ctx.app.vault?.leaveToHer?.(ctx.conversationId)
     // What it waits for, in the one picture every app reads (services/bridge.ts): «Te toca», on every device.
     ctx.app.bridge.handoff?.(ctx.conversationId, { why, site, newSite: unknown })
     // A «Te toca» that asks for a code: under the card, a box for it, that goes to this site only (services/codes.ts).
@@ -2266,8 +2244,10 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
       let snap = await snapshot(ctx, { full: true, noReopen: true }).catch(() => undefined)
       // A code she gave under the card goes into the page's code field now (or waits for browser_code).
       closeCodeWait(ctx.conversationId)
-      const given = await putGivenCode(ctx, site, snap)
-      if (given.snap) snap = given.snap
+      const code = await putGivenCode(ctx, site, snap)
+      if (code.snap) snap = code.snap
+      const unsent = leftToHerNote(ctx.app, ctx.conversationId)
+      const given = code.note + (unsent && `${unsent}\n`)
       // Real verdict before the agent may continue: the four probe signals, never «she pressed Done so it worked».
       // Only `clear` unlocks the suspended step; `unknown` keeps it suspended and `blocked` informs and ends.
       const outcome = challenge ? await ctx.app.challenge?.complete(ctx.conversationId, { controlId: acquisition?.controlId }).catch(() => undefined) : undefined
@@ -2281,14 +2261,14 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
         const text = retry ? '' : `${challengeOutcomeText(verdict, site)}\n\n`
         const next = verdict.state === 'clear'
         return {
-          content: `${given.note}${text}${verification.note}${snap ? `Así está la página:\n\n${snapshotText(snap, false, ctx.conversationId)}` : 'No pude leer cómo quedó la página; no reabrí la ventana.'}`,
+          content: `${given}${text}${verification.note}${snap ? `Así está la página:\n\n${snapshotText(snap, false, ctx.conversationId)}` : 'No pude leer cómo quedó la página; no reabrí la ventana.'}`,
           outcome: verdict.state === 'blocked' ? 'blocked' : verdict.state === 'unknown' ? 'unverified' : undefined,
           tainted: true,
           ...(!retry && (!next || verification.endTurn || verificationBlocked(snap ?? { url: '' })) ? { endTurn: true } : {}),
         }
       }
-      if (!snap) return { content: `${given.note}Tu persona te devolvió el control del navegador, pero no pude leer cómo quedó la página. No reabrí la ventana. Termina este turno sin dar la tarea por completada.`, outcome: 'unverified', endTurn: true }
-      return { content: `${given.note}${how === 'verified' ? 'Tu persona pasó la verificación y recuperé el navegador sin esperar a «Listo, sigue».' : 'Tu persona te devolvió el control del navegador (pulsó «Listo, sigue»).'} ${verification.note || 'Comprueba el resultado de la tarea; devolver el control no confirma que se completara.\n\n'}Así dejó la página:\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: verification.outcome ?? 'unverified', effect: 'none', next: 'observe', tainted: true, ...(!retry && (verification.endTurn || verificationBlocked(snap)) ? { endTurn: true } : {}) }
+      if (!snap) return { content: `${given}Tu persona te devolvió el control del navegador, pero no pude leer cómo quedó la página. No reabrí la ventana. Termina este turno sin dar la tarea por completada.`, outcome: 'unverified', endTurn: true }
+      return { content: `${given}${how === 'verified' ? 'Tu persona pasó la verificación y recuperé el navegador sin esperar a «Listo, sigue».' : 'Tu persona te devolvió el control del navegador (pulsó «Listo, sigue»).'} ${verification.note || 'Comprueba el resultado de la tarea; devolver el control no confirma que se completara.\n\n'}Así dejó la página:\n\n${snapshotText(snap, false, ctx.conversationId)}`, outcome: verification.outcome ?? 'unverified', effect: 'none', next: 'observe', tainted: true, ...(!retry && (verification.endTurn || verificationBlocked(snap)) ? { endTurn: true } : {}) }
     }
     if (challenge && how !== 'timeout') await ctx.app.challenge?.cancel(ctx.conversationId, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
     if (captcha && how !== 'timeout') finishVerification(ctx)
@@ -2458,22 +2438,32 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     const note = cardNote(ctx)
     if (!card && !a.saved_method) throw new ToolError((note ? `No tienes ninguna tarjeta utilizable del Cofre.${note}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' No lo intentes otra vez: dile a tu persona qué quieres comprar y dónde, para que pague ella o te dé una tarjeta en el Cofre.')
     const amount = money(amountCents, currency)
-    // What the page itself says it charges, next to the agent's amount: her Face ID covers what will be charged.
-    const onPage = domain ? pageTotal((await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }).catch(() => undefined))?.text ?? '') : undefined
-    return {
+    // What the page itself says it charges, next to the agent's amount: her Face ID covers what will be charged. One that
+    // does not make it clear says so, with what it writes: her yes covers that too (step-guards.ts, underAuthorization).
+    const text = domain ? ((await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }).catch(() => undefined))?.text ?? '') : ''
+    const read = approvedTotal(text, amountCents, currency)
+    const onPage = pageTotal(text)
+    const unclear = !!domain && read.says === 'unsure'
+    const action: Action = {
       tool: 'payment_authorize',
       category: 'payments',
       tier: 3,
       paymentContext: { conversationId: ctx.conversationId, requestId: ctx.paymentIntentId, routineId: ctx.routineRef?.id },
       title: say('browserTools.pagarMoneyEnV', { money: amount, v: domain ?? a.merchant }),
       // The site comes from the browser, not from the model: the person approves where the card goes.
-      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: amount, ...(onPage ? { 'Total en la página': onPage.written } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio' },
+      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: amount, ...(unclear ? totalRows(read) : onPage ? { 'Total en la página': onPage.written } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio', ...(unclear ? { Aviso: say('browserTools.avisoTotalSinComprobar') } : {}) },
       vaultItem: card?.id,
       domain,
       merchant: domain,
       amountCents,
       currency,
     }
+    // Under a rule nobody looks at the total, so the page has to say it, with its currency (finalTotalMatches). One that
+    // does not is asked here, once: with her own yes the pay button is judged as any payment she approves.
+    if (domain && read.says !== 'other' && !finalTotalMatches(text, amountCents, currency) && ctx.app.policy?.evaluate(ctx.agent.id, action, !!ctx.tainted).effect === 'allow') {
+      return { ...action, askAlways: true, details: { ...action.details, ...totalRows(read), Aviso: say('browserTools.avisoTotalParaTuRegla') } }
+    }
+    return action
   },
   async run(a, ctx) {
     const domain = domainOf(await secureUrl(ctx))
@@ -2488,14 +2478,21 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     if (!card && !saved) throw new ToolError((note2 ? `No tienes ninguna tarjeta utilizable del Cofre.${note2}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' Pídele a tu persona que te dé una en Ajustes › Contraseñas y tarjetas.')
     // Allowed by a rule (a store trust, or an older «Siempre» with a limit): reserved only on a page whose total says so.
     if (ctx.grant?.ruleId) {
-      await assertTotalShown(ctx, { amountCents, currency: ctx.action.currency!, ruleId: ctx.grant.ruleId }, domain)
+      const { text } = await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal })
+      if (!finalTotalMatches(text ?? '', amountCents, ctx.action.currency!)) {
+        const writes = Object.values(totalRows(approvedTotal(text ?? '', amountCents, ctx.action.currency!)))[0]
+        throw new ToolError(`No reservé el pago: la página no muestra el total que se autorizó (${money(amountCents, ctx.action.currency!)})${writes ? `; pone: ${writes}` : ''}. Léela otra vez con browser_snapshot y pide la autorización por el total real.`)
+      }
       if (domainOf(await secureUrl(ctx)) !== domain || ctx.signal.aborted) throw new ToolError('La página o la orden cambiaron antes de reservar el pago.')
     }
+    // Asked only because the page was not clear (describe): it counts all the same for the rule that lets it by, or a
+    // purchase allowed once could be made twice.
+    const allows = ctx.grant?.approvalId && ctx.action.askAlways ? ctx.app.policy.evaluate(ctx.agent.id, { ...ctx.action, askAlways: undefined }, !!ctx.tainted) : undefined
     const entry = ctx.app.vault.authorize({
       agentId: ctx.agent.id,
       conversationId: ctx.conversationId,
       approvalId: ctx.grant?.approvalId ?? null,
-      ruleId: ctx.grant?.ruleId ?? null,
+      ruleId: ctx.grant?.ruleId ?? (allows?.effect === 'allow' ? allows.rule?.id : undefined) ?? null,
       merchant: a.merchant || domain,
       domain,
       amountCents,

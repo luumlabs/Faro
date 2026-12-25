@@ -37,7 +37,10 @@ What a page hides stays hidden. A value masked in a reading cannot be typed late
 password manager's page Faro gets no screenshots at all, because pixels cannot be masked.
 
 Paying follows the same pattern. Faro asks for an authorization with the exact total; it is good once, for 20 minutes,
-on that site only. Then the Vault fills the card.
+on that site only. Then the Vault fills the card. Before it presses “Pay”, Faro reads what the page charges: another
+amount is not paid, and if the page does not make the total clear, Faro shows you what it says and you decide. When you
+finish a payment yourself in the window Faro hands you, that authorization ends there: Faro needs a new yes to press
+“Pay”.
 
 ## Permissions by tier
 
@@ -78,9 +81,9 @@ The server evaluates each action against the assignment and the access you have 
 - **Standing instructions** are kept in your own words (“always show me work emails”). Faro reads them, and you can see
   and remove them in Settings. They guide Faro. They never give it a permission.
 - **A purchase authorized ahead** (“find it, and if it is under 60, buy it”) shows one card right then, with what, the
-  maximum, the currency and until when (30 days at most). With your yes, Faro pays once, within the maximum, and the
-  total has to be on the payment page. The authorization stays with that request in that chat, or with the task you
-  scheduled for it. Another order needs its own.
+  maximum, the currency and until when (30 days at most). With your yes, Faro pays once, within the maximum. The payment
+  page has to say the total and its currency; if it does not, Faro asks you. The authorization stays with that request
+  in that chat, or with the task you scheduled for it. Another order needs its own.
 - **A routine runs with its own instructions.** Faro checks that it is still on and that its task, its conversation and
   its access are still the same: change it, pause it or delete it while it works, and it may do nothing more. In
   Autonomous it does what you set it to do without asking each time, also when it is a watch or has read something from
@@ -172,8 +175,9 @@ One rule sits under all of it: narrowing what Faro may do is free from anywhere;
   API. Electron's fuses keep `Faro.app` from being used as a plain Node or debugged through `NODE_OPTIONS`; cookies on
   disk are encrypted.
 - **Payments.** `payment_authorize` (tier 3, with the exact total) creates the 20-minute, single-use authorization for
-  that site. With it Faro can fill the card and press "Pay" on a page that shows that total; without it, that button is
-  tier 3. Every payment goes into the ledger.
+  that site. With it Faro can fill the card and press "Pay" on a page that charges that amount. A page that charges
+  another is refused, and on one that settles nothing the button is tier 3, as it is without an authorization. Every
+  payment goes into the ledger.
 - **Network.** The server answers only to Faro's own origins (CORS). Phones and tablets arrive through `faro-tsnet`,
   which adds the device's identity and strips forged headers. Every call needs the desktop's token or a paired device's
   token.

@@ -49,6 +49,8 @@ export default {
   efectoSubir: 'Sends your files to that site',
   avisoSitioNuevo: 'A site you haven’t used with Faro',
   avisoTratoComoCompra: 'I’m treating this as a purchase, though I had described it as “{said}”.',
+  avisoTotalSinComprobar: 'I can’t confirm on the page that this is the total. Look at it before you say yes.',
+  avisoTotalParaTuRegla: 'You let me pay here without asking, but the page doesn’t clearly say the total or its currency.',
   sinPaginaAbierta: '(no page open)',
   escribirLaContrasenaQueTeDio: 'Type the password you gave it into “{field}” on {domain}',
   escribirElCodigoQueTeLlego: 'Type the code you were sent into “{field}” on {domain}',

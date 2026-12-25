@@ -598,3 +598,17 @@ test('same-URL reloads invalidate observations; a challenge surfaced by the brid
   }).ctx)
   assert.deepEqual([viaSnapshot.outcome,viaSnapshot.next],['blocked','user_action'])
 })
+
+test('typing without saying what is told so, alone or in a group, and an empty text clears the field', async () => {
+  const { ctx, calls } = fake({ type: { url: PAGE, title: 'Carrito' } })
+  // As it came once: what for and where, and no text.
+  for (const [name, a] of [
+    ['browser_type', { ref: 'e1', efecto: 'escribir', para_que: 'Poner la contraseña' }],
+    ['browser_type', { ref: 'e1', text: null, efecto: 'escribir', para_que: 'Poner la contraseña' }],
+    ['browser_actions', { steps: [{ action: 'type', ref: 'e1', efecto: 'escribir', para_que: 'Poner la contraseña' }] }],
+  ] as const) await assert.rejects(async () => run(name, a, ctx), /Falta `text`: lo que hay que escribir[\s\S]*browser_fill_login/, JSON.stringify(a))
+  assert.deepEqual(calls.filter((c) => c.op === 'type'), [], 'nothing was typed')
+  await run('browser_type', { ref: 'e1', text: '', efecto: 'escribir', para_que: 'Vaciar el cupón' }, ctx)
+  await run('browser_type', { ref: 'e1', text: 4, efecto: 'escribir', para_que: 'Poner la cantidad' }, ctx)
+  assert.deepEqual(calls.filter((c) => c.op === 'type').map((c) => c.params.text), ['', '4'])
+})

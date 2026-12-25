@@ -13,7 +13,7 @@ import { defineTool, num, obj, str, ToolError } from './types.ts'
  * (gate/policy.ts `purchase`). Everything after that — searching, comparing, paying — needs no further question.
  *
  * What bounds it is on the card and in the rule, not in the model's good sense: one payment, a ceiling, a currency,
- * an expiry. The checkout still has to show that total (browser.ts assertTotalShown), the card is still filled by
+ * an expiry. The checkout still has to show that total (step-guards.ts underAuthorization), the card is still filled by
  * the Cofre without the model seeing it, and a «Nunca» on payments still wins.
  */
 

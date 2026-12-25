@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Action } from '../gate/policy.ts'
 import { normalizeDomain } from '../gate/policy.ts'
-import { approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
+import { AMOUNT, approvedTotal, type ApprovedTotal, finalTotalMatches, fold, MONEY_VERBS, pageTotal, VERB_AND_AMOUNT } from '../gate/payment-total.ts'
 import { asEffect, EFFECT_WEIGHT, LOOKS, stepsOf, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
+import { ControlRefusal } from '../services/bridge.ts'
+import type { LedgerEntry } from '../services/vault.ts'
 import { say } from '../i18n/index.ts'
 import { money, sha256 } from '../util.ts'
 
@@ -60,16 +62,6 @@ export function changesOutside(action: Pick<Action, 'tier' | 'category' | 'effec
 
 // ── Purchases the model did not call payments ──
 
-const fold = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[‐‑‒–—]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-const AMOUNT = String.raw`(\d[\d.,  ]*\s?(€|eur|usd|\$|£|gbp|mxn|pen|ars|cop|clp)|(€|us\$|\$|£)\s?\d[\d.,]*)`
 /** Labels that start or change a paid plan: money only on a page that shows a recurring price or a saved card. */
 const PLAN: RegExp[] = [
   /^(suscribirme|suscribirse|suscribete|subscribe|start (my |your )?(subscription|membership)|iniciar (la |mi )?suscripcion)\b/,
@@ -78,22 +70,6 @@ const PLAN: RegExp[] = [
   /^upgrade( now)?$/,
   /^confirmar (el )?cambio (de|del) plan\b/,
   /^confirm (plan )?change\b/,
-]
-/** Verbs that spend money when they are what a button does («Pedir 18,40 €», «Alquilar por 3,99 €»). */
-const MONEY_VERBS = String.raw`comprar|compra|pagar|paga|pedir|pide|reservar|reserva|alquilar|alquila|contratar|contrata|donar|dona|suscribirme|suscribirse|finalizar|confirmar|enviar|recargar|transferir|buy|pay|order|rent|book|reserve|subscribe|donate|purchase|checkout|place order`
-/**
- * The same verbs when the whole label is one of them and its amount, where «Check out» and «Check-out» are «Checkout».
- * Only there: «Check out 5 € deals» inside a longer text is an invitation to look, not a payment.
- */
-const AMOUNT_VERBS = String.raw`${MONEY_VERBS}|check[ -]out`
-/**
- * A label that is only a verb and its amount, either way round and with or without a bullet, a bar or a dash between
- * them (fold drops a middle dot), followed at most by when and how it pays: «Pedir 18,40 €», «Alquilar por 3,99 €»,
- * «Check out – 34,90 €», «Check out 34,90 € con tarjeta», «18,40 € · Pedir». It pays wherever it is, a checkbox included.
- */
-const VERB_AND_AMOUNT: RegExp[] = [
-  new RegExp(String.raw`^(${AMOUNT_VERBS})( (ya|ahora|now))?( (por|de|a|for))? ?[·•|-]? ?${AMOUNT}( (en total|total|al mes|\/mes|al ano|\/ano|per month|\/month))?( (ya|ahora|now))?( (con|with) [a-z ]{1,25})?$`),
-  new RegExp(String.raw`^${AMOUNT} ?[·•|-]? ?(${AMOUNT_VERBS})( (ya|ahora|now))?( (con|with) [a-z ]{1,25})?$`),
 ]
 /** Labels that complete a purchase or move money, in Spanish and English (folded: lower case, no accents). */
 const BUY: RegExp[] = [
@@ -584,24 +560,18 @@ async function guardPress(ctx: ToolContext, pressed: () => Promise<Element | und
 }
 
 async function guardClick(ctx: ToolContext, element: () => Promise<Element | undefined>, action: Action, unchanged: Action = action): Promise<Action> {
-  // The authorization's last step: only the button that really submits the payment spends it.
-  if (action.category === 'payments' && action.tier < 2) {
+  if (action.category === 'payments') {
+    // A «pagar» on a plain terms checkbox/field (no payment wording) is filling, not paying: it spends no authorization.
     const el = await element()
     if (el && isPlainFormControl(el)) {
       const { Sitio, Elemento } = action.details ?? {}
       return { tool: action.tool, browserUploadClick: action.browserUploadClick, category: 'browser', tier: 1, title: action.title, details: { ...(Sitio ? { Sitio } : {}), ...(Elemento ? { Elemento } : {}) }, domain: action.domain, effect: 'escribir' }
     }
-    return action
-  }
-  if (action.category === 'payments') {
+    // The last step of a payment already authorized is judged as such (underAuthorization).
+    if (action.paymentAuthorization) return action
     // Declared «pagar» with no authorization (the path EFFECT_HELP gives an honest model): she approves it with Face
     // ID, so the card shows what the page charges — its total and its prices — exactly as on the guarded path below,
-    // and the ledger keeps that total. A «pagar» on a plain terms checkbox/field (no payment wording) is filling, not paying.
-    const el = await element()
-    if (el && isPlainFormControl(el)) {
-      const { Sitio, Elemento } = action.details ?? {}
-      return { tool: action.tool, browserUploadClick: action.browserUploadClick, category: 'browser', tier: 1, title: action.title, details: { ...(Sitio ? { Sitio } : {}), ...(Elemento ? { Elemento } : {}) }, domain: action.domain, effect: 'escribir' }
-    }
+    // and the ledger keeps that total.
     const text = await pageText(ctx)
     return withAmounts(action, pricesOn(text), totalOn(el?.label || action.details?.Elemento, text))
   }
@@ -614,15 +584,75 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
   if (!names.some((n) => looksLikePurchase({ ...el, label: n }, text))) return unchanged
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, action.domain, ctx)
   const label = el.label || action.details?.Elemento || 'el botón'
-  if (auth) {
-    // Under any rule of hers the total line must say the amount and its currency; approved by her, a total the page
-    // writes must be that amount (tools/browser.ts, assertTotalShown).
-    if (auth.ruleId ? !finalTotalMatches(text, auth.amountCents, auth.currency) : !approvedTotalShown(text, auth.amountCents, auth.currency)) {
-      throw new ToolError(`No pulso «${label}»: completa la compra y la página no muestra el total que se autorizó (${money(auth.amountCents, auth.currency)}). Lee la página y busca el total final; si es otro, pide una autorización nueva con payment_authorize por el total real.`)
-    }
-    return { tool: action.tool, browserUploadClick: action.browserUploadClick, category: 'payments', tier: 1, title: say('steps.pagoYaAutorizado', { place: action.domain }), details: action.details, domain: action.domain, merchant: auth.domain ?? action.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id, effect: 'pagar' }
-  }
+  if (auth) return underAuthorization(ctx, auth, { ...action, details: { ...action.details, Elemento: label } })
   return asPurchase(action, label, pricesOn(text), action.domain, totalOn(label, text))
+}
+
+/** What the page writes, to judge a payment by it. One that cannot be read is said to be so, never to show no total. */
+async function payingText(ctx: ToolContext): Promise<string> {
+  try {
+    return (await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }))?.text ?? ''
+  } catch (e: any) {
+    // She holds the window: that is what the step says.
+    if (e instanceof ControlRefusal || ctx.signal?.aborted) throw e
+    throw new ToolError(`No pulso pagar: no pude leer la página para comprobar el total (${e?.message ?? e}). Léela otra vez con browser_snapshot antes de volver a intentarlo.`)
+  }
+}
+
+/** What a page writes of its total, as the rows of a card: its total lines or, with none, its prices. */
+export const totalRows = ({ totals, prices }: Pick<ApprovedTotal, 'totals' | 'prices'>): Record<string, string> =>
+  totals.length ? { 'Total en la página': totals.join(' · ') } : prices.length ? { 'Importes en la página': prices.join(' · ') } : {}
+
+/** She authorized it on a card that said the total was not clear, and the page still writes what she read there. */
+function readOnCard(ctx: ToolContext, auth: LedgerEntry, rows: Record<string, string>): boolean {
+  if (!auth.approvalId) return false
+  try {
+    const { details } = ctx.app.approvals.get(auth.approvalId)
+    return !!details.Aviso && ['Total en la página', 'Importes en la página'].every((k) => details[k] === rows[k])
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The last step of a payment already authorized, by what its page says of the total. It charges that amount: the step is
+ * that authorization's. It charges another (a misread, or a decoy: «el total es 25 USD» written on a 250 USD checkout):
+ * refused, and a new authorization for the real total goes through her rules and limits, and asks her, as money does.
+ * Nothing on the page settles it: hers to decide, on a card with what the page writes, unless she did when she
+ * authorized it.
+ *
+ * Under a rule of hers nobody looks at the total before it goes, so it takes a total line that says the amount and its
+ * currency (finalTotalMatches): «$» may be any dollar, and «50,00» in dollars once passed a limit of 50 soles. Short of
+ * that she is asked too.
+ */
+export async function underAuthorization(ctx: ToolContext, auth: LedgerEntry, step: Action): Promise<Action> {
+  const text = await payingText(ctx)
+  const read = approvedTotal(text, auth.amountCents, auth.currency, step.details?.Elemento)
+  const rows = totalRows(read)
+  const amount = money(auth.amountCents, auth.currency)
+  const place = step.domain ?? auth.merchant
+  if (read.says === 'other') {
+    try {
+      ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noPagueEnVLaPaginaNoMuestra', { v: place, money: amount }))
+    } catch {}
+    const writes = Object.values(rows)[0]
+    throw new ToolError(
+      `No pulso pagar: la página no muestra el total que se autorizó (${amount})${writes ? `; pone: ${writes}` : ''}. ` +
+        'Si el total real es otro, pide una autorización nueva por ese con payment_authorize. Si no lo es, no busques otro camino para pagar: pásale la página a tu persona con browser_handoff (motivo persona) o cuéntale qué pone.',
+    )
+  }
+  const paid = { tool: step.tool, browserUploadClick: step.browserUploadClick, category: 'payments' as const, domain: step.domain, merchant: auth.domain ?? step.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id }
+  const byRule = !!auth.ruleId && !auth.approvalId
+  const settled = byRule ? finalTotalMatches(text, auth.amountCents, auth.currency) : read.says === 'shown' || readOnCard(ctx, auth, rows)
+  if (settled) return { ...paid, tier: 1, title: say('steps.pagoYaAutorizado', { place }), details: step.details }
+  return {
+    ...paid,
+    tier: 3,
+    askAlways: true,
+    effect: 'pagar',
+    title: say('steps.pagoSinComprobar', { amount, place }),
+    details: { ...step.details, Total: amount, ...rows, Aviso: say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar') },
+  }
 }
 
 /**

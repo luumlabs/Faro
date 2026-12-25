@@ -1,6 +1,6 @@
 import { amountOf, settlePayment } from '../services/paid.ts'
 import { say } from '../i18n/index.ts'
-import type { LedgerEntry } from '../services/vault.ts'
+import { leftToHer, type LedgerEntry } from '../services/vault.ts'
 import { plainWords } from './search-passage.ts'
 import { defineTool, obj, str, ToolError, type ToolContext } from './types.ts'
 
@@ -46,14 +46,15 @@ const naming = (s: string) => plainWords(s.replace(/(\d)[.,](?=\d\d\b)/g, '$1'))
  */
 function spokenOf(ctx: ToolContext, shop: unknown): LedgerEntry {
   const recent = ctx.app.vault.payments(ctx.conversationId, LATELY_MS)
-  const sent = recent.filter((p) => p.status !== 'authorized')
+  // One she had the window for may have been sent by her: only the page says so.
+  const sent = recent.filter((p) => p.status !== 'authorized' || leftToHer(p))
   if (!recent.length) throw new ToolError('En esta conversación no hay un pago reciente del que apuntar el resultado.')
-  if (!sent.length) throw new ToolError('Ese pago está autorizado, pero no se ha enviado. No hay resultado que apuntar hasta que pulses pagar.')
+  if (!sent.length) throw new ToolError('Ese pago está autorizado, pero no lo has enviado: no hay resultado que apuntar. Si la página dice que ya está hecho, no pulses pagar: cuéntaselo a tu persona.')
   const named = sent.filter((p) => {
     const about = naming(`${labelOf(p)} ${p.merchant}`)
     return naming(String(shop ?? '')).every((w) => about.includes(w))
   })
-  const waiting = named.filter((p) => p.status === 'submitted' || p.status === 'filled')
+  const waiting = named.filter((p) => p.status === 'submitted' || p.status === 'filled' || p.status === 'authorized')
   if (!named.length || new Set(waiting.map(labelOf)).size > 1) throw new ToolError(`Di en tienda de cuál de estos pagos se trata: ${[...new Set((waiting.length ? waiting : sent).map(labelOf))].join(' · ')}.`)
   return waiting[0] ?? named[0]!
 }

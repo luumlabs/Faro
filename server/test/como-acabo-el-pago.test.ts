@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { boot } from './support/faro.ts'
+import { boot, sent, turns } from './support/faro.ts'
 import { until } from './support/wait.ts'
 
 /*
@@ -160,7 +160,7 @@ test('without a payment that went out there is nothing to write down', async (t)
   const f = await shop(t)
   assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /no hay un pago reciente/)
   const authorized = f.app.vault.authorize({ agentId: f.agent.id, conversationId: f.conversation, approvalId: 'apr_1', ruleId: null, merchant: 'Libros', domain: SHOP, amountCents: 3490, currency: 'EUR', description: 'El faro', vaultItem: null, intentId: 'msg_1' })
-  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /autorizado, pero no se ha enviado/)
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /autorizado, pero no lo has enviado.*Si la página dice que ya está hecho, no pulses pagar/)
   assert.equal(f.app.vault.entry(authorized.id).status, 'authorized', 'its permission is still good')
   // An old one is not what a shop speaks of now.
   f.app.vault.mark(authorized.id, 'submitted')
@@ -282,4 +282,97 @@ test('from an incognito chat it is written in the ledger and nowhere in her day'
   assert.equal(f.app.vault.entry(entry.id).status, 'confirmed')
   assert.deepEqual(f.day(), [])
   assert.equal(f.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE kind = 'payment'")!.n, 0)
+})
+
+// ── When the window was hers ──
+
+/** Her window, as the desktop hands it over and as she gives it back. */
+function hands(f: Awaited<ReturnType<typeof shop>>) {
+  const { app, conversation } = f
+  const bridge = app.bridge as any
+  const call = bridge.call
+  bridge.call = async (op: string, p: any) => {
+    if (op === 'location') return { url: f.page.url, documentId: 'doc_1' }
+    if (op !== 'takeover') return call(op, p)
+    bridge.personHolds(conversation, 'handoff', 'ctrl_1')
+    return { controlId: 'ctrl_1' }
+  }
+  const message = app.conversations.add(conversation, { role: 'user', source: 'mac', content: 'Págalo; si no puedes, me lo pasas y lo hago yo.' })
+  return {
+    handOver: (motivo: string) => f.step('browser_handoff', { reason: 'Pulsar «Pagar»', motivo }, { humanMessageId: message.id }),
+    give: () => until(() => !!app.bridge.control(conversation), 5000, 'the hand-over').then(() => bridge.ended(conversation, 'done', 'ctrl_1', 'live')),
+  }
+}
+
+test('she paid it herself in the window it handed her: it is not pressed again without her, and what the shop says is written down', async (t) => {
+  const f = await shop(t)
+  const { handOver, give } = hands(f)
+  const entry = f.authorize()
+  const [back] = await Promise.all([handOver('persona'), give()])
+  assert.match(back.content, /^\[Había un pago autorizado y sin enviar \(34\.90 EUR, libros\.example\): puede que lo haya hecho tu persona\./)
+
+  // The button is still there: pressing it is a new payment, and hers to approve.
+  await f.step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' })
+  assert.deepEqual(f.pressed, [])
+  assert.equal(f.app.approvals.list('pending').length, 1)
+
+  f.read('Pago programado. Tu número de pedido es LP-2026-00412.')
+  assert.equal((await f.step('payment_result', { resultado: 'confirmado', pedido: 'LP-2026-00412' })).content, 'Apuntado: el pago de 34.90 EUR en libros.example, confirmado, pedido LP-2026-00412.')
+  assert.equal(f.app.vault.entry(entry.id).status, 'confirmed')
+  assert.deepEqual(f.day(), ['Pagué 34,90 € en libros.example · pedido LP-2026-00412'])
+  assert.throws(() => f.authorize({ approvalId: 'apr_2' }), /ya se hizo y la tienda lo confirmó/, 'and the same order is not paid twice')
+})
+
+test('she had the window and did not pay: Faro asks for it again, and pays once', async (t) => {
+  const f = await shop(t)
+  const { handOver, give } = hands(f)
+  f.authorize()
+  await Promise.all([handOver('persona'), give()])
+  const { entry } = await f.pay()
+  assert.deepEqual([f.pressed, f.app.vault.entry(entry.id).status], [['e1'], 'submitted'])
+  assert.deepEqual(f.app.vault.ledger().map((e) => e.status).sort(), ['submitted', 'void'])
+})
+
+test('a code, a CAPTCHA or her fingerprint on the way leaves the payment to Faro, and the window she took herself does not', async (t) => {
+  for (const [motivo, pressed] of [['codigo', ['e1']], ['huella', ['e1']], ['captcha', ['e1']], ['persona', []]] as const) {
+    const f = await shop(t)
+    const { handOver, give } = hands(f)
+    f.authorize()
+    await Promise.all([handOver(motivo), give()])
+    await f.step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' })
+    assert.deepEqual(f.pressed, pressed, motivo)
+  }
+  const f = await shop(t)
+  f.authorize()
+  const bridge = f.app.bridge as any
+  bridge.personHolds(f.conversation, 'person', 'ctrl_2')
+  bridge.ended(f.conversation, 'done', 'ctrl_2', 'live')
+  await f.step('browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el libro' })
+  assert.deepEqual([f.pressed, f.app.approvals.list('pending').length], [[], 1])
+})
+
+test('given back once its turn had ended, the one that goes on is told of the payment too', async (t) => {
+  const f = await shop(t)
+  const bridge = f.app.bridge as any
+  for (const reason of ['handoff', 'person'] as const) {
+    f.app.conversations.add(f.conversation, { role: 'user', source: 'mac', content: 'Págalo.' })
+    f.authorize({ intentId: `msg_${reason}` })
+    if (reason === 'handoff') f.app.vault.leaveToHer(f.conversation)
+    bridge.personHolds(f.conversation, reason, `ctrl_${reason}`)
+    bridge.handoff(f.conversation, { why: 'Pulsar «Pagar»', site: SHOP })
+    bridge.ended(f.conversation, 'done', `ctrl_${reason}`, 'live')
+    await f.idle()
+    assert.match(String(sent(turns().at(-1)).match(/\[Tu persona terminó en el navegador[\s\S]*$/)?.[0]), /\n\[Había un pago autorizado y sin enviar \(34\.90 EUR, libros\.example\)/, reason)
+  }
+})
+
+test('with one sent and another she had the window for, it is asked which of the two the shop speaks of', async (t) => {
+  const f = await shop(t)
+  const first = f.authorize({ merchant: 'Taller', domain: 'taller.example', amountCents: 1200 })
+  f.app.vault.mark(first.id, 'submitted')
+  const hers = f.authorize({ intentId: 'msg_2' })
+  f.app.vault.leaveToHer(f.conversation)
+  assert.match((await f.step('payment_result', { resultado: 'confirmado' })).content, /Di en tienda de cuál de estos pagos se trata: .*libros\.example.* · .*taller\.example/)
+  await f.step('payment_result', { resultado: 'confirmado', tienda: 'libros' })
+  assert.deepEqual([f.app.vault.entry(first.id).status, f.app.vault.entry(hers.id).status], ['submitted', 'confirmed'])
 })

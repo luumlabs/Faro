@@ -48,6 +48,7 @@ export default {
   comprar: 'Comprar: pulsar {on}',
   comprarEn: 'Comprar en {place}: pulsar {on}',
   pagoYaAutorizado: 'Confirmar en {place} el pago que ya autorizaste',
+  pagoSinComprobar: 'Pagar {amount} en {place}: la página no deja claro el total',
   dichoNavegar: 'abrir o leer algo',
   dichoEscribir: 'escribir',
   dichoBuscar: 'buscar',
