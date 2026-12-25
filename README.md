@@ -96,7 +96,7 @@ Faro asks the web in several ways at once and opens the pages instead of trustin
 | Device | Download |
 | --- | --- |
 | Mac · Apple silicon, macOS 14+ | [Faro 0.4.8 · signed and notarized](https://github.com/luumlabs/faro/releases/download/v0.4.8/Faro-0.4.8-mac.zip) |
-| Linux · Debian 12+, Ubuntu 24.04+ | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.4.7/faro-server_0.4.7-1_amd64.deb) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.4.7/faro-server_0.4.7-1_arm64.deb) · [Install it](docs/plataformas.md#install-faro-server-on-debian) · [Docker](docs/plataformas.md#start-the-base-with-docker-compose) |
+| Linux · Debian 12+, Ubuntu 24.04+ | [x86-64](https://github.com/luumlabs/faro/releases/download/v0.4.8/faro-server_0.4.8-1_amd64.deb) · [ARM64](https://github.com/luumlabs/faro/releases/download/v0.4.8/faro-server_0.4.8-1_arm64.deb) · [Install it](docs/plataformas.md#install-faro-server-on-debian) · [Docker](docs/plataformas.md#start-the-base-with-docker-compose) |
 | iPhone & iPad · iOS/iPadOS 18.1+ | [IPA](https://github.com/luumlabs/faro/releases/download/v0.4.8/Faro-Mobile-GitHub.ipa) · [Sign it yourself](docs/building.md#install-the-github-ipa) · No push notifications |
 | Android 7+ | [Signed APK](https://github.com/luumlabs/faro/releases/download/v0.2.0/Faro-Android.apk) |
 

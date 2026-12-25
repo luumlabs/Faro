@@ -192,7 +192,7 @@ From the download folder, run the command for your system. Replace the example f
 | System | Example |
 | --- | --- |
 | macOS | `shasum -a 256 Faro-0.4.8-mac.zip` |
-| Linux | `sha256sum faro-server_0.4.7-1_amd64.deb` |
+| Linux | `sha256sum faro-server_0.4.8-1_amd64.deb` |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\Faro-Android.apk` |
 
 Compare all 64 hexadecimal characters with the line for that exact filename in `SHA256SUMS`. Letter case does not matter. If they differ, stop and download both files again. A matching checksum confirms that the file matches the published list. A signature also lets you check who signed it.
@@ -224,5 +224,5 @@ This fingerprint identifies the signing key. Each APK has its own file checksum.
 [GitHub CLI](https://cli.github.com) you can check it yourself.
 
 ```sh
-gh attestation verify faro-server_0.4.7-1_amd64.deb --repo luumlabs/Faro
+gh attestation verify faro-server_0.4.8-1_amd64.deb --repo luumlabs/Faro
 ```
