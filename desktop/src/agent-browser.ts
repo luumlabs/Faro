@@ -3239,7 +3239,7 @@ export class AgentBrowser {
                 type,
                 role: el.getAttribute('role') || tag,
                 label,
-                words: L.wordsOf(el),
+                ...L.wordsOf(el),
                 submit: type === 'submit' || (tag === 'button' && (!type || type === 'submit') && !!form),
                 formAction: form ? form.action : undefined,
                 sensitive: L.isSecret(written),
@@ -3262,7 +3262,7 @@ export class AgentBrowser {
         // In a group of steps, something that the ones before it bring (a menu's option, a form that opens): judged
         // before they run by what it was when it was read (`later`), and given a moment to appear at its turn (`wait`).
         if (!d && (p.later || p.wait)) {
-          const was = await this.exec<{ tag: string; role: string; label: string } | null>(t.frame, pageScript((L, a: { ref: string }) => L.remembered(a.ref), { ref: t.ref }))
+          const was = await this.exec<{ tag: string; role: string; label: string; figures: string } | null>(t.frame, pageScript((L, a: { ref: string }) => L.remembered(a.ref), { ref: t.ref }))
           if (was && p.later) d = { ...was, submit: false, sensitive: false, later: true }
           for (let i = 0; was && !d && i < 20; i++) {
             await sleep(100)

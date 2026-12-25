@@ -77,7 +77,9 @@ interface Described {
   names?: string[]
   /** The words its ref is known again by: its name, however the page gives it. */
   words?: string
-  /** It is not in the page now: told as it was read (`label`: those words). */
+  /** The figures that name says, to its end. */
+  figures?: string
+  /** It is not in the page now: told as it was read. */
   later?: boolean
   documentId?: string
   url: string
@@ -131,15 +133,24 @@ async function describeRef(ctx: ToolContext, ref: unknown, group: { later?: true
   const d = await ctx.app.bridge.call<Described>('describe', { sessionKey: ctx.conversationId, ref: checkRef(ref), ...group }, { signal: ctx.signal })
   if (!d?.label || !vaultHost(d.url)) return d
   if (d.later) throw new ToolError(`${d.ref} aún no está en la página, y en un gestor de contraseñas no lo agrupo con lo que lo abre: haz antes esos pasos, en otra llamada.`)
-  return { ...d, words: undefined, label: hideLines(d.label, { conversationId: ctx.conversationId, exact: new Set(await captioned(ctx, d.url)) }) }
+  return { ...d, words: undefined, figures: undefined, label: hideLines(d.label, { conversationId: ctx.conversationId, exact: new Set(await captioned(ctx, d.url)) }) }
 }
 
 /** The figures in what an element says: the desktop knows it again whatever they are by then (agent-page.ts numbersAside). */
-const figuresOf = (d: Described) => (d.words ?? d.label ?? '').match(/\d+/g)?.join(' ') ?? ''
+const figuresOf = (d: Described) => d.figures ?? (d.words ?? d.label ?? '').match(/\d+/g)?.join(' ') ?? ''
 
 /** The system's file chooser is out of its reach: files go in by browser_upload. */
 function refuseChooser(d: Described, ref: unknown) {
   if (d.file) throw new ToolError(`Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${ref} y la ruta de los archivos.`)
+}
+
+/** What a point of the picture is on, as she is told it. */
+const pointName = (d: Described) => d.label || d.tag || say('steps.unPuntoDeLaPagina')
+
+/** What is not pressed by a point of the picture: a secret's field, and what opens the system's file chooser. */
+function refusePoint(d: Described) {
+  if (d.sensitive) throw new ToolError('Ahí hay un campo de contraseña, código o tarjeta: no lo pulses por coordenadas. Usa su referencia [eN] (browser_type, browser_fill_login, browser_fill_card).')
+  refuseChooser(d, 'su referencia [eN]')
 }
 
 /**
@@ -940,9 +951,8 @@ async function declaredAction(ctx: ToolContext, tool: string, effect: Effect, ti
   return { tool, category: 'browser', tier: 1, title, details, domain }
 }
 
-/** A click: what the agent says it does, on the element the page really has under that reference (`given`: described already). */
-async function clickAction(ctx: ToolContext, ref: unknown, effect: unknown, purpose: unknown, tool = 'browser_click', given?: Described): Promise<Action> {
-  const d = given ?? (await describeRef(ctx, ref))
+/** A click: what the agent says it does, on the element the page really has there (`d`). */
+async function clickAction(ctx: ToolContext, tool: string, d: Described, effect: unknown, purpose: unknown): Promise<Action> {
   const domain = domainOf(d.url)
   const label = d.label || d.tag
   await requireVerification(ctx, d)
@@ -966,9 +976,9 @@ async function pointAction(ctx: ToolContext, x: unknown, y: unknown, effect: unk
   const at = checkPoint(x, y)
   const d = await ctx.app.bridge.call<Described>('describeAt', { sessionKey: ctx.conversationId, ...at }, { signal: ctx.signal })
   const domain = domainOf(d.url)
-  const label = d.label || d.tag || say('steps.unPuntoDeLaPagina')
+  const label = pointName(d)
   await requireVerification(ctx, d)
-  if (d.sensitive) throw new ToolError('Ahí hay un campo de contraseña, código o tarjeta: no lo pulses por coordenadas. Usa su referencia [eN] (browser_type, browser_fill_login, browser_fill_card).')
+  refusePoint(d)
   await assertCodeSend(ctx, domain, effect)
   return declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, pressing(named(label), domain ?? d.url)), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: `${at.x}, ${at.y}` })
 }
@@ -1270,7 +1280,11 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
     },
     ['efecto', 'para_que'],
   ),
-  describe: (a, ctx) => (a.ref === undefined && a.x !== undefined && a.y !== undefined ? pointAction(ctx, a.x, a.y, a.efecto, a.para_que) : clickAction(ctx, a.ref, a.efecto, a.para_que)),
+  async describe(a, ctx) {
+    if (a.ref === undefined && a.x !== undefined && a.y !== undefined) return pointAction(ctx, a.x, a.y, a.efecto, a.para_que)
+    const d = await describeRef(ctx, a.ref)
+    return { ...(await clickAction(ctx, 'browser_click', d, a.efecto, a.para_que)), asRead: { [String(a.ref)]: figuresOf(d) } }
+  },
   async run(a, ctx) {
     const count = a.double ? 2 : 1
     if (ctx.action?.category === 'payments' && count !== 1) throw new ToolError('Un pago se envía una sola vez, sin doble clic.')
@@ -1607,7 +1621,7 @@ const browserUpload = defineTool<{ ref: string; files: string[]; efecto?: Effect
     const work = ctx.tainted && domain ? workUpload(ctx, paths, d) : undefined
     const tier: 2 | 3 = ctx.tainted && !work ? 3 : 2
     if (!d.file) {
-      const click = await clickAction(ctx, a.ref, a.efecto, a.para_que, 'browser_upload')
+      const click = await clickAction(ctx, 'browser_upload', d, a.efecto, a.para_que)
       return { ...click, ...(work && click.category !== 'payments' ? { workUpload: work } : {}), browserUploadClick: true, tier: click.category === 'payments' ? click.tier : tier, category: click.category === 'payments' ? click.category : 'browser_submit', details: { ...click.details, Archivos: paths.join('\n') } }
     }
     return {
@@ -1683,6 +1697,8 @@ const STEP_RANK = (a: Action) => (a.category === 'payments' ? 4 : a.tier)
 
 /** A click step by x/y of the last screenshot instead of a ref. */
 const atPoint = (s: BrowserStep) => (s.ref === undefined || s.ref === null || s.ref === '') && s.x !== undefined && s.y !== undefined
+/** What a click step presses, as Action.asRead names it. */
+const pressedOn = (s: BrowserStep) => (atPoint(s) ? `${s.x}, ${s.y}` : String(s.ref))
 
 /**
  * One step of browser_actions, every field declared («Falta efecto» came back when the schema
@@ -1728,19 +1744,22 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
     let typing = ''
     const typed = (text: string) => (typing = startsOver(ctx.conversationId, text) ? '' : typing + text)
     const secretFields: string[] = []
+    const points: Record<string, string> = {}
     const figures: Record<string, string> = {}
     for (const [i, s] of stepsOf(a).entries()) {
       const seen = () => describeRef(ctx, s.ref, i ? { later: true } : {})
       if (s.action === 'click' && atPoint(s)) {
         // What has no ref (a map, a canvas, an odd control): x/y of the last screenshot, as browser_click takes them.
         const j = await pointAction(ctx, s.x, s.y, s.efecto, s.para_que)
+        points[pressedOn(s)] = j.details.Elemento!
         typed(CURSOR.lost)
         judged.push({ ...j, tool: 'browser_actions' })
-        line(pressing(named(j.details.Elemento ?? `${s.x}, ${s.y}`)), s.para_que)
+        line(pressing(named(j.details.Elemento!)), s.para_que)
       } else if (s.action === 'click') {
         const d = await seen()
-        const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions', d)
-        if (d.later || !LOOKS.has(s.efecto!)) figures[String(s.ref)] = figuresOf(d)
+        const j = await clickAction(ctx, 'browser_actions', d, s.efecto, s.para_que)
+        // One that was there and only leads somewhere may say another count by then («Carrito (1)»).
+        if (d.later || !['navegar', 'buscar'].includes(s.efecto!)) figures[pressedOn(s)] = figuresOf(d)
         typed(CURSOR.lost)
         judged.push(j)
         line(pressing(named(j.details.Elemento ?? s.ref ?? '')), s.para_que)
@@ -1773,6 +1792,7 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
     if (whole && !LOOKS.has(whole)) judged.push(await declaredAction(ctx, 'browser_actions', whole, '', domain, {}))
     // In a group that changes something, what is chosen on the way counts: another day, price or count by then is not what was judged.
     const looks = [whole, ...stepsOf(a).map((s) => s.efecto)].every((e) => !e || LOOKS.has(e))
+    const asRead = { ...points, ...(looks ? {} : figures) }
     const worst = judged.reduce((x, y) => (STEP_RANK(y) > STEP_RANK(x) ? y : x))
     return {
       ...worst,
@@ -1781,7 +1801,7 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
       details: { ...(domain ? { Sitio: domain } : {}), Pasos: lines.map((l, i) => `${i + 1}. ${l}`).join('\n'), ...(worst.details.Efecto ? { Efecto: worst.details.Efecto } : {}) },
       domain,
       ...(secretFields.length ? { secretFields } : {}),
-      ...(looks || !Object.keys(figures).length ? {} : { figures }),
+      ...(Object.keys(asRead).length ? { asRead } : {}),
     }
   },
   async run(a, ctx) {
@@ -1797,6 +1817,8 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
       let note = ''
       const reached = ctx.step?.reached
       try {
+        // A submenu, a list the step before opens: given its moment, as what is pressed or filled in.
+        if (i && s.ref && ['hover', 'scroll'].includes(s.action)) await describeRef(ctx, s.ref, { wait: true })
         const target = ['click', 'type', 'select'].includes(s.action)
           ? (s.action === 'click' && atPoint(s) ? await ctx.app.bridge.call<Described>('describeAt', { sessionKey: key, ...checkPoint(s.x, s.y) }, { signal: ctx.signal }) : await describeRef(ctx, s.ref, i ? { wait: true } : {})) : undefined
         const expectedDocumentId = target ? await requireVerification(ctx, target, true) : s.action === 'key' ? await keyVerification(ctx, String(s.key ?? ''), true) : undefined
@@ -1804,8 +1826,13 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
         // What this step presses now, after what the steps before it did to the focus and the page: a purchase is
         // refused here as it is before the batch runs (step-guards.ts guardBatchStep).
         await guardBatchStep(ctx, s, target)
+        // A code an earlier step wrote, too: it is not sent on a page that by now says it confirms money.
+        if (presses(s)) await assertCodeSend(ctx, domainOf(target?.url ?? (await currentUrl(ctx).catch(() => undefined))), s.efecto)
+        const was = s.action === 'click' ? ctx.action?.asRead?.[pressedOn(s)] : undefined
         if (s.action === 'click' && atPoint(s)) {
           const at = checkPoint(s.x, s.y)
+          refusePoint(target!)
+          if (was !== undefined && was !== pointName(target!)) throw new ToolError(`en ${at.x}, ${at.y} hay ahora «${pointName(target!)}», y al revisar los pasos era «${was}»: no lo pulsé. Púlsalo por su referencia, o en otra llamada con x/y de una captura nueva.`)
           const url = await currentUrl(ctx).catch(() => undefined)
           const here = domainOf(url)
           if (ctx.action?.domain && here !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a mirarla')
@@ -1818,8 +1845,9 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
           const d = await describeRef(ctx, s.ref)
           if (ctx.action?.domain && domainOf(d.url) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
           refuseChooser(d, s.ref)
-          const was = ctx.action?.figures?.[String(s.ref)]
-          if (was !== undefined && was !== figuresOf(d)) throw new ToolError(`${s.ref} dice ahora «${d.label.slice(0, 80)}», otra cifra que al revisar los pasos: no lo pulsé. Léela otra vez con browser_snapshot y usa las referencias nuevas.`)
+          // Pressed already in this group, what it says now is what that press did.
+          const again = stepsOf(a).slice(0, i).some((x) => x.action === 'click' && pressedOn(x) === pressedOn(s))
+          if (!again && was !== undefined && was !== figuresOf(d)) throw new ToolError(`${s.ref} dice ahora «${d.label.slice(0, 80)}», otra cifra que al revisar los pasos: no lo pulsé. Léela otra vez con browser_snapshot y usa las referencias nuevas.`)
           clickedOn(ctx, d.url)
           const r = await act<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(s.ref), ...expected })
           copied ||= copyNote(r)
@@ -1853,8 +1881,8 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
         if (e instanceof VerificationRejected) throw new VerificationRejected(`${e.message}${done.length ? `\nInputs anteriores: ${done.join(', ')}` : ''}`)
         throw new ToolError(`Paso ${i + 1} (${s.action}): ${e?.message ?? e}${done.length ? ` — antes se hicieron: ${done.join(', ')}` : ''}`)
       } finally {
-        // Filling in a form sends nothing: when its «Enviar» could not be pressed, it was not sent.
-        if (ctx.step && !changesOutside({ tier: 1, category: 'browser', effect: declaredEffect({ steps: [s] }) })) ctx.step.reached = reached
+        // Filling in a form sends nothing: when its «Enviar» could not be pressed, it was not sent. What presses does what was said of it, or of the whole.
+        if (ctx.step && !changesOutside({ tier: 1, category: 'browser', effect: declaredEffect({ ...(presses(s) ? { efecto: a.efecto } : {}), steps: [s] }) })) ctx.step.reached = reached
       }
     }
     let why = ''

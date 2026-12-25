@@ -544,7 +544,7 @@ const quoted = (titles: string[]) => titles.map((title) => say('runtime.entreCom
 
 /** What the person approved, field by field: two descriptions with the same fingerprint are the same step. */
 function fingerprint(a: Action): string {
-  return stableJson({ tool: a.tool, category: a.category, tier: a.tier, title: a.title, details: a.details ?? {}, domain: a.domain, app: a.app, merchant: a.merchant, amountCents: a.amountCents, currency: a.currency, recipient: a.recipient, vaultItem: a.vaultItem, vaultSource: a.vaultSource, paymentAuthorization: a.paymentAuthorization, verificationDocument: a.verificationDocument, mcpBinding: a.mcpBinding, mcpReplay: a.mcpReplay, macTargets: a.macTargets })
+  return stableJson({ tool: a.tool, category: a.category, tier: a.tier, title: a.title, details: a.details ?? {}, domain: a.domain, app: a.app, merchant: a.merchant, amountCents: a.amountCents, currency: a.currency, recipient: a.recipient, vaultItem: a.vaultItem, vaultSource: a.vaultSource, paymentAuthorization: a.paymentAuthorization, verificationDocument: a.verificationDocument, mcpBinding: a.mcpBinding, mcpReplay: a.mcpReplay, macTargets: a.macTargets, asRead: a.asRead })
 }
 
 interface Active {

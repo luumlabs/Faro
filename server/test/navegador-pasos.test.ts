@@ -194,15 +194,16 @@ test('what the agent says once for a whole group is what its steps do, where one
   assert.equal(purposeOf({ para_que: 'Terminar', steps: [press, send] }).includes('otra vez'), true, 'that it repeats on purpose may be said in either place')
   // And a step that failed is told by the same word: a send that may have gone out is not «nothing was reached».
   const failing = fake({ click: () => { throw new Error('sin respuesta') } })
-  for (const [efecto, reached] of [['enviar', true], ['navegar', false]] as const) {
+  const types = { action: 'type', ref: 'e2', text: 'Lima' }
+  for (const [one, efecto, reached] of [[press, 'enviar', true], [press, 'navegar', false], [{ ...press, efecto: 'navegar', para_que: 'Seguir' }, 'enviar', true], [types, 'enviar', false]] as const) {
     const step: any = {}
-    const a = { steps: [press], efecto }
+    const a = { steps: [one], efecto }
     ;(failing.ctx.app.bridge as any).call = async (op: string, params: any) => {
-      if (op === 'click') { step.reached = true; throw new Error('sin respuesta') }
+      if (['click', 'type', 'fill'].includes(op)) { step.reached = true; throw new Error('sin respuesta') }
       return op === 'describe' ? { tag: 'button', role: 'button', label: 'Seguir', sensitive: false, ref: params.ref, url: PAGE } : { url: PAGE, title: 'Carrito' }
     }
-    await assert.rejects(async () => group.run(a, { ...failing.ctx, step, action: await group.describe(a, failing.ctx) }), /Paso 1 \(click\): sin respuesta/)
-    assert.equal(!!step.reached, reached, efecto)
+    await assert.rejects(async () => group.run(a, { ...failing.ctx, step, action: await group.describe(a, failing.ctx) }), /Paso 1 \((click|type)\): sin respuesta/)
+    assert.equal(!!step.reached, reached, `${one.action}, ${efecto}`)
   }
 })
 
@@ -246,6 +247,10 @@ test('a group may go through a menu it read before: what is not there yet is jud
   assert.match(r.content, /^Inputs enviados: 1\. click e1, 2\. click e2, 3\. type e3, 4\. click e4\./)
   assert.deepEqual(did(f.calls), ['click e1', 'click e2', 'type e3', 'click e4'])
   assert.deepEqual(f.asked.filter((x) => x.endsWith('a su turno')), ['e2 a su turno', 'e3 a su turno', 'e4 a su turno'])
+  // A submenu that opens with the mouse over it, a list to scroll in: also given their moment.
+  const submenu = setup()
+  await run('browser_actions', { steps: [steps[0], { action: 'hover', ref: 'e2' }, { action: 'scroll', ref: 'e3' }] }, submenu.ctx)
+  assert.deepEqual(submenu.asked, ['e1', 'e1', 'e1', 'e2 a su turno', 'e3 a su turno'])
   // One that was never read, or that has to be there from the start: nothing is pressed.
   for (const wrong of [[steps[0], { ...steps[1], ref: 'e99' }], steps.slice(1)]) {
     const w = setup()
@@ -269,6 +274,11 @@ test('a group may go through a menu it read before: what is not there yet is jud
   vault.ctx.app.bridge.call = async (op: string, params: any) => ({ ...(await call(op, params)), url: 'https://pass.proton.me/u/0/share/x' })
   await assert.rejects(async () => run('browser_actions', { steps }, vault.ctx), /^Error: e2 aún no está en la página, y en un gestor de contraseñas/)
   assert.deepEqual(did(vault.calls), [])
+  // Nor are the figures of what it presses there kept to compare: they may be a password's.
+  const secrets = fake({ snapshot: { url: 'https://pass.proton.me/u/0/share/x', title: 'Pass', text: '', elements: '' } })
+  secrets.ctx.app.bridge.call = async (op: string, params: any) => ({ url: 'https://pass.proton.me/u/0/share/x', title: 'Pass', text: '', ...(op === 'describe' ? { tag: 'button', role: 'button', sensitive: false, label: 'Contraseña Luna-7421', words: 'Contraseña Luna-7421', figures: '7421', ref: params.ref } : {}) })
+  const kept = await tool('browser_actions').describe({ steps: [{ action: 'click', ref: 'e1', efecto: 'organizar', para_que: 'Copiar' }] }, secrets.ctx)
+  assert.doesNotMatch(JSON.stringify(kept), /7421/)
 })
 
 test('a grouped press is of what was judged: another day, price or count at its turn is not pressed', async () => {
@@ -308,8 +318,57 @@ test('a grouped press is of what was judged: another day, price or count at its 
   // What it is known by is its name, however the page gives it: a box is called by what is written next to it.
   assert.equal(await pressed('navegar', label('3 estrellas'), { label: 'stars', words: '3 estrellas' }, { then: 'enviar' }), '')
   assert.match(await pressed('navegar', label('3 estrellas'), { label: 'stars', words: '4 estrellas' }, { then: 'enviar' }), /otra cifra/)
+  // Whatever of it does not fit in its name, in the desktop's own count.
+  const plan = { label: 'Plan Familiar para seis personas con llamadas, mensajes y datos en todos los' }
+  assert.match(await pressed('navegar', { ...plan, figures: '24 9 99' }, { ...plan, figures: '24 49 99' }, { then: 'enviar' }), /otra cifra/)
+  // What is chosen to be sent counts though it was there to be judged.
+  assert.match(await pressed('escribir', label('Mañana, 9,99 €'), label('Mañana, 49,99 €'), { there: true, then: 'enviar' }), /otra cifra/)
   // The system's file chooser is as far out of its reach in a group as alone.
   assert.match(await pressed('navegar', label('Adjuntar'), { label: 'Adjuntar', file: true }), /abre el selector de archivos del sistema[\s\S]*browser_upload con e2/)
+})
+
+test('one pressed again in the same group says by then what its first press did: it is pressed', async () => {
+  const f = fake({})
+  let guests = 1
+  f.ctx.app.bridge.call = async (op: string, params: any) => {
+    f.calls.push({ op, params })
+    if (op === 'describe') return { tag: 'button', role: 'button', sensitive: false, label: params.ref === 'e1' ? `Añadir huésped (${guests})` : 'Pedir la mesa', ref: params.ref, url: PAGE, frameUrl: PAGE }
+    if (op === 'click' && params.ref === 'e1') guests++
+    return { url: PAGE, title: 'Mesa', diff: `~ [e1] button "Añadir huésped (${guests})"` }
+  }
+  const more = { action: 'click', ref: 'e1', efecto: 'organizar', para_que: 'Añadir un huésped' }
+  await run('browser_actions', { steps: [more, more, { action: 'click', ref: 'e2', efecto: 'enviar', para_que: 'Pedir la mesa' }] }, f.ctx)
+  assert.deepEqual([guests, f.calls.filter((c) => c.op === 'click').length], [3, 3])
+})
+
+test('a point of the picture in a group is pressed only while what is there is what was judged', async () => {
+  const at = async (was: any, now: any) => {
+    const f = fake({})
+    let open = false
+    f.ctx.app.bridge.call = async (op: string, params: any) => {
+      f.calls.push({ op, params })
+      if (op === 'click') open = true
+      if (op === 'describe' || op === 'describeAt') return { tag: 'button', role: 'button', sensitive: false, ...(op === 'describe' ? { label: 'Abrir' } : open ? now : was), ref: params.ref, url: PAGE, frameUrl: PAGE }
+      return { url: PAGE, title: 'Mapa', diff: '~ [e1] button "Abrir"' }
+    }
+    const steps = [{ action: 'click', ref: 'e1', efecto: 'navegar', para_que: 'Abrir' }, { action: 'click', x: 40, y: 60.4, efecto: 'navegar', para_que: 'Elegir el sitio' }]
+    const said = await run('browser_actions', { steps }, f.ctx).then(() => '', (e: Error) => e.message)
+    assert.equal(f.calls.some((c) => c.op === 'clickAt'), !said, said)
+    return said
+  }
+  const seat = { tag: 'g', label: 'Butaca 12' }
+  assert.equal(await at(seat, seat), '')
+  // A drawing that says nothing of itself is known by what it is.
+  assert.equal(await at({ tag: 'canvas', label: '' }, { tag: 'canvas', label: '' }), '')
+  for (const [was, now] of [[seat, { tag: 'g', label: 'Butaca 13' }], [seat, { tag: 'div', label: 'Aceptar todo' }], [{ tag: 'canvas', label: '' }, seat]])
+    assert.match(await at(was, now), new RegExp(`^Paso 2 \\(click\\): en 40, 60 hay ahora «${now!.label}», y al revisar los pasos era «${was!.label || 'canvas'}»: no lo pulsé\\.`))
+  // A secret's field and the system's file chooser, neither at its turn nor when it is judged.
+  for (const [there, why] of [[{ ...seat, sensitive: true }, /campo de contraseña, código o tarjeta/], [{ ...seat, file: true }, /abre el selector de archivos del sistema/]] as const) {
+    assert.match(await at(seat, there), why)
+    assert.match(await at(there, there), why)
+    const alone = fake({ describeAt: { ...there, url: PAGE, frameUrl: PAGE } })
+    await assert.rejects(async () => run('browser_click', { x: 40, y: 60, efecto: 'navegar', para_que: 'Elegir el sitio' }, alone.ctx), why)
+  }
 })
 
 test('click by x/y on the last screenshot: judged on what the page has there, sent as a real click there', async () => {

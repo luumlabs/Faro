@@ -481,7 +481,8 @@ export function pageLib() {
     const caption = region ? attr('aria-label') || attr('title') : labelOf(el, labels)
     const field = isField(el) && !/^(?:submit|button|reset|image)$/i.test(attr('type'))
     const written = !field && (el as HTMLElement).isContentEditable && !attr('aria-label') && !attr('aria-labelledby')
-    const words = written ? '' : norm(caption).slice(0, 60)
+    const said = written ? '' : norm(caption)
+    const words = said.slice(0, 60)
     const id = el.id && !generated(el.id) ? el.id : ''
     const href = el.tagName === 'A' && !/^javascript:/i.test(attr('href')) ? attr('href') : ''
     const page = href.split(/[?#]/)[0]!
@@ -491,6 +492,9 @@ export function pageLib() {
       kind: [el.tagName, roleOf(el), attr('name'), id, page, own].join('\n'),
       name: numbersAside(words),
       words,
+      /** Its name as a reading quotes it, and every figure in it, to its end: a price comes last. */
+      label: said.slice(0, 90),
+      figures: (said.match(/\d+/g) ?? []).join(' '),
       full: words + '\n' + href,
       /** Where a link goes, when its address says it (not a bare «#»). */
       to: /\w/.test(href) ? href : '',
@@ -498,8 +502,11 @@ export function pageLib() {
       caption, region, worded,
     }
   }
-  /** The words a ref is known again by, as `remembered` tells them. */
-  const wordsOf = (el: Element): string => identity(el).words
+  /** The words a ref is known again by, and the figures its name says. */
+  const wordsOf = (el: Element): { words: string; figures: string } => {
+    const { words, figures } = identity(el)
+    return { words, figures }
+  }
   type Known = ReturnType<typeof identity> & {
     el: Element
     /** The page has more of its kind. */
@@ -596,7 +603,7 @@ export function pageLib() {
   /** What only `x` is in the page, if anything is. */
   const keyOf = (x: Known, exact: boolean) => [x.kind, x.name, x.others ? mark(x, x.says, exact) : ''].join('\n')
   /** What a ref was given for. Neither keeps a node the page dropped alive nor needs the document walked to find its own. */
-  type Anchor = Pick<Known, 'kind' | 'words' | 'others' | 'to'> & {
+  type Anchor = Pick<Known, 'kind' | 'label' | 'figures' | 'others' | 'to'> & {
     node: WeakRef<Element>
     box?: WeakRef<Element>
     /** `mark` of what its box said, and which of the two it is. */
@@ -654,11 +661,11 @@ export function pageLib() {
    * What a ref that names nothing now was given for, when the page would know it again: something that comes and goes (a
    * menu's option while the menu is closed), told as it was read.
    */
-  const remembered = (ref: string): { tag: string; role: string; label: string } | null => {
+  const remembered = (ref: string): { tag: string; role: string; label: string; figures: string } | null => {
     const a = anchors().get(ref)
     if (!a?.key) return null
     const [tag, role] = a.kind.split('\n')
-    return { tag: tag!.toLowerCase(), role: role!, label: a.words }
+    return { tag: tag!.toLowerCase(), role: role!, label: a.label, figures: a.figures }
   }
   /** The ref an element has, while it is what that was given for. */
   const refOf = (x: Known, others = x.others): string | undefined => {
@@ -708,7 +715,7 @@ export function pageLib() {
       const exact = !o.whole || (x.others && holder.get(keys[i]![0]!) !== i)
       const key = keys[i]!.at(exact ? -1 : 0)!
       entries.set(ref, {
-        kind: x.kind, words: x.words, others: x.others, to: x.to, exact,
+        kind: x.kind, label: x.label, figures: x.figures, others: x.others, to: x.to, exact,
         node: new WeakRef(x.el), box: x.box && new WeakRef(x.box), said: mark(x, x.says, exact),
         // An icon with no name is known again only by its record.
         ...(o.whole && holder.get(key) === i && (x.named || x.others) ? { key } : {}),
@@ -1389,6 +1396,7 @@ export function pointProbe(L: Lib, a: { x: number; y: number; since?: number }) 
     role: L.roleOf(el),
     label: L.norm(L.nameOf(el) || L.iconHint(el)).slice(0, 90),
     sensitive: L.isSecret(el) || L.isSecret(hit),
+    file: !!L.fileInput(el),
     submit: false,
     frameUrl: frame,
     /** The point is over a frame: what a click there reaches is inside it. */

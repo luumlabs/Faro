@@ -1448,6 +1448,31 @@ test('browser: a code is not typed where the page shows money, whatever its SMS 
     // Moving around and typing elsewhere send nothing.
     assert.equal((await web('browser_key').describe({ key: 'Tab' }, w.ctx)).category, 'browser')
     assert.equal((await web('browser_type').describe({ ref: 'e1', text: 'lupe' }, w.ctx)).category, 'browser')
+    // Nor when it is written and sent in one group: the page is looked at again before the step that sends it.
+    const fill = w.desktop.send.bind(w.desktop)
+    let then = ''
+    w.desktop.send = (raw: string) => { fill(raw); if (JSON.parse(raw).op === 'fill') w.desktop.shown = then }
+    const press = { action: 'click', ref: 'e1', efecto: 'entrar', para_que: 'Entrar' }
+    const enter = { action: 'key', key: 'Enter', efecto: 'entrar', para_que: 'Entrar' }
+    const sent = () => w.desktop.sent.filter((m) => ['click', 'key'].includes(m.op)).length
+    const group = async (send: object) => {
+      w.received(SMS)
+      w.desktop.shown = 'Verificación en dos pasos.'
+      const steps = [{ action: 'type', ref: 'e3', text: CODE }, send]
+      const before = sent()
+      const said = await web('browser_actions').run({ steps }, { ...w.ctx, action: await web('browser_actions').describe({ steps }, w.ctx) }).then(() => '', (e: Error) => e.message)
+      return [said, sent() - before] as const
+    }
+    for (const send of [press, enter]) {
+      then = 'Vas a enviar 500,00 € a Marta. Pulsa Confirmar.'
+      const [said, n] = await group(send)
+      assert.match(said, pays)
+      assert.equal(n, 0, 'nothing was sent')
+      then = 'Verificación en dos pasos. Código escrito.'
+      assert.deepEqual(await group(send), ['', 1])
+    }
+    w.desktop.send = fill
+    await web('browser_type').run({ ref: 'e3', text: CODE }, w.ctx)
     // On the sign-in page itself its button goes, once judged; what comes after is a step like any other.
     w.desktop.shown = 'Verificación en dos pasos.'
     assert.equal((await web('browser_click').describe({ ref: 'e1', efecto: 'entrar', para_que: 'Entrar' }, w.ctx)).category, 'browser')

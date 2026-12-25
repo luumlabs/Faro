@@ -397,6 +397,32 @@ const fakeTool = (name: string, runs: string[], extra: { group?: string; categor
 const visible = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id).map((m) => m.content)
 const hidden = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id, { includeHidden: true }).filter((m) => m.hidden).map((m) => m.content)
 
+test('her yes to a click, alone or in a group, is for what it said, to its last figure', async () => {
+  const { browserTools } = await import('../src/tools/browser.ts')
+  const press = { efecto: 'enviar', para_que: 'Pedir el vuelo' }
+  // The price comes after what fits of its name on her card.
+  const flight = (price: string, ref = 'e5') => ({ [ref]: { label: 'Vuelo de Madrid (MAD) a Barcelona (BCN), directo, turista, con maleta en cabina y elección', tag: 'button', figures: `3012 ${price}` } })
+  for (const name of ['browser_click', 'browser_actions']) {
+    const tool = browserTools.find((t) => t.name === name)!
+    const args = (ref: string) => (name === 'browser_click' ? { ref, ...press } : { steps: [{ action: 'click', ref, ...press }] })
+    const e = conversationEnv()
+    e.page.els = flight('45 30')
+    await e.exec(tool, args('e5'))
+    e.page.els = flight('145 30')
+    e.yes(e.pending()[0]!.id)
+    await sleep(30)
+    assert.match(e.blocked[0]!, /la página cambió/)
+    // Kept for the same step once the page is read again: not for another price.
+    e.page.els = flight('145 30', 'e9')
+    assert.match((await e.exec(tool, args('e9'))).content, /Le pedí permiso/)
+    assert.deepEqual(e.clicked, [], name)
+    e.page.els = flight('45 30', 'e9')
+    await e.exec(tool, args('e9'))
+    assert.equal(e.clicked.length, 1, name)
+    e.cleanup()
+  }
+})
+
 test('an approved browser click runs only if the page still shows the same element on the same site', async () => {
   const { browserTools } = await import('../src/tools/browser.ts')
   const click = browserTools.find((t) => t.name === 'browser_click')!

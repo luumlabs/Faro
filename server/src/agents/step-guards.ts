@@ -843,12 +843,12 @@ export function usesRefs(args: unknown): boolean {
 export function substance(a: Action): string {
   const d = a.details ?? {}
   const keep: Record<string, string> = {}
-  // What a purchase charges is part of it: the page's total and its prices (withAmounts).
+  // What a purchase charges is part of it: the page's total and its prices (withAmounts); so are the figures of what is pressed (asRead).
   for (const k of ['Sitio', 'Elemento', 'Campo', 'Texto', 'Tecla', 'Tarjeta', 'Cuenta', 'Archivo', 'App', 'Paso', 'Pasos', 'Total', 'Importes en la página', 'Total en la página']) {
     if (d[k] === undefined) continue
     keep[k] = k === 'Pasos' ? d[k]!.split('\n').map(withoutPurpose).join('\n') : d[k]!
   }
-  return JSON.stringify([a.tool, a.category, a.tier, a.title.replace(/\s+/g, ' ').trim().toLowerCase(), normalizeDomain(a.domain) ?? null, a.app ?? null, normalizeDomain(a.merchant) ?? null, a.amountCents ?? null, a.currency ?? null, a.recipient ?? null, a.vaultItem ?? null, a.vaultSource ?? null, a.paymentAuthorization ?? null, a.verificationDocument ?? null, a.browserUploadClick ?? null, Object.entries(keep).sort()])
+  return JSON.stringify([a.tool, a.category, a.tier, a.title.replace(/\s+/g, ' ').trim().toLowerCase(), normalizeDomain(a.domain) ?? null, a.app ?? null, normalizeDomain(a.merchant) ?? null, a.amountCents ?? null, a.currency ?? null, a.recipient ?? null, a.vaultItem ?? null, a.vaultSource ?? null, a.paymentAuthorization ?? null, a.verificationDocument ?? null, a.browserUploadClick ?? null, Object.values(a.asRead ?? {}), Object.entries(keep).sort()])
 }
 
 /**

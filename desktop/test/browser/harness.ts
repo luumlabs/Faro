@@ -2260,6 +2260,17 @@ async function main() {
       shot = await call('screenshot')
       r = await tried(middle)
       expect(/^pulsó /.test(r), `con una captura nueva no pulsó: ${r}`)
+      // In a group, what the steps before it put under the point is not what was judged there. A file chooser is out of its reach.
+      await open(`${H}/`)
+      await js(`document.body.insertAdjacentHTML('afterbegin', '<button onclick="b1.textContent = this.textContent">Borrar todo</button><p><input type="file" id="attach"></p>'); 1`)
+      shot = await call('screenshot')
+      const steps = [{ action: 'click', ref: ref(await snap(), /button "Borrar todo"/) }, { action: 'click', ...(await pixels('#b1', shot)) }].map((s) => ({ ...s, efecto: 'navegar', para_que: 'probar' }))
+      r = await tool('browser_actions', { steps })
+      expect(/^Error: Paso 2 \(click\): en \d+, \d+ hay ahora «Borrar todo», y al revisar los pasos era «Pulsar»/.test(r) && !/Pulsado/.test(await text()), r.slice(0, 400))
+      r = await tool('browser_actions', { steps })
+      expect(/^Inputs enviados: 1\. click \S+, 2\. click/.test(r) && /Pulsado: real/.test(await text()), r.slice(0, 400))
+      r = await tool('browser_click', { ...(await pixels('#attach', shot)), efecto: 'navegar', para_que: 'adjuntar' })
+      expect(/^Error: Ese botón abre el selector de archivos del sistema/.test(r), r.slice(0, 300))
       // A list inside the page scrolled while the page itself did not: only points on that list are stale.
       await open(`${H}/feed`)
       const feed = await snap()
@@ -3083,13 +3094,16 @@ async function main() {
       const bought = await tool('browser_actions', { steps: [steps('')[0], { action: 'click', ref: buy, efecto: 'navegar', para_que: 'mirar' }] })
       expect(/^Error: Paso 2 \(click\): «Comprar ahora» completa una compra/.test(bought), bought.slice(0, 500))
       expect(!(await text()).includes('Comprado'), 'compró')
-      // What it says by its turn is what was judged, down to its figures; a box is what is written next to it.
-      const share = [steps('')[0], { action: 'click', ref: ref(menu, /radio "4 estrellas"/), efecto: 'escribir', para_que: 'elegir' }, { action: 'click', ref: ref(menu, /menuitem "Compartir con 3 personas"/), efecto: 'enviar', para_que: 'compartir' }]
+      // What it says by its turn is what was judged, down to its last figure; a box is what is written next to it.
+      const share = [steps('')[0], { action: 'click', ref: ref(menu, /radio "4 estrellas"/), efecto: 'escribir', para_que: 'elegir' }, { action: 'click', ref: ref(menu, /menuitem "Compartir el álbum [^"]* con 3 personas"/), efecto: 'enviar', para_que: 'compartir' }]
+      await js("place.innerHTML = ''; 1")
+      const told = await call('describe', { ref: share[2]!.ref, later: true })
+      expect(told.later && /^Compartir .* con 3 personas$/.test(told.label), `se juzga por «${told.label}»`)
       const same = await tool('browser_actions', { steps: share })
       expect(/^Inputs enviados: 1\. click \S+, 2\. click \S+, 3\. click \S+\./.test(same) && (await text()).includes('Compartido con 3'), same.slice(0, 500))
       await js("people = 120; log.textContent = ''; 1")
       const more120 = await tool('browser_actions', { steps: share })
-      expect(/^Error: Paso 3 \(click\): \S+ dice ahora «Compartir con 120 personas», otra cifra/.test(more120), more120.slice(0, 500))
+      expect(/^Error: Paso 3 \(click\): \S+ dice ahora «Compartir el álbum [^»]* con 120 personas», otra cifra/.test(more120), more120.slice(0, 500))
       expect(!(await text()).includes('Compartido'), 'compartió con otras personas')
       // In another page nothing of this one comes back: it is told at once.
       await open(`${H}/`)
