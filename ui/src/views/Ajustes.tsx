@@ -103,6 +103,7 @@ function Tu() {
 function Trabajo({ dictation }: { dictation: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
   const host = useStore((s) => s.host)
+  const own = useStore((s) => s.agents.some((a) => a.role === 'main' && a.provider === 'local'))
   return (
     <>
       {(settings.autonomy === 'auto' || settings.autonomy === 'ask') && (
@@ -136,6 +137,12 @@ function Trabajo({ dictation }: { dictation: Dictation }) {
         {typeof settings.privateSearchOnly === 'boolean' && (
           <Line label={t('ajustes.privateSearchOnly')} detail={t('ajustes.privateSearchOnlyDetail')}>
             <Switch label={t('ajustes.privateSearchOnly')} on={settings.privateSearchOnly} onChange={(on) => saveSetting({ privateSearchOnly: on })} />
+          </Line>
+        )}
+        {/* With any other model it already asks everybody: there is nothing to choose. */}
+        {typeof settings.ownSearch === 'boolean' && own && (
+          <Line label={t('ajustes.buscarPorMiCuenta')} detail={t('ajustes.buscarPorMiCuentaQue')}>
+            <Switch label={t('ajustes.buscarPorMiCuenta')} on={settings.ownSearch} disabled={settings.privateSearchOnly === true} onChange={(on) => saveSetting({ ownSearch: on })} />
           </Line>
         )}
         {/* A base without the Mac app has no browser where she could sign in. */}

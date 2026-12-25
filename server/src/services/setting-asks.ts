@@ -114,13 +114,22 @@ export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefine
 /** Where a message of hers was written, as the change it makes keeps it. */
 export const writtenAt = (m: Message): Principal => (m.source === 'mac' ? { kind: 'desktop', strong: false } : { kind: 'device', deviceId: '', name: '', publicKey: null })
 
+/** Nobody has ever put her this question, or she never saw it. */
+const unasked = (app: App, name: string) => settingEntry(name)!.keys.every((key) => app.db.setting(key, null) === null) &&
+  !app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = ? AND NOT (status = 'expired' AND seen_at IS NULL)", name)
+
+/** Work of Faro's own found that it needs her yes: a question in her chat that does not ring. */
+const askAside = (app: App, change: HerChange, ctx: Pick<ToolContext, 'agent' | 'conversationId'>) => askSetting(app, { ...change, folder: ownWorkNow(app)?.folder }, {
+  agentId: ctx.agent.id, conversationId: app.conversations.current(ctx.agent.id).id, originConversationId: ctx.conversationId, origin: 'background', hers: false, foreground: false, expiresInHours: 168, from: 'desktop',
+})
+
 /**
  * A search of hers wanted Reddit, which shows its threads only to who has signed in (tools/reddit-session.ts), and
  * nobody has ever asked her whether Faro may read them with her account: she is asked, once in all (again only if she
  * never saw it), in the chat where she is looking for something. The search goes on without it. What the agent is told.
  */
 export function askForReddit(app: App, ctx: ToolContext): string | undefined {
-  if (app.db.setting('web.redditSession', null) !== null || app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = 'readsReddit' AND NOT (status = 'expired' AND seen_at IS NULL)")) return
+  if (!unasked(app, 'readsReddit')) return
   try {
     return askHere(app, { name: 'readsReddit', value: true }, ctx) && 'Ya le pregunté yo si lo leo con su cuenta, y lo tiene en pantalla: no se lo preguntes tú. Contesta con lo que hay.'
   } catch (e) {
@@ -137,13 +146,24 @@ export function askToLook(app: App, ctx: Pick<ToolContext, 'agent' | 'conversati
   if (!put) {
     const value = lookable(app).filter((c) => c.looks !== false).map((c) => c.name).join(', ')
     try {
-      askSetting(app, { name: 'looksAt', value, folder: ownWorkNow(app)?.folder }, {
-        agentId: ctx.agent.id, conversationId: app.conversations.current(ctx.agent.id).id, originConversationId: ctx.conversationId, origin: 'background', hers: false, foreground: false, expiresInHours: 168, from: 'desktop',
-      })
+      askAside(app, { name: 'looksAt', value }, ctx)
     } catch (e) {
       // She saw it and let it pass: it is not put again so soon.
       if (!(e instanceof UserError)) throw e
     }
   }
   return `Por tu cuenta no miras en ${name} mientras tu persona no lo diga. Ya se lo pregunté yo: no se lo preguntes tú ni lo intentes de otra forma. Sigue con lo demás y, si te falta, dilo en tu apunte.`
+}
+
+/**
+ * The one index that Faro's own work may ask did not answer (tools/search-profile.ts keptToOne): she is asked, once in
+ * all, whether it may ask the others too, and the work goes on without it. What the agent is told.
+ */
+export function askForOthers(app: App, ctx: ToolContext): string | undefined {
+  if (!unasked(app, 'ownSearch')) return
+  try {
+    return askAside(app, { name: 'ownSearch', value: true }, ctx) && 'Ya le pregunté yo a tu persona si por tu cuenta puedes buscar también con Exa: no se lo preguntes tú ni repitas la búsqueda. Sigue con lo demás y, si te falta, dilo en tu apunte.'
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e
+  }
 }

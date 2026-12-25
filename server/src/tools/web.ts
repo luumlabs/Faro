@@ -8,7 +8,7 @@ import { runAgentReach } from './agent-reach.ts'
 import { asksOf, onReddit, openOnce, research, researchText, type Question } from './research.ts'
 import { backupSearch, redditBackup } from './search-backup.ts'
 import { askDuck, askInOrder, askOnline, askSearxng, type Ask } from './search-index.ts'
-import { ordinarySearchChat, readsReddit, webSearchScope } from './search-profile.ts'
+import { keptToOne, ordinarySearchChat, readsReddit, webSearchScope } from './search-profile.ts'
 import { sha256, truncate } from '../util.ts'
 import { canFill, readDrawn, readPage, readThroughJina, type PageReading } from './page-reader.ts'
 import { dayOf, type Channel, type SourceStatus } from './public-rows.ts'
@@ -18,7 +18,7 @@ import { checkOutboundUrl, checkSearchQuery, rememberOpened, urlOrigin } from '.
 import { ResearchReads } from './research-reads.ts'
 import { roomEach, searchPassage } from './search-passage.ts'
 import { detectStoredSecret } from '../memory/memory.ts'
-import { askForReddit } from '../services/setting-asks.ts'
+import { askForOthers, askForReddit } from '../services/setting-asks.ts'
 import { say } from '../i18n/index.ts'
 
 export const reach = { run: runAgentReach }
@@ -226,6 +226,8 @@ async function search(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     if (!(error instanceof ToolError)) throw error
     return { content: error.message, outcome: 'blocked', researchSources: [] }
   }
+  const told = (result.searchUnavailable || result.outcome === UNREAD.outcome) && keptToOne(ctx) && askForOthers(ctx.app, ctx)
+  if (told) return { ...result, content: result.content + '\n\n' + told }
   if (!asked.products || !result.searchUrls?.length || !productChat(ctx)) return result
   const { productResults } = await import('./visual-media.ts')
   return productResults(ctx, result)

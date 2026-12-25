@@ -72,6 +72,8 @@ function legacySettings(app: AppType) {
     voiceModel: app.media.voice().tts.model ?? '',
     paused: app.runtime.isPaused(),
     privateSearchOnly: app.db.setting('web.privateSearchOnly', false),
+    // (Not in the handler as it was: who hears of what Faro looks up by itself came on 25 Dec 2026.)
+    ownSearch: app.db.setting('web.ownSearch', false),
     readsReddit: app.db.setting('web.redditSession', false),
     // (Not in the handler as it was: the connectors Faro may look at by itself came on 23 Dec 2026.)
     looksAt: '',
@@ -250,6 +252,7 @@ test('who may change each setting: what loosens security or privacy is never the
     voiceModel: 'chat',
     paused: 'confirm',
     privateSearchOnly: 'chat',
+    ownSearch: 'chat',
     readsReddit: 'chat',
     // Where Faro may look by itself: one more, she confirms; one less, the chat's.
     looksAt: 'chat',

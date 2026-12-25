@@ -13,6 +13,8 @@ export default {
   preguntaRepasoApagado: { one: '¿Repaso tu correo, tu agenda y tus pendientes cada hora?', other: '¿Repaso tu correo, tu agenda y tus pendientes cada {n} horas?' },
   preguntaMemoria: '¿Dejo que {model}, de {provider}, lea tus conversaciones para recordarlas?',
   preguntaBuscadores: '¿Vuelvo a buscar en todos los buscadores, y no solo en DuckDuckGo?',
+  preguntaExa: '¿Busco también con Exa lo que miro por mi cuenta?',
+  porqueExa: 'Tu modelo está en tu ordenador, así que lo que busco sin que me lo pidas solo va a DuckDuckGo, y ahora no me contesta. Exa y otros buscadores recibirían esas palabras, como ya pasa cuando me lo pides tú.',
   preguntaReddit: '¿Leo Reddit con tu cuenta cuando busco algo?',
   porqueReddit: 'Solo enseña sus hilos a quien ha entrado. Abriría unas pocas páginas en mi navegador, sin votar ni escribir nada. Reddit verá esas búsquedas como tuyas, y sus normas limitan la lectura automática.',
   preguntaBloqueada: '¿Sigo usando tus apps en segundo plano cuando la pantalla está bloqueada?',

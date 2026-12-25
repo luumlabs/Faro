@@ -219,6 +219,8 @@ test('a yes is to the question as it was put: with another amount, a condition, 
     ['privateSearchOnly', false, 'es', ['Sí, busca en todos', 'Sí, vuelve a buscar en todos los buscadores'], ['Sí, solo en DuckDuckGo', 'Sí, en DuckDuckGo', 'Vale, DuckDuckGo está bien', 'Sí, búscame un hotel', 'Vale, lo busco']],
     ['readsReddit', true, 'es', ['Sí, léelo', 'Sí, léelo con mi cuenta', 'Sí, usa mi cuenta'], ['Sí, lee el correo', 'Vale, lo leo', 'Vale, busca algo']],
     ['readsReddit', true, 'en', ['Yes, read it', 'Yes, with my account'], ['Yes, read my mail']],
+    ['ownSearch', true, 'es', ['Sí, busca también con Exa', 'Sí, con Exa'], ['Sí, búscame un hotel', 'Vale, lo busco']],
+    ['ownSearch', true, 'en', ['Yes, use Exa', 'Yes, with Exa too'], ['Yes, book the hotel']],
     ['useCodes', true, 'es', ['Sí, léelos'], ['Sí, por correo', 'Sí, los de Mensajes', 'Vale, los pido']],
     ['keepDisplayAwake', true, 'es', ['Sí, siempre encendida'], ['Vale, que se bloquee']],
   ]
@@ -295,7 +297,7 @@ test('every change that is hers to confirm has its question, short and in both l
   f.app.db.setSetting('web.privateSearchOnly', true)
   f.app.db.setSetting('vigia.everyHours', 3)
   const next: Record<string, unknown[]> = {
-    reviewHours: [1, 2], aloneDailyUsd: [5, 2.5, 0], memoryModel: ['fake-faro/otro'], privateSearchOnly: [false], readsReddit: [true], macWhileLocked: ['background'], keepDisplayAwake: [true], useCodes: [true],
+    reviewHours: [1, 2], aloneDailyUsd: [5, 2.5, 0], memoryModel: ['fake-faro/otro'], privateSearchOnly: [false], ownSearch: [true], readsReddit: [true], macWhileLocked: ['background'], keepDisplayAwake: [true], useCodes: [true],
   }
   for (const lang of ['es', 'en']) {
     setLanguage(lang)
@@ -308,5 +310,5 @@ test('every change that is hers to confirm has its question, short and in both l
   const mute = SETTINGS.filter((e) => (e.whoFor || e.who === 'confirm') && !e.asks).map((e) => e.name)
   assert.deepEqual(mute, ['onboarding', 'paused'])
   // The tighter way is still the chat's: nothing to ask.
-  for (const [name, value] of [['reviewHours', 6], ['reviewHours', 0], ['aloneDailyUsd', 1], ['memoryModel', null], ['keepDisplayAwake', false], ['useCodes', false], ['readsReddit', false]] as const) assert.equal(herQuestion(f.app, name, value, 'desktop'), undefined, name)
+  for (const [name, value] of [['reviewHours', 6], ['reviewHours', 0], ['aloneDailyUsd', 1], ['memoryModel', null], ['keepDisplayAwake', false], ['useCodes', false], ['readsReddit', false], ['ownSearch', false]] as const) assert.equal(herQuestion(f.app, name, value, 'desktop'), undefined, name)
 })

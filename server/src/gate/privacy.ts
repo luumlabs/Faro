@@ -419,7 +419,7 @@ export const KEPT_SETTINGS: Record<string, string> = {
   'vault.purge': 'ids of Cofre entries she deleted whose secret is still to be deleted (no name, no secret): erasing it would leave the secret behind',
   'vigia.enabled': 'her setting', 'vigia.everyHours': 'her setting',
   'voice': 'her setting', 'voice.speakBack': 'her setting', 'images': 'her setting',
-  'web.searxngUrl': 'her setting', 'web.privateSearchOnly': 'her setting', 'web.redditSession': 'her setting',
+  'web.searxngUrl': 'her setting', 'web.privateSearchOnly': 'her setting', 'web.redditSession': 'her setting', 'web.ownSearch': 'her setting',
   'computer.': 'live view state',
 }
 

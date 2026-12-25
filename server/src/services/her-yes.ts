@@ -35,7 +35,7 @@ export const saysNo = (text: string): boolean =>
 const SMALL = new Set((
   'a al con de del e el en es eso esta esto la las le les lo los mi mis que se su sus te tu tus un una y ya por entonces pues tambien todo todos toda todas tope limite dolar dolares diario diarios diarias ' +
   'haz hacer hacerlo ponlo ponla ponlos ponme pon usa usar usalo usala usalas usalos usarla usarlas usarlos cambia cambialo cambiala cambiar cambiarlo activa activalo activala hasta porfa porfis permiso quiero quieres quieras puede puedes ahi ambos ambas senor senora faro ' +
-  'the an and all at be for in is it my of on so that them then these this those to we with your what well limit dollar dollars usd daily change make set turn up use both can there'
+  'the an and all at be for in is it my of on so that them then these this those to we with your what well limit dollar dollars usd daily change make set turn up use both can there too also'
 ).split(' '))
 /**
  * Words of hers that are never taken from the question. A limit or a «leave it» turns a yes round, «vale, para» stops,

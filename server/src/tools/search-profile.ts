@@ -1,5 +1,7 @@
+import { isHers } from '../services/basics.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { isOnDevice, staysOnMac } from '../services/side-providers.ts'
+import { workOrder } from './request-scope.ts'
 import type { ToolContext } from './types.ts'
 
 export type WebSearchScope = 'private' | 'agent-reach'
@@ -24,9 +26,21 @@ const hushed = (ctx: ToolContext, privacy = staysOnMac(ctx.app, {agentId:ctx.age
 export const readsReddit = (ctx: ToolContext): boolean =>
   ctx.app.db.setting('web.redditSession', false) && ctx.app.bridge.connected && !ctx.app.storeWeb && !hushed(ctx)
 
-export function webSearchScope(ctx: ToolContext): WebSearchScope {
-  const privacy = staysOnMac(ctx.app, {agentId:ctx.agent.id, conversationId:ctx.conversationId})
-  if (hushed(ctx, privacy)) return 'private'
-  if (privacy === 'local' || isOnDevice(ctx.app, ctx.agent.provider)) return ordinarySearchChat(ctx) ? 'agent-reach' : 'private'
-  return 'agent-reach'
+/** She asked for it: she is there, it goes on with what she said, or a routine she ordered has its hour. */
+function asked(ctx: ToolContext): boolean {
+  if (ordinarySearchChat(ctx)) return true
+  const { workMessageId, routineRef } = workOrder(ctx)
+  return !!workMessageId || !!routineRef && isHers(ctx.app.tasks.find(routineRef.id))
 }
+
+/**
+ * With a model on her own computer, what Faro looks for by itself goes to one index until she says that it may ask the
+ * others too (settings/registry.ts `ownSearch`).
+ */
+export function keptToOne(ctx: ToolContext): boolean {
+  const privacy = staysOnMac(ctx.app, {agentId:ctx.agent.id, conversationId:ctx.conversationId})
+  return !hushed(ctx, privacy) && (privacy === 'local' || isOnDevice(ctx.app, ctx.agent.provider)) &&
+    !ctx.app.db.setting('web.ownSearch', false) && !asked(ctx)
+}
+
+export const webSearchScope = (ctx: ToolContext): WebSearchScope => hushed(ctx) || keptToOne(ctx) ? 'private' : 'agent-reach'

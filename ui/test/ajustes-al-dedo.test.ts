@@ -157,6 +157,20 @@ test('reading Reddit with her account is on that page too: off while she searche
   assert.doesNotMatch(words(page.host), new RegExp(REDDIT))
 })
 
+test('what Faro may ask when it searches by itself is there to choose only with a model of her own', async (t) => {
+  const OWN = text('ajustes.buscarPorMiCuenta')
+  const page = await open(t, 'trabajo', { autonomy: 'auto', paused: false, privateSearchOnly: true, ownSearch: false, voiceAutoSpeak: false })
+  assert.doesNotMatch(words(page.host), new RegExp(OWN))
+  flushSync(() => base.set({ agents: [{ id: 'agt_1', role: 'main', provider: 'local' }] }))
+  assert.ok(page.lever(OWN).hasAttribute('disabled'), 'she searches in private: there is one index for everything')
+  flushSync(() => base.set({ settings: { ...(base.state.settings as object), privateSearchOnly: false } }))
+  fire(page.lever(OWN), 'click')
+  await settle()
+  assert.deepEqual(bodies(), [{ ownSearch: true }])
+  await base.asked[0]!.answer()
+  assert.equal(on(page.lever(OWN)), true)
+})
+
 test('two texts written one after the other are both saved, and each gets its tick when the base has it', async (t) => {
   const page = await open(t, 'tu', { language: 'es', userName: 'Vera', userCity: 'Lugo' })
   page.write(NAME, 'Vera Lis')

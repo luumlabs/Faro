@@ -526,6 +526,23 @@ export const SETTINGS: readonly SettingEntry[] = [
     write: (app, v) => app.db.setSetting('web.privateSearchOnly', v),
   }),
   entry<boolean>({
+    name: 'ownSearch',
+    keys: ['web.ownSearch'],
+    type: 'boolean',
+    default: false,
+    description: 'Con un modelo en su ordenador, buscar también con Exa lo que miras por tu cuenta, y no solo con DuckDuckGo. Activarlo, con su sí.',
+    // What she asks for is searched everywhere (tools/search-profile.ts); what Faro looks for by itself, only if she says so.
+    who: 'chat',
+    whoFor: (next) => (next ? 'confirm' : 'chat'),
+    asks: () => say('settings.preguntaExa'),
+    because: () => say('settings.porqueExa'),
+    // Nobody asks her twice (services/setting-asks.ts askForOthers).
+    declined: (app) => app.db.setSetting('web.ownSearch', false),
+    read: (app) => app.db.setting('web.ownSearch', false),
+    normalize: bool,
+    write: (app, v) => app.db.setSetting('web.ownSearch', v),
+  }),
+  entry<boolean>({
     name: 'readsReddit',
     keys: ['web.redditSession'],
     type: 'boolean',

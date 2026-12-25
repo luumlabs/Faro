@@ -30,6 +30,8 @@ export default {
   personalizacion: 'Personalization',
   privateSearchOnly: 'Private search',
   privateSearchOnlyDetail: 'Only with DuckDuckGo, as in an ephemeral chat.',
+  buscarPorMiCuenta: 'More search engines on my own',
+  buscarPorMiCuentaQue: 'Exa and others also get what I look up without being asked.',
   leerReddit: 'Read Reddit with your account',
   leerRedditQue: 'When I look something up, I open a few pages with the session you have in my browser. I only read, and never vote or write.',
   claudeSubscription: 'The API key connects Claude to Faro chat. Your subscription works in Claude Code, which opens separately.',
