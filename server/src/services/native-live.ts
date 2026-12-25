@@ -148,10 +148,12 @@ export class NativeLive {
           resumable: saved.resume,
         })
       } else {
-        // Held in a deleted chat: nobody could give it back. Cleared without resuming anything.
+        // Held in a deleted chat: nobody could give it back. Cleared without waking anybody: who waited is told, or goes
+        // on, as Faro starts (services/handoff.ts sayMacWentBack).
         app.db.setSetting('computer.live.hold', null)
-        nativeViewState(app).targets.delete(saved.conversation)
-        setNativeHeld(app, undefined)
+        const state = nativeViewState(app)
+        state.targets.delete(saved.conversation)
+        state.held = state.control = undefined
       }
     }
     // A chat deleted, an incognito one ended, or an external release/expiration gives the Mac back cleanly.
@@ -422,6 +424,8 @@ export class NativeLive {
       if (orphan) nativeViewState(this.app).targets.delete(orphan.conversation)
       const old = orphan ? undefined : this.hold
       const before = existingCtrl?.conversationId === conversation ? existingCtrl : undefined
+      // It has been theirs since then, though the chat where they took it is gone: what waits for it waits still.
+      const since = nativeViewState(this.app).control?.since ?? Date.now()
       const previousLease = orphan?.lease ?? old?.lease ?? nativeHandoffOwner(conversation)
       const lease = id('native_hold')
       const now = Date.now()
@@ -432,11 +436,11 @@ export class NativeLive {
         conversation,
         owner: owner(who),
         lease,
-        // What is at work there goes on with her giving it back only once a step of it needs the Mac (waitsForMac).
-        resume: old?.resume ?? before?.resumable === true,
+        // What is at work there goes on with her giving it back only once a step of it needs the Mac (waitsForMac), now or
+        // since she had it in another chat.
+        resume: old?.resume ?? (before?.resumable === true || workWaiting(this.app, conversation, 'mac', String(since)).some((w) => w.seq > 0)),
         confirmed: false,
-        // It has been theirs since then, though the chat where they took it is gone: what waits for it waits still.
-        since: nativeViewState(this.app).control?.since ?? now,
+        since,
         lastActivityAt: now,
         lastPersistedAt: now,
         target,
@@ -514,7 +518,11 @@ export class NativeLive {
       if (activeDeviceOwner && activeDeviceOwner !== owner(who) && !(opts?.anyDevice && matchedControlId)) {
         throw new UserError(say('computerLive.takeFirst'), 409)
       }
-      if (stop) this.app.runtime.stop(conversation)
+      if (stop) {
+        this.app.runtime.stop(conversation)
+        // A page it had handed her there ends with it, as with any Stop of hers (services/handoff.ts stopWork).
+        this.app.bridge?.stopHandoff?.(conversation)
+      }
       if (heldHere && held) {
         try { await this.engine().call('live_return', { handoffId: held.lease }, 12_000) }
         catch { throw new UserError(say('computerLive.returnFailed'), 409) }

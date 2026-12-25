@@ -716,6 +716,8 @@ export class Runtime {
   private leftWaiting = new Map<string, QueueOpts['waits']>()
   /** What each turn that a restart cut was waiting for, and where its work began. */
   private cutWaiting = new Map<string, { waits: NonNullable<QueueOpts['waits']>; since: number }>()
+  /** What a restart cut has been read, and has yet to go on (leftover, recover). */
+  private recovering = false
   /** «Borrar todo» is erasing: what stopped by it is cut, not failed, and nothing new starts until it is done (eraseAll, erased). */
   private erasing = false
   private app: App
@@ -796,13 +798,19 @@ export class Runtime {
     const item = active?.currentItem
     if (!item) return
     // Not begun yet, nothing waits for it.
-    return { work: item.opts.alone === 'brief' ? '' : routineOf(item) ?? '', since: this.beganWith(conversationId, item, active.openedBy)?.seq ?? Infinity }
+    return { work: item.opts.alone === 'brief' ? '' : routineOf(item) ?? '', since: this.beganWith(conversationId, item, active.openedBy) ?? Infinity }
   }
 
-  /** The message that the work of a turn began with. `openedBy`: the one that opened the turn. */
-  private beganWith(conversationId: string, item: Pick<QueueItem, 'kind' | 'input' | 'opts'> & { routineId?: string | null }, openedBy?: string) {
-    return routineOf(item) && (item.kind !== 'scheduled' || continues(item)) ? lastRun(this.app.db, conversationId)
-      : this.app.conversations.message(item.opts.humanMessageId ?? item.opts.workMessageId ?? openedBy ?? item.input.messageId ?? '')
+  /**
+   * The message that the work of a turn began with: the first of those known of it, for what she writes as it works is of
+   * the same work. `openedBy`: the one that opened the turn.
+   */
+  private beganWith(conversationId: string, item: Pick<QueueItem, 'kind' | 'input' | 'opts'> & { routineId?: string | null }, openedBy = item.input.messageId): number | undefined {
+    if (routineOf(item) && (item.kind !== 'scheduled' || continues(item))) return lastRun(this.app.db, conversationId)?.seq
+    const its = [openedBy, item.opts.humanMessageId, item.opts.workMessageId].map((id) => (id ? this.app.conversations.message(id) : undefined))
+    // `turnOf`: the turn that read what she wrote as it worked, or whose work goes on in this one past its step ceiling.
+    const seqs = its.flatMap((m) => [m?.seq, m?.meta?.turnOf]).filter((seq) => typeof seq === 'number')
+    return seqs.length ? Math.min(...seqs) : undefined
   }
 
   /**
@@ -812,7 +820,8 @@ export class Runtime {
    */
   needsWhatSheHolds(conversationId: string, surface: Surface, hold: string) {
     const active = this.active.get(conversationId)
-    if (!active?.currentItem) return
+    // One that was cut as its step found out waits for nothing: her Stop ended it, and what Faro's closing cut goes on by itself.
+    if (!active?.currentItem || active.current?.signal.aborted) return
     this.setOpts(active.currentItem, { waits: { ...active.currentItem.opts.waits, [surface]: hold } })
     if (active.openedBy) this.noteWaits(active.openedBy, { [surface]: hold })
   }
@@ -1418,6 +1427,11 @@ export class Runtime {
     }
     if (givenBack(item)) {
       const { givenAt } = item.opts
+      // Given back as Faro starts, before the turn that waited for it goes on by itself: with this in view.
+      if (this.recovering && this.cutWaiting.has(conversationId)) {
+        this.note(conversationId, text)
+        return true
+      }
       // Given back as a turn of its work ran, which has ended meanwhile.
       if (givenAt !== undefined && !this.active.has(conversationId)) {
         if (this.usedSince(conversationId, item)) return true
@@ -1569,7 +1583,7 @@ export class Runtime {
           this.store.remove(r.id)
         }
         // Nor does anything there wait for what she holds, nor ask her for it.
-        safely(() => this.app.db.run("UPDATE messages SET meta = json_remove(meta, '$.waits') WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.waits') IS NOT NULL", conversationId))
+        safely(() => this.app.db.run("UPDATE messages SET meta = json_remove(meta, '$.waits') WHERE conversation_id = ? AND role = 'user' AND json_valid(meta) AND json_extract(meta, '$.waits') IS NOT NULL", conversationId))
         for (const surface of ['browser', 'computer']) clearThreadNotices(this.app, `${surface}:${conversationId}`)
       }
       if (waited) {
@@ -5030,14 +5044,16 @@ export class Runtime {
   /** What the previous process left in the queues, read before anything of this one can add a row. */
   leftover(): Leftover {
     const rows = this.store.all()
-    for (const row of rows) if (row.state === 'running' && row.opts.waits) this.cutWaiting.set(row.conversationId, { waits: row.opts.waits, since: this.beganWith(row.conversationId, row)?.seq ?? 0 })
+    // The next round of what waited, still in the queue, goes on by itself too.
+    for (const row of rows) if (row.opts.waits && (row.state === 'running' || continues(row))) this.cutWaiting.set(row.conversationId, { waits: row.opts.waits, since: this.beganWith(row.conversationId, row) ?? 0 })
+    this.recovering = true
     return { rows, steps: this.store.openSteps() }
   }
 
   /** Whether all that waited there for what she held is the turn that a restart cut, and no older work: it is taken up by itself, or its conversation says why not. */
   wasCutWaiting(conversationId: string, surface: Surface): boolean {
     const cut = this.cutWaiting.get(conversationId), hold = cut?.waits[surface]
-    return hold !== undefined && !this.app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' AND seq < ? AND json_extract(meta, ?) = ? LIMIT 1", conversationId, cut!.since, `$.waits.${surface}`, hold)
+    return hold !== undefined && !this.app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' AND seq < ? AND json_valid(meta) AND json_extract(meta, ?) = ? LIMIT 1", conversationId, cut!.since, `$.waits.${surface}`, hold)
   }
 
   /**
@@ -5049,7 +5065,11 @@ export class Runtime {
   recover(left: Leftover = this.leftover()) {
     // A second crash can happen during startup. Commit the replacement queue together with the read receipts
     // and restart notes, so either the previous generation or the complete next generation can be recovered.
-    this.app.db.tx(() => this.restoreQueue(left))
+    try {
+      this.app.db.tx(() => this.restoreQueue(left))
+    } finally {
+      this.recovering = false
+    }
   }
 
   private restoreQueue(left: Leftover) {

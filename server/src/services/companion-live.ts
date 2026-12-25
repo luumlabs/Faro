@@ -19,6 +19,7 @@ import { chatCode, herCode } from './codes.ts'
 import { assertScreen, latestFrame, stopEyes } from './companion-media.ts'
 import { stopCompanionSpeech } from './companion-speech.ts'
 import { panelClosed, panelOpened, type There } from './companion-there.ts'
+import { stopWork } from './handoff.ts'
 import { read } from './read-ahead.ts'
 
 /**
@@ -230,7 +231,7 @@ export function stopPanel(app: App, body: Record<string, unknown> = {}) {
   panel.speaking = 0
   const waited = awaits(app, panel)
   dim(app, panel)
-  const stopped = (panel.born && app.runtime.stop(panel.chat, 'her')) || waited || performance.now() - panel.esc < SAME_ESC_MS
+  const stopped = (panel.born && stopWork(app, panel.chat)) || waited || performance.now() - panel.esc < SAME_ESC_MS
   wake(panel)
   return { ...state(app, panel), stopped }
 }

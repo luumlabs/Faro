@@ -61,7 +61,7 @@ function awaited(app: App): string[] {
   return app.db.all<{ id: string }>(`SELECT DISTINCT c.id FROM conversations c JOIN
       (SELECT conversation_id, opts AS how FROM run_queue WHERE kind IN ('person', 'resume')
        UNION ALL SELECT conversation_id, step FROM approvals WHERE step_state IN ('asked', 'queued', 'running')) w ON w.conversation_id = c.id
-    WHERE c.kind = 'chat' AND NOT coalesce(json_extract(w.how, '$.background'), 0)`).map((r) => r.id)
+    WHERE c.kind = 'chat' AND NOT coalesce(CASE WHEN json_valid(w.how) THEN json_extract(w.how, '$.background') END, 0)`).map((r) => r.id)
 }
 
 /** Watches the bus for answers the person waited for and connections to sign in to. Returns the unsubscribe. */
@@ -230,8 +230,11 @@ export function leftHalfway(app: App, conversationId: string, since = Date.now()
   const line = app.conversations.messages(conversationId, { limit: 1 })[0]
   if (conversation.kind !== 'chat' || (line?.source !== 'interrupted' && line?.source !== 'error') || rangItself(app, conversationId, since)) return
   const said = !conversation.incognito && fitForNotice(firstSentence(line.content, 2000)) ? firstSentence(line.content) : ''
-  tellOfChat(app, conversation, say('notices.quedoAMedias', { name: app.agents.get(conversation.agentId).name }), said || say('notices.loRetomo'), `cut:${line.id}`)
+  tellOfChat(app, conversation, say('notices.quedoAMedias', { name: app.agents.get(conversation.agentId).name }), said || say('notices.loRetomo'), cutKey(line.id))
 }
+
+/** The line that says why its work stopped has been told: here, or by whoever wrote it (services/handoff.ts). */
+export const cutKey = (messageId: string) => `cut:${messageId}`
 
 /**
  * What it answered, in its first sentence; nothing of an incognito chat is kept, a notice's words included. A sentence

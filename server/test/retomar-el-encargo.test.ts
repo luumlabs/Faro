@@ -23,6 +23,7 @@ const { watchNotices } = await import('../src/services/notices.ts')
 const { pushService } = await import('../src/services/push.ts')
 const { agendaTick, looker } = await import('../src/services/agenda.ts')
 const { backgroundConversation, backgroundRun } = await import('../src/services/pass.ts')
+const { leavePanel, openPanel, sayPanel, stopPanel } = await import('../src/services/companion-live.ts')
 const { NativeLive } = await import('../src/services/native-live.ts')
 const { nativeViewState, setNativeControl, waitsForMac } = await import('../src/services/native-view-state.ts')
 const { EngineError, expireStaleMacHandoffs, MacEngine, nativeComputerEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
@@ -81,6 +82,9 @@ const tells: Reply = ['notify_user', { title: 'Hay entradas', body: 'Han salido 
 const looks: Reply = ['task_list', {}]
 const reads: Reply = ['browser_snapshot', {}]
 
+/** A step on the Mac, which waits for her while she holds it. */
+const needs: Reply = ['mac_ui', { app: 'Fixture' }]
+
 /** Where the turn under test works, and the Faro it works in. */
 let room = ''
 let here: any
@@ -114,7 +118,8 @@ function setup(t: TestContext, dir = '') {
   const terminal = (gives: (ctx: any, args: any) => unknown) => t.mock.method(toolsFor(app, agent).find((x: any) => x.name === 'shell_run')!, 'run', (async (args: unknown, ctx: any) => { did.push(ctx); return gives(ctx, args) }) as any)
   terminal(() => ({ content: 'hecho' }))
   let stopped = false
-  const stop = async () => { if (stopped) return; stopped = true; live.close(); setMacEngine(undefined); await app.stop() }
+  /** As it quits, its helper is there still, and answers. */
+  const stop = async () => { if (stopped) return; stopped = true; live.close(); await app.stop(); setMacEngine(undefined) }
   t.after(stop)
   const idle = (conv: string): Promise<unknown> => until(() => !app.runtime.isRunning(conv), 5000, 'the turn to end')
   const newChat = (): string => app.conversations.create(agent.id).id
@@ -625,7 +630,6 @@ test('the Mac it had handed her goes back as Faro closes: at its start she is to
 
 test('Faro closes with what it had handed her: as it starts, every work that waited is told once, though she had opened its notice', async (t) => {
   const e = setup(t)
-  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
   const [mac, foto, page, over, kept] = Array.from({ length: 5 }, () => e.newChat())
   await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
   const its = await e.run(e.promised(), needs, 'Te espero.')
@@ -656,7 +660,6 @@ test('Faro closes with what it had handed her: as it starts, every work that wai
 
 test('a turn that Faro’s close cut as it waited goes on by itself: its chat is told to say «sigue» only for older work', async (t) => {
   const e = setup(t)
-  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
   const [mac, foto, both, page, over, stopped] = Array.from({ length: 6 }, () => e.newChat())
   const task = e.create()
   const its = e.app.tasks.executionConversation(task.id)
@@ -709,7 +712,157 @@ test('a chat that cannot be told that it waited leaves the others theirs', async
     return send(notice)
   })
   app.bridge.synced([])
-  assert.deepEqual(chats.map((chat) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length), [0, 1, 1])
+  assert.deepEqual(chats.map((chat) => app.db.all('SELECT 1 FROM notifications WHERE conversation_id = ?', chat).length), [0, 1, 1])
+})
+
+test('a message whose notes cannot be read waits for nothing: what she gives back goes on, and Faro opens', async (t) => {
+  const e = setup(t)
+  const mac = e.newChat(), foto = e.newChat(), other = e.newChat(), task = e.create()
+  const spoil = (chat: string) => e.app.db.run("UPDATE messages SET meta = '{' WHERE conversation_id = ? AND role = 'user' AND seq = (SELECT max(seq) FROM messages WHERE conversation_id = ? AND role = 'user')", chat, chat)
+  for (const chat of [other, foto]) {
+    await e.she(chat, 'Hola.', 'Hola.')
+    spoil(chat)
+  }
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  await e.she(foto, 'Pásame la foto a la app.', needs, 'Te espero.')
+  next.push(work, 'Hecho.', work, 'Hecho.')
+  await returnMacHandoff(e.app, mac, { mode: 'done' })
+  for (const chat of [mac, foto]) await e.idle(chat)
+  assert.equal(nativeViewState(e.app).control, undefined)
+  // As Faro closes, one waits; a run that went on once she gave its page back works beside the Mac it needs.
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  const its = await e.run(task, hands)
+  let there = false
+  next.push(needs, { does: () => { there = true; return forever() } })
+  e.returned(its)
+  await until(() => there, 5000, 'its next step')
+  spoil(its)
+  await e.stop()
+  const { app, idle } = setup(t, e.dir)
+  await app.start()
+  await idle(its)
+  const told = (chat: string) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length
+  assert.deepEqual([mac, foto, its, other].map(told), [1, 0, 0, 0])
+})
+
+test('Faro closes: no word of hers is asked for where the work goes on by itself, nor told twice', async (t) => {
+  const e = setup(t)
+  const mac = e.newChat(), foto = e.newChat(), pays = e.newChat(), over = e.newChat(), task = e.create(), its = e.app.tasks.executionConversation(task.id)
+  const page = { url: 'https://example.test/pago', documentId: 'd1', frameUrl: 'https://example.test/pago' }
+  e.app.bridge.call = async (op: string, args: any) => (op === 'describe' ? { ...page, ref: args.ref, tag: 'button', role: 'button', label: 'Pagar ahora', submit: true } : page)
+  const works = async (starts: () => unknown, ...replies: Reply[]) => {
+    let there = false
+    next.push(...replies, { does: () => { there = true; return forever() } })
+    starts()
+    await until(() => there, 5000, 'its next step')
+  }
+  /** She writes in a chat as it works. */
+  const writes = (chat: string, text: string, now = false): Reply => ({ does: () => {
+    const { messageId } = e.app.runtime.send(chat, { text, source: 'iphone', delivery: 'queue' })
+    if (now) assert.ok(e.app.runtime.steer(chat, messageId))
+    return work
+  } })
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  // A card of hers waits there too.
+  await e.she(pays, 'Paga la entrada y pásame la foto a la app.', needs, ['browser_click', { ref: 'e1', efecto: 'pagar', para_que: 'Pagar ahora' }], 'Te espero.')
+  assert.equal(e.app.approvals.list('pending').length, 1)
+  // She adds something as it works, and it is the same work.
+  await works(() => e.app.runtime.send(foto, { text: 'Pásame la foto a la app y ordena la carpeta.', source: 'iphone' }), needs, writes(foto, 'Y ponle fecha.', true))
+  // So it is in what goes on once she gave its page back.
+  await e.she(over, 'Resérvame mesa y pásame la nota a la app.', hands)
+  await works(() => e.returned(over), needs, writes(over, 'Para dos.', true))
+  // A run past its step ceiling waits for its next round behind her words.
+  e.app.db.setSetting('turn.maxSteps', 4)
+  await works(() => void e.app.runtime.runTask(e.of(task)), needs, work, writes(its, '¿Cómo vas?'), work)
+  assert.ok(e.app.db.get("SELECT 1 FROM run_queue WHERE conversation_id = ? AND state = 'queued'", its), 'its next round')
+  await e.stop()
+  const again = setup(t, e.dir)
+  await again.app.start()
+  for (const chat of [foto, over, its]) await again.idle(chat)
+  const told = (chat: string) => [again.app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length, again.app.db.all("SELECT 1 FROM notifications WHERE conversation_id = ? AND read = 0 AND title LIKE 'Faro se %'", chat).length]
+  assert.deepEqual([mac, foto, over, its, pays].map(told), [[1, 1], [0, 0], [0, 0], [0, 0], [1, 1]])
+})
+
+/** How many turns of a chat went on by themselves, as Faro started or once she gave something back. */
+const wentOn = (app: any, chat: string) => app.conversations.messages(chat, { includeHidden: true }).filter((m: any) => m.role === 'user' && ['continue', 'browser', 'mac'].includes(m.source)).length
+
+test('Faro closes as a turn hands her the Mac: it goes on, and so does what waited for the Mac elsewhere, each once', async (t) => {
+  const e = setup(t)
+  const hers = e.newChat(), waits = e.newChat(), works = e.newChat()
+  next.push(['mac_handoff', { reason: 'Escribe el código', motivo: 'codigo' }])
+  e.app.runtime.send(hers, { text: 'Pon mi huella en Banco.', source: 'iphone' })
+  await until(() => !!nativeViewState(e.app).control?.waiting, 5000, 'the call')
+  await e.she(waits, 'Pásame la foto a la app.', needs, 'Te espero.')
+  let there = false
+  next.push(needs, { does: () => { there = true; return forever() } })
+  e.app.runtime.send(works, { text: 'Pásame la nota a la app y ordena la carpeta.', source: 'iphone' })
+  await until(() => there, 5000, 'its next step')
+  await e.stop()
+  const { app, idle } = setup(t, e.dir)
+  await app.start()
+  for (const chat of [hers, waits, works]) await idle(chat)
+  await staysFalse(() => app.runtime.running().length > 0, 50, 'another turn')
+  assert.deepEqual([hers, waits, works].map((chat) => wentOn(app, chat)), [1, 1, 1])
+  assert.equal(app.db.all("SELECT 1 FROM messages WHERE source = 'interrupted'").length, 0)
+})
+
+test('what she gives back as Faro starts, before what was cut goes on, is in view of that turn, and goes on once', async (t) => {
+  for (const where of ['in that chat', 'in another'] as const) {
+    const e = setup(t)
+    const works = e.newChat(), waits = e.newChat(), holds = where === 'in another' ? e.newChat() : works
+    let there = false
+    next.push({ does: async () => { await e.takesTheMac(holds); return needs } }, { does: () => { there = true; return forever() } })
+    e.app.runtime.send(works, { text: 'Pásame la nota a la app y ordena la carpeta.', source: 'iphone' })
+    await until(() => there, 5000, 'its next step')
+    await e.she(waits, 'Pásame la foto a la app.', needs, 'Te espero.')
+    await e.stop()
+    const again = setup(t, e.dir)
+    again.app.mcp.connectAll = () => new Promise((resolve) => setTimeout(resolve, 60))
+    const starting = again.app.start()
+    await again.live.giveBack(holds, phone)
+    await starting
+    for (const chat of [works, waits]) await again.idle(chat)
+    await staysFalse(() => again.app.runtime.running().length > 0, 50, 'another turn')
+    assert.deepEqual([works, waits].map((chat) => wentOn(again.app, chat)), [1, 1], where)
+    assert.ok(requests.some(({ messages }) => /Faro se reinició/.test(String(messages.at(-1)!.content)) && /control de la Mac/.test(JSON.stringify(messages))), where)
+    // From then on, what she gives back goes on as ever.
+    await again.takesTheMac(holds)
+    await again.she(works, 'Y pásame la foto.', needs, 'Te espero.')
+    next.push(work, 'Hecho.')
+    await again.live.giveBack(holds, phone)
+    await until(() => again.did.length > 0, 5000, where)
+    await again.idle(works)
+    await again.stop()
+  }
+})
+
+test('the chat where she took the Mac is gone as Faro starts: what waited for it is told, and what was cut goes on, once', async (t) => {
+  for (const gone of ['ended with Faro', 'deleted while it was closed'] as const) {
+    const e = setup(t)
+    const holds = e.app.conversations.create(e.agent.id, 'chat', '', { incognito: gone === 'ended with Faro' }).id
+    const waits = e.newChat(), works = e.newChat()
+    await e.takesTheMac(holds)
+    await e.she(waits, 'Pásame la foto a la app.', needs, 'Te espero.')
+    let there = false
+    next.push(needs, { does: () => { there = true; return forever() } })
+    e.app.runtime.send(works, { text: 'Pásame la nota a la app y ordena la carpeta.', source: 'iphone' })
+    await until(() => there, 5000, 'its next step')
+    if (gone === 'deleted while it was closed') {
+      const { db } = e.app
+      const stopped = db.close.bind(db)
+      db.close = () => { db.run('DELETE FROM conversations WHERE id = ?', holds); stopped() }
+    }
+    await e.stop()
+    const { app, idle } = setup(t, e.dir)
+    // A connector that takes its time to come up.
+    app.mcp.connectAll = () => new Promise((resolve) => setTimeout(resolve, 60))
+    requests.length = 0
+    await app.start()
+    for (const chat of [waits, works]) await idle(chat)
+    await staysFalse(() => app.runtime.running().length > 0, 50, 'another turn')
+    const told = (chat: string) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length
+    assert.deepEqual([requests.filter((r) => /Se reinició|se reinició|ya no tiene el control/.test(JSON.stringify(r.messages))).length, told(waits), told(works), nativeViewState(app).control], [1, 1, 0, undefined], gone)
+  }
 })
 
 test('a page she took herself is told as closed, or as left, where a step waits for it, also when Faro has restarted meanwhile', async (t) => {
@@ -1059,6 +1212,34 @@ test('given back at the very moment it was handed over, the turn that handed it 
   assert.equal(requests.length, 6, 'nor when nobody asked for it')
 })
 
+test('what she writes as it works is of the same work: with what that waited for in its hands again, nothing goes on behind it', async (t) => {
+  const e = setup(t)
+  e.reading()
+  const writes: Reply = { does: () => { e.app.runtime.steer(room, e.app.runtime.send(room, { text: 'Con copia a mí.', source: 'iphone', delivery: 'queue' }).messageId); return looks } }
+  // In one turn, or given back in its next round, past the step ceiling.
+  const ways: [number, Reply[]][] = [[60, [handsAndBack(() => reads)]], [4, [looks, looks, { does: () => { e.handOver(room); return looks } }, looks, { does: () => { e.returned(room); return reads } }]]]
+  for (const [ceiling, replies] of ways) {
+    e.app.db.setSetting('turn.maxSteps', ceiling)
+    const conv = e.newChat()
+    await e.she(conv, 'Envía la solicitud.', writes, ...replies, work, 'Solicitud enviada.')
+    assert.equal(e.app.conversations.messages(conv).find((m: any) => m.content === 'Con copia a mí.').meta.steering, 'incorporated')
+    assert.deepEqual([e.did.splice(0).length, requests.filter((r) => /estaba con otra cosa/.test(JSON.stringify(r.messages))).length], [1, 0], `${ceiling}`)
+    next.length = 0
+  }
+})
+
+test('work that waits for two things she holds goes on once for each, and with both in its hands is done once', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat()
+  await e.she(conv, 'Pasa la foto de la página a la app.', hands)
+  await e.takesTheMac(conv)
+  await e.she(conv, '¿Cómo vas?', needs, 'Te espero.')
+  // She gives back the Mac as what waited for the page goes on, which uses it.
+  await e.giveBack(conv, { does: async () => { await e.live.giveBack(conv, phone); return needs } }, work, 'Foto pasada.')
+  await e.idle(conv)
+  assert.deepEqual([e.did.length, requests.filter((r) => /estaba con otra cosa/.test(JSON.stringify(r.messages))).length, next.length], [1, 0, 0])
+})
+
 test('work that goes on in rounds never takes up what other work waits for', async (t) => {
   const e = setup(t)
   e.app.db.setSetting('turn.maxSteps', 4)
@@ -1163,7 +1344,6 @@ test('her order keeps what waits for it, though a tap of hers on an older card w
 test('the Mac in her hands from one chat is waited for by what needs it in another, which goes on however she lets go of it', async (t) => {
   const e = setup(t)
   t.mock.method(e.helper, 'herIdleSeconds', async () => 86_400)
-  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
   // Both go on at once: each request gets its own.
   const each: Reply = { does: () => {
     const { messages } = requests.at(-1)!
@@ -1221,6 +1401,23 @@ test('the Mac in her hands from one chat is waited for by what needs it in anoth
   await staysFalse(() => e.app.runtime.isRunning(conv), 50, 'what she stopped')
 })
 
+test('the Mac she takes from the very chat that waits for it, where it was handed over is gone, is given back to that work', async (t) => {
+  const e = setup(t)
+  const gone = e.newChat(), waits = e.newChat(), free = e.newChat()
+  await e.she(gone, 'Pon mi huella en Banco.', handsTheMac)
+  await e.she(waits, 'Pásame la foto a la app.', needs, 'Te espero.')
+  e.app.conversations.delete(gone)
+  await e.takesTheMac(waits)
+  next.push(work, 'Foto pasada.')
+  await e.live.giveBack(waits, phone)
+  await e.idle(waits)
+  assert.equal(e.did.length, 1)
+  // Where nothing waits for it, nothing goes on.
+  await e.takesTheMac(free)
+  await e.live.giveBack(free, phone)
+  await staysFalse(() => e.app.runtime.isRunning(free), 40, 'a turn')
+})
+
 test('a payment the window she held was in the middle of is of nobody when several wait for it', async (t) => {
   const e = setup(t)
   const task = e.create()
@@ -1253,6 +1450,45 @@ test('what she gives back and then stops, all while the turn still speaks, conti
   await staysFalse(() => e.app.runtime.isRunning(conv), 50, 'another turn')
   assert.equal(e.did.length, 0)
   assert.equal(e.app.db.all('SELECT 1 FROM run_queue').length, 0)
+})
+
+test('her Stop ends what it had handed her, wherever she presses it: hours later nothing goes on by itself', async (t) => {
+  const e = setup(t)
+  t.after(() => leavePanel(e.app))
+  const clicks: Reply = ['mac_click', { app: 'Fixture', element: 3, efecto: 'ninguno', para_que: 'Abrir' }]
+  const esc = () => e.helper.emit('event', { event: 'cancelled', reason: 'esc', session: 's' })
+  const ways: Record<string, { chat: () => string; stops: (chat: string) => unknown }> = {
+    'the panel': { chat: () => openPanel(e.app).id, stops: () => stopPanel(e.app, { n: 2 }) },
+    '«para», said to it': { chat: () => openPanel(e.app).id, stops: () => sayPanel(e.app, { text: 'Para.', n: 4 }) },
+    'Esc at the Mac': { chat: () => e.newChat(), stops: esc },
+    'where she sees the Mac': { chat: () => e.newChat(), stops: async (chat) => { await e.takesTheMac(chat); await e.live.giveBack(chat, phone, true) } },
+  }
+  for (const [way, { chat, stops }] of Object.entries(ways)) {
+    const conv = room = chat()
+    let there = false
+    next.push(['mac_open_app', { app: 'Fixture' }], { does: () => { e.handOver(conv); there = true; return forever() } })
+    if (/panel|para/.test(way)) sayPanel(e.app, { text: 'Descarga la factura.', n: way === 'the panel' ? 1 : 3 })
+    else e.app.runtime.send(conv, { text: 'Descarga la factura.', source: 'mac' })
+    await until(() => there, 5000, way)
+    await stops(conv)
+    await e.idle(conv)
+    assert.equal(e.app.bridge.control(conv), undefined, way)
+    assert.equal(e.app.conversations.messages(conv).at(-1).source, 'stop', way)
+  }
+  // A step that was finding out whether she still has the Mac waits for nothing once she stopped it.
+  const conv = e.newChat(), holds = e.newChat()
+  await e.she(holds, 'Pon mi huella en Banco.', handsTheMac)
+  nativeViewState(e.app).control!.lastActivityAt = Date.now() - 60 * 60_000
+  let asked = false, answers = () => {}
+  t.mock.method(e.helper, 'herIdleSeconds', async () => { asked = true; await new Promise<void>((resolve) => { answers = resolve }); return 2 })
+  next.push(clicks, 'Te espero.')
+  e.app.runtime.send(conv, { text: 'Pásame la foto a la app.', source: 'iphone' })
+  await until(() => asked, 5000, 'its question')
+  e.stops(conv)
+  answers()
+  await e.idle(conv)
+  next.length = 0
+  await staysFalse(() => !!e.app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.waits') IS NOT NULL", conv), 40, 'a mark')
 })
 
 test('a window handed over before the step ceiling still waits for her in the round after it', async (t) => {

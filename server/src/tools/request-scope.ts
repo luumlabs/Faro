@@ -106,7 +106,7 @@ export function heldFromWork(app: App, conversationId: string, surface: Surface)
 export function workWaiting(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, surface: Surface, hold: string): Waiting[] {
   const hers = app.conversations.consumedHumanId(conversationId, true)
   const works = new Map<string, Waiting & { from: number }>()
-  for (const { seq, work } of app.db.all<{ seq: number; work: string | null }>("SELECT seq, json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, ?) = ? ORDER BY seq", conversationId, `$.waits.${surface}`, hold)) {
+  for (const { seq, work } of app.db.all<{ seq: number; work: string | null }>("SELECT seq, json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_valid(meta) AND json_extract(meta, ?) = ? ORDER BY seq", conversationId, `$.waits.${surface}`, hold)) {
     const { workMessageId, ...order } = parseJson<WorkOrder>(work, {})
     const key = order.routineRef?.id ?? '', before = works.get(key)
     // Her order stays with what waits for it, though a turn with nobody's (her tap on an older card) waits there too.
@@ -194,7 +194,7 @@ export function questionOrder(app: Pick<App, 'db' | 'conversations'>, conversati
   const id = app.conversations.lastDirectHumanId(conversationId, true)
   const links = id && app.conversations.message(id)?.meta?.questions
   if (Array.isArray(links) && links.includes(asked)) return { workMessageId: id, background: false }
-  const opened = app.db.get<{ work: string }>("SELECT json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.order') IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(meta, '$.questions') WHERE value = ?) ORDER BY seq DESC LIMIT 1", conversationId, asked)
+  const opened = app.db.get<{ work: string }>("SELECT json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_valid(meta) AND json_extract(meta, '$.order') IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(meta, '$.questions') WHERE value = ?) ORDER BY seq DESC LIMIT 1", conversationId, asked)
   if (!opened) return
   const { workMessageId: _hers, ...order } = parseJson<WorkOrder>(opened.work, {})
   return order
@@ -202,7 +202,7 @@ export function questionOrder(app: Pick<App, 'db' | 'conversations'>, conversati
 
 /** The message that opened the last run of a task in its room. */
 export const lastRun = (db: App['db'], conversationId: string) =>
-  db.get<{ seq: number; at: string }>("SELECT seq, created_at AS at FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.routineOrder') = 1 ORDER BY seq DESC LIMIT 1", conversationId)
+  db.get<{ seq: number; at: string }>("SELECT seq, created_at AS at FROM messages WHERE conversation_id = ? AND role = 'user' AND json_valid(meta) AND json_extract(meta, '$.routineOrder') = 1 ORDER BY seq DESC LIMIT 1", conversationId)
 
 /** What the last run of a task asked her, or what went on with it, and she has yet to answer. */
 export function openQuestion(app: Pick<App, 'db' | 'conversations'>, conversationId: string, taskId: string): { question: string } | undefined {

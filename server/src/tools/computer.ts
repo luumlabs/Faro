@@ -723,6 +723,8 @@ function wire(engine: MacEngine) {
       for (const conversationId of new Set(stopped.map((d) => d.conversationId))) {
         launchedBy.delete(conversationId)
         stopped[0]!.app.runtime.stop(conversationId, locked ? 'lock' : 'her')
+        // A page it had handed her ends with it, as with any Stop of hers (services/handoff.ts stopWork). The Mac cannot be handed over as it is driven.
+        if (!locked) stopped[0]!.app.bridge?.stopHandoff?.(conversationId)
       }
     }
     if (e.event === 'hers') usedByHer(e.pid, e.launched)

@@ -66,8 +66,7 @@ import { readRefs } from '../services/refs.ts'
 import { moneyRoutes } from './money.ts'
 import { computerRoutes } from './computer.ts'
 import { handoffRoutes } from './handoffs.ts'
-import { listActiveHandoffs } from '../services/handoff.ts'
-import { nativeLive } from '../services/native-live.ts'
+import { listActiveHandoffs, stopWork } from '../services/handoff.ts'
 import { nativeControlView, nativeViewState } from '../services/native-view-state.ts'
 import { passExtensionRoutes } from './pass-extension.ts'
 import { browserRoutes } from './browser.ts'
@@ -916,13 +915,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
         AND (role = 'tool' OR tool_calls IS NOT NULL OR source IN ('approval','interrupted')) LIMIT 1`, conversation.id, asked.seq)
     return app.runtime.send(conversation.id, { text, images: asked.images, source: 'retry', hidden: true }, untouched ? asked.id : undefined)
   })
-  on('POST', '/api/conversations/:id/stop', ({ params }) => {
-    const stopped = app.runtime.stop(params.id!)
-    // A browser window the agent handed over goes back with the run (one she took herself stays hers); so does the Mac.
-    app.bridge.stopHandoff(params.id!)
-    nativeLive(app).stopped(params.id!)
-    return { stopped }
-  })
+  on('POST', '/api/conversations/:id/stop', ({ params }) => ({ stopped: stopWork(app, params.id!) }))
   on('GET', '/api/media/:id', () => undefined) // handled as a raw response below
   // A file Faro handed her in the chat (served below, from the disk, whole or by the stretch a player asks for).
   on('GET', '/api/files/:id', () => undefined)

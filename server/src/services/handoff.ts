@@ -5,8 +5,9 @@ import { say } from '../i18n/index.ts'
 import { challengeOutcomeText } from '../../../shared/challenge-session.ts'
 import { retryOpen, verificationRetryNote } from './browser-verification.ts'
 import { closeCodeWait, givenFor } from './codes.ts'
+import { nativeLive } from './native-live.ts'
 import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoffsUpdated } from './native-view-state.ts'
-import { answerThread } from './notices.ts'
+import { answerThread, cutKey } from './notices.ts'
 import { leftToHerNote } from './paid.ts'
 import { isBackgroundConversation } from './pass.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
@@ -72,8 +73,16 @@ function leftWaiting(app: App, conversationId: string, { site, mac, unusedMs }: 
   const { agentId, incognito, tainted } = conversation
   const title = unusedMs === undefined ? say(mac ? 'bridge.seReinicioConLaMac' : 'bridge.seCerroElNavegador') : mac ? say('bridge.teEspereEnLaMac') : site && !incognito ? say('bridge.teEspereEn', { sitio: site }) : say('bridge.teEspere')
   const body = unusedMs === undefined ? say('bridge.teEsperabaParaSeguir') : say(mac ? 'bridge.recupereLaMac' : 'bridge.recupereLaPagina', { min: Math.round(unusedMs / 60_000) })
-  app.notifications.send({ agentId, title, body, urgency: 'normal', conversationId, thread: answerThread(conversationId), tainted })
-  app.conversations.add(conversationId, { role: 'assistant', content: `${title}. ${body}`, source: 'interrupted' })
+  const line = app.conversations.add(conversationId, { role: 'assistant', content: `${title}. ${body}`, source: 'interrupted' })
+  app.notifications.send({ agentId, title, body, urgency: 'normal', conversationId, thread: answerThread(conversationId), tainted, idempotencyKey: cutKey(line.id) })
+}
+
+/** Her Stop in a conversation, wherever she pressed it: its work ends, and what it had handed her ends with it (one she took herself stays hers). */
+export function stopWork(app: App, conversationId: string): boolean {
+  const stopped = app.runtime.stop(conversationId)
+  app.bridge.stopHandoff(conversationId)
+  nativeLive(app).stopped(conversationId)
+  return stopped
 }
 
 /** Sweeps stale/expired Browser and Mac handoffs periodically without interrupting active human typing. */
@@ -125,6 +134,8 @@ export function wireHandoffs(app: App) {
   mac.returned = (key) => void woken.delete(key)
   mac.waits = waits('mac')
   mac.freed = ({ conversationId, since }) => {
+    // As Faro starts they may have been told already (sayMacWentBack).
+    if (waited(app).mac !== String(since)) return
     keepWaited(app, 'mac')
     each(whoWaits(app, 'mac', String(since)), 'freed mac', (id) => {
       if (id !== conversationId) goOnWorking(app, id, workWaiting(app, id, 'mac', String(since)), FREE_MAC_NOTE, 'mac')
@@ -215,7 +226,7 @@ function each(chats: Iterable<string>, what: string, does: (id: string) => void)
 
 /** Which time she took what some work waits for: the Mac («mac»), or the page of a chat (its id). On disk: Faro may close before it ends. */
 const WAITED = 'handoffs.waited'
-const waited = (app: App) => app.db.setting<Record<string, string>>(WAITED, {})
+const waited = (app: App) => app.db.setting<Record<string, string> | null>(WAITED, {}) ?? {}
 
 /** Some work waits for it (`hold`), or it ended. */
 function keepWaited(app: App, what: string, hold?: string) {
@@ -225,15 +236,16 @@ function keepWaited(app: App, what: string, hold?: string) {
 
 /** The chats with work that waits for what she holds since then. */
 const whoWaits = (app: App, surface: Surface, hold: string) =>
-  app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND json_extract(meta, ?) = ?", `$.waits.${surface}`, hold).map((r) => r.id)
+  app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND json_valid(meta) AND json_extract(meta, ?) = ?", `$.waits.${surface}`, hold).map((r) => r.id)
 
-/** Faro starts: the Mac it had handed over went back as it closed; only one they took from the phone is still theirs. */
+/** Faro starts: the Mac it had handed over went back as it closed; only one they took from the phone is still theirs, while its chat is there. */
 export function sayMacWentBack(app: App) {
-  noLongerHeld(app, 'mac', [nativeViewState(app).held])
+  const { held } = nativeViewState(app)
+  noLongerHeld(app, 'mac', held && app.conversations.find(held) ? [held] : [])
 }
 
 /** The notices of what nobody holds any more (`held`: who does) go, and whoever waited for it is told: this Faro never saw it end. */
-function noLongerHeld(app: App, surface: Surface, held: Array<string | undefined>) {
+function noLongerHeld(app: App, surface: Surface, held: string[]) {
   const mac = surface === 'mac', threads = mac ? 'computer:' : 'browser:'
   try {
     const left = new Set<string>()
@@ -245,7 +257,9 @@ function noLongerHeld(app: App, surface: Surface, held: Array<string | undefined
     }
     // She may have opened its notice, and work of other chats that waited for the Mac has none.
     for (const [what, hold] of Object.entries(waited(app))) {
-      if ((what === 'mac') !== mac || String(mac ? nativeViewState(app).control?.since : app.bridge.control(what)?.controlId) === hold) continue
+      if ((what === 'mac') !== mac) continue
+      const still = mac ? held.length ? nativeViewState(app).control?.since : undefined : app.bridge.control(what)?.controlId
+      if (String(still) === hold) continue
       keepWaited(app, what)
       for (const id of whoWaits(app, surface, hold)) if (!isBackgroundConversation(app.db, id)) left.add(id)
     }
