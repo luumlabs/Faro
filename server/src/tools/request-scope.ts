@@ -107,9 +107,9 @@ export function workWaiting(app: Pick<App, 'db' | 'conversations' | 'runtime'>, 
     const { workMessageId, ...order } = parseJson<WorkOrder>(work, {})
     works.set(order.routineRef?.id ?? '', { seq, order: hers && (!work || workMessageId) ? { workMessageId: hers, background: false } : order })
   }
-  // Held since before turns said what they wait for: in her chat, what she said last.
-  if (!works.size) works.set('', { seq: 0, order: hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {} })
   const atWork = app.runtime.atWork?.(conversationId)
+  // Given back as it was handed over, or held since before turns said what they wait for: in her chat, what she said last.
+  if (!works.size) works.set(atWork ?? '', { seq: 0, order: hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {} })
   const running = atWork === undefined ? undefined : works.get(atWork)
   if (running) running.givenAt = app.conversations.lastSeq(conversationId)
   return [...works.values()]

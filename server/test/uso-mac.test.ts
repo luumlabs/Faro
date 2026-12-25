@@ -49,7 +49,9 @@ function setup(env: Record<string, string> = {}, mode?: 'ask') {
   const controller = new AbortController()
   const ctx: any = {
     app: {
-      db: { setting: (k: string, fallback: unknown) => (k === 'autonomy' && mode ? mode : fallback) },
+      db: { setting: (k: string, fallback: unknown) => (k === 'autonomy' && mode ? mode : fallback), all: () => [] },
+      // What goes on in a conversation is in retomar-el-encargo.test.ts: here there is none.
+      conversations: { consumedHumanId: () => undefined, get: () => ({ kind: 'task' }), find: () => undefined },
       runtime: { stop: (c: string) => stopped.push(c) },
       activity: { add: (_a: string, _k: string, text: string) => activity.push(text) },
       notifications: { send: (n: any) => notices.push(n) },

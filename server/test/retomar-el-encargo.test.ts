@@ -779,6 +779,16 @@ test('the verdict of a check she did, come after the turn that waited has ended,
   }
 })
 
+test('given back at the very moment it was handed over, the turn that handed it over goes on with it', async (t) => {
+  const e = setup(t)
+  e.reading()
+  const atOnce: Reply = { does: () => { e.app.bridge.personHolds(room, 'handoff', randomUUID()); e.returned(room); return reads } }
+  const task = e.create()
+  await e.run(task, atOnce, 'Informe listo.')
+  await e.she(e.newChat(), 'Prepara el informe.', atOnce, 'Informe listo.')
+  assert.deepEqual([requests.length, e.of(task).lastResult], [4, 'Informe listo.'], 'no other turn behind')
+})
+
 test('work that goes on in rounds never takes up what other work waits for', async (t) => {
   const e = setup(t)
   e.app.db.setSetting('turn.maxSteps', 4)

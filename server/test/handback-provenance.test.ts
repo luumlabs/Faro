@@ -42,16 +42,17 @@ class Desktop extends EventEmitter {
 }
 function fixture(mode = 'normal', running = true) {
   const bridge = new BrowserBridge(), desktop = new Desktop(); desktop.mode = mode; bridge.attach(desktop as any)
-  const settings = new Map<string, unknown>([['autonomy', 'auto']]), resumed: unknown[] = []
+  const settings = new Map<string, unknown>([['autonomy', 'auto']]), resumed: unknown[] = [], behind: unknown[] = []
   const app: any = {
     bridge, db: { setting: (k: string, f: unknown) => settings.has(k) ? settings.get(k) : f, setSetting: (k: string, v: unknown) => settings.set(k, v), get: () => undefined, all: () => [] },
-    notifications: { send() {}, markRead() {} }, conversations: { get: () => ({ incognito: false }), find: () => ({ incognito: false, tainted: true }), consumedHumanId: () => undefined }, vault: { list: () => [] },
-    runtime: { isRunning: () => running, resume: (...args: unknown[]) => resumed.push(args) },
+    notifications: { send() {}, markRead() {} }, conversations: { get: () => ({ incognito: false }), find: () => ({ incognito: false, tainted: true }), consumedHumanId: () => undefined, lastSeq: () => 7 }, vault: { list: () => [] },
+    // Behind a turn at work it goes on only if that one ends without having used it (agents/runtime.ts usedSince).
+    runtime: { isRunning: () => running, atWork: () => (running ? '' : undefined), resume: (...args: any[]) => (args[7].givenAt === 7 ? behind : resumed).push(args) },
   }
   wireHandoffs(app)
   const ctx: any = { app, agent: { id: 'agt_synthetic', name: 'Fixture' }, conversationId: KEY, depth: 0, tainted: false, signal: new AbortController().signal }
   const verify = browserTools.find(t => t.name === 'browser_verification')! as Tool<Record<string, never>>
-  return { bridge, desktop, settings, resumed, app, async verify() { const action = await verify.describe({}, ctx); return verify.run({}, { ...ctx, action }) } }
+  return { bridge, desktop, settings, resumed, behind, app, async verify() { const action = await verify.describe({}, ctx); return verify.run({}, { ...ctx, action }) } }
 }
 
 test('no hold and an unknown completion never become human Done', async () => {
