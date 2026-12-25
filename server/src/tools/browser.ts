@@ -21,7 +21,7 @@ import { assertPublicUrl } from './netguard.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { downloadNotes, takeDownloads } from './downloads.ts'
 import { agentWorkDir, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
-import { EFFECT_WEIGHT, effectNote, effectParams, onlyMoves, readEffect, readPurpose, stepsOf, withRetryVerification, type Effect } from './effects.ts'
+import { asEffect, EFFECT_WEIGHT, effectNote, effectParams, LOOKS, onlyMoves, presses, readEffect, readPurpose, stepsOf, withRetryVerification, type Effect } from './effects.ts'
 import { named, pressing, wholeText, withPurpose } from './step-words.ts'
 import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, rememberHandoff, rememberOpened, siteOf, urlOrigin } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
@@ -75,6 +75,10 @@ interface Described {
   choice?: boolean
   /** Every name the desktop read on the control. */
   names?: string[]
+  /** The words its ref is known again by: its name, however the page gives it. */
+  words?: string
+  /** It is not in the page now: told as it was read (`label`: those words). */
+  later?: boolean
   documentId?: string
   url: string
   frameUrl?: string
@@ -120,11 +124,22 @@ async function secureUrl(ctx: ToolContext): Promise<string> {
 /**
  * The element a ref names. Its label is the page's words: on a password manager it is read like the page (it goes on her card and into what the agent is told).
  * In a group of steps, one that the steps before it bring (a menu's option, a form that opens) may be told as it was
- * read (`later`: before they run) or be given a moment to appear (`wait`: at its turn).
+ * read (`later`: before they run) or be given a moment to appear (`wait`: at its turn). On a password manager it has to
+ * be there: what is a secret is known by the page around it.
  */
 async function describeRef(ctx: ToolContext, ref: unknown, group: { later?: true; wait?: true } = {}): Promise<Described> {
   const d = await ctx.app.bridge.call<Described>('describe', { sessionKey: ctx.conversationId, ref: checkRef(ref), ...group }, { signal: ctx.signal })
-  return d?.label && vaultHost(d.url) ? { ...d, label: hideLines(d.label, { conversationId: ctx.conversationId, exact: new Set(await captioned(ctx, d.url)) }) } : d
+  if (!d?.label || !vaultHost(d.url)) return d
+  if (d.later) throw new ToolError(`${d.ref} aún no está en la página, y en un gestor de contraseñas no lo agrupo con lo que lo abre: haz antes esos pasos, en otra llamada.`)
+  return { ...d, words: undefined, label: hideLines(d.label, { conversationId: ctx.conversationId, exact: new Set(await captioned(ctx, d.url)) }) }
+}
+
+/** The figures in what an element says: the desktop knows it again whatever they are by then (agent-page.ts numbersAside). */
+const figuresOf = (d: Described) => (d.words ?? d.label ?? '').match(/\d+/g)?.join(' ') ?? ''
+
+/** The system's file chooser is out of its reach: files go in by browser_upload. */
+function refuseChooser(d: Described, ref: unknown) {
+  if (d.file) throw new ToolError(`Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${ref} y la ruta de los archivos.`)
 }
 
 /**
@@ -1299,7 +1314,7 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
     const before = await describeRef(ctx, a.ref)
     const domain = domainOf(before.url)
     if (ctx.action?.domain && domain !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
-    if (before.file) throw new ToolError(`Ese botón abre el selector de archivos del sistema, que no puedo usar. Usa browser_upload con ${a.ref} y la ruta de los archivos.`)
+    refuseChooser(before, a.ref)
     const verificationDocumentId = await requireVerification(ctx, before, true)
     clickedOn(ctx, before.url)
     const r = await paying(ctx, domain, () => act<{ url: string; title: string; trusted?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(a.ref), count, button, expect: a.expect, expectedDocumentId: verificationDocumentId, expectedDomain: ctx.action?.domain }))
@@ -1737,6 +1752,7 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
     let typing = ''
     const typed = (text: string) => (typing = startsOver(ctx.conversationId, text) ? '' : typing + text)
     const secretFields: string[] = []
+    const figures: Record<string, string> = {}
     for (const [i, s] of stepsOf(a).entries()) {
       const seen = () => describeRef(ctx, s.ref, i ? { later: true } : {})
       if (s.action === 'click' && atPoint(s)) {
@@ -1746,7 +1762,9 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
         judged.push({ ...j, tool: 'browser_actions' })
         line(pressing(named(j.details.Elemento ?? `${s.x}, ${s.y}`)), s.para_que)
       } else if (s.action === 'click') {
-        const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions', await seen())
+        const d = await seen()
+        const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions', d)
+        if (d.later || !LOOKS.has(s.efecto!)) figures[String(s.ref)] = figuresOf(d)
         typed(CURSOR.lost)
         judged.push(j)
         line(pressing(named(j.details.Elemento ?? s.ref ?? '')), s.para_que)
@@ -1772,9 +1790,14 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
         line(s.action === 'scroll' ? say('browserTools.desplazarLaPagina') : s.action === 'hover' ? say('steps.pasarElRaton', { on: s.ref ?? say('steps.unElemento') }) : say('steps.esperar'))
       } else throw new ToolError(`Paso desconocido «${s.action}»`)
     }
-    if (judged.some((j) => j.category === 'payments')) throw new ToolError('Los pagos van en su propio paso: usa browser_click para el botón de pagar.')
-    const worst = judged.reduce((x, y) => (STEP_RANK(y) > STEP_RANK(x) ? y : x))
+    const whole = a.steps.some(presses) ? asEffect(a.efecto) : undefined
+    if (whole === 'pagar' || judged.some((j) => j.category === 'payments')) throw new ToolError('Los pagos van en su propio paso: usa browser_click para el botón de pagar.')
     const domain = judged.find((j) => j.domain)?.domain
+    // What was said of the whole call and of no step counts as if the one that presses something had said it.
+    if (whole && !LOOKS.has(whole)) judged.push(await declaredAction(ctx, 'browser_actions', whole, '', domain, {}))
+    // In a group that changes something, what is chosen on the way counts: another day, price or count by then is not what was judged.
+    const looks = [whole, ...stepsOf(a).map((s) => s.efecto)].every((e) => !e || LOOKS.has(e))
+    const worst = judged.reduce((x, y) => (STEP_RANK(y) > STEP_RANK(x) ? y : x))
     return {
       ...worst,
       tool: 'browser_actions',
@@ -1782,6 +1805,7 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
       details: { ...(domain ? { Sitio: domain } : {}), Pasos: lines.map((l, i) => `${i + 1}. ${l}`).join('\n'), ...(worst.details.Efecto ? { Efecto: worst.details.Efecto } : {}) },
       domain,
       ...(secretFields.length ? { secretFields } : {}),
+      ...(looks || !Object.keys(figures).length ? {} : { figures }),
     }
   },
   async run(a, ctx) {
@@ -1817,6 +1841,9 @@ const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
         } else if (s.action === 'click') {
           const d = await describeRef(ctx, s.ref)
           if (ctx.action?.domain && domainOf(d.url) !== ctx.action.domain) throw new ToolError('La página cambió desde que se aprobó; vuelve a leerla')
+          refuseChooser(d, s.ref)
+          const was = ctx.action?.figures?.[String(s.ref)]
+          if (was !== undefined && was !== figuresOf(d)) throw new ToolError(`${s.ref} dice ahora «${d.label.slice(0, 80)}», otra cifra que al revisar los pasos: no lo pulsé. Léela otra vez con browser_snapshot y usa las referencias nuevas.`)
           clickedOn(ctx, d.url)
           const r = await act<{ trusted?: boolean; copyUndone?: boolean; marked?: 'disabled' | 'readonly' }>(ctx, 'click', { ref: checkRef(s.ref), ...expected })
           copied ||= copyNote(r)

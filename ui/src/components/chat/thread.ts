@@ -268,14 +268,20 @@ export interface Source {
 const ACTS = /^(browser_(click|type|actions|fill_login|fill_card|select|key|upload|handoff)|mac_(?!screenshot|apps)|mail_(send|draft)|imessage_send|payment_|purchase_|vault_|calendar_(create|update|delete)|apple_calendar_write|reminder_create|notes_create|shell_run)/
 /** A step in a page declared only to move around in it (tools/effects.ts «navegar»): reading, not acting. */
 const BROWSING = /^browser_(click|key|actions)$/
+/** What moves the page or around it, and has no effect to declare. */
+const MOVES = /^(?:scroll|hover|wait|(?:shift\+)?tab|escape|arrow(?:up|down|left|right)|page(?:up|down)|home|end)$/i
+
+/** What a step declared; in a group, one that presses something and says nothing does what was said of the whole (tools/effects.ts stepsOf). */
+const effectOf = (s: { action?: string; key?: string; efecto?: string }, whole?: string) =>
+  MOVES.test((s.action === 'key' ? undefined : s.action) ?? s.key ?? '') ? 'navegar' : s.efecto ?? (s.action === 'click' || s.action === 'key' ? whole : undefined)
 
 function acts(call: { name: string; arguments: string }): boolean {
   if (!ACTS.test(call.name)) return false
   if (!BROWSING.test(call.name)) return true
   try {
     const a = JSON.parse(call.arguments || '{}')
-    const effects = Array.isArray(a.steps) ? a.steps.map((s: { efecto?: unknown }) => s?.efecto) : [a.efecto]
-    return !effects.every((e: unknown) => e === 'navegar')
+    const effects: unknown[] = Array.isArray(a.steps) ? [a.efecto ?? 'navegar', ...a.steps.map((s: object) => effectOf(s, a.efecto))] : [effectOf(a)]
+    return effects.some((e) => e !== 'navegar')
   } catch {
     return true
   }

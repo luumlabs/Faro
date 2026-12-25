@@ -3083,6 +3083,14 @@ async function main() {
       const bought = await tool('browser_actions', { steps: [steps('')[0], { action: 'click', ref: buy, efecto: 'navegar', para_que: 'mirar' }] })
       expect(/^Error: Paso 2 \(click\): «Comprar ahora» completa una compra/.test(bought), bought.slice(0, 500))
       expect(!(await text()).includes('Comprado'), 'compró')
+      // What it says by its turn is what was judged, down to its figures; a box is what is written next to it.
+      const share = [steps('')[0], { action: 'click', ref: ref(menu, /radio "4 estrellas"/), efecto: 'escribir', para_que: 'elegir' }, { action: 'click', ref: ref(menu, /menuitem "Compartir con 3 personas"/), efecto: 'enviar', para_que: 'compartir' }]
+      const same = await tool('browser_actions', { steps: share })
+      expect(/^Inputs enviados: 1\. click \S+, 2\. click \S+, 3\. click \S+\./.test(same) && (await text()).includes('Compartido con 3'), same.slice(0, 500))
+      await js("people = 120; log.textContent = ''; 1")
+      const more120 = await tool('browser_actions', { steps: share })
+      expect(/^Error: Paso 3 \(click\): \S+ dice ahora «Compartir con 120 personas», otra cifra/.test(more120), more120.slice(0, 500))
+      expect(!(await text()).includes('Compartido'), 'compartió con otras personas')
       // In another page nothing of this one comes back: it is told at once.
       await open(`${H}/`)
       const push = ref(await snap(), /button "Pulsar"/)

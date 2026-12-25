@@ -26,6 +26,9 @@ const PURPOSE_HELP = 'Una frase para tu persona'
 /** The two parameters every page or app action that can change something carries. */
 export const effectParams = () => ({ efecto: str(EFFECT_HELP, { enum: [...EFFECTS] }), para_que: str(PURPOSE_HELP) })
 
+/** The ones that change nothing outside Faro: doing them again is harmless, and work of its own may do them. */
+export const LOOKS: ReadonlySet<string> = new Set<Effect>(['navegar', 'buscar', 'escribir', 'entrar'])
+
 export const asEffect = (v: unknown): Effect | undefined => (typeof v === 'string' && (EFFECTS as readonly string[]).includes(v) ? (v as Effect) : undefined)
 
 /** The declared effect; without one (and no safe default), the step is refused with what to add. */
@@ -39,19 +42,21 @@ export function readEffect(v: unknown, fallback?: Effect): Effect {
 const MOVING_KEYS = new Set(['Tab', 'Shift+Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].map((k) => k.toLowerCase()))
 export const onlyMoves = (key: unknown): boolean => MOVING_KEYS.has(String(key ?? '').toLowerCase())
 
+/** Whether a step of a group presses something, and so has to say what that does. */
+export const presses = (step: unknown): boolean => {
+  const s = step as { action?: unknown; submit?: unknown; key?: unknown } | undefined
+  return s?.action === 'click' || (s?.action === 'type' && !!s.submit) || (s?.action === 'key' && !onlyMoves(s.key))
+}
+
 /**
- * The steps of a group with what each one does. One that presses something has to say it: with no word of its own, it
- * does what the agent said of the whole call, which is where mac_actions takes it.
+ * The steps of a group with what each one does: one that presses something and has no word of its own does what the
+ * agent said of the whole call, which is where mac_actions takes it.
  */
 export function stepsOf<S>(args: { steps?: S[]; efecto?: unknown } | undefined): S[] {
   const steps = Array.isArray(args?.steps) ? args.steps : []
   const whole = asEffect(args?.efecto)
   if (!whole) return steps
-  return steps.map((step) => {
-    const s = step as { action?: unknown; efecto?: unknown; submit?: unknown; key?: unknown } | undefined
-    const presses = s?.action === 'click' || (s?.action === 'type' && !!s.submit) || (s?.action === 'key' && !onlyMoves(s.key))
-    return presses && !asEffect(s!.efecto) ? { ...step, efecto: whole } : step
-  })
+  return steps.map((step) => (presses(step) && !asEffect((step as { efecto?: unknown }).efecto) ? { ...step, efecto: whole } : step))
 }
 
 /** The card's title: the agent's own sentence, or what the step mechanically is. */

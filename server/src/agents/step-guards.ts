@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Action } from '../gate/policy.ts'
 import { normalizeDomain } from '../gate/policy.ts'
 import { approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
-import { asEffect, EFFECT_WEIGHT, stepsOf, type Effect } from '../tools/effects.ts'
+import { asEffect, EFFECT_WEIGHT, LOOKS, stepsOf, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
@@ -27,8 +27,6 @@ import { money, sha256 } from '../util.ts'
  *   next question of a test. A button or a link pressed in between, or a scroll, is not that.
  */
 
-/** Effects that change nothing outside Faro: repeating them is harmless. */
-const QUIET = new Set<Effect>(['navegar', 'buscar', 'escribir', 'entrar'])
 /** From least to most consequential: the effect that speaks for a batch of steps. */
 const ORDER: Effect[] = ['navegar', 'buscar', 'escribir', 'entrar', 'organizar', 'enviar', 'borrar', 'pagar']
 
@@ -56,7 +54,7 @@ export function changesOutside(action: Pick<Action, 'tier' | 'category' | 'effec
   // not something that reached anyone. Tier 1-2 only because the run read content from outside (tainted).
   if (action.category === 'images' || (action.tool && OWN_STATE.has(action.tool))) return false
   if (action.category === 'mcp') return true
-  if (action.effect && QUIET.has(action.effect as Effect) && action.category !== 'payments') return false
+  if (action.effect && LOOKS.has(action.effect) && action.category !== 'payments') return false
   return true
 }
 

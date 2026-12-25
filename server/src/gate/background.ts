@@ -1,3 +1,4 @@
+import { LOOKS } from '../tools/effects.ts'
 import type { Tool, ToolContext } from '../tools/types.ts'
 import { autonomyOf, type Action, type Verdict } from './policy.ts'
 
@@ -14,8 +15,6 @@ import { autonomyOf, type Action, type Verdict } from './policy.ts'
  * in front of her. In Autonomous, don't turn a skipped step into a permission request through ask_person either.
  */
 
-/** Declared effects of a page step that only look. */
-const LOOKING = new Set(['navegar', 'buscar', 'escribir', 'entrar'])
 /** Faro's own bookkeeping. */
 const OWN = new Set(['notify', 'memory'])
 
@@ -34,7 +33,7 @@ export function passRefusal(tool: Pick<Tool, 'name' | 'group'>, args: any, actio
   // A standing authorization to act in a chat is never a reason for a spontaneous pass to write.
   const own = action.tier === 0 || OWN.has(action.category) || action.category === 'web' || (tool.name === 'task_cancel' && ownFollowUp(ctx, args?.id))
   const looks =
-    (action.category === 'browser' && action.tier === 1 && LOOKING.has(typeof args?.efecto === 'string' ? args.efecto : 'navegar')) ||
+    (action.category === 'browser' && action.tier === 1 && LOOKS.has(action.effect ?? args?.efecto ?? 'navegar')) ||
     (['mac', 'mac_sensitive'].includes(action.category) && action.tier <= 2 && ['navegar', 'buscar', 'entrar'].includes(args?.efecto)) ||
     (tool.name === 'browser_fill_login' && verdict.effect === 'allow' && !!action.vaultItem && !!action.domain)
   if (verdict.effect !== 'ask' && (own || looks)) return null

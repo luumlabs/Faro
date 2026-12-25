@@ -180,8 +180,10 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
            <script>
              var saved = 0, late = ${Number(u.searchParams.get('tarda')) || 0}, kind = 'text'
              function openMenu() {
-               place.innerHTML = '<div role="menu"><button role="menuitem" onclick="openForm()">Cambiar nombre</button><button role="menuitem">Duplicar</button><p>19,99 €</p><button role="menuitem" onclick="buy()">Comprar ahora</button></div>'
+               place.innerHTML = '<div role="menu"><button role="menuitem" onclick="openForm()">Cambiar nombre</button><button role="menuitem">Duplicar</button><button role="menuitem" onclick="share()">Compartir con ' + people + ' personas</button><label>' + stars + ' estrellas <input type="radio" name="stars"></label><p>19,99 €</p><button role="menuitem" onclick="buy()">Comprar ahora</button></div>'
              }
+             var people = 3, stars = 4
+             function share() { place.innerHTML = ''; log.textContent = 'Compartido con ' + people }
              function buy() { log.textContent = 'Comprado' }
              function openForm() {
                place.innerHTML = ''

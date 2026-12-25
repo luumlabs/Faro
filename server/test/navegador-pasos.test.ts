@@ -170,8 +170,13 @@ test('what the agent says once for a whole group is what its steps do, where one
   const press = { action: 'click', ref: 'e4' }
   const sent = await group.describe({ steps: [press], efecto: 'enviar' }, ctx)
   assert.deepEqual([sent.tier, sent.category], [2, 'browser_submit'], 'judged for what it said')
-  // A step's own word stands; one that only fills or moves needs none; and nothing said anywhere is still refused.
-  assert.equal((await group.describe({ steps: [{ ...press, efecto: 'navegar' }], efecto: 'enviar' }, ctx)).tier, 1)
+  // Said of the whole and not of the step, it is worth the stronger of the two; paying goes on its own.
+  const both = await group.describe({ steps: [{ ...press, efecto: 'navegar', para_que: 'Seguir' }], efecto: 'enviar' }, ctx)
+  assert.deepEqual([both.tier, both.category, both.domain], [2, 'browser_submit', 'tienda.example.com'])
+  assert.match(both.details.Efecto!, /envía|enviar|llega/i, 'and she reads why it asks')
+  await assert.rejects(async () => group.describe({ steps: [{ ...press, efecto: 'navegar' }], efecto: 'pagar' }, ctx), /Los pagos van en su propio paso/)
+  // One that only fills or moves needs no word, and sends nothing whatever was said; nothing said anywhere is refused.
+  assert.equal((await group.describe({ steps: [{ action: 'type', ref: 'e2', text: 'Lima' }], efecto: 'pagar' }, ctx)).tier, 1)
   assert.equal((await group.describe({ steps: [{ action: 'type', ref: 'e2', text: 'Lima' }, { action: 'key', key: 'shift+tab' }], efecto: 'enviar' }, ctx)).tier, 1)
   assert.equal((await group.describe({ steps: [{ action: 'type', ref: 'e2', text: 'Lima', submit: true }], efecto: 'enviar' }, ctx)).tier, 2)
   for (const steps of [[press], keys]) await assert.rejects(async () => group.describe({ steps }, ctx), /Falta «efecto»/)
@@ -258,6 +263,53 @@ test('a group may go through a menu it read before: what is not there yet is jud
   await assert.rejects(async () => guardScreenStep(shop.ctx, tool('browser_actions'), { steps }, judged), /«Comprar ahora» completa una compra/)
   await assert.rejects(async () => tool('browser_actions').run({ steps }, { ...shop.ctx, action: judged }), /Paso 2 \(click\): «Comprar ahora» completa una compra/)
   assert.deepEqual(did(shop.calls), ['click e1'])
+  // Opened on a password manager, what a menu holds is not judged from memory: a password may be its whole name.
+  const vault = setup()
+  const { call } = vault.ctx.app.bridge
+  vault.ctx.app.bridge.call = async (op: string, params: any) => ({ ...(await call(op, params)), url: 'https://pass.proton.me/u/0/share/x' })
+  await assert.rejects(async () => run('browser_actions', { steps }, vault.ctx), /^Error: e2 aún no está en la página, y en un gestor de contraseñas/)
+  assert.deepEqual(did(vault.calls), [])
+})
+
+test('a grouped press is of what was judged: another day, price or count at its turn is not pressed', async () => {
+  // The desktop knows an element again by its words, whatever its figures are by then («Enviar a 3 personas» and 120).
+  const world = (was: any, now: any, there = false) => {
+    const f = fake({})
+    let open = false
+    f.ctx.app.bridge.call = async (op: string, params: any) => {
+      f.calls.push({ op, params })
+      if (op === 'click' && params.ref === 'e1') open = true
+      if (op !== 'describe') return { url: PAGE, title: 'Lista', diff: '~ [e1] button "Abrir"' }
+      const el = params.ref === 'e1' ? { label: 'Abrir' } : params.ref === 'e3' ? { label: 'Reservar' } : open ? now : was
+      return { tag: 'button', role: 'button', sensitive: false, ...el, ...(params.ref !== 'e1' && !open && !there ? { later: true } : {}), ref: params.ref, url: PAGE, frameUrl: PAGE }
+    }
+    return f
+  }
+  const pressed = async (efecto: string, was: any, now: any, { there = false, then }: { there?: boolean; then?: string } = {}) => {
+    const w = world(was, now, there)
+    const press = (ref: string, efecto: string) => ({ action: 'click', ref, efecto, para_que: 'Seguir' })
+    const said = await run('browser_actions', { steps: [press('e1', 'navegar'), press('e2', efecto), ...(then ? [press('e3', then)] : [])] }, w.ctx).then(() => '', (e: Error) => e.message)
+    assert.deepEqual(['e2', 'e3'].map((ref) => w.calls.some((c) => c.op === 'click' && c.params.ref === ref)), [!said, !said && !!then], said)
+    return said
+  }
+  const label = (l: string) => ({ label: l })
+  for (const [was, now] of [['Enviar a 3 personas', 'Enviar a 120 personas'], ['lunes 14 de diciembre', 'lunes 21 de diciembre'], ['Mañana, 9,99 €', 'Mañana, 49,99 €'], ['Eliminar', 'Eliminar 120 elementos']]) {
+    const said = await pressed('enviar', label(was!), label(now!))
+    assert.ok(said.startsWith(`Paso 2 (click): e2 dice ahora «${now}», otra cifra que al revisar los pasos: no lo pulsé.`), said)
+    assert.match(said, /Léela otra vez con browser_snapshot y usa las referencias nuevas\. — antes se hicieron: 1\. click e1$/, 'and the page comes with it')
+    assert.ok(await pressed('navegar', label(was!), label(now!), { then: 'enviar' }), 'chosen on the way to what is sent')
+    // Where nothing is changed, what it opened is read next: a count that moved is no reason to stop.
+    assert.equal(await pressed('navegar', label(was!), label(now!), { then: 'buscar' }), '')
+  }
+  // The same figures, or other words: pressed. So is one that was there to be judged and only leads somewhere, whose count moves with the steps before it.
+  assert.equal(await pressed('enviar', label('Enviar a 3 personas'), label('Enviar a  3 personas ahora')), '')
+  assert.equal(await pressed('buscar', label('Mostrar 512 resultados'), label('Mostrar 45 resultados'), { there: true, then: 'organizar' }), '')
+  assert.match(await pressed('borrar', label('Eliminar (0)'), label('Eliminar (2)'), { there: true }), /otra cifra/)
+  // What it is known by is its name, however the page gives it: a box is called by what is written next to it.
+  assert.equal(await pressed('navegar', label('3 estrellas'), { label: 'stars', words: '3 estrellas' }, { then: 'enviar' }), '')
+  assert.match(await pressed('navegar', label('3 estrellas'), { label: 'stars', words: '4 estrellas' }, { then: 'enviar' }), /otra cifra/)
+  // The system's file chooser is as far out of its reach in a group as alone.
+  assert.match(await pressed('navegar', label('Adjuntar'), { label: 'Adjuntar', file: true }), /abre el selector de archivos del sistema[\s\S]*browser_upload con e2/)
 })
 
 test('click by x/y on the last screenshot: judged on what the page has there, sent as a real click there', async () => {

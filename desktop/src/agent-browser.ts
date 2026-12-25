@@ -3239,6 +3239,7 @@ export class AgentBrowser {
                 type,
                 role: el.getAttribute('role') || tag,
                 label,
+                words: L.wordsOf(el),
                 submit: type === 'submit' || (tag === 'button' && (!type || type === 'submit') && !!form),
                 formAction: form ? form.action : undefined,
                 sensitive: L.isSecret(written),

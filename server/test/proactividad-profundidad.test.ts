@@ -26,6 +26,7 @@ const { Briefs } = await import('../src/services/today.ts')
 const { rangSince } = await import('../src/services/basics.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { passRefusal } = await import('../src/gate/background.ts')
+const { declaredEffect } = await import('../src/agents/step-guards.ts')
 const { systemIdleSeconds } = await import('../src/services/activity-signal.ts')
 
 import type { App as AppType } from '../src/app.ts'
@@ -317,6 +318,11 @@ test('a background pass only looks: deleting, sending, organizing, creating in h
   assert.match(passRefusal(browserTool, { efecto: 'organizar' }, act({}), allow)!, /^En una pasada de fondo solo miro/)
   assert.match(passRefusal(browserTool, { efecto: 'borrar' }, act({ category: 'browser_submit', tier: 2 }), allow)!, /solo miro/)
   assert.match(passRefusal(browserTool, { efecto: 'borrar' }, act({ category: 'browser_submit', tier: 2 }), { ...allow, rule: { effect: 'allow' } as any })!, /solo miro/, 'even a standing grant cannot delete on a spontaneous pass')
+  // A group is what its strongest step does (runtime.ts describeStep), wherever each one says it.
+  const group = { name: 'browser_actions', group: 'browser' } as any
+  const steps = (efecto: string) => ({ steps: [{ action: 'click', ref: 'e1', efecto: 'navegar' }, { action: 'click', ref: 'e2', efecto }] })
+  for (const [args, may] of [[steps('buscar'), true], [steps('organizar'), false], [{ ...steps('organizar'), efecto: 'navegar' }, false], [{ ...steps('navegar'), efecto: 'organizar' }, false]] as const)
+    assert.equal(passRefusal(group, args, act({ effect: declaredEffect(args) }), allow) === null, may, JSON.stringify(args))
   assert.match(passRefusal({ name: 'calendar_create_event', group: 'apps' } as any, {}, act({ category: 'apps', tier: 1 }), allow)!, /solo miro/)
   assert.equal(passRefusal({ name: 'mail_search', group: 'apps' } as any, {}, act({ category: 'apps', tier: 0 }), allow), null)
   assert.equal(passRefusal({ name: 'notify_user', group: 'notify' } as any, {}, act({ category: 'notify', tier: 0 }), allow), null)

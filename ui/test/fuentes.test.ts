@@ -60,6 +60,32 @@ test('a research turn that only moves around in a page (clicks declared «navega
   assert.deepEqual(sourcesOf([look, result(look, 0, page('Kitco', 'https://www.kitco.com/charts')), result(look, 1, 'Ahora en: …')]).map((s) => s.site), ['kitco.com'])
   look.toolCalls![1]!.arguments = JSON.stringify({ ref: 'e9', efecto: 'enviar', para_que: 'comprar' })
   assert.deepEqual(sourcesOf([look, result(look, 0, page('Kitco', 'https://www.kitco.com/charts')), result(look, 1, 'Ahora en: …')]), [])
+
+  /** Whether the answer keeps its sources after that step. */
+  const kept = (name: string, args: unknown) => {
+    const turn = said([{ name: 'browser_open', url: 'https://www.kitco.com/' }, { name }])
+    turn.toolCalls![1]!.arguments = JSON.stringify(args)
+    return sourcesOf([turn, result(turn, 0, page('Kitco', 'https://www.kitco.com/charts')), result(turn, 1, 'Ahora en: …')]).length > 0
+  }
+  const press = (efecto?: string) => ({ action: 'click', ref: 'e1', ...(efecto ? { efecto } : {}) })
+  const down = { action: 'scroll', direction: 'down' }
+  // In a group, each step may say it, or the whole once; what only moves the page has nothing to say.
+  for (const args of [
+    { steps: [press('navegar'), press('navegar')] },
+    { steps: [press(), press()], efecto: 'navegar', para_que: 'Abrir la noticia' },
+    { steps: [press(), down], efecto: 'navegar' },
+    { steps: [press('navegar'), down, { action: 'key', key: 'PageDown' }, { action: 'wait', seconds: 1 }] },
+    { steps: [down] },
+  ]) assert.ok(kept('browser_actions', args), JSON.stringify(args))
+  assert.ok(kept('browser_key', { key: 'End' }))
+  for (const args of [
+    { steps: [press('navegar')], efecto: 'enviar' },
+    { steps: [press(), press('organizar')], efecto: 'navegar' },
+    { steps: [press()] },
+    { steps: [press(), { action: 'type', ref: 'e2', text: 'Lima' }], efecto: 'navegar' },
+    { steps: [press('navegar'), { action: 'key', key: 'Enter' }] },
+  ]) assert.ok(!kept('browser_actions', args), JSON.stringify(args))
+  assert.ok(!kept('browser_key', { key: 'Enter', efecto: 'enviar' }))
 })
 
 test('a link keeps parameters whose name only contains «key», «code» or «sig», and a hash route; credentials still go', async () => {

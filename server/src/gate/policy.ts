@@ -92,6 +92,8 @@ export interface Action {
   effect?: string
   /** In a group of steps, the fields judged as a secret's (a password, a code): none of the others may turn out to be one at its turn. */
   secretFields?: string[]
+  /** In a group of steps, the figures (a day, a price, how many) of what may not say others by the time it is pressed. */
+  figures?: Record<string, string>
   /** The server, not the agent, made this a purchase (agents/step-guards.ts): the card says so. */
   guard?: 'purchase'
   /** Only the person decides this action, each time. */
