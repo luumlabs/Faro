@@ -185,9 +185,10 @@ tienes que probar que eres tú.
 - **Pagos.** `payment_authorize` (nivel 3, con el total exacto) crea la autorización de 20 minutos y un solo uso para
   ese sitio. Con ella, Faro puede rellenar la tarjeta y pulsar «Pagar» en una página que cobre ese importe. Si cobra
   otro, no lo pulsa, y en una que no lo deja claro el botón es de nivel 3, igual que sin autorización. El sí a una página
-  así cubre lo que ponía: sus líneas de total y todos los importes desde el aprobado hacia arriba. Con una regla que paga
-  sin preguntar, la página tiene que escribir el total con su moneda, y un pago igual a otro de las últimas horas se
-  pregunta. Cada pago queda en el libro de pagos.
+  así cubre lo que ponía: sus líneas de total, todos los importes desde el aprobado hacia arriba y las palabras que dejan
+  el total abierto, como un recargo o un número de noches. Si algo de eso cambia, Faro vuelve a preguntar. Con una regla
+  que paga sin preguntar, la página tiene que escribir el total con su moneda, y un pago igual a otro de las últimas
+  horas se pregunta. Cada pago queda en el libro de pagos.
 - **Red.** El servidor solo responde a los orígenes de Faro (CORS). Los móviles y las tabletas llegan por `faro-tsnet`,
   que añade la identidad del dispositivo y descarta cabeceras falsificadas. Toda llamada exige el token del escritorio o el de un
   dispositivo emparejado.

@@ -178,7 +178,8 @@ One rule sits under all of it: narrowing what Faro may do is free from anywhere;
 - **Payments.** `payment_authorize` (tier 3, with the exact total) creates the 20-minute, single-use authorization for
   that site. With it Faro can fill the card and press "Pay" on a page that charges that amount. A page that charges
   another is refused, and on one that settles nothing the button is tier 3, as it is without an authorization. A yes to
-  such a page covers what it said: its total lines and every amount from the approved one up. Under a rule that pays
+  such a page covers what it said: its total lines, every amount from the approved one up, and the words that leave the
+  total open, such as a fee or a number of nights. If any of them changes, Faro asks again. Under a rule that pays
   without asking, the page must write the total with its currency, and a payment like one of the last hours is asked.
   Every payment goes into the ledger.
 - **Network.** The server answers only to Faro's own origins (CORS). Phones and tablets arrive through `faro-tsnet`,
