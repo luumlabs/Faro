@@ -77,7 +77,7 @@ function leftWaiting(app: App, conversationId: string, { site, mac, unusedMs }: 
   app.notifications.send({ agentId, title, body, urgency: 'normal', conversationId, thread: answerThread(conversationId), tainted, idempotencyKey: cutKey(line.id) })
 }
 
-/** Her Stop in a conversation, wherever she pressed it: its work ends, and what it had handed her ends with it (one she took herself stays hers). */
+/** Her Stop in a conversation, wherever she pressed it, or its end: its work ends, and what it had handed her with it (one she took herself stays hers). */
 export function stopWork(app: App, conversationId: string): boolean {
   const stopped = app.runtime.stop(conversationId)
   app.bridge.stopHandoff(conversationId)

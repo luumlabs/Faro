@@ -683,7 +683,7 @@ export function createApi(app: App, auth: Auth, network: { get(): unknown; set(v
   on('DELETE', '/api/conversations/:id', ({ params }) => {
     // What it asked goes with it: a yes from Hoy afterwards runs nothing.
     app.approvals.expireForConversation(params.id!, 'deleted')
-    app.runtime.stop(params.id!)
+    stopWork(app, params.id!)
     app.conversations.delete(params.id!)
     return { ok: true }
   })

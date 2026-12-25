@@ -278,6 +278,27 @@ test('deleting the source chat keeps its watch in the picker and its news out of
   }, { inPicker: true, mergedInto: undefined, mainWhy: question.why, taskNotice: true })
 })
 
+test('a chat that is deleted gives back at once the Mac and the page it had handed her', async (t) => {
+  const { nativeViewState, setNativeControl } = await import('../src/services/native-view-state.ts')
+  const { endConversation } = await import('../src/gate/privacy.ts')
+  const { app, main, call, cleanup } = await boot()
+  t.after(cleanup)
+  const ways = {
+    'she deletes it': (id: string) => call('DELETE', `/api/conversations/${id}`),
+    'an incognito one ends': (id: string) => endConversation(app, id),
+  }
+  for (const [way, ends] of Object.entries(ways)) {
+    const chat = app.conversations.create(main).id
+    setNativeControl(app, { conversationId: chat, handoffId: way, reason: 'handoff', waiting: false, app: 'Fixture', since: Date.now(), lastActivityAt: Date.now(), resumable: true })
+    const bridge = app.bridge as any
+    bridge.personHolds(chat, 'handoff', way)
+    bridge.handoff(chat, { why: 'Una comprobación', site: 'example.test' })
+    assert.ok(bridge.control(chat), way)
+    await ends(chat)
+    assert.deepEqual([nativeViewState(app).control, app.bridge.control(chat)], [undefined, undefined], way)
+  }
+})
+
 test('a task room lists its schedule separately, never a watch\'s command; one whose task ran is not marked, nor «Faro»', async () => {
   const h = await boot()
   try {

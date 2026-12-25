@@ -9,6 +9,7 @@ import { loadedSkills } from '../skills/leak.ts'
 import { exportSkills } from '../skills/store.ts'
 import { BACKUP_DIR } from '../services/backups.ts'
 import { activityOf } from '../services/basics.ts'
+import { stopWork } from '../services/handoff.ts'
 import { workRoot } from '../tools/seatbelt.ts'
 import { stopShellProcesses } from '../tools/mac.ts'
 import { forgetIncognitoSites } from '../tools/provenance.ts'
@@ -576,7 +577,7 @@ export function endIncognito(app: App, which: { agentId?: string; idleMs?: numbe
 /** Deletes one incognito conversation with what it asked her, announced and left in the Bitácora. */
 export function endConversation(app: App, conversationId: string) {
   app.approvals.expireForConversation(conversationId, 'deleted')
-  app.runtime.stop(conversationId)
+  stopWork(app, conversationId)
   const notices = app.db.all<{ id: string }>('SELECT id FROM notifications WHERE conversation_id = ?', conversationId).map((n) => n.id)
   app.db.tx(() => {
     app.db.run('DELETE FROM approvals WHERE conversation_id = ?', conversationId)
