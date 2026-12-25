@@ -944,6 +944,73 @@ test('her yes to a purchase without an authorization covers its page while cheap
   }
 })
 
+test('her yes to a page that leaves its total open covers what she read of it: another fee, more people or one charge more is asked again', async (t) => {
+  for (const [before, later] of [
+    ['Total 34,90 €\nGastos de gestión 1,00 €', 'Total 34,90 €\nGastos de gestión 30,00 €'],
+    ['Total 34,90 €\nGastos de gestión 1,00 €', 'Total 34,90 €\nGastos de gestión 1,00 €\nSeguro de anulación 29,00 €'],
+    ['Total 34,90 € por persona\n2 personas', 'Total 34,90 € por persona\n6 personas'],
+  ]) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    const { press } = await authorized(e, before!, 34.9, 'EUR')
+    e.web.PAGES[TIENDA]!.text = later!
+    await press()
+    assert.deepEqual([e.web.clicked, e.pending().length], [[], 1], later)
+    e.web.PAGES[TIENDA]!.text = before!
+    await press()
+    assert.equal(e.web.clicked.length, 1, 'the page she read')
+    // And so for a purchase asked without an authorization.
+    const f = setup()
+    t.after(() => f.app.db.close())
+    f.web.PAGES[TIENDA]!.text = before!
+    const r = await f.web.read(TIENDA)
+    await f.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+    f.web.PAGES[TIENDA]!.text = later!
+    await approvedInVain(f, f.pending()[0]!.id)
+    assert.deepEqual(f.web.clicked, [], later)
+  }
+})
+
+test('her card says in the words of the page what leaves its total open, also with no authorization, and nothing of one that is clear', async (t) => {
+  const why = 'No puedo confirmar en la página que el total sea ese: también dice «Gastos de gestión 4,00 € · Recargo del 3 % con tarjeta de crédito». Míralo antes de dar el sí.'
+  const fees = 'Total 34,90 €\nGastos de «gestión» 4,00 €\nRecargo del 3 % con tarjeta de crédito'
+  for (const [page, notice] of [
+    [fees, why],
+    ['Total 34,90 €\nTotal del pedido 99,90 €\nTotal 34,90 €', 'No puedo confirmar en la página que el total sea ese. Míralo antes de dar el sí.'],
+    ['Total 34,90 €', undefined],
+  ] as const) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    e.web.PAGES[TIENDA]!.text = `${page}\nPago: Visa •••• 4242`
+    const r = await e.web.read(TIENDA)
+    await e.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+    assert.deepEqual([e.pending()[0]!.details.Total, e.pending()[0]!.details.Aviso], ['34,90 €', notice], page)
+    await e.exec('payment_authorize', { merchant: 'Tienda', amount: 34.9, currency: 'EUR', description: 'Esterilla', saved_method: true })
+    assert.equal(e.pending()[1]!.details.Aviso, notice, page)
+  }
+  // What the button to press says that it charges settles it.
+  const e = setup()
+  t.after(() => e.app.db.close())
+  Object.assign(e.web.PAGES[TIENDA]!, { text: 'Esterilla 29,99 €\nEnvío 4,91 €\nPago: Visa •••• 4242' })
+  e.web.PAGES[TIENDA]!.els.find((x) => x.id === 'order')!.label = 'Pagar 34,90 €'
+  const r = await e.web.read(TIENDA)
+  await e.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+  assert.deepEqual([e.pending()[0]!.details.Total, e.pending()[0]!.details.Aviso], ['34,90 €', undefined])
+})
+
+test('a purchase without an authorization whose total is written as a sum counts in her ledger for what it comes to', async (t) => {
+  for (const [page, cents] of [['Total 34,90 € x 2 = 69,80 €', 6980], ['Total 40,00 € + 4,00 € de gastos', 4400]] as const) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    e.web.PAGES[TIENDA]!.text = `${page}\nPago: Visa •••• 4242`
+    const r = await e.web.read(TIENDA)
+    await e.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+    e.yes(e.pending()[0]!.id)
+    await until(() => e.web.clicked.length > 0 && !e.app.runtime.running().length)
+    assert.deepEqual(paid(e), [[cents, 'EUR', 'submitted']], page)
+  }
+})
+
 test('a payment she has authorized is not asked again while it is good', async (t) => {
   const e = setup()
   t.after(() => e.app.db.close())

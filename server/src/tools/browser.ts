@@ -27,7 +27,7 @@ import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, reme
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { alikeNote, askedTotal, changesOutside, declaredEffect, guardBatchStep, underAuthorization, writtenOn } from '../agents/step-guards.ts'
+import { alikeNote, askedTotal, changesOutside, declaredEffect, guardBatchStep, notSettled, underAuthorization, writtenOn } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
 import { leftToHerNote, tellPayment } from '../services/paid.ts'
 import { ControlRefusal, Untouched } from '../services/bridge.ts'
@@ -2512,9 +2512,9 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     // like one just made is not made again. Short of that she is asked here, once: with her own yes the pay button is
     // judged as any payment she approves.
     const byRule = !!domain && ctx.app.policy?.evaluate(ctx.agent.id, action, !!ctx.tainted).effect === 'allow'
-    const unclear = !domain ? undefined : other ? 'browserTools.avisoOtroTotal' : byRule && !totalForARule(text, amountCents, currency) ? 'browserTools.avisoTotalParaTuRegla' : read.says === 'unsure' ? 'browserTools.avisoTotalSinComprobar' : undefined
+    const unclear = !domain ? undefined : other ? say('browserTools.avisoOtroTotal') : byRule && !totalForARule(text, amountCents, currency) ? notSettled(read, true) : read.says === 'unsure' ? notSettled(read) : undefined
     const page = unclear && askedTotal(read)
-    const notes = [unclear && say(unclear), alikeNote(ctx.app.vault.alike({ conversationId: ctx.conversationId, domain, amountCents, currency }))].filter(Boolean).join(' ')
+    const notes = [unclear, alikeNote(ctx.app.vault.alike({ conversationId: ctx.conversationId, domain, amountCents, currency }))].filter(Boolean).join(' ')
     return {
       ...action,
       // The site comes from the browser, not from the model: the person approves where the card goes.

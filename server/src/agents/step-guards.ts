@@ -9,7 +9,7 @@ import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
 import { ControlRefusal } from '../services/bridge.ts'
 import { leftToHer, SAME_ORDER_MS, type LedgerEntry } from '../services/vault.ts'
 import { say } from '../i18n/index.ts'
-import { money, sha256 } from '../util.ts'
+import { money, sha256, shorten } from '../util.ts'
 
 /*
  * What the server checks about a step on a page or in an app, on top of what the agent declares. The agent loop
@@ -528,7 +528,7 @@ export async function guardScreenStep(ctx: ToolContext, tool: Pick<Tool, 'name' 
     } else {
       label = macLabels(action).find((l) => buyLabel(l, { mac: true }) || paymentCommitmentLabel(l))
     }
-    if (label) return asPurchase(ctx, action, label, '', action.app, pricesOn(label)[0])
+    if (label) return asPurchase(ctx, action, label, '', action.app)
   }
   return action
 }
@@ -563,7 +563,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
     // ID, so the card shows what the page charges — its total and its prices — exactly as on the guarded path below,
     // and the ledger keeps that total.
     const text = await pageText(ctx)
-    return withAmounts(ctx, action, text, totalOn(el?.label || action.details?.Elemento, text))
+    return withAmounts(ctx, action, text, el?.label || action.details?.Elemento)
   }
   // Only a control one of whose names reads as buying (or names a spending verb) is looked at closer.
   const el = await element()
@@ -575,7 +575,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, action.domain, ctx)
   const label = el.label || action.details?.Elemento || 'el botón'
   if (auth) return underAuthorization(ctx, auth, { ...action, details: { ...action.details, Elemento: label } })
-  return asPurchase(ctx, action, label, text, action.domain, totalOn(label, text))
+  return asPurchase(ctx, action, label, text, action.domain)
 }
 
 /** What the page writes, to judge a payment by it. One that cannot be read is said to be so, never to show no total. */
@@ -608,6 +608,13 @@ export const askedTotal = (read: ApprovedTotal): { details: Record<string, strin
   },
   asRead: { [ON_PAGE]: sha256(read.weighs) },
 })
+
+/** Why she is asked about a total that its page leaves unsettled, in the page's own words when they are what leaves it open. */
+export function notSettled({ open }: ApprovedTotal, byRule = false): string {
+  const words = open.slice(0, 2).map((line) => shorten(line.replace(/[«»“”]/g, ''), 80)).join(' · ')
+  if (!words) return say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar')
+  return say(byRule ? 'browserTools.avisoReglaPorque' : 'browserTools.avisoTotalPorque', { open: words })
+}
 
 /** What her card says, but for the prices of the page when what weighs in them is kept apart: two looks at one page are the same step. */
 export function judgedDetails(a: Action): Record<string, string> {
@@ -669,7 +676,7 @@ export async function underAuthorization(ctx: ToolContext, auth: LedgerEntry, st
     askAlways: true,
     effect: 'pagar',
     title: say('steps.pagoSinComprobar', { amount, place }),
-    details: { ...step.details, Total: amount, ...asked.details, Aviso: say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar') },
+    details: { ...step.details, Total: amount, ...asked.details, Aviso: notSettled(read, byRule) },
     asRead: { ...step.asRead, ...asked.asRead },
   }
 }
@@ -679,24 +686,26 @@ export async function underAuthorization(ctx: ToolContext, auth: LedgerEntry, st
  * its only price) and «Importes en la página». What weighs in them belongs to what she approves: a yes for 29,99 € never
  * covers the same button once the page says 129,99 €, however far down it says it.
  */
-function withAmounts(ctx: ToolContext, action: Action, text: string, total: string | undefined): Action {
+function withAmounts(ctx: ToolContext, action: Action, text: string, label: string | undefined): Action {
+  const total = totalOn(label, text)
   const title = total && !action.title.includes(total) ? `${action.title} · ${total}` : action.title
   const charged = total ? priceIn(total) : undefined
   const prices = pricesOn(text)
-  const weighs = charged ? approvedTotal(text, charged.cents, charged.currency).weighs : JSON.stringify(pricesIn(text))
+  const read = charged && approvedTotal(text, charged.cents, charged.currency, label)
   // An order may take several presses, one soon after another: only a payment from before them is told.
   const before = charged && ctx.app.vault?.alike?.({ conversationId: ctx.conversationId, domain: action.domain, amountCents: charged.cents, currency: charged.currency }, SAME_ORDER_MS)
-  const notes = [action.details?.Aviso, alikeNote(before || undefined)].filter(Boolean).join(' ')
+  const unclear = !read || read.says === 'shown' ? undefined : read.says === 'other' ? say('browserTools.avisoOtroTotal') : notSettled(read)
+  const notes = [action.details?.Aviso, unclear, alikeNote(before || undefined)].filter(Boolean).join(' ')
   return {
     ...action,
     title,
     details: { ...action.details, ...(total ? { Total: total } : {}), ...(prices.length ? { [PAGE_ROWS[1]]: prices.join(' · ') } : {}), ...(notes ? { Aviso: notes } : {}) },
-    ...(text ? { asRead: { ...action.asRead, [ON_PAGE]: sha256(weighs) } } : {}),
+    ...(text ? { asRead: { ...action.asRead, [ON_PAGE]: sha256(read ? read.weighs : JSON.stringify(pricesIn(text))) } } : {}),
   }
 }
 
 /** A step treated as a purchase: tier 3, asked as money, and the card says why (the model called it something else). */
-function asPurchase(ctx: ToolContext, action: Action, label: string, text: string, where: string | undefined, total?: string): Action {
+function asPurchase(ctx: ToolContext, action: Action, label: string, text: string, where: string | undefined): Action {
   const effect = asEffect(action.effect)
   const said = say(effect ? EFFECT_WEIGHT[effect].said : 'steps.dichoOtraCosa')
   const on = named(label)
@@ -718,7 +727,7 @@ function asPurchase(ctx: ToolContext, action: Action, label: string, text: strin
       },
     },
     text,
-    total,
+    label,
   )
 }
 

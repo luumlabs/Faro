@@ -543,6 +543,8 @@ test('la confianza no paga sola una página que aún puede sumar algo, ni otra v
   const asked = async () => { const a = await authorize.describe(args, e.ctx); return [e.policy.evaluate(e.agent.id, a, false).effect, a.details.Aviso] }
   assert.deepEqual(await asked(), ['allow', undefined])
   e.setPage('Total USD 6.00\nA 3% surcharge will be added to card payments')
+  assert.deepEqual(await asked(), ['ask', 'Me dejas pagar aquí sin preguntarte, pero la página también dice «A 3% surcharge will be added to card payments».'])
+  e.setPage('Total 6.00')
   assert.deepEqual(await asked(), ['ask', 'Me dejas pagar aquí sin preguntarte, pero la página no dice claro el total o su moneda.'])
   // The same amount, on the same site, a while after one that went out: hers to say, on a card that says why.
   e.setPage('Total USD 6.00')
