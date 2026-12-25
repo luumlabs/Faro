@@ -134,6 +134,7 @@ test('approved total: a page that charges another amount says so, with what it w
     ['Amount Due $40.00\nPayment Amount $40.00\nFee $1.25\nTotal Payment $41.25', 4000, 'USD'],
     ['Total $25.00', 2500, 'USD', 'Pay $250.00'],
     ['Esterilla 29,99 €\nTaza 9,99 €', 3490, 'EUR'],
+    ['Total: antes 49,99 € ahora 34,90 €', 4999, 'EUR'],
     // The same figure, in another currency.
     ['Total 25,00 €', 2500, 'USD'],
     ['Total (CAD) $25.00', 2500, 'USD'],
@@ -226,6 +227,7 @@ test('approved total: what goes next to a total and is not charged with it does 
     ['Total $300.00 for 3 nights at $100.00 per night', 30000, 'USD'],
     ['Order total $29.99\nTotal with 2-year protection plan $39.98', 2999, 'USD'],
     ['Total: antes 49,99 € ahora 34,90 €', 3490, 'EUR'],
+    ['Subtotal 49,99 €\nTotal: antes 49,99 € ahora 34,90 €', 3490, 'EUR'],
     ['Total 3$75.00', 7500, 'USD'],
     ['Subtotal $30.00\nTax $4.90\nTotal $34.90\nTaza 34,90 €', 3490, 'USD'],
     // Fees that there are not, that are in it already or that are of another day, and what was still to be added and is there.

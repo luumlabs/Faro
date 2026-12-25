@@ -904,7 +904,7 @@ const read = (text: string): string[] => text.normalize('NFC').toLowerCase().mat
 function answers(r: AskRow, { question, why, options, own, named }: { question: string; why: string; options: Pick<AskOption, 'label'>[]; own: boolean; named: boolean }): boolean {
   const same = (a: string, b: string) => read(a).join(' ') === read(b).join(' ')
   if (own) return read(question).every((w) => (named && !/^\d/.test(w)) || read(r.question).includes(w))
-  return same(r.question, question) && (!why || same(r.why, why)) && options.every((o) => parseJson<AskOption[]>(r.options, []).some((had) => same(had.label, o.label)))
+  return same(r.question, question) && (!why || same(ownWhy(r.why), why)) && options.every((o) => parseJson<AskOption[]>(r.options, []).some((had) => same(had.label, o.label)))
 }
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric', month: 'long' })
@@ -1402,8 +1402,8 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
       const outcome: AskOutcome = { status, text, at: now() }
       app.db.run('UPDATE asks SET outcome = ? WHERE id = ?', JSON.stringify(outcome), input.askId)
       publish(app.db, input.askId, 'ask.updated')
-      // How a task's work ended may have been told as such (agents/runtime.ts toldHer).
-      if (status === 'failed' && !e.told) {
+      // How a task's work ended may have been told as such since (agents/runtime.ts toldHer).
+      if (status === 'failed' && !(Number(e.told) >= after[start]!.seq)) {
         const r = askRow(app.db, input.askId)
         app.notifications.send({
           agentId: r?.agent_id ?? null,

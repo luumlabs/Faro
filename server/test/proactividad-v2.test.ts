@@ -428,9 +428,11 @@ test('her answer is for the card she read: anything else in it is asked, and wha
   type Card = [question: string, why?: string, labels?: string[], asunto?: string]
   const ask = ([question, why = '', labels = yesNo, asunto]: Card, over: object = {}) => A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question, why, options: labels.map((etiqueta) => ({ etiqueta, entonces: etiqueta })), asunto, tainted: false, origin: 'chat', foreground: true, ...over })
   /** Whether a second one is put to her once she has answered the first. */
-  const asked = (first: Card, second: Card, over: object = {}): boolean => {
+  const asked = (first: Card, second: Card, over: object = {}, meanwhile: () => void = () => {}): boolean => {
     app.db.run('DELETE FROM asks')
-    A.answerAsk(app, ask(first, over).ask.id, { option: 'o1' })
+    const { id } = ask(first, over).ask
+    meanwhile()
+    A.answerAsk(app, id, { option: 'o1' })
     try {
       return !!ask(second, over)
     } catch (e: any) {
@@ -442,6 +444,12 @@ test('her answer is for the card she read: anything else in it is asked, and wha
   assert.equal(asked(table, table), false)
   assert.equal(asked(table, ['¿confirmo la reserva?', 'mesa para 2 el jueves: 40 € de fianza']), false, 'the same words')
   assert.equal(asked(table, ['¿Confirmo la reserva?']), false, 'and nothing said of another')
+  const news = () => {
+    A.deliverNotice(app, { agentId: agent.id, conversationId: chat.id, title: 'El restaurante ha llamado', body: 'Guardan la mesa hasta las 21:30.', nivel: 'ahora', origin: 'chat', hers: true, asunto: 'la mesa' })
+    assert.match(app.db.get<{ why: string }>('SELECT why FROM asks')!.why, /^Novedad \(.*Guardan la mesa.*\nMesa para 2/s)
+  }
+  const aboutTable: Card = [table[0], table[1], undefined, 'la mesa']
+  assert.equal(asked(aboutTable, aboutTable, {}, news), false, 'with news that came to the card before she answered it')
   assert.equal(asked(table, ['¿Confirmo la reserva?', 'Mesa para 8 el sábado, 200 € de fianza.']), true)
   assert.equal(asked(table, ['¿Confirmo la reserva?', 'Mesa para 2 el jueves, 40 $ de fianza.']), true)
   assert.equal(asked(['¿Compro las entradas?', '', ['Sí, por 40 €', 'No']], ['¿Compro las entradas?', '', ['Sí, por 190 €', 'No']]), true)

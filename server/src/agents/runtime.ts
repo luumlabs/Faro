@@ -561,8 +561,8 @@ interface Active {
   openedBy?: string
   /** A run of a task ended with a turn of it still to come here, which is the one to say how it went (routineEnded). */
   unsaid?: boolean
-  /** She has a notice that says how a task's work ended here (toldHer). */
-  told?: boolean
+  /** The last message there was here when a notice told her how a task's work had ended (toldHer). */
+  told?: number
   generating?: AbortController
   queue: QueueItem[]
   /** Wakes an active burst-coalescing wait early when a new message or shutdown arrives. */
@@ -1823,7 +1823,7 @@ export class Runtime {
       const finalProgress = began && wrote === began.shown ? began.stored : wrote
       this.activeProgress.delete(conversationId)
       // Nothing here may throw: this promise is awaited by nobody (enqueue), so it would be an unhandled rejection.
-      safely(() => bus.publish({ type: 'run.finished', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, error, ...(active.stopped ? { stopped: true } : {}), ...(active.told ? { told: true } : {}), ...(finalProgress ? { taskProgress: finalProgress } : {}) }))
+      safely(() => bus.publish({ type: 'run.finished', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, error, ...(active.stopped ? { stopped: true } : {}), ...(active.told ? { told: active.told } : {}), ...(finalProgress ? { taskProgress: finalProgress } : {}) }))
       // Faro quitting cuts the work to go on with it at the next start: only work that ended leaves her Mac tidy.
       if (!this.closing) void this.tidy(conversationId)
       // A turn that outlived the database (Faro quitting while it wound down) has nothing left to schedule.
@@ -4817,7 +4817,7 @@ export class Runtime {
   /** She has a notice that says how the task's work that ran there ended: a question whose answer it followed adds none (services/attention.ts watchOutcome). */
   private toldHer(conversationId: string) {
     const active = this.active.get(conversationId)
-    if (active) active.told = true
+    if (active) active.told = this.app.conversations.lastSeq(conversationId)
   }
 
   /**

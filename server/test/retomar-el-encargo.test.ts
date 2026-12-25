@@ -1080,6 +1080,13 @@ test('what she answered to fails and she is told, whatever rang on the way', asy
   assert.deepEqual(await rangAfter(inTask('¿Mando la carta certificada?'), starts), ['Voy con ello', 'No salió del todo: «Sí»'])
   // Told already with what it said of it, as the end of that task: once is enough.
   assert.deepEqual(await rangAfter(inTask('¿Cancelo la suscripción vieja?')), ['Tarea terminada · Informe'])
+  // She answers while a run of that task is under way: the end of the run is not the end of what she answered to.
+  const there = e.app.tasks.executionConversation(task.id)
+  await e.she(there, 'Mira si se puede.', asking('¿Llamo a la notaría?', 'Sí', 'No'), 'Te pregunto.')
+  const before = e.rang().length
+  await e.run(task, { does: () => { void e.answer(phone, ...fails); return 'El informe está listo.' } })
+  await e.idle(there)
+  assert.deepEqual(e.rang().slice(before), ['Tarea terminada · Informe', 'No salió del todo: «Sí»'])
 })
 
 test('nobody came to do her part, or she let go of it: it is left undone, and said once', async (t) => {
