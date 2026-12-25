@@ -48,7 +48,8 @@ esperar. Lo demás queda en la **Bitácora**.
   cuándo vuelve a mirar. Ahí puedes decirle *Míralo ya*, *Déjalo* o *Hablarlo*. Lo delicado no lo mira por su cuenta.
 - **Vuelve a las cosas.** Un envío, un precio, una respuesta que esperas: Faro apunta cuándo volver a mirar, una vez o
   cada cierto tiempo. En *Ajustes › Reglas y rutinas* está todo lo que tiene apuntado, y puedes quitar lo que quieras.
-  Lo que sigue una cita termina cuando borras la cita.
+  Lo que sigue una cita termina cuando borras la cita. Si quedó en hacer algo más tarde, te avisa una vez, cuando está
+  hecho. Si antes te necesita, te dice para qué.
 - **Dale una rutina.** «Avísame cada lunes de las citas de la semana». Faro también se fija en tus costumbres. Pídele lo
   mismo en tres días distintos a una hora parecida, y puede mirarlo antes de que se lo vuelvas a pedir.
 - **Correo nuevo y cambios en tu calendario.** En la Mac, Faro comprueba cada cinco minutos si hay algo nuevo, de día y de

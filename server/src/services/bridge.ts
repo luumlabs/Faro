@@ -183,6 +183,8 @@ export class BrowserBridge {
   holdWaitMs = 75_000
   /** The conversations with a step that waits for the person's yes (services/handoff.ts wires it). */
   awaiting: () => string[] = () => []
+  /** The turn at work in a conversation waits for the window she holds there (services/handoff.ts wires it). */
+  waitsFor: (sessionKey: string) => void = () => {}
 
   onConnect(hook: () => void) {
     this.connectHooks.push(hook)
@@ -286,6 +288,7 @@ export class BrowserBridge {
 
   /** browser_handoff handed this window over: what for and where (the desktop only knows that she holds it). */
   handoff(sessionKey: string, info: { why?: string; site?: string; newSite?: boolean }) {
+    this.waitsFor(sessionKey)
     const s = this.held.get(sessionKey)
     if (!s) return
     s.reason = 'handoff'
@@ -375,6 +378,11 @@ export class BrowserBridge {
     if (s.reason === 'handoff') void this.release(sessionKey)
   }
 
+  /** Whether the work of a conversation goes on when she gives back the window she holds there. */
+  waits(sessionKey: string): boolean {
+    return (this.held.get(sessionKey) ?? this.orphaned.get(sessionKey))?.resumable === true
+  }
+
   /** A turn begins in that conversation: what an earlier one left waiting for a window she took is not continued behind it. */
   turnStarted(sessionKey: string) {
     const s = this.held.get(sessionKey) ?? this.orphaned.get(sessionKey)
@@ -436,6 +444,7 @@ export class BrowserBridge {
   /** She kept the window past a step's wait: giving it back continues that run, and she is told once that Faro waits. */
   private kept(s: ControlState) {
     s.resumable = true
+    this.waitsFor(s.sessionKey)
     if (s.reminded) return
     s.reminded = true
     for (const hook of this.keptHooks) {

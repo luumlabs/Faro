@@ -17,7 +17,7 @@ import { goOnWorking } from './request-scope.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
 import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
 import { alsoCalled, changed, hear, hearRows, heardOf, toldChanged } from './mac-readings.ts'
-import { childEnv, id, macEnv, sleep, truncate } from '../util.ts'
+import { childEnv, id, log, macEnv, sleep, truncate } from '../util.ts'
 import { codeHost, personGave } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, onlySheTypes, secretMayBeTyped, sheTookOver, showsMoney } from './whole-mac.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
@@ -28,6 +28,7 @@ import {
   nativeViewState,
   publishHandoffsUpdated,
   setNativeControl,
+  waitsForMac,
 } from '../services/native-view-state.ts'
 import {
   HANDOFF_IDLE_EXPIRE_MS,
@@ -584,8 +585,14 @@ export function macEngine(): MacEngine {
 export function setMacEngine(engine: MacEngine | undefined) {
   shared = engine
   wiredTo = undefined
+  screenLocked = false
   drivers.clear()
 }
+
+/** Her screen, as the helper last said. */
+let screenLocked = false
+/** Whether her screen is locked; while the helper does not run nobody knows, and it is taken as open. */
+export const macLocked = () => screenLocked && shared?.running === true
 
 // ── Who is working on the Mac ──
 
@@ -670,7 +677,12 @@ export function resumeMacConversation(app: App, conversationId: string, paymentI
   const code = givenFor(conversationId)?.surface === 'mac'
     ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
     : ''
-  goOnWorking(app, conversationId, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
+  try {
+    goOnWorking(app, conversationId, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
+  } catch (e: any) {
+    // Told by the helper, among its other news: those still have to be heard.
+    log.warn('mac handback:', e?.message ?? e)
+  }
 }
 
 /** Every mac_handoff still active (waiting or held on the Mac panel) is held by the helper running now (three tries at most). */
@@ -697,6 +709,7 @@ function wire(engine: MacEngine) {
   // Her panel comes back with a new helper even when no agent is calling.
   engine.on('exit', () => { if (asked.size) void handoffsBack(engine).catch(() => undefined) })
   engine.on('event', (e: EngineEvent) => {
+    if (e.event === 'locked' || e.event === 'unlocked' || (e.event === 'ready' && typeof e.locked === 'boolean')) screenLocked = e.event === 'locked' || e.locked === true
     if (e.event === 'cancelled') {
       // One run, stopped by the server.
       if (!HER_STOPS.includes(String(e.reason))) return void drivers.delete(String(e.session))
@@ -1418,9 +1431,7 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     await handoffsBack(e)
     const active = nativeViewState(ctx.app)
     const waitingHandoff = active.control?.reason === 'handoff' && !!active.control.handoffId && (handbacks.get(active.control.handoffId)?.size ?? 0) > 0
-    if (active.held && !waitingHandoff) {
-      throw new ToolError('Tu persona tiene el control de la Mac desde el chat. Espera a que lo devuelva.')
-    }
+    if (active.held && !waitingHandoff) throw new ToolError(macIsHers(ctx))
     // Waiting for someone to finish a handoff can outlive the window we observed.
     if (cmd === 'act') await ctx.onScreen?.recheck?.()
     const r = await callIn<T>(ctx, e, cmd, { ...args, session: ctx.runId, agent: ctx.agent.name }, timeoutMs, beforeSend)
@@ -1429,13 +1440,24 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
     return r
   } catch (err) {
     dropShotFile(args)
-    throw explain(err, ctx.app.db, autoMode(ctx))
+    throw turnedAway(ctx, err)
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort)
     driver.steps--
     driver.ended = Date.now()
   }
 }
+
+/** She has the Mac, which a step of this turn needs: the turn ends there and, held in this conversation, goes on when she gives it back. */
+const macIsHers = (ctx: ToolContext) => waitsForMac(ctx.app, ctx.conversationId)
+  ? 'Tu persona tiene el control de la Mac. No la toques: termina tu turno con una frase; seguirás cuando la devuelva.'
+  : 'Tu persona tiene el control de la Mac desde otra conversación. Sigue con lo que no la necesite, o termina tu turno y díselo.'
+
+/** Why a step was not done. One the helper cut or refused because she has just taken the Mac was stopped by nobody. */
+const turnedAway = (ctx: ToolContext, err: unknown) =>
+  err instanceof EngineError && (err.code === 'cancelled' || err.code === 'person_control') && nativeViewState(ctx.app).held && !ctx.signal?.aborted
+    ? new ToolError(macIsHers(ctx))
+    : explain(err, ctx.app.db, autoMode(ctx))
 
 /** The helper may have written the picture it was asked for before the call failed or was refused: nobody will read it. */
 function dropShotFile(args: Record<string, unknown>) {
@@ -1450,9 +1472,7 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
   const privateRead = !['handoff', 'handoff_end', 'permissions', 'hello', 'status', 'ping'].includes(cmd)
   if (privateRead && nativeViewState(ctx.app).held) {
     await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
-    if (nativeViewState(ctx.app).held) {
-      throw new ToolError('Tu persona tiene el control de la Mac. Espera a que lo devuelva antes de leer.')
-    }
+    if (nativeViewState(ctx.app).held) throw new ToolError(macIsHers(ctx))
   }
   const revision = nativeViewState(ctx.app).revision
   let e = await engine(ctx)
@@ -1462,14 +1482,13 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
     if (cmd === 'state') noteMacAccess(true)
     return r
   }
-  const auto = autoMode(ctx)
   if (privateRead) await handoffsBack(e)
   try {
     return read(await callIn<T>(ctx, e, cmd, args, timeoutMs))
   } catch (err) {
     if (!(err instanceof EngineError) || ctx.signal?.aborted) {
       dropShotFile(args)
-      throw explain(err, ctx.app.db, auto)
+      throw turnedAway(ctx, err)
     }
     if (err.code === 'no_screen_recording' && Date.now() - e.startedAt > 3000 && e.restartIfIdle()) {
       // macOS answered Screen Recording when this helper started; she may have granted it since: a new one knows.
@@ -1478,14 +1497,14 @@ async function reading<T>(ctx: ToolContext, cmd: string, args: Record<string, un
       await new Promise((r) => setTimeout(r, READ_RETRY_MS))
     } else {
       dropShotFile(args)
-      throw explain(err, ctx.app.db, auto)
+      throw turnedAway(ctx, err)
     }
   }
   try {
     return read(await callIn<T>(ctx, e, cmd, args, timeoutMs))
   } catch (err) {
     dropShotFile(args)
-    throw explain(err, ctx.app.db, auto)
+    throw turnedAway(ctx, err)
   }
 }
 
@@ -3129,6 +3148,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
           lastActivityAt: now,
           resumable: true,
         })
+        waitsForMac(ctx.app, ctx.conversationId)
       }
     } catch (error) {
       settle('aborted')

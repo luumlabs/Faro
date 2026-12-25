@@ -106,11 +106,13 @@ export function wireHandoffs(app: App) {
     if (!wakes) return
     if (woken.size > 200) woken.clear()
     woken.set(key, last)
-    goOnWorking(app, key, note, left.mac ? 'mac' : 'browser')
+    goOnWorking(app, key, note, left.mac ? 'mac' : 'browser', undefined, !seen)
   }
   const mac = nativeViewState(app)
   mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
   mac.returned = (key) => void woken.delete(key)
+  mac.waits = (key) => app.runtime.needsWhatSheHolds?.(key, 'mac')
+  app.bridge.waitsFor = (key) => app.runtime.needsWhatSheHolds?.(key, 'browser')
   app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
@@ -143,7 +145,7 @@ export function wireHandoffs(app: App) {
     }
     woken.delete(state.sessionKey)
     // A run she stopped continues nothing, and the turn that heard it waiting goes on by itself.
-    if (!state.resumable || waited || app.runtime.isRunning(state.sessionKey)) return
+    if (!state.resumable || waited) return
     try {
       app.conversations.get(state.sessionKey)
     } catch {

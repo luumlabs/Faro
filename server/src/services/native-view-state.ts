@@ -46,6 +46,10 @@ type State = {
   unused?: (hold: NativeControlState, unusedMs: number, seen: boolean) => void
   /** Told that they gave the Mac back as done. */
   returned?: (conversation: string) => void
+  /** Told that the turn at work in a conversation waits for the Mac they hold there (services/handoff.ts). */
+  waits?: (conversation: string) => void
+  /** Told that giving it back goes on with that conversation's work (services/native-live.ts keeps it with the hold). */
+  kept?: (conversation: string) => void
 }
 
 const states = new WeakMap<App, State>()
@@ -223,6 +227,19 @@ export function setNativeControl(
     })
   }
   publishHandoffsUpdated(app)
+}
+
+/**
+ * A step of a conversation's turn needs the Mac they hold there: that work goes on when they give it back. False when
+ * they do not hold it there.
+ */
+export function waitsForMac(app: App, conversationId: string): boolean {
+  const state = nativeViewState(app)
+  if (state.control?.conversationId !== conversationId) return false
+  state.control.resumable = true
+  state.kept?.(conversationId)
+  state.waits?.(conversationId)
+  return true
 }
 
 /** Records human activity on an active Mac handoff, resetting any stale flag. */

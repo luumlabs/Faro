@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { Db } from '../src/db.ts'
 import { ConversationService } from '../src/agents/conversations.ts'
 import { NativeLive, nativeInput } from '../src/services/native-live.ts'
-import { nativeViewState } from '../src/services/native-view-state.ts'
+import { nativeViewState, waitsForMac } from '../src/services/native-view-state.ts'
 import { bus } from '../src/bus.ts'
 import { EngineError } from '../src/tools/computer.ts'
 import type { Principal } from '../src/api/auth.ts'
@@ -180,9 +180,10 @@ test('uncertain takeover remains paused and can be explicitly recovered', async 
 
 test('a deleted chat can still return its held Mac, and a local handback resumes the same payment intent', async (t) => {
   const e = fixture(t)
-  e.app.runtime.isRunning = () => true
   await e.live.take(e.c.id, mac)
-  e.app.runtime.isRunning = () => false
+  assert.equal(waitsForMac(e.app, e.other.id), false)
+  assert.equal(waitsForMac(e.app, e.c.id), true, 'a step there needed it')
+  assert.equal(e.db.setting('computer.live.hold', {} as any).resume, true, 'also after a restart')
   e.helper.emit('event', { event: 'handback', handoffId: e.helper.lease })
   assert.equal(e.resumed.length, 1)
   assert.equal(e.resumed[0].at(-1).paymentIntentId, 'original_order')

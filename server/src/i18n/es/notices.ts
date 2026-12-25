@@ -6,6 +6,9 @@ export default {
 
   tareaTerminada: 'Tarea terminada',
   terminoTarea: 'Tarea terminada · {title}',
+  tareaPregunta: 'Una tarea necesita tu respuesta',
+  tareaTePregunta: 'Necesita tu respuesta · {title}',
+  abrelaParaContestar: 'Ábrela para contestar.',
   nameTermino: '{name} terminó',
   nameTeContesto: '{name} te contestó',
   tuRespuestaEstaLista: 'Tu respuesta está lista.',

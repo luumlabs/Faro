@@ -118,6 +118,11 @@ export class NativeLive {
   constructor(app: App, helper: () => Engine = () => nativeComputerEngine(app)) {
     this.app = app; this.helper = helper
     nativeViewState(app).stepped = (conversation) => this.stepped(conversation)
+    nativeViewState(app).kept = (conversation) => {
+      if (this.hold?.conversation !== conversation || this.hold.resume) return
+      this.hold.resume = true
+      this.persist()
+    }
     const saved = app.db.setting<(Omit<Hold, 'receipts' | 'since' | 'lastActivityAt'> & { since?: number; lastActivityAt?: number }) | null>('computer.live.hold', null)
     if (saved?.conversation && saved?.target?.app && saved?.owner && saved?.lease) {
       const now = Date.now()
@@ -426,7 +431,8 @@ export class NativeLive {
         conversation,
         owner: owner(who),
         lease,
-        resume: old !== undefined ? old.resume : (sameChatResumable || this.app.runtime.isRunning(conversation)),
+        // What is at work there goes on with her giving it back only once a step of it needs the Mac (waitsForMac).
+        resume: old?.resume ?? sameChatResumable,
         confirmed: false,
         since: old?.conversation === conversation ? old.since : now,
         lastActivityAt: now,
@@ -588,5 +594,5 @@ export class NativeLive {
       return { ok: true }
     })
   }
-  close() { this.closed = true; this.unsubscribe(); clearTimeout(this.timer); this.watched.clear(); this.frames.clear(); this.events?.off?.('event', this.onEvent); nativeViewState(this.app).stepped = undefined }
+  close() { this.closed = true; this.unsubscribe(); clearTimeout(this.timer); this.watched.clear(); this.frames.clear(); this.events?.off?.('event', this.onEvent); nativeViewState(this.app).stepped = undefined; nativeViewState(this.app).kept = undefined }
 }

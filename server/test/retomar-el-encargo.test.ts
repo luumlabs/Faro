@@ -1,6 +1,7 @@
 import { test, after, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { until, staysFalse } from './support/wait.ts'
@@ -17,18 +18,20 @@ const { App } = await import('../src/app.ts')
 const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { answerAsk } = await import('../src/services/attention.ts')
-const { handoffThread } = await import('../src/services/handoff.ts')
+const { agendaTick, looker } = await import('../src/services/agenda.ts')
+const { backgroundRun } = await import('../src/services/pass.ts')
 const { NativeLive } = await import('../src/services/native-live.ts')
-const { nativeViewState, setNativeControl } = await import('../src/services/native-view-state.ts')
-const { MacEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
-const { orderAtWork, questionOrder, rememberForOrder } = await import('../src/tools/request-scope.ts')
+const { nativeViewState, setNativeControl, waitsForMac } = await import('../src/services/native-view-state.ts')
+const { EngineError, MacEngine, nativeComputerEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
+const { orderStands, questionOrder, rememberForOrder } = await import('../src/tools/request-scope.ts')
 const { sha256 } = await import('../src/util.ts')
 
 import type { ChatRequest } from '../src/providers/types.ts'
 
 // ── A scripted model: each request takes the next reply; with none left, it is done ──
 
-type Reply = string | [tool: string, args: unknown] | { hold: Promise<unknown> } | { error: Error }
+/** `does`: what happens while it thinks, and what it says then («Te espero.» if it gives nothing). */
+type Reply = string | [tool: string, args: unknown] | { does: () => unknown } | { error: Error }
 const next: Reply[] = []
 const requests: ChatRequest[] = []
 
@@ -37,12 +40,12 @@ PROVIDERS.push({
   async *chat(req: ChatRequest): any {
     requests.push(req)
     const k = requests.length
-    let reply = next.shift() ?? 'Listo.'
-    if (typeof reply === 'object' && 'hold' in reply) {
-      await Promise.race([reply.hold, new Promise((_, no) => req.signal?.addEventListener('abort', () => no(req.signal!.reason), { once: true }))])
-      reply = 'Te espero.'
+    let reply: any = next.shift() ?? 'Listo.'
+    while (reply.does) {
+      const said = await Promise.race([reply.does(), new Promise((_, no) => req.signal?.addEventListener('abort', () => no(req.signal!.reason), { once: true }))])
+      reply = said ?? 'Te espero.'
     }
-    if (typeof reply === 'object' && 'error' in reply) throw reply.error
+    if (reply.error) throw reply.error
     const [name, args] = Array.isArray(reply) ? reply : []
     yield {
       type: 'done', finishReason: name ? 'tool_calls' : 'stop', usage: { input: 10, output: 1, cachedInput: 0 },
@@ -63,10 +66,24 @@ class Helper extends MacEngine {
 const dirs: string[] = []
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 const her = { kind: 'desktop', strong: false } as const
+const phone = { kind: 'device', deviceId: 'phone', name: 'Phone', publicKey: null } as any
+const forever = () => new Promise<void>(() => {})
 
 /** A step that changes something outside: with nobody's order behind it, Faro does not do it. */
 const work: Reply = ['shell_run', { command: 'touch informe.txt' }]
-const asks: Reply = ['ask_person', { pregunta: '¿Sigo con el informe?', opciones: [{ etiqueta: 'Sí', entonces: 'Sigo' }, { etiqueta: 'No', entonces: 'Lo dejo' }] }]
+const asking = (pregunta: string, ...labels: string[]): Reply => ['ask_person', { pregunta, opciones: labels.map((etiqueta) => ({ etiqueta, entonces: etiqueta })) }]
+const asks = asking('¿Sigo con el informe?', 'Sí', 'No')
+const tells: Reply = ['notify_user', { title: 'Hay entradas', body: 'Han salido entradas.', nivel: 'ahora', por_que_ahora: 'Se acaban' }]
+
+/** Where the turn under test works, and the Faro it works in. */
+let room = ''
+let here: any
+/** It hands her its window, or the Mac, and ends there (tools/browser.ts browser_handoff, computer.ts mac_handoff). */
+const hands: Reply = { does: () => here.handOver(room) }
+const handsTheMac: Reply = { does: () => {
+  setNativeControl(here.app, { conversationId: room, handoffId: 'hold_1', reason: 'handoff', waiting: false, app: 'Fixture', since: Date.now(), lastActivityAt: Date.now(), resumable: true })
+  assert.ok(waitsForMac(here.app, room))
+} }
 
 function setup(t: TestContext, dir = '') {
   next.length = requests.length = 0
@@ -76,6 +93,7 @@ function setup(t: TestContext, dir = '') {
   app.db.setSetting('turn.burstMs', 0)
   const helper = new Helper()
   setMacEngine(helper)
+  nativeComputerEngine(app)
   const live = new NativeLive(app, () => helper as any)
   let agent = app.agents.list().find((a: any) => a.role === 'main')
   if (!agent) {
@@ -85,16 +103,19 @@ function setup(t: TestContext, dir = '') {
   }
   /** What the terminal was asked to do, and for whom. */
   const did: any[] = []
-  const shell = toolsFor(app, agent).find((x: any) => x.name === 'shell_run')!
-  t.mock.method(shell, 'run', async (_a: unknown, ctx: any) => { did.push(ctx); return { content: 'hecho' } })
+  const terminal = (gives: (ctx: any) => unknown) => t.mock.method(toolsFor(app, agent).find((x: any) => x.name === 'shell_run')!, 'run', (async (_a: unknown, ctx: any) => { did.push(ctx); return gives(ctx) }) as any)
+  terminal(() => ({ content: 'hecho' }))
   let stopped = false
   const stop = async () => { if (stopped) return; stopped = true; live.close(); setMacEngine(undefined); await app.stop() }
   t.after(stop)
-  const idle = (conv: string) => until(() => !app.runtime.isRunning(conv), 5000, 'the turn to end')
-  const she = async (conv: string, text: string) => { app.runtime.send(conv, { text, source: 'iphone' }); await idle(conv); return app.conversations.lastDirectHumanId(conv) }
+  const idle = (conv: string): Promise<unknown> => until(() => !app.runtime.isRunning(conv), 5000, 'the turn to end')
+  const newChat = (): string => app.conversations.create(agent.id).id
+  const she = async (conv: string, text: string, ...replies: Reply[]): Promise<string> => { room = conv; next.push(...replies); app.runtime.send(conv, { text, source: 'iphone' }); await idle(conv); return app.conversations.lastDirectHumanId(conv) }
   const create = (over: object = {}) => app.tasks.create({ agentId: agent.id, title: 'Informe', instructions: 'Prepara el informe.', schedule: { type: 'daily', time: '08:00' }, createdBy: 'user', own: false, ...over })
+  /** One whose end she was promised. */
+  const promised = (over: object = {}) => create({ notifyOnCompletion: true, originConversationId: newChat(), ...over })
   /** A run of a task of hers, to its end; its room. */
-  const run = async (task: any, ...replies: Reply[]) => { next.push(...replies); await app.runtime.runTask(app.tasks.get(task.id)); const conv = app.tasks.get(task.id).conversationId; await idle(conv); return conv }
+  const run = async (task: any, ...replies: Reply[]): Promise<string> => { room = app.tasks.executionConversation(task.id); next.push(...replies); await app.runtime.runTask(app.tasks.get(task.id)); await idle(room); return room }
   /** A run of a new task that asks her to pay, and stops there. */
   const asksToPay = async () => {
     const page = { url: 'https://example.test/pago', documentId: 'd1', frameUrl: 'https://example.test/pago' }
@@ -109,41 +130,72 @@ function setup(t: TestContext, dir = '') {
     app.bridge.personHolds(conv, 'handoff', 'ctrl_1')
     app.bridge.handoff(conv, { why: 'Una comprobación', site: 'example.test' })
   }
-  const giveBack = async (conv: string, ...replies: Reply[]) => { next.push(...replies); app.bridge.ended(conv, 'done', 'ctrl_1', 'live'); await idle(conv) }
-  const answer = async (who: typeof her | undefined, ...replies: Reply[]) => {
-    const ask = app.db.get("SELECT id, conversation_id, options FROM asks WHERE status = 'open'")
+  const returned = (conv: string) => app.bridge.ended(conv, 'done', 'ctrl_1', 'live')
+  const giveBack = async (conv: string, ...replies: Reply[]) => { room = conv; next.push(...replies); returned(conv); await idle(conv) }
+  /** Nobody has touched the page she was handed in half an hour. */
+  const nobodyComes = async (conv: string, ...replies: Reply[]) => { room = conv; next.push(...replies); await app.bridge.release(conv, 30 * 60_000); await idle(conv) }
+  /** She taps an option of the question that is open. */
+  const taps = (who: typeof her | null = her, option = 0) => {
+    const ask = app.db.get("SELECT id, conversation_id, options FROM asks WHERE status = 'open' ORDER BY created_at, rowid")
     assert.ok(ask, 'it asked her')
-    next.push(...replies)
-    answerAsk(app, ask.id, { option: JSON.parse(ask.options)[0].id }, new Date(), who)
-    await idle(ask.conversation_id)
+    answerAsk(app, ask.id, { option: JSON.parse(ask.options)[option].id }, new Date(), who ?? undefined)
+    return ask as { id: string; conversation_id: string }
   }
-  return { app, agent, dir, live, did, idle, stop, she, create, run, asksToPay, handOver, giveBack, answer }
+  const answer = async (who: typeof her | null, ...replies: Reply[]) => { next.push(...replies); await idle(room = taps(who).conversation_id) }
+  /** What the Bitácora says of the work itself, and the notices that rang. */
+  const log = (): string[] => app.db.all("SELECT title FROM activity WHERE kind IN ('task', 'incomplete', 'uncertain', 'error') ORDER BY seq").map((r: any) => r.title)
+  const rang = (): string[] => app.db.all('SELECT title FROM notifications WHERE alert = 1 ORDER BY created_at, rowid').map((n: any) => n.title)
+  const of = (task: { id: string }) => app.tasks.get(task.id)
+  const e = { app, agent, dir, helper, live, did, terminal, idle, stop, newChat, she, create, promised, run, asksToPay, handOver, returned, giveBack, nobodyComes, taps, answer, log, rang, of }
+  here = e
+  return e
 }
 type Setup = ReturnType<typeof setup>
 
+/** A watch for a single time, on the agenda's own beat: what its look finds is what `lines` holds. */
+async function watching(t: TestContext) {
+  const e = setup(t)
+  const lines = ['vieja']
+  t.mock.method(looker, 'look', async () => ({ ok: true, out: lines.join('\n') }) as any)
+  const watch = e.create({ title: 'Entradas', instructions: 'Cuando salgan entradas, resérvame dos.', schedule: { type: 'watch', minutes: 10, command: 'echo entradas', once: true } })
+  room = e.app.tasks.executionConversation(watch.id)
+  /** Its next look; `news`: with one line more than the last. How many times the model was asked. */
+  const beat = async (news: string | undefined, ...replies: Reply[]) => {
+    if (news) lines.push(news)
+    next.push(...replies)
+    const before = requests.length, on = e.of(watch).enabled, due = new Date(Date.now() - 1000).toISOString()
+    if (on) e.app.db.run('UPDATE tasks SET next_run_at = ? WHERE id = ?', due, watch.id)
+    agendaTick(e.app)
+    if (on) await until(() => e.of(watch).nextRunAt !== due || e.app.runtime.isRunning(room), 5000, 'its look')
+    else await staysFalse(() => e.app.runtime.isRunning(room), 50, 'a look of one that is off')
+    await e.idle(room)
+    return requests.length - before
+  }
+  await beat(undefined)
+  return { ...e, watch, beat, conv: room, on: () => e.of(watch).enabled as boolean }
+}
+
+// ── Whose order it goes on with ──
+
 /** The ways her part ends, each from the moment Faro waits to its next turn being over. */
-const parts: Record<string, { waits: Reply; does: (e: Setup, conv: string) => Promise<void> }> = {
-  'gives back the browser': {
-    waits: 'Te espero.',
-    does: async (e, conv) => { e.handOver(conv); await e.giveBack(conv, work) },
-  },
+const parts: Record<string, { waits: Reply[]; does: (e: Setup, conv: string) => Promise<void> }> = {
+  'gives back the browser': { waits: [hands], does: (e, conv) => e.giveBack(conv, work) },
   'gives back the Mac': {
-    waits: 'Te espero.',
+    waits: [handsTheMac],
     does: async (e, conv) => {
-      setNativeControl(e.app, { conversationId: conv, handoffId: 'hold_1', reason: 'handoff', waiting: false, app: 'Fixture', since: Date.now(), lastActivityAt: Date.now(), resumable: true } as any)
       next.push(work)
       assert.equal((await returnMacHandoff(e.app, conv, { mode: 'done' })).returned, true)
       await e.idle(conv)
     },
   },
-  'answers its question': { waits: asks, does: (e) => e.answer(her, work) },
+  'answers its question': { waits: [asks, 'Te espero.'], does: (e) => e.answer(her, work) },
 }
 
 for (const [part, { waits, does }] of Object.entries(parts)) {
   test(`${part}: a routine goes on with its own order and its limits`, async (t) => {
     const e = setup(t)
     const task = e.create({ cap: ['shell', 'notify', 'browser'] })
-    const conv = await e.run(task, waits, ...(waits === asks ? ['Te espero.'] : []))
+    const conv = await e.run(task, ...waits)
     assert.equal(e.did.length, 0)
     await does(e, conv)
     const [ctx] = e.did
@@ -156,9 +208,8 @@ for (const [part, { waits, does }] of Object.entries(parts)) {
 
   test(`${part}: her chat goes on with what she asked, and never to pay`, async (t) => {
     const e = setup(t)
-    const { id: conv } = e.app.conversations.create(e.agent.id)
-    next.push(waits, ...(waits === asks ? ['Te espero.'] : []))
-    const order = await e.she(conv, 'Prepara el informe.')
+    const conv = e.newChat()
+    const order = await e.she(conv, 'Prepara el informe.', ...waits)
     await does(e, conv)
     const [ctx] = e.did
     assert.equal(e.did.length, 1, 'the step was done')
@@ -168,45 +219,119 @@ for (const [part, { waits, does }] of Object.entries(parts)) {
   })
 }
 
-test('the Mac taken from the phone while a routine works, and given back there, goes on too, as the same occurrence', async (t) => {
+test('the Mac she takes from the phone as a routine works is waited for only once a step of it needs it', async (t) => {
   const e = setup(t)
-  const phone = { kind: 'device', deviceId: 'phone', name: 'Phone', publicKey: null } as any
   const task = e.create()
   const conv = e.app.tasks.executionConversation(task.id)
   nativeViewState(e.app).targets.set(conv, { app: 'Fixture', pid: 1, paymentIntentId: 'of the window' })
-  let release = () => {}
-  const running = e.run(task, { hold: new Promise<void>((done) => { release = done }) })
-  await until(() => requests.length === 1)
-  await e.live.take(conv, phone)
-  release()
-  await running
-  const intent = orderAtWork(e.app, conv).paymentIntentId
+  const takes = async () => { await e.live.take(conv, phone) }
+  await e.run(task, work, { does: async () => { await takes(); return 'Informe listo.' } })
+  assert.equal(e.of(task).lastOutcome, 'completed')
+  const before = requests.length
+  await e.live.giveBack(conv, phone)
+  await staysFalse(() => e.app.runtime.isRunning(conv), 50, 'work that was over')
+  assert.equal(requests.length, before)
+
+  await e.run(task, { does: async () => { await takes(); return ['mac_ui', { app: 'Fixture' }] } }, 'Te espero.')
+  assert.match(String(requests.at(-1)!.messages.at(-1)!.content), /tiene el control de la Mac.*seguirás cuando la devuelva/s)
+  assert.equal(e.of(task).lastOutcome, 'incomplete')
+  const intent = e.app.db.get("SELECT json_extract(meta, '$.order.paymentIntentId') AS id FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.waits.mac') = 1", conv).id
   assert.ok(intent)
   next.push(work)
   await e.live.giveBack(conv, phone)
   await e.idle(conv)
-  assert.equal(e.did.length, 1)
-  assert.equal(e.did[0].routineRef.id, task.id)
-  assert.equal(e.did[0].paymentIntentId, intent, 'a charge it had tried is not tried as another one')
+  assert.equal(e.did.length, 2)
+  assert.equal(e.did[1].routineRef.id, task.id)
+  assert.equal(e.did[1].paymentIntentId, intent, 'a charge it had tried is not tried as another one')
 })
 
-test('a task for a single time, off since it ran, still ends its work; one she stopped does not', async (t) => {
+test('a page she took herself is waited for once a step of the routine gave up on it', async (t) => {
   const e = setup(t)
-  const once = { schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } }
-  const task = e.create(once)
-  const conv = await e.run(task, 'Te espero.')
-  assert.equal(e.app.tasks.get(task.id).enabled, false)
-  e.handOver(conv)
+  e.app.bridge.attach(Object.assign(new EventEmitter(), { readyState: 1, send() {}, close() {} }))
+  e.app.bridge.holdWaitMs = 5
+  const task = e.create()
+  const conv = await e.run(task, { does: () => { e.app.bridge.personHolds(room, 'person', 'ctrl_1'); return ['browser_snapshot', {}] } }, 'Te espero.')
+  assert.equal(e.of(task).lastOutcome, 'incomplete')
+  await e.giveBack(conv, work)
+  assert.equal(e.did[0]?.routineRef.id, task.id)
+})
+
+test('a step she approved that finds the Mac in her hands goes on for its routine too', async (t) => {
+  const e = setup(t)
+  e.app.db.setSetting('autonomy', 'ask')
+  const task = e.create()
+  const conv = await e.run(task, work, 'Te espero.')
+  nativeViewState(e.app).targets.set(conv, { app: 'Fixture', pid: 1 })
+  e.terminal(async () => {
+    if (e.did.length > 1) return { content: 'hecho' }
+    await e.live.take(conv, phone)
+    waitsForMac(e.app, conv)
+    throw new Error('Tu persona tiene el control de la Mac.')
+  })
+  // She says yes while Faro answers her there: only the turn that step belongs to waits for the Mac.
+  await e.she(conv, '¿Cómo va?', { does: () => { e.app.approvals.decide(e.app.approvals.list('pending')[0].id, 'approve', { by: 'desktop', strong: true }); return 'Va bien.' } }, 'Te espero.')
+  await until(() => e.did.length === 1, 5000, 'the step')
+  await e.idle(conv)
+  assert.deepEqual(e.app.db.all("SELECT source FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.waits.mac') = 1", conv).map((m: any) => m.source), ['approval'])
+  assert.equal(e.of(task).lastOutcome, 'incomplete')
+  e.app.db.setSetting('autonomy', 'auto')
+  next.push(work)
+  await e.live.giveBack(conv, phone)
+  await e.idle(conv)
+  assert.equal(e.did[1]?.routineRef.id, task.id)
+})
+
+test('a step cut because she has just taken the Mac was stopped by nobody: it goes on when she gives it back', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat()
+  nativeViewState(e.app).targets.set(conv, { app: 'Fixture', pid: 1 })
+  // The helper lets go of what it was doing as she takes it (native/macctl live_take).
+  t.mock.method(e.helper, 'call', async (cmd: string) => {
+    if (cmd !== 'state') return { ok: true } as any
+    await e.live.take(conv, phone)
+    throw new EngineError('interrupted', 'cancelled')
+  })
+  const order = await e.she(conv, 'Mira la app.', ['mac_ui', { app: 'Fixture' }], 'Te espero.')
+  assert.doesNotMatch(String(requests.at(-1)!.messages.at(-1)!.content), /paró/)
+  next.push(work)
+  await e.live.giveBack(conv, phone)
+  await e.idle(conv)
+  assert.equal(e.did[0]?.workMessageId, order)
+})
+
+test('a task for a single time, off since it ran, still ends its work', async (t) => {
+  const e = setup(t)
+  const task = e.create({ schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } })
+  const conv = await e.run(task, hands)
+  assert.equal(e.of(task).enabled, false)
   await e.giveBack(conv, work, 'Informe listo.')
   assert.equal(e.did.length, 1)
-  assert.equal(e.app.tasks.get(task.id).lastResult, 'Informe listo.')
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
+  // Tried again later because its model was down, it is on until it runs: one she pauses then does nothing more.
+  const ran = e.of(task)
+  assert.equal(orderStands(ran, 'more'), true)
+  assert.equal(orderStands({ ...ran, nextRunAt: new Date().toISOString() }, 'more'), false)
+  assert.equal(orderStands(ran, 'routine'), false)
+})
 
-  const other = e.create({ ...once, title: 'Otro informe' })
-  const room = await e.run(other, 'Te espero.')
-  e.app.db.run("UPDATE tasks SET last_outcome = 'stopped' WHERE id = ?", other.id)
-  e.handOver(room)
-  await e.giveBack(room, work)
-  assert.equal(e.did.length, 1)
+test('what she stops continues nothing by itself; her yes to its card does', async (t) => {
+  const e = setup(t)
+  for (const over of [{}, { schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } }]) {
+    const task = e.create(over)
+    const stops: Reply = { does: () => { e.app.runtime.stop(room); return forever() } }
+    const conv = await e.run(task, { does: () => { e.handOver(room); return ['task_list', {}] } }, stops)
+    const before = requests.length
+    e.handOver(conv)
+    e.app.bridge.held.get(conv).resumable = false
+    await e.giveBack(conv)
+    assert.equal(requests.length, before)
+
+    await e.run(task, asks, stops)
+    assert.equal(e.of(task).lastOutcome, 'stopped')
+    await e.answer(her, work, 'Informe listo.')
+    assert.equal(e.did.pop()?.routineRef.id, task.id)
+    assert.equal(e.of(task).lastOutcome, 'completed')
+  }
 })
 
 test('a task changed, paused or deleted while it waited has no order left', async (t) => {
@@ -217,28 +342,26 @@ test('a task changed, paused or deleted while it waited has no order left', asyn
   })) {
     const e = setup(t)
     const task = e.create()
-    const conv = await e.run(task, 'Te espero.')
+    const conv = await e.run(task, hands)
     change(e, task.id)
-    e.handOver(conv)
     await e.giveBack(conv, work)
     assert.equal(requests.length, 3, `${how}: it goes on, to say so`)
     assert.equal(e.did.length, 0, how)
-    if (how === 'changed') assert.equal(e.app.tasks.get(task.id).lastResult, 'Te espero.', 'and its end is not the new task’s')
+    if (how === 'changed') assert.equal(e.of(task).lastResult, 'Te espero.', 'and its end is not the new task’s')
   }
 })
 
-test('what she said last leads: a message of hers in between, one written as it gives back, and one in the routine’s room', async (t) => {
+test('what she said last leads: a message of hers in between, and one written as it gives back', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
-  await e.she(conv, 'Prepara el informe.')
-  e.handOver(conv)
+  const conv = e.newChat()
+  await e.she(conv, 'Prepara el informe.', hands)
   const second = await e.she(conv, 'Mejor en inglés.')
   await e.giveBack(conv, work)
   assert.equal(e.did.at(-1).workMessageId, second)
 
   // Faro paused, she writes and gives it back, in one order or the other: the turn that goes on is for her new words.
   const writes = () => e.app.runtime.send(conv, { text: 'Y con una tabla.', source: 'iphone' })
-  const gives = () => e.app.bridge.ended(conv, 'done', 'ctrl_1', 'live')
+  const gives = () => e.returned(conv)
   for (const both of [[writes, gives], [gives, writes]]) {
     const before = e.app.conversations.lastDirectHumanId(conv)
     e.did.length = 0
@@ -254,42 +377,56 @@ test('what she said last leads: a message of hers in between, one written as it 
     assert.notEqual(latest, before)
     assert.equal(e.did[0].workMessageId, latest)
   }
+})
 
-  // In a routine's room her words are hers too, with her authority and not the routine's.
-  const room = await e.run(e.create(), 'Listo.')
-  const there = await e.she(room, 'Repítelo con otra letra.')
-  e.handOver(room)
-  await e.giveBack(room, work)
-  assert.equal(e.did.at(-1).workMessageId, there)
-  assert.equal(e.did.at(-1).routineRef, undefined)
-  assert.equal(e.did.at(-1).background, false)
+test('another turn that comes meanwhile does not change whose the work that waits is', async (t) => {
+  const e = setup(t)
+  // In her chat, the answer to an older question.
+  const conv = e.newChat()
+  await e.she(conv, 'Búscame un hotel.', asks, 'Dime cuál.')
+  const order = await e.she(conv, 'Y resérvame mesa el jueves.', hands)
+  await e.answer(her, 'Vale.')
+  await e.giveBack(conv, work)
+  assert.equal(e.did.pop()?.workMessageId, order)
+
+  // In a routine's room, something she writes there: the routine's work is still the routine's.
+  const task = e.create({ cap: ['shell'] })
+  const its = await e.run(task, hands)
+  await e.she(its, '¿Cómo vas?', 'Te espero en la página.')
+  await e.giveBack(its, work, 'Informe listo.')
+  const ctx = e.did.pop()
+  assert.equal(ctx.routineRef?.id, task.id)
+  assert.deepEqual([ctx.workMessageId, ctx.background, ctx.cap], [undefined, true, ['shell']])
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
+
+  // And what she orders there, with a window of its own, is hers.
+  const there = await e.she(its, 'Repítelo con otra letra.', hands)
+  await e.giveBack(its, work)
+  const own = e.did.pop()
+  assert.deepEqual([own.workMessageId, own.routineRef, own.background], [there, undefined, false])
 })
 
 test('words of hers that a routine reads on its way do not turn its work into hers', async (t) => {
   const e = setup(t)
   const task = e.create()
-  const conv = e.app.tasks.executionConversation(task.id)
-  let release = () => {}
-  const running = e.run(task, { hold: new Promise<void>((done) => { release = done }) }, 'Te espero.')
-  await until(() => requests.length === 1)
-  const { messageId } = e.app.runtime.send(conv, { text: 'Que sea corto.', source: 'iphone', delivery: 'queue' })
-  e.app.runtime.steer(conv, messageId)
-  release()
-  await running
+  let messageId = ''
+  const conv = await e.run(task, { does: () => {
+    messageId = e.app.runtime.send(room, { text: 'Que sea corto.', source: 'iphone', delivery: 'queue' }).messageId
+    e.app.runtime.steer(room, messageId)
+  } }, hands)
   assert.ok(e.app.conversations.message(messageId).meta.turnOf, 'the run read it')
-  e.handOver(conv)
   await e.giveBack(conv, work)
   assert.equal(e.did[0].routineRef.id, task.id)
   assert.equal(e.did[0].workMessageId, undefined)
 })
 
-test('what never had an order gets none: the morning brief, a look of Faro’s own, a turn nobody asked for, an answer nobody signed', async (t) => {
+test('what never had an order gets none: the morning brief, a turn nobody asked for, an answer nobody signed', async (t) => {
   const e = setup(t)
   const brief = e.create({ title: 'Resumen' })
   e.app.db.setSetting('morningBrief.taskId', brief.id)
   const morning = await e.run(brief, asks, 'Te espero.')
   await e.answer(her, work)
-  e.handOver(morning)
+  await e.run(brief, hands)
   await e.giveBack(morning, work)
   e.app.db.setSetting('turn.maxSteps', 4)
   const looks: Reply = ['task_list', {}]
@@ -297,29 +434,41 @@ test('what never had an order gets none: the morning brief, a look of Faro’s o
   assert.equal(e.did.length, 0, 'the brief reads and tells, however long it takes')
 
   // A turn opened by something Faro was told, after an older message of hers that had been answered.
-  const { id: conv } = e.app.conversations.create(e.agent.id)
+  const conv = e.newChat()
   await e.she(conv, 'Hola.')
+  room = conv
+  next.push(hands)
   e.app.runtime.resume(conv, '[Algo terminó.]', 'delegation', false)
   await e.idle(conv)
-  e.handOver(conv)
   await e.giveBack(conv, work)
   assert.equal(e.did.length, 0, 'her old message orders nothing now')
-  await e.she(conv, 'Gracias.')
-  e.app.runtime.enqueue(conv, { kind: 'scheduled', input: { text: 'Mira si hay algo.', source: 'heartbeat', hidden: true }, opts: { depth: 0, background: true, pass: true, alone: 'vigia' } })
-  await e.idle(conv)
-  e.handOver(conv)
-  await e.giveBack(conv, work)
-  assert.equal(e.did.length, 0, 'nor does her last one to what Faro looked at by itself')
 
   const routine = e.create()
   await e.run(routine, asks, 'Te espero.')
-  await e.answer(undefined, work)
+  await e.answer(null, work)
   assert.equal(e.did.length, 0, 'an answer that is not known to be hers')
+})
+
+test('a look of Faro’s own is not gone on with: its next one comes by itself', async (t) => {
+  const e = setup(t)
+  let its = ''
+  const pass = await backgroundRun(e.app, { agentId: e.agent.id, text: 'Mira lo suyo.', ...(next.push(['task_list', {}], { does: async () => {
+    its = [...e.app.runtime.running()][0]
+    nativeViewState(e.app).targets.set(its, { app: 'Fixture', pid: 1 })
+    await e.live.take(its, phone)
+    return ['mac_ui', { app: 'Fixture' }]
+  } }, 'No pude mirarlo.'), {}) } as any)
+  assert.ok(pass)
+  assert.equal(nativeViewState(e.app).control?.conversationId, its)
+  const before = requests.length
+  await e.live.giveBack(its, phone)
+  await staysFalse(() => e.app.runtime.isRunning(its), 50, 'another turn of it')
+  assert.equal(requests.length, before)
 })
 
 test('her yes to something Faro asks by itself is no order: it knows that her own words are', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
+  const conv = e.newChat()
   await e.she(conv, 'Hola.')
   next.push(asks, 'Te espero.')
   e.app.runtime.enqueue(conv, { kind: 'scheduled', input: { text: 'Mira si hay algo.', source: 'heartbeat', hidden: true }, opts: { depth: 0, background: true, alone: 'vigia' } })
@@ -327,43 +476,54 @@ test('her yes to something Faro asks by itself is no order: it knows that her ow
   await e.answer(her, work)
   assert.equal(e.did.length, 0)
   assert.match(String(requests.at(-1)!.messages.at(-1)!.content), /dile en una frase que te lo pida aquí/)
-  next.push(work)
-  const order = await e.she(conv, 'Hazlo.')
+  const order = await e.she(conv, 'Hazlo.', work)
   assert.equal(e.did[0].humanMessageId, order)
 })
 
 test('one part of hers after another, it is still the same order', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
-  const order = await e.she(conv, 'Prepara el informe.')
-  e.handOver(conv)
+  const conv = e.newChat()
+  const order = await e.she(conv, 'Prepara el informe.', hands)
   await e.giveBack(conv, asks, 'Te espero.')
-  await e.answer(her, work)
-  e.handOver(conv)
+  await e.answer(her, work, hands)
   await e.giveBack(conv, work)
   assert.deepEqual(e.did.map((ctx) => ctx.workMessageId), [order, order])
 
   const task = e.create()
-  const room = await e.run(task, 'Te espero.')
-  e.handOver(room)
-  await e.giveBack(room, asks, 'Te espero.')
-  await e.answer(her, work)
-  e.handOver(room)
-  await e.giveBack(room, work)
+  const its = await e.run(task, hands)
+  await e.giveBack(its, asks, 'Te espero.')
+  await e.answer(her, work, hands)
+  await e.giveBack(its, work)
   assert.deepEqual(e.did.slice(2).map((ctx) => ctx.routineRef?.id), [task.id, task.id])
 })
 
 test('after a restart it is still known what it was doing', async (t) => {
   const e = setup(t)
-  const task = e.create()
-  const conv = await e.run(task, asks, 'Te espero.')
+  const task = e.create(), other = e.create()
+  await e.run(task, asks, 'Te espero.')
+  const its = await e.run(other, hands)
   await e.stop()
   const again = setup(t, e.dir)
   await again.answer(her, work)
   assert.equal(again.did[0].routineRef.id, task.id)
-  again.handOver(conv)
-  await again.giveBack(conv, work)
-  assert.equal(again.did.length, 2)
+  // The desktop says she still holds it.
+  again.app.bridge.personHolds(its, 'handoff', 'ctrl_1')
+  await again.giveBack(its, work)
+  assert.equal(again.did[1].routineRef.id, other.id)
+})
+
+test('what she held since before turns said what they waited for: her chat goes on with what she said last, and nothing else has an order', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat()
+  const order = await e.she(conv, 'Prepara el informe.')
+  e.handOver(conv)
+  await e.giveBack(conv, work)
+  assert.equal(e.did.pop().workMessageId, order)
+  const its = await e.run(e.create())
+  await e.she(its, '¿Qué tal?')
+  e.handOver(its)
+  await e.giveBack(its, work)
+  assert.equal(e.did.length, 0)
 })
 
 test('her no while Faro was off is heard as it starts, for the order it had', async (t) => {
@@ -393,133 +553,389 @@ test('after her no, and with no answer at all, the rest of the work goes on for 
 
 test('what it had read from outside is not forgotten: the terminal it goes on with is the closed one', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
-  await e.she(conv, 'Prepara el informe.')
+  const conv = e.newChat()
+  await e.she(conv, 'Prepara el informe.', hands)
   e.app.conversations.update(conv, { tainted: true })
-  e.handOver(conv)
   await e.giveBack(conv, work)
   assert.equal(e.did[0].readOutside, true)
 })
 
+test('what she gives back while the turn still speaks is not lost, nor done twice', async (t) => {
+  const e = setup(t)
+  const task = e.create()
+  // She is quick: it had said that it waits and was writing its last words.
+  await e.run(task, { does: () => { e.handOver(room); e.returned(room) } }, work, 'Informe listo.')
+  assert.equal(e.did.length, 1)
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
+  // The turn itself hears of it, and goes on with the page.
+  e.app.bridge.call = async () => ({ url: 'https://example.test/', title: 'Fixture', text: 'Una página' })
+  const before = requests.length
+  await e.run(task, { does: () => { e.handOver(room); e.returned(room); return ['browser_snapshot', {}] } }, work, 'Informe listo.')
+  assert.equal(requests.length, before + 3, 'no other turn after it')
+  assert.equal(e.did.length, 2)
+  // Nor when the turn that went on with it fails.
+  await e.run(task, { does: () => { e.handOver(room); e.returned(room); return ['browser_snapshot', {}] } }, { error: new Error('Sin crédito') }, work)
+  assert.deepEqual([next.splice(0), e.of(task).lastOutcome], [[work], 'failed'])
+  assert.equal(e.app.db.all('SELECT 1 FROM run_queue').length, 0)
+})
+
+test('what she gives back as another turn uses the page still goes on for the one that waited', async (t) => {
+  const e = setup(t)
+  e.app.bridge.call = async () => ({ url: 'https://example.test/', title: 'Fixture', text: 'Una página' })
+  const task = e.create()
+  const conv = await e.run(task, hands)
+  await e.she(conv, '¿Qué dice?', { does: () => { e.returned(conv); return ['browser_snapshot', {}] } }, 'Dice esto.', work, 'Informe listo.')
+  assert.equal(e.did[0]?.routineRef.id, task.id)
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
+})
+
+test('what she gives back and then stops, all while the turn still speaks, continues nothing', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat()
+  await e.she(conv, 'Prepara el informe.', { does: () => { e.handOver(conv); e.returned(conv); e.app.runtime.stop(conv); return forever() } }, work)
+  await staysFalse(() => e.app.runtime.isRunning(conv), 50, 'another turn')
+  assert.equal(e.did.length, 0)
+  assert.equal(e.app.db.all('SELECT 1 FROM run_queue').length, 0)
+})
+
+test('a window handed over before the step ceiling still waits for her in the round after it', async (t) => {
+  const e = setup(t)
+  e.app.db.setSetting('turn.maxSteps', 4)
+  const task = e.promised()
+  const looks: Reply = ['task_list', {}]
+  const conv = await e.run(task, { does: () => { e.handOver(room); return looks } }, looks, looks, looks, 'Te espero.')
+  assert.deepEqual([requests.length, e.of(task).lastOutcome, e.rang()], [5, 'incomplete', []])
+  await e.giveBack(conv, work, 'Informe listo.')
+  assert.equal(e.did[0].routineRef.id, task.id)
+  assert.deepEqual(e.rang(), ['Tarea terminada · Informe'])
+})
+
+test('one given back before the step ceiling is taken up by the round after it, and by nothing else', async (t) => {
+  const e = setup(t)
+  e.app.db.setSetting('turn.maxSteps', 4)
+  e.app.bridge.call = async () => ({ url: 'https://example.test/', title: 'Fixture', text: 'Una página' })
+  const looks: Reply = ['task_list', {}]
+  await e.run(e.create(), { does: () => { e.handOver(room); return looks } }, { does: () => { e.returned(room); return looks } }, looks, looks, ['browser_snapshot', {}], work, 'Informe listo.')
+  assert.deepEqual([requests.length, e.did.length], [7, 1])
+})
+
+test('her answer that waits for its own turn is not acted on by the turn that asked', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat()
+  await e.she(conv, 'Prepara el informe.', asks, { does: () => ['ask_resolve', { id: e.taps().id, respuesta: 'Sí' }] }, 'Vale.', work, 'Hecho.')
+  const told = requests[2]!.messages.at(-1)!.content
+  assert.match(String(told), /turno propio/)
+  assert.doesNotMatch(String(told), /Actúa según eso/)
+  assert.equal(e.did.length, 1)
+})
+
+// ── How she hears of it ──
+
 test('the task keeps how its work really ended, and she is told then, once', async (t) => {
   const e = setup(t)
-  const task = e.create({ notifyOnCompletion: true, originConversationId: e.app.conversations.create(e.agent.id).id })
-  const told = () => e.app.db.all("SELECT title, body FROM notifications WHERE kind = 'reply'")
-  const done = () => e.app.db.all("SELECT 1 FROM activity WHERE kind = 'task'").length
-  const conv = e.app.tasks.executionConversation(task.id)
-  // As browser_verification does when it hands her the window.
-  e.app.notifications.send({ agentId: e.agent.id, title: 'Te toca', body: 'Una comprobación', urgency: 'high', conversationId: conv, thread: handoffThread(conv) })
-  await e.run(task, 'Te espero.')
-  e.handOver(conv)
-  assert.equal(done(), 0, 'nothing is said to be done while it waits for her')
-  assert.equal(told().length, 0)
-  const due = e.app.tasks.get(task.id).nextRunAt
+  const task = e.promised()
+  const conv = await e.run(task, hands)
+  assert.deepEqual([e.of(task).lastOutcome, e.log(), e.rang()], ['incomplete', ['Quedó pendiente «Informe»'], []], 'nothing is said to be done while it waits for her')
+  const due = e.of(task).nextRunAt
   await e.giveBack(conv, work, 'El informe está en tu carpeta.')
-  const after = e.app.tasks.get(task.id)
-  assert.equal(after.lastResult, 'El informe está en tu carpeta.')
-  assert.equal(after.lastOutcome, 'completed')
-  assert.equal(after.nextRunAt, due, 'when it runs next is not touched')
-  assert.equal(done(), 1)
-  assert.deepEqual(told().map((n: any) => n.body), ['El informe está en tu carpeta.'])
+  const after = e.of(task)
+  assert.deepEqual([after.lastOutcome, after.lastResult, after.nextRunAt], ['completed', 'El informe está en tu carpeta.', due])
+  assert.deepEqual([e.log().slice(1), e.rang()], [['Hizo «Informe»'], ['Tarea terminada · Informe']])
+})
+
+test('a promised task that stops to ask says so, and that it is done once it is', async (t) => {
+  const e = setup(t)
+  const task = e.promised()
+  await e.run(task, asks, 'Te espero.')
+  const [notice] = e.app.db.all("SELECT title, body, kind FROM notifications WHERE alert = 1")
+  assert.deepEqual({ ...notice }, { title: 'Necesita tu respuesta · Informe', body: '¿Sigo con el informe?', kind: 'reply' })
+  await e.answer(her, work, 'El informe está en tu carpeta.')
+  assert.deepEqual(e.rang(), ['Necesita tu respuesta · Informe', 'Tarea terminada · Informe'])
+  assert.deepEqual(e.log(), ['Hizo «Informe»'], 'and the Bitácora once')
+  // A question an older run left open is not this one's.
+  await e.run(task, asking('¿Añado la gráfica de ventas?', 'Sí', 'No'), 'Te espero.')
+  assert.equal(e.rang().at(-1), 'Necesita tu respuesta · Informe')
+  await e.run(task, 'Informe listo.')
+  assert.equal(e.rang().at(-1), 'Tarea terminada · Informe')
+  // Nothing private in the notice of a private one.
+  const other = e.promised({ title: 'Mi cuenta', bank: 2 })
+  await e.run(other, asks, 'Te espero.')
+  assert.deepEqual(e.app.db.all("SELECT title, body FROM notifications WHERE alert = 1").map((n: any) => ({ ...n })).at(-1), { title: 'Una tarea necesita tu respuesta', body: 'Ábrela para contestar.' })
+})
+
+test('she answers while it still says that it waits: nothing is told as done until it is', async (t) => {
+  const e = setup(t)
+  for (const over of [{}, { schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } }]) {
+    const task = e.promised(over)
+    const [log, rang] = [e.log().length, e.rang().length]
+    await e.run(task, asks, { does: () => { e.taps(); return 'Te espero.' } }, work, 'Informe listo.')
+    assert.deepEqual([e.did.length, e.of(task).lastOutcome, e.of(task).lastResult], [1, 'completed', 'Informe listo.'])
+    assert.deepEqual([e.log().slice(log), e.rang().slice(rang)], [['Hizo «Informe»'], ['Tarea terminada · Informe']])
+    e.did.length = 0
+  }
+})
+
+test('what goes on at once and needs her again is said to be pending, once', async (t) => {
+  const e = setup(t)
+  const task = e.promised()
+  const conv = await e.run(task, asks, { does: () => { e.taps() } }, hands)
+  assert.deepEqual([e.log(), e.rang()], [['Quedó pendiente «Informe»'], []])
+  await e.giveBack(conv, asking('¿Lo mando también a Ana?', 'Sí', 'No'), 'Te espero.')
+  assert.deepEqual([e.log().slice(1), e.rang()], [['Hizo «Informe»'], ['Necesita tu respuesta · Informe']])
 })
 
 test('work that takes several rounds of steps ends once, and in words when its end was promised', async (t) => {
   const e = setup(t)
   e.app.db.setSetting('turn.maxSteps', 4)
   const task = e.create({ notifyOnCompletion: true, schedule: { type: 'once', at: new Date(Date.now() + 60_000).toISOString() } })
-  const conv = e.app.tasks.executionConversation(task.id)
-  e.app.notifications.send({ agentId: e.agent.id, title: 'Te toca', body: 'Una comprobación', urgency: 'high', conversationId: conv, thread: handoffThread(conv) })
-  await e.run(task, 'Te espero.')
-  e.handOver(conv)
+  const conv = await e.run(task, hands)
   const each = (n: number): Reply => ['shell_run', { command: `touch parte-${n}.txt` }]
   await e.giveBack(conv, each(1), each(2), each(3), each(4), each(5), '', 'Cinco partes hechas.')
   assert.equal(e.did.length, 5)
   assert.ok(e.did.every((ctx) => ctx.routineRef.id === task.id))
-  assert.equal(e.app.tasks.get(task.id).lastResult, 'Cinco partes hechas.')
-  assert.equal(e.app.db.all("SELECT 1 FROM activity WHERE kind = 'task'").length, 1)
-  assert.deepEqual(e.app.db.all("SELECT body FROM notifications WHERE kind = 'reply'").map((n: any) => n.body), ['Cinco partes hechas.'])
+  assert.equal(e.of(task).lastResult, 'Cinco partes hechas.')
+  assert.deepEqual([e.log().slice(1), e.rang()], [['Hizo «Informe»'], ['Tarea terminada · Informe']])
 })
 
 test('what goes on and fails is told, once; one she stops is not', async (t) => {
   const e = setup(t)
-  const task = e.create()
-  const conv = await e.run(task, 'Te espero.')
-  const failed = () => e.app.db.all("SELECT title FROM notifications WHERE title LIKE '%Informe%'").length
-  e.handOver(conv)
+  const task = e.promised()
+  const conv = await e.run(task, hands)
   await e.giveBack(conv, { error: new Error('Sin crédito') })
-  assert.match(e.app.tasks.get(task.id).lastResult, /^Falló: .*Sin crédito/)
-  assert.equal(e.app.tasks.get(task.id).lastOutcome, 'failed')
-  assert.equal(failed(), 1)
-  e.handOver(conv)
-  next.push({ hold: new Promise(() => {}) })
-  const before = requests.length
-  e.app.bridge.ended(conv, 'done', 'ctrl_1', 'live')
-  await until(() => requests.length > before)
-  e.app.runtime.stop(conv)
-  await e.idle(conv)
-  assert.equal(e.app.tasks.get(task.id).lastOutcome, 'stopped')
-  assert.equal(failed(), 1)
+  assert.match(e.of(task).lastResult, /^Falló: .*Sin crédito/)
+  assert.equal(e.of(task).lastOutcome, 'failed')
+  assert.deepEqual(e.rang(), ['No pude hacer «Informe»'])
+  // The same after her answer, whose card tells how it went.
+  await e.run(task, asks, 'Te espero.')
+  await e.answer(her, { error: new Error('Sin crédito') })
+  assert.deepEqual(e.rang().slice(2), ['No pude hacer «Informe»'])
+  assert.equal(JSON.parse(e.app.db.get("SELECT outcome FROM asks").outcome).status, 'failed')
+  await e.run(task, hands)
+  await e.giveBack(conv, { does: () => { e.app.runtime.stop(room); return forever() } })
+  assert.equal(e.of(task).lastOutcome, 'stopped')
+  assert.equal(e.rang().length, 3)
+})
+
+test('nobody came to do her part, or she let go of it: it is left undone, and said once', async (t) => {
+  const e = setup(t)
+  const task = e.promised()
+  const conv = await e.run(task, hands)
+  await e.nobodyComes(conv, 'Falta la comprobación: la tienes que hacer tú.')
+  assert.equal(e.of(task).lastOutcome, 'incomplete')
+  assert.equal(e.of(task).lastResult, 'Falta la comprobación: la tienes que hacer tú.')
+  assert.deepEqual([e.rang().length, e.log()], [1, ['Quedó pendiente «Informe»']])
+  await e.run(task, hands)
+  await e.app.bridge.release(conv)
+  assert.deepEqual([e.of(task).lastOutcome, e.log().length], ['incomplete', 2])
 })
 
 test('a routine she removes takes with it what was going on for it', async (t) => {
   const e = setup(t)
   const task = e.create()
-  const conv = await e.run(task, 'Te espero.')
-  e.handOver(conv)
-  next.push({ hold: new Promise(() => {}) }, work)
+  const conv = await e.run(task, hands)
   const before = requests.length
-  e.app.bridge.ended(conv, 'done', 'ctrl_1', 'live')
-  await until(() => requests.length > before)
-  assert.deepEqual(e.app.runtime.scheduledIn(task.id), { conversationId: conv, working: true })
-  assert.equal(e.app.runtime.dropScheduled(task.id), true)
-  await e.idle(conv)
+  await e.giveBack(conv, { does: () => {
+    assert.deepEqual(e.app.runtime.scheduledIn(task.id), { conversationId: conv, working: true })
+    assert.equal(e.app.runtime.dropScheduled(task.id), true)
+    return forever()
+  } }, work)
   assert.equal(requests.length, before + 1)
   assert.equal(e.did.length, 0)
 })
 
-test('her screen locking under it leaves it waiting, and it goes on by itself', async (t) => {
+// ── Her screen locks, or Faro falls ──
+
+test('her screen locking under it leaves it waiting until she unlocks it, and it goes on by itself', async (t) => {
   const e = setup(t)
   const task = e.create()
-  const conv = await e.run(task, 'Te espero.')
-  e.handOver(conv)
-  next.push({ hold: new Promise(() => {}) })
-  const before = requests.length
-  e.app.bridge.ended(conv, 'done', 'ctrl_1', 'live')
-  await until(() => requests.length > before)
-  e.app.runtime.stop(conv, 'lock')
-  await e.idle(conv)
-  assert.equal(e.app.tasks.get(task.id).lastResult, 'Te espero.', 'not a failure')
+  const conv = await e.run(task, hands)
+  await e.giveBack(conv, { does: () => {
+    e.helper.emit('event', { event: 'locked' })
+    e.app.runtime.stop(room, 'lock')
+    return forever()
+  } })
+  assert.equal(e.of(task).lastResult, 'Te espero.', 'not a failure')
+  assert.equal(e.app.runtime.resumeHeld(), 0, 'it needs what the lock took from it')
+  e.helper.emit('event', { event: 'unlocked' })
   next.push(work, 'Informe listo.')
   assert.equal(e.app.runtime.resumeHeld(), 1)
   await e.idle(conv)
   assert.match(requests.at(-2)!.messages.at(-1)!.content as string, /Se bloqueó la pantalla/)
   assert.equal(e.did[0].routineRef.id, task.id)
-  assert.equal(e.app.tasks.get(task.id).lastResult, 'Informe listo.')
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
 })
 
-test('a watch for a single time is over when its work is, not while it waits for her', async (t) => {
+test('a run her screen locked under, after it had acted, waits for her to unlock it, and says so', async (t) => {
   const e = setup(t)
-  const watch = e.create({ title: 'Entradas', schedule: { type: 'watch', minutes: 10, command: 'echo entradas', once: true } })
-  const state = () => e.app.tasks.get(watch.id)
-  const conv = state().conversationId
-  e.app.tasks.looked(watch.id, { ...state().watch, pending: ['k1'] })
-  next.push(['notify_user', { titulo: 'Hay entradas', mensaje: 'Han salido entradas.', nivel: 'ahora' }], asks, 'Te espero.')
-  let taken: unknown
-  await e.app.runtime.runTask(state(), { lines: ['entradas'], taken: (completed: boolean) => { taken = completed; e.app.tasks.looked(watch.id, { ...state().watch, pending: undefined, once: { ...state().watch.once, notice: 'previous' } }) } })
+  const task = e.create()
+  const conv = await e.run(task, work, { does: () => {
+    e.helper.emit('event', { event: 'locked' })
+    e.app.runtime.stop(room, 'lock')
+    return forever()
+  } })
+  const says = () => e.app.conversations.messages(conv).filter((m: any) => ['interrupted', 'note'].includes(m.source)).map((m: any) => m.content)
+  assert.deepEqual(says(), ['Se bloqueó la pantalla de la Mac mientras trabajaba en esto. Sigo en cuanto la desbloquees.'])
+  assert.equal(e.app.runtime.resumeHeld(), 0)
+  e.helper.emit('event', { event: 'unlocked' })
+  next.push(work, 'Informe listo.')
+  assert.equal(e.app.runtime.resumeHeld(), 1)
   await e.idle(conv)
-  assert.equal(taken, false, 'its question is still open')
-  assert.equal(state().enabled, true)
-  await e.answer(her, ['ask_person', { pregunta: '¿Dos o tres entradas?', opciones: [{ etiqueta: 'Dos', entonces: 'Reservo dos' }, { etiqueta: 'Tres', entonces: 'Reservo tres' }] }], 'Te espero otra vez.')
-  assert.equal(state().enabled, true, 'it asked her again')
+  assert.equal(e.did.length, 2)
+  assert.equal(e.of(task).lastResult, 'Informe listo.')
+  assert.equal(says().at(-1), 'Desbloqueaste la Mac: sigo con «Informe» donde lo dejé.')
+})
+
+test('her screen locks while the steps she approved are done: each once, and one turn after them', async (t) => {
+  const e = setup(t)
+  e.app.db.setSetting('autonomy', 'ask')
+  const task = e.create()
+  const ran: string[] = []
+  t.mock.method(toolsFor(e.app, e.agent).find((x: any) => x.name === 'shell_run')!, 'run', async (a: any) => {
+    ran.push(a.command)
+    if (ran.length > 1) return { content: 'hecho' }
+    e.helper.emit('event', { event: 'locked' })
+    e.app.runtime.stop(room, 'lock')
+    return forever() as any
+  })
+  const conv = await e.run(task, ['shell_run', { command: 'touch uno.txt' }], ['shell_run', { command: 'touch dos.txt' }], { does: () => {
+    for (const a of e.app.approvals.list('pending')) e.app.approvals.decide(a.id, 'approve', { by: 'desktop', strong: true })
+  } })
+  await e.idle(conv)
+  const before = requests.length
+  assert.deepEqual(ran, ['touch uno.txt'])
+  assert.equal(e.app.runtime.resumeHeld(), 0)
+  e.helper.emit('event', { event: 'unlocked' })
+  e.app.runtime.resumeHeld()
+  await until(() => ran.length === 2, 5000, 'the second step')
+  await e.idle(conv)
+  assert.deepEqual(ran, ['touch uno.txt', 'touch dos.txt'])
+  assert.equal(requests.length, before + 1)
+  assert.match(JSON.stringify(requests.at(-1)!.messages), /no se sabe si llegó a hacerse/)
+})
+
+/** Faro falls while a step of `begin`'s work is being done: what was on its disk at that moment, in another Faro. */
+async function fallsDuring(t: TestContext, e: Setup, begin: (now: () => void) => void, onDisk: (again: Setup) => void = () => {}): Promise<Setup> {
+  let there = false
+  const now = () => { there = true; return forever() }
+  e.terminal(now)
+  begin(now)
+  await until(() => there, 5000, 'the moment it falls at')
+  const copy = mkdtempSync(join(tmpdir(), 'faro-caida-'))
+  dirs.push(copy)
+  cpSync(e.dir, copy, { recursive: true })
+  await e.stop()
+  const again = setup(t, copy)
+  onDisk(again)
+  again.app.runtime.recover()
+  return again
+}
+
+test('Faro falls in the middle of a step of what went on with a task: she hears it, and nothing is said to be done', async (t) => {
+  const e = setup(t)
+  const task = e.create({ schedule: { type: 'interval', minutes: 60 } })
+  const conv = await e.run(task, asks, 'Te espero.')
+  const due = e.of(task).nextRunAt
+  const again = await fallsDuring(t, e, () => { next.push(work); e.taps() })
+  assert.equal(again.of(task).lastOutcome, 'uncertain')
+  assert.equal(again.of(task).nextRunAt, due)
+  assert.deepEqual(again.rang(), ['«Informe» se interrumpió'])
+  assert.match(again.app.conversations.messages(conv, { limit: 1 })[0].content, /no la repito/)
+  await staysFalse(() => again.app.runtime.isRunning(conv), 50, 'a turn nobody asked for')
+})
+
+test('what goes on with a task and brings Faro down each time is left, and she hears it', async (t) => {
+  for (const [state, over] of [['running', {}], ['queued', { state: 'queued', started_at: null }]] as const) {
+    const e = setup(t)
+    const task = e.create()
+    const conv = await e.run(task, asks, 'Te espero.')
+    const again = await fallsDuring(t, e, (now) => { next.push({ does: now }); e.taps() }, ({ app }) => {
+      const [row] = app.db.all('SELECT id FROM run_queue')
+      app.db.run("UPDATE run_queue SET opts = json_set(opts, '$.falls', 3) WHERE id = ?", row.id)
+      if (state === 'queued') app.db.update('run_queue', row.id, over)
+    })
+    assert.equal(again.of(task).lastOutcome, 'uncertain', state)
+    assert.deepEqual(again.rang(), ['«Informe» se interrumpió'], state)
+    assert.match(again.app.conversations.messages(conv, { limit: 1 })[0].content, /tres veces seguidas mientras hacía «Informe»/, state)
+  }
+})
+
+// ── A watch for a single time ──
+
+test('a watch for a single time is over when its work is, not while it waits for her', async (t) => {
+  const e = await watching(t)
+  await e.beat('hay entradas', tells, asks, 'Te espero.')
+  assert.equal(e.on(), true, 'its question is still open')
+  await e.answer(her, asking('¿Dos o tres entradas?', 'Dos', 'Tres'), 'Te espero otra vez.')
+  assert.equal(e.on(), true, 'it asked her again')
   await e.answer(her, work, 'Reservadas.')
   assert.equal(e.did.length, 1)
-  assert.equal(state().watch.once.completed, true)
-  assert.equal(state().enabled, false)
+  assert.deepEqual([e.of(e.watch).watch.once.completed, e.on()], [true, false])
 })
+
+test('it does not close while she does her part, though she has read its notice or took the Mac herself', async (t) => {
+  const e = await watching(t)
+  await e.beat('hay entradas', tells, hands)
+  e.app.notifications.markRead(e.app.db.all('SELECT id FROM notifications').map((n: any) => n.id))
+  assert.equal(e.on(), true)
+  await e.giveBack(e.conv, work, 'Reservadas.')
+  assert.deepEqual([e.did.length, e.on()], [1, false])
+
+  const f = await watching(t)
+  nativeViewState(f.app).targets.set(f.conv, { app: 'Fixture', pid: 1 })
+  await f.beat('hay entradas', tells, { does: async () => { await f.live.take(f.conv, phone); return ['mac_ui', { app: 'Fixture' }] } }, 'Te espero.')
+  assert.equal(f.on(), true)
+  next.push(work, 'Reservadas.')
+  await f.live.giveBack(f.conv, phone)
+  await f.idle(f.conv)
+  assert.deepEqual([f.did.length, f.on()], [1, false])
+
+  // Her answer, given while it was still saying that it waits.
+  const g = await watching(t)
+  await g.beat('hay entradas', tells, asks, { does: () => { g.taps(); return 'Te espero.' } }, work, 'Reservadas.')
+  assert.deepEqual([g.did.length, g.on()], [1, false])
+})
+
+test('one that only asked her is over once it did what she said, and goes on looking if she says no', async (t) => {
+  const e = await watching(t)
+  await e.beat('hay entradas', asking('¿Reservo dos?', 'Sí', 'No, sigue mirando'), 'Te espero.')
+  await e.answer(her, work, 'Reservadas.')
+  assert.deepEqual([e.did.length, e.on()], [1, false])
+  assert.equal(await e.beat('hay más entradas', work), 0)
+
+  const f = await watching(t)
+  await f.beat('hay entradas', asking('¿Reservo dos?', 'Sí', 'No, sigue mirando'), 'Te espero.')
+  next.push('Vale, sigo mirando.')
+  await f.idle(f.taps(her, 1).conversation_id)
+  assert.equal(f.on(), true)
+  assert.ok(await f.beat('hay más entradas', 'Han salido más.'))
+})
+
+test('a step nobody could confirm, or nobody coming, leaves it on; an old answer does not close one she armed again', async (t) => {
+  for (const result of [{ content: 'No se sabe si terminó.', effect: 'unknown' }, { content: 'Error: la página no responde.', outcome: 'failed' }]) {
+    const e = await watching(t)
+    e.terminal(() => result)
+    await e.beat('hay entradas', tells, asks, 'Te espero.')
+    await e.answer(her, work, 'No sé si quedaron.')
+    assert.deepEqual([e.did.length, e.on(), e.of(e.watch).lastOutcome], [1, true, 'incomplete'])
+  }
+  const e = await watching(t)
+  await e.beat('hay entradas', tells, hands)
+  await e.nobodyComes(e.conv, 'Falta tu parte.')
+  assert.deepEqual([e.on(), e.of(e.watch).lastOutcome], [true, 'incomplete'])
+
+  const f = await watching(t)
+  await f.beat('hay entradas', tells, asks, 'Te espero.')
+  f.app.tasks.update(f.watch.id, { enabled: false })
+  f.app.tasks.update(f.watch.id, { enabled: true })
+  await f.answer(her, work, 'Reservadas.')
+  assert.equal(f.on(), true)
+})
+
+// ── What goes with it ──
 
 test('a turn on words of hers that order nothing any more does not lend them to what it asks', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
+  const conv = e.newChat()
   const said = await e.she(conv, 'Prepara el informe.')
   const ctx = (over: object) => ({ app: e.app, agent: e.agent, conversationId: conv, openedBy: said, depth: 0, background: false, tainted: false, signal: new AbortController().signal, ...over }) as any
   rememberForOrder(ctx({}), 'questions', [sha256('ask_1')])
@@ -530,30 +946,27 @@ test('a turn on words of hers that order nothing any more does not lend them to 
 
 test('two things given back while it is busy are one turn, for the same order', async (t) => {
   const e = setup(t)
-  const { id: conv } = e.app.conversations.create(e.agent.id)
-  const order = await e.she(conv, 'Prepara el informe.')
-  e.app.db.setSetting('paused', true)
-  const scope = orderAtWork(e.app, conv)
-  assert.equal(scope.workMessageId, order)
-  const queued = () => e.app.db.get('SELECT COUNT(*) AS n FROM run_queue WHERE conversation_id = ?', conv).n
-  let release = () => {}
-  e.app.db.setSetting('paused', false)
-  next.push({ hold: new Promise<void>((done) => { release = done }) })
-  e.app.runtime.resume(conv, '[Una.]', 'browser', false, false, undefined, undefined, scope)
-  await until(() => requests.length === 2)
-  e.app.runtime.resume(conv, '[Dos.]', 'browser', false, false, undefined, undefined, scope)
-  e.app.runtime.resume(conv, '[Tres.]', 'browser', false, false, undefined, undefined, scope)
-  e.app.runtime.resume(conv, '[Sin encargo.]', 'browser', false)
-  assert.equal(queued(), 3, 'the one at work, the two together, and the one of nobody apart')
-  release()
+  const conv = e.newChat()
+  const scope = { workMessageId: await e.she(conv, 'Prepara el informe.'), background: false }
+  const back = (text: string, of: any = scope) => e.app.runtime.resume(conv, text, 'browser', false, false, undefined, undefined, of)
+  let queued: any[] = []
+  next.push({ does: () => {
+    back('[Dos.]')
+    back('[Tres.]')
+    back('[Sin encargo.]', {})
+    back('[Nadie vino.]', { ...scope, watchPartial: true })
+    back('[Cuatro.]', { ...scope, givenAt: 1 })
+    queued = e.app.db.all("SELECT json_extract(input, '$.text') AS text, json_extract(opts, '$.watchPartial') AS partial, json_extract(opts, '$.givenAt') AS given FROM run_queue WHERE conversation_id = ? ORDER BY rowid", conv).map((r: any) => ({ ...r }))
+  } })
+  back('[Una.]')
   await e.idle(conv)
+  assert.deepEqual(queued.map((r) => [r.text, r.partial, r.given]), [['[Una.]', null, null], ['[Dos.]\n\n[Tres.]', null, null], ['[Sin encargo.]', null, null], ['[Nadie vino.]', 1, null], ['[Cuatro.]', null, 1]], 'only what is of the same work goes together')
 })
 
 test('what goes on is read with its own work in view, and no model sees whose order it was', async (t) => {
   const e = setup(t)
   const task = e.create()
-  const conv = await e.run(task, 'Primera parte del informe. '.repeat(4000))
-  e.handOver(conv)
+  const conv = await e.run(task, { does: () => { e.handOver(room); return 'Primera parte del informe. '.repeat(4000) } })
   await e.giveBack(conv, work)
   const read = requests.slice(1).map((r) => JSON.stringify(r.messages))
   assert.equal(read.length, 2, 'no summary was asked for')

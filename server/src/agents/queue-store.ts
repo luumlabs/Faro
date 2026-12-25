@@ -29,13 +29,17 @@ export interface RoutineRef {
   id: string
   /** Fingerprint of the saved order. A continuation cannot borrow a changed assignment. */
   revision: string
+  /** The activation of a watch for a single time whose news this work is about: an older one does not close a newer one. */
+  once?: string
 }
 
 export interface QueueOpts {
   /** Host-owned activation of the one-shot watch whose news this run is handling. */
   watchOnce?: string
-  /** The watch run has a step without a confirmed outcome, including across continuations. */
+  /** Part of it was left without doing or, in a watch for a single time, without a confirmed outcome: it does not end as done. */
   watchPartial?: boolean
+  /** She gave back, as a turn ran there, what was waited for: the last message there by then (runtime.ts givenBack). */
+  givenAt?: number
   depth: number
   /** The original authenticated instruction; hidden continuation text never becomes authority. */
   humanMessageId?: string
@@ -312,5 +316,5 @@ function stepRow(r: any): StepRow {
 }
 
 function pickOpts(o: Partial<QueueOpts>): QueueOpts {
-  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce, ...(o.watchPartial ? { watchPartial: true } : {}) } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
+  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce } : {}), ...(o.watchPartial ? { watchPartial: true } : {}), ...(typeof o.givenAt === 'number' ? { givenAt: o.givenAt } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
 }

@@ -28,6 +28,7 @@ const { bus } = await import('../src/bus.ts')
 const { pushService } = await import('../src/services/push.ts')
 const { targetOf } = await import('../../shared/notice-target.ts')
 const { handoffThread } = await import('../src/services/handoff.ts')
+const { setNativeControl } = await import('../src/services/native-view-state.ts')
 const { firstSentence, LONG_RUN_MS, watchNotices } = await import('../src/services/notices.ts')
 const { coreTools } = await import('../src/tools/core.ts')
 const { boot, model } = await import('./support/faro.ts')
@@ -224,13 +225,18 @@ test('work that only waits on her is not over: the notice comes with the turn th
   assert.equal(replies().length, 1)
   assert.equal(replies()[0]!.body, 'Pagado. Aquí tienes el recibo.')
 
-  // She was handed the browser («Te toca»): its notice is about the window, and is there until she gives it back.
+  // She was handed the browser («Te toca»): its notice is about the window, and the work goes on once she gives it back.
+  let left = 'browser'
+  app.runtime.isLeftWaiting = (id, surface) => id === c.id && surface === left
   await asks('mac')
+  ;(app.bridge as any).personHolds(c.id, 'handoff', 'ctrl_1')
+  app.bridge.handoff(c.id, { why: 'Escribe el código en la página' })
   const handed = app.notifications.send({ agentId: agent.id, conversationId: c.id, title: 'Te toca', body: 'Escribe el código en la página', urgency: 'high', thread: handoffThread(c.id) })
-  finish()
-  assert.equal(replies().length, 1, 'not yet')
-  // «Listo, sigue»: the handoff's notice is cleared, the agent goes on, and its answer is announced.
   app.notifications.markRead([handed.id])
+  finish()
+  assert.equal(replies().length, 1, 'not yet, though she has read that notice')
+  // «Listo, sigue»: the agent goes on, and its answer is announced.
+  left = ''
   app.conversations.add(c.id, { role: 'assistant', content: 'Con el código entré y renové la suscripción.', source: 'agent' })
   finish()
   assert.equal(replies().length, 2)
@@ -238,10 +244,12 @@ test('work that only waits on her is not over: the notice comes with the turn th
 
   // The Mac, the same: what rang was the handoff, not the answer that comes once she gives it back.
   await asks('mac')
-  const mac = app.notifications.send({ agentId: agent.id, conversationId: c.id, title: 'Faro te pasa el control de la Mac', body: 'Entra en tu cuenta', urgency: 'high', thread: `computer:${c.id}` })
+  setNativeControl(app, { conversationId: c.id, handoffId: 'hold_1', reason: 'handoff', waiting: false, app: 'Fixture', since: Date.now(), lastActivityAt: Date.now(), resumable: true })
+  app.notifications.send({ agentId: agent.id, conversationId: c.id, title: 'Faro te pasa el control de la Mac', body: 'Entra en tu cuenta', urgency: 'high', thread: `computer:${c.id}` })
+  left = 'mac'
   finish()
   assert.equal(replies().length, 2, 'not yet')
-  app.notifications.markRead([mac.id])
+  left = ''
   app.conversations.add(c.id, { role: 'assistant', content: 'Ya está descargada la factura.', source: 'agent' })
   finish()
   assert.equal(replies().length, 3)

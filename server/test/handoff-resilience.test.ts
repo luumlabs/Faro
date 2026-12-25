@@ -9,7 +9,7 @@ import { ConversationService } from '../src/agents/conversations.ts'
 import { Notifications } from '../src/services/basics.ts'
 import { BrowserBridge } from '../src/services/bridge.ts'
 import { NativeLive, nativeLive } from '../src/services/native-live.ts'
-import { nativeViewState, touchNativeControl } from '../src/services/native-view-state.ts'
+import { nativeViewState, touchNativeControl, waitsForMac } from '../src/services/native-view-state.ts'
 import {
   LEFT_MAC_NOTE,
   listActiveHandoffs,
@@ -367,12 +367,16 @@ test('a Mac the person took from the agent and left is only said; one nothing wa
   w.db.setting = ((name: string, fallback: unknown) => (name === 'tools.timeoutMs' ? 20 : setting(name, fallback))) as any
   nativeViewState(w.app).targets.set(key, { app: 'TextEdit', pid: 11 })
   const later = () => ({ now: nativeViewState(w.app).control!.lastActivityAt + HANDOFF_IDLE_EXPIRE_MS + 1000 })
-  const working = (on: boolean) => { w.app.runtime.isRunning = () => on }
-  const take = async () => { working(true); await w.live.take(key, phone); working(false) }
-  // Taken with nothing under way.
+  /** Taken as the agent worked, and a step of its turn needed it. */
+  const take = async () => { await w.live.take(key, phone); assert.equal(waitsForMac(w.app, key), true) }
+  // Taken with nothing that needed it, whether or not something was under way.
   await w.live.take(key, phone)
   await sweepStaleHandoffs(w.app, later())
-  // Taken while the agent worked, and stopped by the person: once given back nothing goes on either.
+  w.app.runtime.isRunning = () => true
+  await w.live.take(key, phone)
+  w.app.runtime.isRunning = () => false
+  await sweepStaleHandoffs(w.app, later())
+  // Taken from the agent, and stopped by the person: once given back nothing goes on either.
   await take()
   w.live.stopped(key)
   await sweepStaleHandoffs(w.app, later())
@@ -387,11 +391,26 @@ test('a Mac the person took from the agent and left is only said; one nothing wa
   await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(key))
   assert.equal((await expireStaleMacHandoffs(w.app, { ...later(), by: key })).expired, true)
   assert.deepEqual(left(w, key), { notices: [], lines: [] })
-  // Taken while the agent worked, and left: it may be as they want it.
+  // Taken from the agent, and left: it may be as they want it.
   await take()
   await sweepStaleHandoffs(w.app, later())
   assert.match(left(w, key).lines[0]!, /Te esperé en la Mac/)
   assert.equal(w.resumed.length, 0)
+})
+
+test('the turn that hands over a window or the Mac, or needs the one they hold there, is known to wait for it', async (t) => {
+  const w = setupWorld(t)
+  const needed: string[] = []
+  w.app.runtime.needsWhatSheHolds = (key: string, surface: string) => needed.push(`${key === w.chatA.id ? 'A' : 'B'} ${surface}`)
+  w.bridge.handoff(w.chatB.id, { why: 'Inicia sesión' })
+  const setting = w.db.setting.bind(w.db)
+  w.db.setting = ((name: string, fallback: unknown) => (name === 'tools.timeoutMs' ? 20 : setting(name, fallback))) as any
+  await macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(w.chatA.id))
+  assert.deepEqual(needed.splice(0), ['B browser', 'A mac'])
+  const looks = (key: string) => macTool('mac_ui').run({ app: 'TextEdit' }, w.makeCtx(key))
+  await assert.rejects(looks(w.chatA.id), /seguirás cuando la devuelva/)
+  await assert.rejects(looks(w.chatB.id), /desde otra conversación/)
+  assert.deepEqual(needed, ['A mac'], 'what another conversation needs does not go on with it')
 })
 
 test('unified /api/handoffs routes list active handoffs and allow returning/releasing both surfaces cleanly', async (t) => {

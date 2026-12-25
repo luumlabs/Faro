@@ -47,7 +47,8 @@ wait. The rest is in the **Logbook**.
   things on its own.
 - **It comes back to things.** A delivery, a price, an answer you are waiting for: Faro notes when to look again, once
   or every so often. *Settings › Rules and routines* shows all it has noted, and you can remove any of it. What follows
-  an appointment ends when you delete the appointment.
+  an appointment ends when you delete the appointment. If it said it would do something later, it tells you once, when it
+  is done. If it needs you first, it says what for.
 - **Give it a routine.** “Every Monday, remind me of this week’s appointments.” Faro notices habits too. Ask for the
   same thing on three different days at about the same time, and it may look before you ask again.
 - **New mail and changes in your calendar.** On the Mac, Faro checks every five minutes whether anything is new, day and

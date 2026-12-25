@@ -7,6 +7,7 @@ import { isBrief, isHers, lockScreenText, nextRun, type Notification, type Task 
 import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThreads } from './handoff.ts'
+import { nativeViewState } from './native-view-state.ts'
 import { health, probeRoom, tailnetEnds } from './health.ts'
 import { pushService, noticeLevel, approvalLevel } from './push.ts'
 import { reacted } from './reactions.ts'
@@ -19,6 +20,7 @@ import { language, listed, say } from '../i18n/index.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { sensitiveCategory } from '../memory/sensitive.ts'
 import { herCodeIn } from '../tools/her-codes.ts'
+import type { Surface } from '../tools/request-scope.ts'
 import { tellable } from '../memory/tellable.ts'
 import { bankCarried } from './bank-context.ts'
 import { panelOn, wasPromised } from './companion-there.ts'
@@ -131,9 +133,12 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
   }
 }
 
-/** A step of this conversation waits for her permission, or she holds what it handed her, a window or the Mac: the work goes on when she is done. */
+/** A step of this conversation waits for her permission, or she still holds what its last turn needs, a window or the Mac: the work goes on when she is done. */
 export function waitsOnHer(app: App, conversationId: string): boolean {
-  return app.approvals.list('pending').some((a) => a.conversationId === conversationId) || !!app.db.get('SELECT 1 FROM notifications WHERE thread IN (?, ?) AND read = 0', ...handoffThreads(conversationId))
+  if (app.approvals.list('pending').some((a) => a.conversationId === conversationId)) return true
+  const mac = nativeViewState(app).control
+  const left = (surface: Surface) => app.runtime.isLeftWaiting?.(conversationId, surface) === true
+  return (left('browser') && !!app.bridge?.waits?.(conversationId)) || (left('mac') && mac?.conversationId === conversationId && mac.resumable)
 }
 
 /**
@@ -170,15 +175,16 @@ export function visibleTaskTitle(app: App, { title, createdAt, bank }: Pick<Task
 }
 
 /**
- * A follow-up Faro promised («a las 20:16 lo subo») is done: she was not waiting at the screen, so she
- * hears it wherever she is, with what it answered there. One notice: none if the agent rang for it itself, and not
- * yet while the work waits on her (its card or its window has its own).
+ * A follow-up Faro promised («a las 20:16 lo subo») is done, or left as far as it goes without her answer to the
+ * `question` it asked: she was not waiting at the screen, so she hears it wherever she is, with what it answered there
+ * (or the question). One notice: none if the agent rang for it itself, and not yet while the work waits on her (its
+ * card or its window has its own).
  */
-export function followUpDone(app: App, conversationId: string, agentId: string, since: number, taskId: string) {
+export function followUpDone(app: App, conversationId: string, agentId: string, since: number, taskId: string, question?: string) {
   if (waitsOnHer(app, conversationId)) return
   const task = app.tasks.find(taskId)
   if (!task || task.agentId !== agentId || task.conversationId !== conversationId || task.incognito) return
-  answerReady(app, conversationId, agentId, since, `task:${taskId}:${since}`, task)
+  answerReady(app, conversationId, agentId, since, `task:${taskId}:${since}`, task, question)
 }
 
 /** The notices that say a chat has an answer waiting carry this thread: the newest stands for the ones before it. */
@@ -231,7 +237,7 @@ function answeredMeanwhile(app: App, conversationId: string, since: number, answ
   tellOfChat(app, conversation, say('notices.nameTeContesto', { name: app.agents.get(conversation.agentId).name }), firstWords(conversation, answer) || say('notices.tuRespuestaEstaLista'), answerKey(answer.id))
 }
 
-function answerReady(app: App, conversationId: string, agentId: string, since: number, runId: string, task?: Task) {
+function answerReady(app: App, conversationId: string, agentId: string, since: number, runId: string, task?: Task, question?: string) {
   if (rangItself(app, conversationId, since)) return
   const agent = app.agents.list().find((a) => a.id === agentId)
   if (!agent) return
@@ -240,15 +246,15 @@ function answerReady(app: App, conversationId: string, agentId: string, since: n
   let privateTask = false
   if (task) {
     privateTask = !!(conversation.incognito || bankCarried(app.db, conversationId) || conversation.tainted || task.tainted || !visibleTaskTitle(app, task))
-    title = privateTask ? say('notices.tareaTerminada') : say('notices.terminoTarea', { title: task.title })
+    title = privateTask ? say(question ? 'notices.tareaPregunta' : 'notices.tareaTerminada') : say(question ? 'notices.tareaTePregunta' : 'notices.terminoTarea', { title: task.title })
   }
   const answer = [...app.conversations.messages(conversationId, { limit: 40 })].reverse().find((m) => m.role === 'assistant' && m.source === 'agent' && m.content.trim() && Date.parse(m.createdAt) >= since)
   // Told when she wrote and was not there (answeredMeanwhile), and nothing was left to do after it.
-  if (answer && app.notifications.sent(answerKey(answer.id))) return
-  const said = privateTask ? '' : firstWords(conversation, answer)
+  if (answer && !question && app.notifications.sent(answerKey(answer.id))) return
+  const said = privateTask ? '' : question ? (fitForNotice(question) ? question : '') : firstWords(conversation, answer)
   // Identity of the fact (this run of this conversation), not a time window: the same run never notifies twice, and
   // two different runs of the same chat are two answers.
-  tellOfChat(app, conversation, title, said || say('notices.tuRespuestaEstaLista'), `answer:${conversationId}:${runId || since}`)
+  tellOfChat(app, conversation, title, said || say(question ? 'notices.abrelaParaContestar' : 'notices.tuRespuestaEstaLista'), `answer:${conversationId}:${runId || since}`)
 }
 
 /** The notice of a chat that has something for her: an answer, or how its work ended. */

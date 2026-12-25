@@ -42,10 +42,11 @@ function world(t: TestContext, provider = 'local') {
   const agent = app.agents.create({ template: 'main', role: 'main', provider, model: 'fixture' })
   const chat = app.conversations.current(agent.id)
   const model = PROVIDERS.find((p) => p.id === provider)!
-  let looks = 0
+  let looks = 0, thinking = () => {}
   t.mock.method(model, 'models', async () => [{ id: 'fixture', tools: true }])
   // It searches once in each turn, and then it is done.
   t.mock.method(model, 'chat', async function* (req: ChatRequest) {
+    thinking()
     const calls = req.tools.some((x) => x.name === 'web_search') && req.messages.at(-1)?.role !== 'tool' && [{ id: `c${++looks}`, name: 'web_search', arguments: JSON.stringify(LOOK) }]
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : 'Listo.', ...(calls ? { toolCalls: calls } : {}) } }
   })
@@ -71,7 +72,14 @@ function world(t: TestContext, provider = 'local') {
   const task = (over: Partial<Task> = {}) => app.tasks.create({ agentId: agent.id, title: 'Horario', instructions: 'Mira el horario del faro.', schedule: { type: 'daily', time: '08:00' }, createdBy: 'user', own: false, ...over } as never)
   /** A look of Faro's own, at something it follows. */
   const look = (over: Partial<Parameters<typeof backgroundRun>[1]> = {}) => backgroundRun(app, { agentId: agent.id, text: 'Mira el horario del faro.', kind: 'check', ...over })
-  const run = async (one: Task) => { await app.runtime.runTask(app.tasks.get(one.id)); const conv = app.tasks.get(one.id).conversationId!; await idle(conv); return conv }
+  /** `hands`: it hands her a window for her part, and ends waiting for her. */
+  const run = async (one: Task, hands = false) => {
+    const conv = app.tasks.executionConversation(one.id)
+    thinking = () => { if (hands) app.runtime.needsWhatSheHolds(conv, 'browser') }
+    await app.runtime.runTask(app.tasks.get(one.id))
+    await idle(conv)
+    return conv
+  }
   const questions = () => listAsks(app.db, 'all').filter((a) => a.options.some((o) => o.set?.name === 'ownSearch'))
   return { app, agent, chat, idle, found, whom, task, run, look, questions, turnedAway }
 }
@@ -103,7 +111,7 @@ test('what she asked for is searched as in her chat, also at its hour; what Faro
 test('a routine that stopped for her to do her part goes on searching where it did', async (t) => {
   const w = world(t)
   for (const [own, whom] of [[false, 'todos'], [true, 'DuckDuckGo']] as const) {
-    const room = await w.run(w.task({ createdBy: 'agent', own }))
+    const room = await w.run(w.task({ createdBy: 'agent', own }), true)
     assert.equal(await w.whom(async () => { goOnWorking(w.app, room, 'Tu persona ya hizo su parte. Sigue.', 'browser'); await w.idle(room) }), whom)
   }
 })

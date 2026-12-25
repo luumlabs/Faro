@@ -197,6 +197,7 @@ export const askResolve = defineTool<{ id: string; respuesta?: string; retirar?:
     const heard = liveRequest(ctx)
     const ask = resolveAsk(ctx.app, String(a.id ?? ''), { text: a.respuesta, withdraw: a.retirar === true, agentId: ctx.agent.id, message: heard ? ctx.app.conversations.message(heard) : undefined })
     if (ask.did) return { content: ask.did }
+    if (ask.late && ask.answer && ctx.app.runtime?.answerWaits?.(ask.id)) return { content: `Ya estaba cerrada: te respondió «${ask.answer.text ?? ask.answer.label}». Su respuesta te llega en un turno propio, justo después de este: déjala para entonces.` }
     if (ask.late) return { content: ask.answer ? `Ya estaba cerrada: te respondió «${ask.answer.text ?? ask.answer.label}». Actúa según eso.` : 'Ya estaba cerrada, sin respuesta. Si te contesta ahora, haz lo que diga.' }
     return { content: ask.status === 'withdrawn' ? `Retirada: «${ask.question}».` : `Cerrada con su respuesta: «${ask.answer?.label ?? ''}». Actúa según eso.` }
   },

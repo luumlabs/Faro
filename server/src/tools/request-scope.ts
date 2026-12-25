@@ -2,8 +2,12 @@ import type { Stats } from 'node:fs'
 import type { RoutineRef } from '../agents/queue-store.ts'
 import type { App } from '../app.ts'
 import type { Task } from '../services/basics.ts'
+import { isBackgroundConversation } from '../services/pass.ts'
 import { parseJson, sha256, stableJson } from '../util.ts'
 import type { ToolContext } from './types.ts'
+
+/** What she can hold of a conversation's work: its browser window, or the Mac. */
+export type Surface = 'browser' | 'mac'
 
 /** What a turn works for, as whatever goes on with it later needs it: whose order it is, and its limits. */
 export interface WorkOrder {
@@ -47,15 +51,15 @@ function herOrder(ctx: ToolContext) {
 /** The saved order of a task, by its fingerprint: a changed assignment is another one. */
 export function routineRef(task: Task, was: { tainted?: boolean; mandate?: null } = {}): RoutineRef {
   const { id, instructions, schedule, cap, agentId, createdBy, own, tainted } = task
-  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted, ...was })) }
+  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted, ...was })), ...(task.watch?.once ? { once: task.watch.once.key } : {}) }
 }
 
 /**
  * Whether a task's order still stands for this turn: while it is on. One for a single time goes off by running, and
- * what goes on with that run is still its work, unless she stopped it.
+ * what goes on with that run is still its work; one she paused before it ran again keeps its hour, and does nothing more.
  */
 export function orderStands(task: Task, alone: ToolContext['alone']): boolean {
-  return task.enabled || (alone === 'more' && task.schedule.type === 'once' && !!task.lastRunAt && task.lastOutcome !== 'stopped')
+  return task.enabled || (alone === 'more' && task.schedule.type === 'once' && !!task.lastRunAt && !task.nextRunAt)
 }
 
 /** What this turn works for: her message while it stands, or a routine's own order. With neither, only its limits. */
@@ -76,29 +80,35 @@ export function noteOrder(ctx: ToolContext) {
 }
 
 /**
- * The order the last turn of a conversation worked for: hers if she was the last to say what to do there. Words of hers
- * that a routine's run read on its way do not make that run hers.
+ * The order of the turn that was left waiting for what she holds, whatever came there since: a routine's is still the
+ * routine's, and in a turn of hers (or one that went on for her) what she said last leads.
  */
-export function orderAtWork(app: Pick<App, 'db' | 'conversations'>, conversationId: string): WorkOrder {
-  const id = app.conversations.consumedHumanId(conversationId, true)
-  const said = id ? app.conversations.message(id) : undefined
-  const last = app.db.get<{ seq: number; work: string }>("SELECT seq, json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.order') IS NOT NULL ORDER BY seq DESC LIMIT 1", conversationId)
-  const { workMessageId, ...order } = parseJson<WorkOrder>(last?.work ?? null, {})
-  if (!said) return order
-  const readByIt = said.meta?.turnOf === last?.seq
-  const later = Math.max(said.seq, Number(said.meta?.readAfter ?? 0)) > (last?.seq ?? 0)
-  return workMessageId || (readByIt ? !order.routineRef : later) ? { workMessageId: said.id, background: false } : order
+export function orderAtWork(app: Pick<App, 'db' | 'conversations'>, conversationId: string, surface: Surface): WorkOrder {
+  const hers = app.conversations.consumedHumanId(conversationId, true)
+  const opened = app.db.get<{ work: string | null }>("SELECT json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, ?) = 1 ORDER BY seq DESC LIMIT 1", conversationId, `$.waits.${surface}`)
+  // Held since before turns said what they wait for: in her chat, what she said last.
+  if (!opened) return hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {}
+  const { workMessageId, ...order } = parseJson<WorkOrder>(opened.work, {})
+  return hers && (!opened.work || workMessageId) ? { workMessageId: hers, background: false } : order
 }
 
 /**
- * She did what a conversation's work was waiting for (gave back its browser window, the Mac), or nobody came: it goes on
- * for the order it had, and still knows whether it had read anything from outside.
+ * She did what a conversation's work was waiting for (gave back its browser window, the Mac), or nobody came
+ * (`partial`: that part of it is not done): it goes on for the order it had, and still knows whether it had read
+ * anything from outside.
  */
-export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, note: string, source: 'browser' | 'mac', paymentIntentId?: string) {
+export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, note: string, source: Surface, paymentIntentId?: string, partial = false) {
   const conversation = app.conversations.find(conversationId)
-  if (!conversation || app.runtime.isRunning(conversationId)) return
-  const order = orderAtWork(app, conversationId)
-  app.runtime.resume(conversationId, note, source, conversation.tainted, conversation.incognito, undefined, undefined, { ...order, paymentIntentId: order.paymentIntentId ?? paymentIntentId })
+  // A look of Faro's own is not gone on with: its next one comes by itself.
+  if (!conversation || isBackgroundConversation(app.db, conversationId)) return
+  const order = orderAtWork(app, conversationId, source)
+  app.runtime.resume(conversationId, note, source, conversation.tainted, conversation.incognito, undefined, undefined, {
+    ...order,
+    paymentIntentId: order.paymentIntentId ?? paymentIntentId,
+    ...(partial ? { watchPartial: true } : {}),
+    // Given back while a turn runs there: it goes on after that one, unless that one has gone on with it by itself.
+    ...(app.runtime.isRunning(conversationId) ? { givenAt: app.conversations.lastSeq(conversationId) } : {}),
+  })
 }
 
 /** Bind an observation to this message without copying file names or card contents into it.

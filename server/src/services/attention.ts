@@ -1368,8 +1368,8 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
   off = bus.subscribe((e) => {
     if (e.type !== 'run.finished' || e.conversationId !== input.conversationId) return
     try {
-      const after = app.db.all<{ seq: number; role: string; content: string; tool_name: string | null; source: string; meta: string | null }>(
-        'SELECT seq, role, content, tool_name, source, meta FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq',
+      const after = app.db.all<{ seq: number; role: string; content: string; tool_name: string | null; source: string; meta: string | null; created_at: string }>(
+        'SELECT seq, role, content, tool_name, source, meta, created_at FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq',
         input.conversationId,
         input.startSeq,
       )
@@ -1397,7 +1397,8 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
       const outcome: AskOutcome = { status, text, at: now() }
       app.db.run('UPDATE asks SET outcome = ? WHERE id = ?', JSON.stringify(outcome), input.askId)
       publish(app.db, input.askId, 'ask.updated')
-      if (status === 'failed') {
+      // What it was asked in may have told her already how that turn ended (a routine that failed, one that is done).
+      if (status === 'failed' && !app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND alert = 1 AND created_at >= ? LIMIT 1', input.conversationId, after[start]!.created_at)) {
         const r = askRow(app.db, input.askId)
         app.notifications.send({
           agentId: r?.agent_id ?? null,
