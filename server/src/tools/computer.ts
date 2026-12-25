@@ -1571,6 +1571,15 @@ const MAC_LINE = /^(\s*(?:[+~-] )?)\[(\d+)\] (\S+)(.*)$/
 const PAGE_TEXT = /^(StaticText|Heading)(:|$)/
 /** A quote inside a name or a value, as the helper writes it, while the filter reads the line (it ends a name at a quote). */
 const INNER_QUOTE = '\uE000'
+/** Where an element's state was, while the filter reads the line (stateOf). */
+const STATE = '\uE001'
+/**
+ * What says how it is where the others say what is written in them: the tab in front or a box ticked (0, 1, 2), a
+ * heading's level, how far a bar has come. No word of the page, whatever the element is called: a tab named
+ * «Contraseñas» kept its «1» as a password, and nothing with a 1 in it was typed in that conversation again.
+ */
+const stateOf = (role: string, rest: string) =>
+  (/^(?:CheckBox|RadioButton|DisclosureTriangle|Heading)(?::|$)/.test(role) ? rest.match(/ value="\d"/) : /^(?:LevelIndicator|ProgressIndicator|Slider)(?::|$)/.test(role) ? rest.match(/ value="\d{1,3}(?:\.\d+)?"/) : null)?.[0]
 /** A name or a value as the app has it, from how a line quotes it (native/macctl TreeText.quote). */
 const unquoted = (s: string) => s.replace(/\\(.)/g, (_, ch: string) => (ch === 'n' ? '\n' : ch === 't' ? '\t' : ch))
 const mName = (line: string) => line.match(/^[^"]*"([^"]*)"/)?.[1]?.trim()
@@ -1593,7 +1602,8 @@ function hideVaultLines(text: string, conversationId: string): string {
     const rest = m[4]!.replaceAll('\\"', INNER_QUOTE).replace(' placeholder="', ' hint="')
     const said = PAGE_TEXT.test(m[3]!) ? rest.match(/^ "([^"]*)"/)?.[1] : undefined
     if (said) words.push(said)
-    return { line: `${m[1]}[e${i}] ${m[3]}${rest}`, id: m[2]!, word: said ? words.length - 1 : undefined, value: rest.match(/ value="([^"]*)"/)?.[1], hint: rest.includes(' hint="') }
+    const state = stateOf(m[3]!, rest)
+    return { line: `${m[1]}[e${i}] ${m[3]}${state ? rest.replace(state, STATE) : rest}`, id: m[2]!, word: said ? words.length - 1 : undefined, value: state ? undefined : rest.match(/ value="([^"]*)"/)?.[1], state, hint: rest.includes(' hint="') }
   })
   const hidden = hideVaultSecrets(AS_VAULT, [...words, ...elements.map((e) => e.line)].join('\n'), conversationId).split('\n')
   return elements
@@ -1611,6 +1621,7 @@ function hideVaultLines(text: string, conversationId: string): string {
           rememberMasked(conversationId, rawVal)
         }
       }
+      if (e.state) line = line.replace(STATE, e.state)
       return (e.hint ? line.replace(' hint="', ' placeholder="') : line).replace(`[e${i}]`, `[${e.id}]`).replaceAll(INNER_QUOTE, '\\"')
     })
     .join('\n')

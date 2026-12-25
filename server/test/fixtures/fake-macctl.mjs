@@ -96,6 +96,8 @@ const PAGES = {
 }
 const VAULT_TEXT = [
   '[1] Window "Proton Pass"',
+  '  [1201] RadioButton:TabButton "Contraseñas - Proton Pass" value="1" (Press)',
+  '  [1202] RadioButton:TabButton "API key" value="0" (Press)',
   '  [1203] WebArea "Proton Pass"',
   '    [1204] StaticText "Username"',
   '    [1205] StaticText "lupe@ejemplo.com"',
@@ -107,6 +109,11 @@ const VAULT_TEXT = [
   '    [1211] Button "Copy password" (Press)',
   '    [1212] Button "Show password" (Press)',
   '    [1213] TextField "Search" placeholder="Search" focused',
+  '    [1214] Heading "Password history" value="2"',
+  '    [1215] CheckBox "Show password" value="0" (Press)',
+  '    [1216] LevelIndicator "Password strength" value="3"',
+  '    [1217] TextField "2FA code" value="7"',
+  '    [1218] CheckBox "Password" value="4821" (Press)',
 ].join('\n')
 // FAKE_SR_MARKER=<file>: Screen Recording is granted while this process runs, but macOS caches the answer per
 // process: the first helper (no marker yet) keeps saying no; any helper started after it says yes.

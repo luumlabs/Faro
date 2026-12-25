@@ -717,6 +717,15 @@ test('3 passwords on the Mac: a password manager\'s page in her browser is read 
     // The page stays usable: every element keeps its number and its name, and what says where things are stays.
     for (const kept of ['[1203] WebArea "Proton Pass"', '[1204] StaticText "Username"', '[1205] StaticText "lupe@ejemplo.com"', '[1206] StaticText "Password"', '[1211] Button "Copy password" (Press)', '[1212] Button "Show password" (Press)', '[1213] TextField "Search" placeholder="Search" focused']) assert.ok(read.content.includes(kept), kept)
     assert.match(read.content, /Es un gestor de contraseñas de tu persona, https:\/\/pass\.proton\.me: lo que puede ser un secreto va oculto/)
+    // The state of a control is no value of hers, whatever the control is called: which tab is in front, a box, a
+    // heading's level. A «1» kept as a password closed every text with a 1 in it to that conversation, for a whole day.
+    assert.match(read.content, /\[1201\] RadioButton:TabButton "Contraseñas [^"]*" value="1" \(Press\)/)
+    assert.match(read.content, /\[1216\] LevelIndicator "Password [^"]*" value="3"/)
+    for (const state of ['[1202] RadioButton:TabButton "API key" value="0" (Press)', '[1214] Heading "Password history" value="2"', '[1215] CheckBox "Show password" value="0" (Press)']) assert.ok(read.content.includes(state), state)
+    for (const text of ['ls -t | head -1', 'Quedamos a las 2 o a las 3, con el 0 de la lista']) assert.equal((await mac('mac_keyboard').describe({ app: 'Notas', text }, auto.ctx)).tier, 1, text)
+    // What is written in a field is, however short, and what is no state is hidden where it stands.
+    assert.match(read.content, /\[1217\] TextField "2FA code" value="•••••• [\s\S]*\[1218\] CheckBox "Password" value="•••••• /)
+    for (const text of ['7', 'el 4821']) await assert.rejects(async () => mac('mac_keyboard').describe({ app: 'Notas', text }, auto.ctx), /una lectura te ocultó/, text)
     // No picture: the one the helper took is deleted unread, and the agent is told why.
     assert.equal(read.images, undefined)
     assert.match(read.content, /Sin captura: No hago capturas de esta ventana: muestra un gestor de contraseñas[\s\S]*solo hay lectura en texto/)
