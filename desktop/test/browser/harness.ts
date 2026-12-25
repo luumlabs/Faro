@@ -2528,7 +2528,9 @@ async function main() {
       const wc = () => front().webContents
       // What the page and the frame of another site in it draw and count in a second.
       const pace = async () => {
-        const count = () => Promise.all(wc().mainFrame.framesInSubtree.map((f) => f.executeJavaScript('[drawn, ticks]') as Promise<[number, number]>))
+        const each = <T>(js: string) => Promise.all(wc().mainFrame.framesInSubtree.map((f) => f.executeJavaScript(js) as Promise<T>))
+        const count = () => each<[number, number]>('[drawn, ticks]')
+        await until(async () => (await each<string>('typeof ticks')).every((t) => t === 'number'), 'un marco no llegó a cargar')
         const before = await count()
         await sleep(1000)
         return (await count()).map(([d, t], i) => [d - before[i]![0], t - before[i]![1]] as const)
@@ -2562,7 +2564,6 @@ async function main() {
       // A frame the page brings later (a bank's box in a payment) runs like the rest.
       await wc().executeJavaScript("document.body.append(document.querySelector('iframe').cloneNode()); 0")
       await until(() => wc().mainFrame.framesInSubtree.length === 3, 'el marco nuevo no llegó')
-      await sleep(400)
       await goes('con otro marco', true)
       // Somebody looks at it, or takes it.
       await alone()
