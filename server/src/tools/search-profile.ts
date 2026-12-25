@@ -1,4 +1,5 @@
-import { isHers } from '../services/basics.ts'
+import { isBrief, isHers } from '../services/basics.ts'
+import { passIn } from '../services/pass.ts'
 import { directHuman } from '../services/payment-trust.ts'
 import { isOnDevice, staysOnMac } from '../services/side-providers.ts'
 import { workOrder } from './request-scope.ts'
@@ -26,11 +27,13 @@ const hushed = (ctx: ToolContext, privacy = staysOnMac(ctx.app, {agentId:ctx.age
 export const readsReddit = (ctx: ToolContext): boolean =>
   ctx.app.db.setting('web.redditSession', false) && ctx.app.bridge.connected && !ctx.app.storeWeb && !hushed(ctx)
 
-/** She asked for it: she is there, it goes on with what she said, or a routine she ordered has its hour. */
+/** She asked for it: she is there, it goes on with what she said, or the hour came of a routine she ordered or a look she was promised. */
 function asked(ctx: ToolContext): boolean {
   if (ordinarySearchChat(ctx)) return true
+  const pass = ctx.pass ? passIn(ctx.app.db, ctx.conversationId) : undefined
   const { workMessageId, routineRef } = workOrder(ctx)
-  return !!workMessageId || !!routineRef && isHers(ctx.app.tasks.find(routineRef.id))
+  return !!pass?.hers || !!pass?.promised || !!workMessageId ||
+    !!routineRef && !isBrief(ctx.app.db, routineRef.id) && isHers(ctx.app.tasks.find(routineRef.id))
 }
 
 /**

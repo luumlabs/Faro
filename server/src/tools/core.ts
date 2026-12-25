@@ -10,7 +10,7 @@ import { isQuiet, rhythm } from '../services/rhythm.ts'
 import { MATERIAL_CHANGE, scheduleReceipt } from '../services/routine-receipt.ts'
 import { reminderStandIn, willNotify } from '../services/notices.ts'
 import { source } from '../services/sources.ts'
-import { deliverCheckAlert, passIn } from '../services/pass.ts'
+import { deliverCheckAlert, notebookIn } from '../services/pass.ts'
 import { followUpClash } from '../services/vigia.ts'
 import { askPerson, askResolve, herTurn, originOf, planCheckTool } from './proactive.ts'
 import { language, say } from '../i18n/index.ts'
@@ -439,7 +439,7 @@ const notifyUser = defineTool<{ title: string; body: string; nivel?: string; por
       hers,
       until: a.vigente_hasta,
       standIn: standInOf(ctx),
-      folder: ctx.alone === 'look' || ctx.alone === 'check' ? passIn(ctx.app.db, ctx.conversationId)?.folderId : undefined,
+      folder: notebookIn(ctx.app.db, ctx.conversationId),
     }), (result) => !result.repeatedOf && !!(result.notification || result.mergedInto))
     // Only an actual delivery by this activation can retire its watch. Both writes share a transaction,
     // so a retry after a crash sees its own receipt and cannot send a second notice.

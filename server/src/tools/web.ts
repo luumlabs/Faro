@@ -226,7 +226,7 @@ async function search(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     if (!(error instanceof ToolError)) throw error
     return { content: error.message, outcome: 'blocked', researchSources: [] }
   }
-  const told = (result.searchUnavailable || result.outcome === UNREAD.outcome) && keptToOne(ctx) && askForOthers(ctx.app, ctx)
+  const told = result.searchUnavailable && keptToOne(ctx) && askForOthers(ctx.app, ctx)
   if (told) return { ...result, content: result.content + '\n\n' + told }
   if (!asked.products || !result.searchUrls?.length || !productChat(ctx)) return result
   const { productResults } = await import('./visual-media.ts')

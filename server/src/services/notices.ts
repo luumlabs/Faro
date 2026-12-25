@@ -3,7 +3,7 @@ import type { App } from '../app.ts'
 import type { Principal } from '../api/auth.ts'
 import type { Approval } from '../gate/approvals.ts'
 import { bus, type FaroEvent } from '../bus.ts'
-import { isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
+import { isBrief, isHers, lockScreenText, nextRun, type Notification, type Task } from './basics.ts'
 import { alarmBody, alarmDelivered, calendarAlarms } from './calendar-alarms.ts'
 import { signInEpoch } from './mcp.ts'
 import { handoffThreads } from './handoff.ts'
@@ -431,7 +431,7 @@ const standInKey = (taskId: string, run: Date) => `task:${taskId}:${new Date(run
 export function reminderStandIn(app: Pick<App, 'db' | 'tasks'>, taskId: string): string | undefined {
   try {
     const task = app.tasks.get(taskId)
-    if (!task.nextRunAt || task.id === app.db.setting<string | null>('morningBrief.taskId', null) || !willNotify(task)) return undefined
+    if (!task.nextRunAt || isBrief(app.db, task.id) || !willNotify(task)) return undefined
     if (task.schedule.type === 'interval' || task.schedule.type === 'watch') return undefined
     return standInKey(task.id, new Date(task.nextRunAt))
   } catch {

@@ -403,6 +403,11 @@ export function noteModel(app: Pick<App, 'db' | 'agents'>, agentId: string, erro
 /** The pass under way in each conversation: several of one agent wait their turn in the same one. */
 const underWay = new WeakMap<Db, Map<string, { input: PassInput; since: string; step?: string }>>()
 export const passIn = (db: Db, conversationId: string): PassInput | undefined => underWay.get(db)?.get(conversationId)?.input
+/** The notebook that a look under way there has in its hands. None for what has just come in. */
+export function notebookIn(db: Db, conversationId: string): string | undefined {
+  const pass = passIn(db, conversationId)
+  return pass?.kind && pass.kind !== 'vigia' ? pass.folderId : undefined
+}
 
 /** What Faro is on by itself, as the app says it while it lasts. */
 export interface OwnWork {

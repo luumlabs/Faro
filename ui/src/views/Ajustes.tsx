@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useReturn } from '../api/front.ts'
 import { useLink } from '../api/link.ts'
+import { isHere } from '../api/loopback.ts'
 import { haptic, platform } from '../api/platform.ts'
 import { api, bump, useStore } from '../api/store.ts'
 import { setThemePref, THEME_OPTIONS, useThemePref } from '../api/theme.ts'
@@ -103,7 +104,11 @@ function Tu() {
 function Trabajo({ dictation }: { dictation: Dictation }) {
   const settings = useStore((s) => s.settings ?? {})
   const host = useStore((s) => s.host)
-  const own = useStore((s) => s.agents.some((a) => a.role === 'main' && a.provider === 'local'))
+  /** Faro thinks with a model on her own computer (services/side-providers.ts isOnDevice). */
+  const own = useStore((s) => {
+    const provider = s.agents.find((a) => a.role === 'main')?.provider
+    return provider === 'local' || s.providers.some((p) => p.id === provider && isHere(p.baseUrl))
+  })
   return (
     <>
       {(settings.autonomy === 'auto' || settings.autonomy === 'ask') && (

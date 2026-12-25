@@ -12,7 +12,7 @@ export default {
   preguntaRepasoApagado: { one: 'Shall I go over your mail, your calendar and what is pending every hour?', other: 'Shall I go over your mail, your calendar and what is pending every {n} hours?' },
   preguntaMemoria: 'Shall I let {model}, from {provider}, read your conversations to remember them?',
   preguntaBuscadores: 'Shall I search with every search engine again, and not only DuckDuckGo?',
-  preguntaExa: 'Shall I also use Exa for what I look up on my own?',
+  preguntaExa: 'Shall I also use Exa when I look things up on my own?',
   porqueExa: 'Your model is on your computer, so what I look up without being asked goes only to DuckDuckGo, which is not answering me now. Exa and other search engines would get those words, as they already do when you ask me.',
   preguntaReddit: 'Shall I read Reddit with your account when I look something up?',
   porqueReddit: 'It shows its threads only to people who are signed in. I would open a few pages in my browser, and never vote or write. Reddit will see those searches as yours, and its rules limit automated reading.',

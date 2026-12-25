@@ -631,6 +631,9 @@ export function isHers(t: Pick<Task, 'createdBy' | 'own'> | undefined): boolean 
   return !!t && (t.createdBy === 'user' || !t.own)
 }
 
+/** The morning summary: a routine she has on or off, whose work is Faro's own. */
+export const isBrief = (db: Db, taskId: string): boolean => taskId === db.setting<string | null>('morningBrief.taskId', null)
+
 /**
  * Next run strictly after `from`. Days use ISO numbering: 1 = Monday … 7 = Sunday. `streak`: how many looks in a row of
  * a watch found something new; one that always does looks less and less often, down to as often as it may wake its run.

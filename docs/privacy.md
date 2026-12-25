@@ -51,9 +51,9 @@ computer, and who receives it.
 - **The sites Faro opens** get a visit from your base, not your words. If a page needs a browser, Faro’s own opens it apart,
   without your sessions, and keeps nothing. A base without the Mac app can send the address to Jina Reader instead. Faro keeps
   the articles it reads for a week.
-- **What Faro looks up on its own initiative with a model on your computer** goes only to DuckDuckGo, and to Reddit if you said
-  yes. If DuckDuckGo does not answer, it asks you once whether it may use Exa and the others too. What you ask for is searched as in
-  the chat, even when Faro does it later or every day.
+- **What Faro looks up on its own initiative with a model on your computer**, for your morning summary too, goes only to
+  DuckDuckGo, and to Reddit if you said yes. If DuckDuckGo does not answer, it asks you once whether it may use Exa and the others
+  too. What you ask for is searched as in the chat, even when Faro does it later or every day.
 
 **Reddit** shows its threads only to people who have signed in. Faro asks you once whether it may read them with the session you
 have in its browser on the Mac. If you say yes, Reddit gets your words and the threads Faro opens, and sees them as yours. Faro

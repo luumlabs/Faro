@@ -21,7 +21,7 @@ import { toolResultMessage } from '../tools/types.ts'
 import { handsFor, inHand, recollect } from '../memory/recollect.ts'
 import { handsBlock, recollectionBlock, type Told } from '../memory/told.ts'
 import { agoWords } from '../memory/when.ts'
-import { activityScope, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
+import { activityScope, isBrief, isHers, newsTaken, type Task, type TaskNews } from '../services/basics.ts'
 import { toolsFor, specs, missingToolNote, switchedOffNote } from '../tools/registry.ts'
 import { isSkillTool } from '../skills/tools.ts'
 import { systemPrompt, contextBlock } from './prompt.ts'
@@ -3340,7 +3340,7 @@ export class Runtime {
    * become an instruction. A self-planned review can inspect an app without becoming a user order. */
   private routineAssignment(taskId: string, ctx: ToolContext, tool: Tool, args: any, action: Action): string | undefined {
     // The morning brief reads and tells, and so does whatever goes on with it.
-    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2 || this.isBrief(taskId)) return
+    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2 || isBrief(this.app.db, taskId)) return
     const task = this.app.tasks.find(taskId)
     if (!task || !orderStands(task, ctx.alone) || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
         (task.cap && !task.cap.includes(tool.group)) || (ctx.cap && !ctx.cap.includes(tool.group))) return
@@ -3359,10 +3359,6 @@ export class Runtime {
       if (!workspace && passRefusal(tool, args, action, { effect: 'allow', reason: '' }, ctx)) return
     }
     return ref.revision
-  }
-
-  private isBrief(taskId: string): boolean {
-    return taskId === this.app.db.setting<string | null>('morningBrief.taskId', null)
   }
 
   private async execute(
@@ -4628,7 +4624,7 @@ export class Runtime {
     const app = this.app
     const ref = item.opts.alone === 'more' ? item.opts.routineRef : undefined
     const task = ref && app.tasks.find(ref.id)
-    if (!task || this.isBrief(task.id) || task.conversationId !== conversationId || routineRef(task).revision !== ref.revision) return
+    if (!task || isBrief(this.app.db, task.id) || task.conversationId !== conversationId || routineRef(task).revision !== ref.revision) return
     if (failed) {
       const { why, byHer, acted } = failed
       return app.tasks.wentOn(task.id, this.routineFailed(task, conversationId, why, acted, byHer), conversationId, acted ? 'uncertain' : byHer ? 'stopped' : 'failed')

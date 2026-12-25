@@ -24,6 +24,9 @@ const { answerAsk, listAsks } = await import('../src/services/attention.ts')
 const { readSettings, applySetting } = await import('../src/settings/registry.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { goOnWorking } = await import('../src/tools/request-scope.ts')
+const { backgroundRun } = await import('../src/services/pass.ts')
+const { proactiveTick } = await import('../src/services/vigia.ts')
+const { reviewSettingAsks } = await import('../src/services/setting-asks.ts')
 
 const MAC = { kind: 'desktop', strong: false } as const
 const LOOK = { query: 'horario del faro de Alto' }
@@ -66,9 +69,11 @@ function world(t: TestContext, provider = 'local') {
     return [index.mock.callCount() ? 'todos' : '', turnedAway.mock.callCount() ? 'DuckDuckGo' : ''].filter(Boolean).join(' y ')
   }
   const task = (over: Partial<Task> = {}) => app.tasks.create({ agentId: agent.id, title: 'Horario', instructions: 'Mira el horario del faro.', schedule: { type: 'daily', time: '08:00' }, createdBy: 'user', own: false, ...over } as never)
+  /** A look of Faro's own, at something it follows. */
+  const look = (over: Partial<Parameters<typeof backgroundRun>[1]> = {}) => backgroundRun(app, { agentId: agent.id, text: 'Mira el horario del faro.', kind: 'check', ...over })
   const run = async (one: Task) => { await app.runtime.runTask(app.tasks.get(one.id)); const conv = app.tasks.get(one.id).conversationId!; await idle(conv); return conv }
   const questions = () => listAsks(app.db, 'all').filter((a) => a.options.some((o) => o.set?.name === 'ownSearch'))
-  return { app, agent, chat, idle, found, whom, task, run, questions }
+  return { app, agent, chat, idle, found, whom, task, run, look, questions, turnedAway }
 }
 
 test('what she asked for is searched as in her chat, also at its hour; what Faro set itself stays with one index', async (t) => {
@@ -84,7 +89,10 @@ test('what she asked for is searched as in her chat, also at its hour; what Faro
     assert.equal(await w.whom(async () => { room = await w.run(w.task(over)) }), 'todos', name)
     assert.match(w.found(room), new RegExp(PAGE), name)
   }
+  // A look she was told about, or asked for in her own words.
+  for (const over of [{ promised: true }, { hers: true }]) assert.equal(await w.whom(() => w.look(over)), 'todos', Object.keys(over)[0])
   assert.deepEqual(w.questions(), [])
+  assert.equal(await w.whom(() => w.look()), 'DuckDuckGo', 'a look of its own')
   assert.equal(await w.whom(() => w.run(w.task({ createdBy: 'agent', own: true }))), 'DuckDuckGo', 'a routine of its own')
   // What she writes is hers wherever she writes it, in the room of that routine too.
   const room = await w.run(w.task({ createdBy: 'agent', own: true }))
@@ -100,13 +108,31 @@ test('a routine that stopped for her to do her part goes on searching where it d
   }
 })
 
+test('the morning summary is a routine she has on, but what it looks for is Faro’s own, also past its step ceiling', async (t) => {
+  const w = world(t)
+  w.app.db.setSetting('turn.maxSteps', 4)
+  w.app.setMorningBrief(true, '08:00', 'fixed')
+  const brief = w.app.tasks.get(w.app.db.setting('morningBrief.taskId', ''))
+  // That index answers today: a search that was turned away is the last of its turn.
+  w.turnedAway.mock.mockImplementation(() => new Response(`<div class="result"><h2><a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(PAGE)}">Horario</a></h2><a class="result__snippet" href="x">Abre a las diez.</a></div>`))
+  let searches = 0
+  t.mock.method(PROVIDERS.find((p) => p.id === 'local')!, 'chat', async function* () {
+    const calls = searches < 6 && [{ id: `s${++searches}`, name: 'web_search', arguments: JSON.stringify({ query: `el faro de Alto, ${searches}` }) }]
+    yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : 'Listo.', ...(calls ? { toolCalls: calls } : {}) } }
+  })
+  let room = ''
+  assert.equal(await w.whom(async () => { room = await w.run(brief) }), 'DuckDuckGo')
+  const second = Math.max(...w.app.conversations.messages(room, { includeHidden: true } as never).filter((m) => m.role === 'user').map((m) => m.seq))
+  assert.ok(w.app.conversations.messages(room).some((m) => m.toolName === 'web_search' && m.seq > second && m.content.includes(PAGE)), 'it searched in its second round')
+})
+
 test('turned away in work of its own, Faro asks her once and without ringing; with her yes it asks everybody', async (t) => {
   const w = world(t)
   const own = w.task({ createdBy: 'agent', own: true })
   const room = await w.run(own)
   assert.match(w.found(room), /Ya le pregunté yo a tu persona si por tu cuenta puedes buscar también con Exa/)
   const [ask] = w.questions()
-  assert.deepEqual([ask!.question, ask!.conversationId, ask!.nivel, ask!.options.map((o) => o.label)], ['¿Busco también con Exa lo que miro por mi cuenta?', w.chat.id, 'resumen', ['Sí', 'No']])
+  assert.deepEqual([ask!.question, ask!.conversationId, ask!.nivel, ask!.options.map((o) => o.label)], ['¿Busco también con Exa cuando miro algo por mi cuenta?', w.chat.id, 'resumen', ['Sí', 'No']])
   assert.match(ask!.why!, /solo va a DuckDuckGo, y ahora no me contesta/)
   await w.run(own)
   assert.doesNotMatch(w.found(room), /Ya le pregunté/)
@@ -120,6 +146,69 @@ test('turned away in work of its own, Faro asks her once and without ringing; wi
   applySetting(w.app, 'ownSearch', false, { by: 'api', who: MAC })
   assert.equal(await w.whom(() => w.run(own)), 'DuckDuckGo')
   assert.equal(w.questions().length, 1)
+})
+
+test('without a connection there is nothing to ask her: nobody was to answer, whoever it was', async (t) => {
+  const w = world(t)
+  w.turnedAway.mock.mockImplementation(() => { throw new TypeError('fetch failed') })
+  const own = w.task({ createdBy: 'agent', own: true })
+  await w.run(own)
+  assert.deepEqual(w.questions(), [])
+  w.turnedAway.mock.restore()
+  duck.restsUntil = 0
+  await w.run(own)
+  assert.equal(w.questions().length, 1)
+})
+
+test('the question goes when its reason does: she changed it herself, searches in private, or the model is another', async (t) => {
+  const w = world(t)
+  const own = w.task({ createdBy: 'agent', own: true })
+  const put = async () => { await w.run(own); reviewSettingAsks(w.app); return w.questions().find((q) => q.status === 'open') }
+  assert.ok(await put(), 'while it stands, it is there')
+  await proactiveTick(w.app)
+  assert.equal(w.questions()[0]!.status, 'open')
+
+  // Unseen, it can be put again once it makes sense.
+  w.app.db.setSetting('web.privateSearchOnly', true)
+  await proactiveTick(w.app)
+  assert.deepEqual([w.questions()[0]!.status, await put()], ['withdrawn', undefined])
+  w.app.db.setSetting('web.privateSearchOnly', false)
+  assert.ok(await put())
+  w.app.db.run("UPDATE agents SET provider = 'fake-nube' WHERE id = ?", w.agent.id)
+  reviewSettingAsks(w.app)
+  assert.ok(w.questions().every((q) => q.status === 'withdrawn'))
+  w.app.db.run("UPDATE agents SET provider = 'local' WHERE id = ?", w.agent.id)
+  assert.ok(await put())
+  // On and off again in Ajustes: she has decided.
+  for (const on of [true, false]) applySetting(w.app, 'ownSearch', on, { by: 'api', who: MAC })
+  reviewSettingAsks(w.app)
+  assert.equal(await put(), undefined)
+  assert.equal(w.questions().length, 3)
+})
+
+test('her yes sends it back to the notebook it was looking at, not to the one another look has in its hands', async (t) => {
+  const w = world(t)
+  const other = w.app.folders.watch(w.agent.id, { title: 'La baliza del puerto', why: 'x', ref: 'baliza', nextAt: new Date(Date.now() + 86_400_000).toISOString() })
+  const mine = w.app.folders.watch(w.agent.id, { title: 'El horario del faro', why: 'x', ref: 'horario', nextAt: new Date(Date.now() + 86_400_000).toISOString() })
+  const folderOf = () => w.questions()[0]!.options[0]!.set!.folder
+  await w.look({ kind: 'look', folderId: mine.id })
+  assert.equal(folderOf(), mine.id)
+  w.app.db.run('DELETE FROM asks')
+  // A routine of its own while a look is under way: nothing of that look goes with it.
+  const model = PROVIDERS.find((p) => p.id === 'local')!
+  const { chat } = model
+  let free = () => {}
+  const held = new Promise<void>((done) => { free = done })
+  t.mock.method(model, 'chat', async function* (req: ChatRequest, ...rest: unknown[]) {
+    if (JSON.stringify(req.messages).includes('ESPERA-AQUÍ')) { await held; yield { type: 'done', finishReason: 'stop', usage: { input: 1, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: 'NADA' } }; return }
+    yield* (chat as (...a: unknown[]) => AsyncIterable<never>)(req, ...rest)
+  })
+  const look = w.look({ kind: 'look', folderId: other.id, text: 'ESPERA-AQUÍ' })
+  duck.restsUntil = 0
+  await w.run(w.task({ createdBy: 'agent', own: true }))
+  assert.equal(folderOf(), undefined)
+  free()
+  await look
 })
 
 test('what Reddit said does not hide that the web did not answer', async (t) => {

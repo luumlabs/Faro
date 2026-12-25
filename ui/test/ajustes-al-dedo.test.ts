@@ -169,6 +169,12 @@ test('what Faro may ask when it searches by itself is there to choose only with 
   assert.deepEqual(bodies(), [{ ownSearch: true }])
   await base.asked[0]!.answer()
   assert.equal(on(page.lever(OWN)), true)
+  // Another provider may have its server on this computer too.
+  const custom = (baseUrl: string) => flushSync(() => base.set({ agents: [{ id: 'agt_1', role: 'main', provider: 'propio' }], providers: [{ id: 'propio', baseUrl }] }))
+  custom('https://api.example/v1')
+  assert.doesNotMatch(words(page.host), new RegExp(OWN))
+  custom('http://127.0.0.1:8080/v1')
+  assert.ok(page.lever(OWN))
 })
 
 test('two texts written one after the other are both saved, and each gets its tick when the base has it', async (t) => {

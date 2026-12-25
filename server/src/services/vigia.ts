@@ -4,7 +4,7 @@ import type { Agent } from '../agents/agents.ts'
 import type { App } from '../app.ts'
 import type { Db } from '../db.ts'
 import { bus } from '../bus.ts'
-import { lockScreenText, nextRun, type DigestItem, type Notification, type Task } from './basics.ts'
+import { isBrief, lockScreenText, nextRun, type DigestItem, type Notification, type Task } from './basics.ts'
 import { createAsk, expireAsks, noteReply, openAsksNote, ownWhy, pendingDigest, redeliverHeld, sendDigest, type WakeCapture } from './attention.ts'
 import { askedLately, habitIn, habitNote, noteAsked, pauseUnwatchedRoutines, proposableFor, recordProposal, ROUTINE_PROMPT, routineFacts, type RoutineCandidate } from './automations.ts'
 import { outcomeWords, type TaskOutcome } from './task-outcome.ts'
@@ -30,6 +30,7 @@ import { source } from './sources.ts'
 import { ASLEEP, backgroundConversation, backgroundRun, FINAL_RULE, handOver, knownToday, ledgerRun, noNewsResult, noteModel, ownWorkNow, PASS_RULE, passIn, quotedWords, withNotes, withoutModel, type BackgroundResult, type Quote } from './pass.ts'
 import { hersFirst } from './pass-tools.ts'
 import { noteWhetherReady, roundTick } from './round.ts'
+import { reviewSettingAsks } from './setting-asks.ts'
 import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
 
 /*
@@ -1436,7 +1437,7 @@ export function briefTask(app: Pick<App, 'db' | 'tasks'>): Task | undefined {
 
 /** The brief in «al despertar» mode never runs on the clock: waking up (or its net) runs it. */
 export function isWakeBrief(app: Pick<App, 'db'>, task: Pick<Task, 'id'>): boolean {
-  return task.id === app.db.setting<string | null>('morningBrief.taskId', null) && briefMode(app.db) === 'wake'
+  return isBrief(app.db, task.id) && briefMode(app.db) === 'wake'
 }
 
 const ranOn = (app: Pick<App, 'db'>, task: Task, at: Date) => !!task.lastRunAt && dayThen(app.db, new Date(task.lastRunAt)) === localDay(at)
@@ -1886,9 +1887,9 @@ export function watchPresence(app: App, opts: { macSignal?: boolean } = {}): () 
 const ticking = new WeakSet<App>()
 
 /**
- * Every beat of the app's heartbeat: expiry, the net for waking up, what was held and may ring now, what Faro cannot
- * look at, the vigía (with the checks folded into it), the other due checks and those she was promised that could not
- * be done. Paused, nothing moves: not even a question expires.
+ * Every beat of the app's heartbeat: the questions whose time or reason passed, the net for waking up, what was held
+ * and may ring now, what Faro cannot look at, the vigía (with the checks folded into it), the other due checks and those
+ * she was promised that could not be done. Paused, nothing moves: not even a question expires.
  */
 export async function proactiveTick(app: App, at = new Date()): Promise<void> {
   if (ticking.has(app)) return
@@ -1896,6 +1897,7 @@ export async function proactiveTick(app: App, at = new Date()): Promise<void> {
   try {
     if (app.runtime.isPaused()) return
     expireAsks(app, at)
+    reviewSettingAsks(app)
     if (netDue(app.db, at)) void wakeUp(app, 'red', at).catch((e) => log.warn('wake delivery failed:', e?.message ?? e))
     if (!waking.has(app)) {
       redeliverHeld(app, at)

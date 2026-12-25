@@ -3,16 +3,17 @@ import type { Principal } from '../api/auth.ts'
 import type { Message } from '../agents/conversations.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
-import { applySetting, herQuestion, settingEntry } from '../settings/registry.ts'
+import { applySetting, herQuestion, settingEntry, settingsHistory } from '../settings/registry.ts'
 import { sentencesOf } from '../memory/roots.ts'
 import { rememberForOrder } from '../tools/request-scope.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { sha256, UserError } from '../util.ts'
-import { createAsk, type AskOption, type NewAsk } from './attention.ts'
+import { createAsk, withdrawAsk, type AskOption, type NewAsk } from './attention.ts'
 import { lookable } from './connector-looks.ts'
 import { agrees, asksFor, saysNo, speaksOf, type Asked } from './her-yes.ts'
-import { ownWorkNow } from './pass.ts'
+import { notebookIn } from './pass.ts'
 import { lookNow } from './round.ts'
+import { staysOnMac } from './side-providers.ts'
 
 /*
  * A change that is hers to make and Faro proposes (settings/registry.ts `asks`): one question in the code's own words,
@@ -116,10 +117,30 @@ export const writtenAt = (m: Message): Principal => (m.source === 'mac' ? { kind
 
 /** Nobody has ever put her this question, or she never saw it. */
 const unasked = (app: App, name: string) => settingEntry(name)!.keys.every((key) => app.db.setting(key, null) === null) &&
-  !app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = ? AND NOT (status = 'expired' AND seen_at IS NULL)", name)
+  !app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = ? AND NOT (status IN ('expired', 'withdrawn') AND seen_at IS NULL)", name)
+
+/** Her yes to more indexes is for an agent that thinks on her own computer while she does not search in private (tools/search-profile.ts keptToOne). */
+const hasOneIndex = (app: App, agentId: string) => staysOnMac(app, { agentId }) === 'local' && !app.db.setting('web.privateSearchOnly', false)
+
+/** Whether her yes would still change what the question says: she may have changed it herself since, or what it was for. */
+function stands(app: App, { name, value }: HerChange, since: string, agentId: string): boolean {
+  if ((settingsHistory(app, { name, limit: 1 })[0]?.at ?? '') > since || (name === 'ownSearch' && !hasOneIndex(app, agentId))) return false
+  try {
+    return !!herQuestion(app, name, value, 'desktop')
+  } catch {
+    return false // What it would be is not to be had any more.
+  }
+}
+
+/** Takes back the questions about a setting that no longer stand (every beat of the heartbeat). */
+export function reviewSettingAsks(app: App): void {
+  for (const r of app.db.all<{ id: string; agent_id: string; created_at: string; change: string }>(
+    "SELECT id, agent_id, created_at, json_extract(options, '$[0].set') AS change FROM asks WHERE status = 'open' AND json_extract(options, '$[0].set.name') IS NOT NULL",
+  )) if (!stands(app, JSON.parse(r.change), r.created_at, r.agent_id)) withdrawAsk(app, r.id)
+}
 
 /** Work of Faro's own found that it needs her yes: a question in her chat that does not ring. */
-const askAside = (app: App, change: HerChange, ctx: Pick<ToolContext, 'agent' | 'conversationId'>) => askSetting(app, { ...change, folder: ownWorkNow(app)?.folder }, {
+const askAside = (app: App, change: HerChange, ctx: Pick<ToolContext, 'agent' | 'conversationId'>) => askSetting(app, { ...change, folder: notebookIn(app.db, ctx.conversationId) }, {
   agentId: ctx.agent.id, conversationId: app.conversations.current(ctx.agent.id).id, originConversationId: ctx.conversationId, origin: 'background', hers: false, foreground: false, expiresInHours: 168, from: 'desktop',
 })
 
@@ -160,7 +181,7 @@ export function askToLook(app: App, ctx: Pick<ToolContext, 'agent' | 'conversati
  * all, whether it may ask the others too, and the work goes on without it. What the agent is told.
  */
 export function askForOthers(app: App, ctx: ToolContext): string | undefined {
-  if (!unasked(app, 'ownSearch')) return
+  if (!unasked(app, 'ownSearch') || !hasOneIndex(app, ctx.agent.id)) return
   try {
     return askAside(app, { name: 'ownSearch', value: true }, ctx) && 'Ya le pregunté yo a tu persona si por tu cuenta puedes buscar también con Exa: no se lo preguntes tú ni repitas la búsqueda. Sigue con lo demás y, si te falta, dilo en tu apunte.'
   } catch (e) {
