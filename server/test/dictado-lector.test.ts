@@ -85,7 +85,8 @@ function start(script: Script, args: string[], leads = true) {
   child.stdout.on('data', (chunk) => (out += chunk))
   child.stdin.on('error', () => {})
   const ended = new Promise<number | null>((resolve) => child.once('close', resolve))
-  const readings = (): Reading[] => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  /** Its whole lines: it may be writing one now. */
+  const readings = (): Reading[] => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)) : [])
   /** The next line it has not given yet. */
   const line = async () => {
     for (let i = 0; i < 1000 && !out.includes('\n'); i++) await new Promise((r) => setTimeout(r, 5))

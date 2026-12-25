@@ -733,7 +733,8 @@ else {
 }
 `,
   )
-  const runs = (): any[] => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  /** Its whole lines: it may be writing one now. */
+  const runs = (): any[] => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)) : [])
   return { worker, runs }
 }
 
