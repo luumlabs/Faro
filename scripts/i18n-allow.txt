@@ -137,6 +137,7 @@ serverProof	respondió de más
 serverProof	respuesta no HTTP/1.1
 serverProof	sin longitud
 serverProof	trozo inválido
+thread	navegar
 updateCore	El manifiesto es demasiado grande
 updateCore	El manifiesto no es JSON
 updateCore	El zip debe traer solo Faro.app (trae: {v})
