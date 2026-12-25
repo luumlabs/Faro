@@ -3,6 +3,102 @@
 All notable changes to Faro. Versions follow `MAJOR.MINOR.PATCH`. A signed copy of the Mac app looks for new versions
 in this repository’s releases (`luumlabs/faro`). See the [build guide](docs/building.md) for installation from source.
 
+## [0.4.9] - 2026-12-25 · Mac early access
+
+Faro finishes the payments you approve, what you ask it to do later finds the web again, and work that stops to wait for
+you goes on to its end. Faro can also click on your Mac while a notification is on screen. Your data keeps the format of
+0.4.0. What leaves your Mac changes in one thing: the words of the searches you order for later.
+[Privacy](docs/privacy.md)
+
+- **It makes the payment you approved.** Before it pays, Faro checks the total that the page shows. It knew only a few
+  ways of writing one, so on many shops and portals, those that say *Total payment* or *Estimated total* for instance,
+  your yes was not enough and it left the payment undone. Now it reads a total as each shop writes it, also one that
+  comes as a sum, such as *2 × $34.90*. If the page shows another amount, Faro stops and tells you which. If the page
+  does not settle it, because it speaks of a fee or a delivery that the total may not include, for instance, the card
+  quotes those words and you decide, once. When a payment just like it went out in the last hours, the card tells you.
+  And when you take the window to pay by yourself, Faro does not pay after you.
+- **What you ask for is searched as in the chat, also when Faro does it later.** With a model on your own computer, your
+  routines searched only with DuckDuckGo, which has begun to turn programs away, so they found no pages. Now they search
+  with Exa and the others, as your chat already did. What Faro looks up on its own initiative still goes only to
+  DuckDuckGo. If that does not answer, Faro asks you once whether it may use the others too, and *Settings › How I work*
+  has the switch. *Private search* and ephemeral chats stay as they were.
+- **Work that waits for you goes on for the same order.** When a page asked whether you are a person, you did your part
+  and gave it back, but the routine had forgotten that it was yours and left the rest undone. Now it goes on to the end,
+  with the limits it had, also when that chat was busy with something else or when you were using the Mac from another
+  one. So does work that waited for an answer, or for you to unlock the Mac. If Faro closes meanwhile, every chat that
+  was waiting goes on by itself or tells you. *Stop* ends the wait wherever you press it. You hear once that it is done,
+  when it is, however late you gave it back, and a task that stops to ask you says what it needs. A watch for a single
+  time is over when its work is, not before.
+- **Your yes is for what you read.** If the day, the amount, the person or a fee that the page names changes, Faro asks
+  again, however alike the words. And when it takes several steps in a row on a page, it does not press a button whose
+  amount has changed since it looked.
+- **It clicks on your Mac with a notification on screen.** While one shows, macOS lays a clear window over the whole
+  screen. Faro took it for something in front and refused almost every click. It asks macOS now which window a click
+  would reach.
+- **It types on your Mac after a quiet while.** The part of Faro that works in an app without bringing it to the front
+  lost its session after five idle minutes and did not open another, so every key was refused from then on. Now it opens
+  one by itself and goes on.
+- **It goes through a menu in one go.** Opening it, choosing and accepting failed about four times in ten, because what
+  the menu brings was not there yet when Faro checked it. It looks at each thing when its turn comes, and you read once
+  what all of it is for.
+- **It types ordinary texts again.** After looking at a password manager, Faro could take the state of a tab for a
+  password, and from then on refuse any text with that number in it.
+- **Night is darker on iPhone and iPad.** The page is now almost black, and the cards and the field you write in go down
+  with it. What you read stands out as before, and the Mac stays as it was. Android gets it with its next package, and
+  there *Automatic* will follow your phone's day and night: until now it was always night.
+- **Fewer false starts.** A notice about a version or a price could be turned back once or twice before it reached you.
+  Closing a question that you had already answered gave Faro an error, and now gives it your answer.
+- **When you say yes to something Faro proposed by itself** and it is a step that needs your order, such as sending a
+  message, Faro tells you that a word of yours in the chat is enough.
+
+### En español · 0.4.9 · 2026-12-25
+
+Faro termina los pagos que le apruebas, lo que le encargas para más tarde vuelve a encontrar la web, y el trabajo que se
+para a esperarte llega hasta el final. Además, Faro puede hacer clic en tu Mac aunque haya una notificación en pantalla.
+Tus datos siguen en el formato de la 0.4.0. Lo que sale de tu Mac cambia en una cosa: las palabras de las búsquedas que
+le encargas para más tarde. [Privacidad](docs/privacy.es.md)
+
+- **Hace el pago que le aprobaste.** Antes de pagar, Faro comprueba el total que muestra la página. Solo conocía unas
+  pocas maneras de escribirlo, así que en muchas tiendas y portales, por ejemplo los que ponen *Total payment* o
+  *Estimated total*, tu sí no bastaba y dejaba el pago sin hacer. Ahora lee el total como lo escribe cada tienda,
+  también si es una cuenta, como *2 × 34,90 €*. Si la página muestra otra cantidad, Faro se para y te dice cuál. Si la
+  página no lo deja claro, por ejemplo porque habla de un recargo o de un envío que quizá no estén en el total, la
+  tarjeta te cita esas palabras y decides tú, una sola vez. Si en las últimas horas salió un pago igual, la tarjeta te
+  lo dice. Y si tomas la ventana para pagar por tu cuenta, Faro no paga después de ti.
+- **Lo que le encargas se busca como en el chat, también cuando Faro lo hace más tarde.** Con un modelo en tu propio
+  ordenador, tus rutinas solo buscaban con DuckDuckGo, que ha empezado a rechazar a los programas, así que no
+  encontraban páginas. Ahora buscan con Exa y los demás, como ya hacía tu chat. Lo que Faro mira por iniciativa propia
+  sigue yendo solo a DuckDuckGo. Si no contesta, Faro te pregunta una vez si puede usar también los otros, y en *Ajustes
+  › Cómo trabajo* está el interruptor. *Buscar en privado* y los chats efímeros siguen como estaban.
+- **El trabajo que se para a esperarte sigue con el mismo encargo.** Cuando una página preguntaba si eres una persona,
+  hacías tu parte y se la devolvías, pero la rutina había olvidado que era un encargo tuyo y dejaba el resto sin hacer.
+  Ahora llega hasta el final, con los límites que tenía, también si ese chat estaba con otra cosa o si usabas la Mac
+  desde otro. Y lo mismo el que esperaba una respuesta, o a que desbloquearas la Mac. Si Faro se cierra mientras tanto,
+  cada chat que esperaba sigue solo o te lo dice. *Parar* termina la espera, lo pulses donde lo pulses. Te avisa una
+  sola vez, cuando está hecho, por tarde que lo devuelvas, y una tarea que se para a preguntarte te dice qué necesita.
+  Una vigilancia para una sola vez termina cuando acaba su trabajo, no antes.
+- **Tu sí vale para lo que leíste.** Si cambia el día, la cantidad, la persona o un recargo que nombra la página, Faro
+  te lo pregunta otra vez, aunque las palabras se parezcan. Y cuando da varios pasos seguidos en una página, no pulsa un
+  botón cuya cantidad haya cambiado desde que lo miró.
+- **Hace clic en tu Mac aunque haya una notificación en pantalla.** Mientras se ve una, macOS extiende una ventana
+  transparente por toda la pantalla. Faro la tomaba por algo que estaba delante y rechazaba casi todos los clics. Ahora
+  le pregunta a macOS a qué ventana llegaría cada uno.
+- **Escribe en tu Mac aunque lleve un rato sin hacerlo.** La parte de Faro que trabaja en una app sin traerla al frente
+  perdía su sesión tras cinco minutos sin uso y no abría otra, así que desde entonces rechazaba cada tecla. Ahora la
+  abre sola y sigue.
+- **Recorre un menú de una vez.** Abrirlo, elegir y aceptar fallaba unas cuatro veces de cada diez, porque lo que trae
+  el menú aún no estaba cuando Faro lo comprobaba. Ahora mira cada cosa cuando le toca, y tú lees una sola vez para qué
+  es todo.
+- **Vuelve a escribir textos normales.** Después de mirar un gestor de contraseñas, Faro podía tomar el estado de una
+  pestaña por una contraseña, y desde entonces negarse a escribir cualquier texto con ese número.
+- **La noche es más oscura en el iPhone y el iPad.** La página es ahora casi negra, y las tarjetas y el campo de
+  escribir bajan con ella. Lo que lees resalta como antes, y la Mac sigue igual. En Android llegará con su próximo
+  paquete, y allí *Automática* seguirá el día y la noche de tu teléfono: hasta ahora era siempre de noche.
+- **Menos intentos en falso.** Un aviso sobre una versión o un precio podía ser rechazado una o dos veces antes de
+  llegarte. Cerrar una pregunta que ya habías contestado le daba un error a Faro, y ahora le da tu respuesta.
+- **Cuando dices que sí a algo que Faro te propuso por su cuenta** y es un paso que necesita tu encargo, como enviar un
+  mensaje, Faro te dice que basta con que se lo pidas en el chat.
+
 ## [0.4.8] - 2026-12-24 · Mac early access
 
 Dictation has a new model on the Mac, Cohere Transcribe 2. With noise around it makes a small part of the mistakes it
