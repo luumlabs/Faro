@@ -93,8 +93,9 @@ export interface Action {
   /** In a group of steps, the fields judged as a secret's (a password, a code): none of the others may turn out to be one at its turn. */
   secretFields?: string[]
   /**
-   * What may not read otherwise by the time it is pressed: by its reference, the figures it says (a day, a price, how
-   * many), also past what fits of its name; in a group of steps, by its point of the picture, its name.
+   * What may not read otherwise by the time it is pressed: by its reference or its point of the picture, the figures it
+   * says (a day, a price, how many), also past what fits of its name (in a group of steps, by its point, its name); and,
+   * under `total`, all that weighs in the total of a payment she is asked about, in short (agents/step-guards.ts).
    */
   asRead?: Record<string, string>
   /** The server, not the agent, made this a purchase (agents/step-guards.ts): the card says so. */

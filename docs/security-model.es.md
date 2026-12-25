@@ -39,8 +39,10 @@ trozos. En la página de un gestor de contraseñas Faro no recibe capturas, porq
 
 Pagar sigue el mismo patrón. Faro pide una autorización con el total exacto; vale una vez, durante 20 minutos y solo en
 ese sitio. Entonces el Cofre rellena la tarjeta. Antes de pulsar «Pagar», Faro lee cuánto cobra la página: si es otro
-importe, no paga, y si la página no deja claro el total, te enseña lo que pone y decides tú. Cuando terminas tú un pago
-en la ventana que Faro te pasa, esa autorización acaba ahí: para pulsar «Pagar», Faro necesita otro sí.
+importe, no paga, y si la página no deja claro el total, o aún se le puede sumar algo, te enseña lo que pone y decides
+tú. Cuando terminas tú un pago en la ventana que Faro te pasa, esa autorización acaba ahí: para pulsar «Pagar», Faro
+necesita otro sí. Si en las últimas horas ya salió allí un pago igual, la tarjeta te lo dice, y Faro pregunta aunque en
+esa tienda le dejes pagar sin preguntar.
 
 ## Permisos por niveles
 
@@ -182,8 +184,10 @@ tienes que probar que eres tú.
   cookies en disco van cifradas.
 - **Pagos.** `payment_authorize` (nivel 3, con el total exacto) crea la autorización de 20 minutos y un solo uso para
   ese sitio. Con ella, Faro puede rellenar la tarjeta y pulsar «Pagar» en una página que cobre ese importe. Si cobra
-  otro, no lo pulsa, y en una que no lo deja claro el botón es de nivel 3, igual que sin autorización. Cada pago queda en
-  el libro de pagos.
+  otro, no lo pulsa, y en una que no lo deja claro el botón es de nivel 3, igual que sin autorización. El sí a una página
+  así cubre lo que ponía: sus líneas de total y todos los importes desde el aprobado hacia arriba. Con una regla que paga
+  sin preguntar, la página tiene que escribir el total con su moneda, y un pago igual a otro de las últimas horas se
+  pregunta. Cada pago queda en el libro de pagos.
 - **Red.** El servidor solo responde a los orígenes de Faro (CORS). Los móviles y las tabletas llegan por `faro-tsnet`,
   que añade la identidad del dispositivo y descarta cabeceras falsificadas. Toda llamada exige el token del escritorio o el de un
   dispositivo emparejado.

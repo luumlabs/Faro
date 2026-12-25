@@ -3051,8 +3051,9 @@ export class AgentBrowser {
         return { ...control, frameUrl, frameUrls, label: labels.join(' · ') || control?.label || '', ...this.where(wc) }
       }
       case 'text': {
-        // What the page shows (main page and its frames), for checks the server makes (the total before paying,
-        // a password field before handing the window over). Never sent to the model; filled values are not text.
+        // What the page shows (main page and its frames), for checks the server makes (the total before paying, a
+        // password field before handing the window over): long, for a total may close a long page. Never sent to the
+        // model; filled values are not text.
         const s = this.live(String(p.sessionKey))
         const wc = s.win.webContents
         const look = pageScript((L) => {
@@ -3060,7 +3061,7 @@ export class AgentBrowser {
             const r = el.getBoundingClientRect()
             return r.width > 1 && r.height > 1
           }
-          return { text: L.pageText().slice(0, 40000), password: L.deepAll('input').some((el) => L.isPasswordField(el) && drawn(el)) }
+          return { text: L.pageText().slice(0, 200_000), password: L.deepAll('input').some((el) => L.isPasswordField(el) && drawn(el)) }
         }, null)
         const { documentId } = this.where(wc)
         const said = await Promise.all(this.everywhere<{ text: string; password: boolean }>(s, look))
@@ -3071,7 +3072,7 @@ export class AgentBrowser {
         // it must not be a way to hide a password field from the check that stops a lookalike sign-in page being handed
         // over. It is read from Chromium's DOM instead, which runs nothing in the page.
         if (this.untouchable(wc.mainFrame)) password = await this.passwordShownAside(wc)
-        return { url: wc.getURL(), text: said.flatMap((r) => (r && r !== AgentBrowser.SILENT ? r.text : [])).join('\n').slice(0, 200_000), password }
+        return { url: wc.getURL(), text: said.flatMap((r) => (r && r !== AgentBrowser.SILENT ? r.text : [])).join('\n').slice(0, 400_000), password }
       }
       case 'snapshot': {
         const s = this.live(String(p.sessionKey))

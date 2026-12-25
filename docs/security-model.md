@@ -38,9 +38,10 @@ password manager's page Faro gets no screenshots at all, because pixels cannot b
 
 Paying follows the same pattern. Faro asks for an authorization with the exact total; it is good once, for 20 minutes,
 on that site only. Then the Vault fills the card. Before it presses “Pay”, Faro reads what the page charges: another
-amount is not paid, and if the page does not make the total clear, Faro shows you what it says and you decide. When you
-finish a payment yourself in the window Faro hands you, that authorization ends there: Faro needs a new yes to press
-“Pay”.
+amount is not paid, and if the page does not make the total clear, or something may still be added to it, Faro shows you
+what it says and you decide. When you finish a payment yourself in the window Faro hands you, that authorization ends
+there: Faro needs a new yes to press “Pay”. If a payment just like it went out there in the last hours, the card tells
+you, and Faro asks even where you let it pay without asking.
 
 ## Permissions by tier
 
@@ -176,8 +177,10 @@ One rule sits under all of it: narrowing what Faro may do is free from anywhere;
   disk are encrypted.
 - **Payments.** `payment_authorize` (tier 3, with the exact total) creates the 20-minute, single-use authorization for
   that site. With it Faro can fill the card and press "Pay" on a page that charges that amount. A page that charges
-  another is refused, and on one that settles nothing the button is tier 3, as it is without an authorization. Every
-  payment goes into the ledger.
+  another is refused, and on one that settles nothing the button is tier 3, as it is without an authorization. A yes to
+  such a page covers what it said: its total lines and every amount from the approved one up. Under a rule that pays
+  without asking, the page must write the total with its currency, and a payment like one of the last hours is asked.
+  Every payment goes into the ledger.
 - **Network.** The server answers only to Faro's own origins (CORS). Phones and tablets arrive through `faro-tsnet`,
   which adds the device's identity and strips forged headers. Every call needs the desktop's token or a paired device's
   token.

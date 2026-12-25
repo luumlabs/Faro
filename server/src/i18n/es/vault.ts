@@ -54,6 +54,7 @@ export default {
   pagoYaHecho: 'El pago de esta orden ya se hizo y la tienda lo confirmó. No envío otro cobro: un pago más necesita una nueva instrucción tuya.',
   pagoNoAceptado: 'La tienda no aceptó el pago de esta orden. No lo intento otra vez por mi cuenta: hace falta una nueva instrucción tuya.',
   permisoPagoCambio: 'La confianza o su límite cambiaron antes de reservar el pago. No se reservó dinero.',
+  pagoIgual: 'Hace poco ya salió en este sitio un pago igual. El permiso para pagar sin preguntar no cubre repetirlo y no se reservó dinero: pide la autorización otra vez y se preguntará.',
   noSePudoLeer: 'No se pudo leer la credencial del Cofre. Revisa su conexión antes de volver a intentarlo.',
   noSePudoRegistrarUso: 'No se pudo registrar el uso de la credencial; no se ha entregado.',
   credentialAmbiguous: 'Hay varias credenciales que coinciden: {list}. Repite con el id exacto de la que corresponde al encargo; no elijas por el orden de la lista.',

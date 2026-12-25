@@ -68,7 +68,7 @@ import { carriesSecret, withoutSecretArgs } from '../tools/secret-args.ts'
 import { codeLeaves } from '../tools/whole-mac.ts'
 import { segmentReceipts } from './step-receipts.ts'
 import { LOOKS } from '../tools/effects.ts'
-import { batchTitle, changesOutside, declaredEffect, doneMark, editsForm, guardScreenStep, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
+import { batchTitle, changesOutside, declaredEffect, doneMark, editsForm, guardScreenStep, judgedDetails, pageState, purposeOf, repeatKey, REPEAT_WINDOW_MS, samePage, SAYS_REPEAT, stepScope, substance, usesRefs, type PageState } from './step-guards.ts'
 import { fewWords } from './few-words.ts'
 import { parseToolArgs } from '../tools/args.ts'
 import { macContextLine, macLocked, tidyMac } from '../tools/computer.ts'
@@ -544,7 +544,7 @@ const quoted = (titles: string[]) => titles.map((title) => say('runtime.entreCom
 
 /** What the person approved, field by field: two descriptions with the same fingerprint are the same step. */
 function fingerprint(a: Action): string {
-  return stableJson({ tool: a.tool, category: a.category, tier: a.tier, title: a.title, details: a.details ?? {}, domain: a.domain, app: a.app, merchant: a.merchant, amountCents: a.amountCents, currency: a.currency, recipient: a.recipient, vaultItem: a.vaultItem, vaultSource: a.vaultSource, paymentAuthorization: a.paymentAuthorization, verificationDocument: a.verificationDocument, mcpBinding: a.mcpBinding, mcpReplay: a.mcpReplay, macTargets: a.macTargets, asRead: a.asRead })
+  return stableJson({ tool: a.tool, category: a.category, tier: a.tier, title: a.title, details: judgedDetails(a), domain: a.domain, app: a.app, merchant: a.merchant, amountCents: a.amountCents, currency: a.currency, recipient: a.recipient, vaultItem: a.vaultItem, vaultSource: a.vaultSource, paymentAuthorization: a.paymentAuthorization, verificationDocument: a.verificationDocument, mcpBinding: a.mcpBinding, mcpReplay: a.mcpReplay, macTargets: a.macTargets, asRead: a.asRead })
 }
 
 interface Active {
@@ -726,6 +726,8 @@ export class Runtime {
   private reasoningUsed = new Map<string, ReasoningLevel>()
   /** Approvals that outlived a page change, by conversation: the same step, redone, runs without asking again. */
   private carried = new Map<string, Carried[]>()
+  /** When she last had the window of a conversation for herself (leaveToHer). */
+  private leftToHer = new Map<string, number>()
   /** Sends, deletes and payments done on a page or in an app, by what they pressed: the same again is stopped once. */
   private sent = new Map<string, { at: number; title: string; warned?: boolean; uncertain?: boolean; onceOnly?: boolean; shows?: string; since?: boolean }>()
   /** What «Detener» withdrew from a running turn: the line she reads says so (closeCut). */
@@ -4178,6 +4180,8 @@ export class Runtime {
     if (off) return { text: `[Tu persona aprobó «${title}», pero no lo hice: ${off}]`, tainted: false, dropped: true }
     // Old CAPTCHA approvals authorize no automated input in the human-only flow, even after restart.
     if (tool.name === 'browser_verification' && action.askAlways) return { text: '[La respuesta llegó a un permiso de verificación anterior. No ejecuté ese intento ni concedí acceso para resolver un CAPTCHA. Si aún hace falta, usa browser_verification una vez para pasarle el control a tu persona; comprueba después cómo quedó la página.]', tainted: false }
+    // Hers to the last step of a payment is a yes to it now, however long ago she authorized it.
+    if (action.paymentAuthorization) app.vault.renew(action.paymentAuthorization)
     if (describesScreen(tool)) {
       const browser = !onMac(tool)
       if (browser && !boundVerification && step.url && !usesRefs(args) && !samePage(await this.where(ctx), step.url)) {
@@ -4204,8 +4208,7 @@ export class Runtime {
         try {
           app.activity.add(ctx.agent.id, 'blocked', say('runtime.aunNoHiceTitleWhatDesdeQueLo', { title, what: say(browser ? 'runtime.laPaginaCambio' : 'runtime.laAppCambio') }), { approval: step.approvalId, conversationId })
         } catch {}
-        if (browser) {
-          this.carry(conversationId, step)
+        if (browser && this.carry(conversationId, step)) {
           const where = step.url ? `vuelve a ${step.url}, ` : ''
           return { text: `[Tu persona aprobó «${title}», pero aún no lo hice: ${what} desde que lo pediste. Su sí sigue valiendo ${Math.round(CARRY_MS / 60_000)} minutos para ese mismo paso: ${where}lee la página y hazlo otra vez, con el mismo para_que, y no se le volverá a preguntar. Si ya no tiene sentido, déjalo.]`, tainted: false, carried: true }
         }
@@ -4244,15 +4247,26 @@ export class Runtime {
     }
   }
 
-  /** Her yes for a step whose page changed: it covers the same step, redone on that page, once and for a while. */
-  private carry(conversationId: string, step: ApprovedStep) {
+  /**
+   * The window is hers, to finish what the agent could not or because she took it. A payment authorized and not sent may
+   * be made by her there (Vault.leaveToHer), so no yes to pay from before it pays anything after.
+   */
+  leaveToHer(conversationId: string) {
+    this.app.vault?.leaveToHer?.(conversationId)
+    this.leftToHer.set(conversationId, Date.now())
+  }
+
+  /** Her yes for a step whose page changed: it covers the same step, redone on that page, once and for a while. False when it cannot. */
+  private carry(conversationId: string, step: ApprovedStep): boolean {
     const now = Date.now()
     const money = isMoney(step.action)
     const decidedAt = step.decided?.at
+    // She has had the window since: she may have paid it herself.
+    if (money && (decidedAt ?? 0) <= (this.leftToHer.get(conversationId) ?? -1)) return false
     // Money approvals can never be carried beyond MONEY_RUN_WINDOW_MS from when she decided.
     const moneyDeadline = money && typeof decidedAt === 'number' && Number.isFinite(decidedAt) ? decidedAt + MONEY_RUN_WINDOW_MS : undefined
     const until = moneyDeadline !== undefined ? Math.min(now + CARRY_MS, moneyDeadline) : now + CARRY_MS
-    if (until <= now) return
+    if (until <= now) return false
     const list = (this.carried.get(conversationId) ?? []).filter((c) => c.until > now && c.approvalId !== step.approvalId)
     list.push({
       approvalId: step.approvalId,
@@ -4263,6 +4277,7 @@ export class Runtime {
       ...(money ? { money: true, decidedAt } : {}),
     })
     this.carried.set(conversationId, list)
+    return true
   }
 
   /** An approval carried over that covers exactly this step (same substance, on the same page): used once. */
@@ -4284,7 +4299,7 @@ export class Runtime {
     }
     if (match.money || isMoney(action)) {
       const decidedAtMs = match.decidedAt ?? (row.decidedAt ? Date.parse(row.decidedAt) : NaN)
-      if (!Number.isFinite(decidedAtMs) || now - decidedAtMs > MONEY_RUN_WINDOW_MS) {
+      if (!Number.isFinite(decidedAtMs) || now - decidedAtMs > MONEY_RUN_WINDOW_MS || decidedAtMs <= (this.leftToHer.get(ctx.conversationId) ?? -1)) {
         this.carried.set(ctx.conversationId, live.filter((c) => c !== match))
         return undefined
       }

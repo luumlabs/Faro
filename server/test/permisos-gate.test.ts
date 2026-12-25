@@ -353,9 +353,11 @@ function conversationEnv(opts: { autonomy?: 'ask' | 'auto' } = {}) {
   const blocked: string[] = []
   const bridge = {
     async call(op: string, a: any) {
-      if (op === 'describe') return { url: page.url, ref: a.ref, role: 'button', submit: false, sensitive: false, ...(page.els[a.ref] ?? { label: '', tag: 'div' }) }
+      // A point of the picture is on the element «point».
+      const el = page.els[a.ref ?? 'point']
+      if (op === 'describe' || op === 'describeAt') return { url: page.url, ref: a.ref ?? '', role: 'button', submit: false, sensitive: false, ...(el ?? { label: '', tag: 'div' }) }
       if (op === 'location') return { url: page.url }
-      if (op === 'click') clicked.push(`${page.els[a.ref]?.label} @ ${new URL(page.url).hostname}`)
+      if (op === 'click' || op === 'clickAt') clicked.push(`${el?.label} @ ${new URL(page.url).hostname}`)
       return { url: page.url, title: 'x' }
     },
   }
@@ -397,28 +399,28 @@ const fakeTool = (name: string, runs: string[], extra: { group?: string; categor
 const visible = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id).map((m) => m.content)
 const hidden = (e: ReturnType<typeof conversationEnv>) => e.conversations.messages(e.conversation.id, { includeHidden: true }).filter((m) => m.hidden).map((m) => m.content)
 
-test('her yes to a click, alone or in a group, is for what it said, to its last figure', async () => {
+test('her yes to a click, alone, in a group or by a point, is for what it said, to its last figure', async () => {
   const { browserTools } = await import('../src/tools/browser.ts')
   const press = { efecto: 'enviar', para_que: 'Pedir el vuelo' }
   // The price comes after what fits of its name on her card.
   const flight = (price: string, ref = 'e5') => ({ [ref]: { label: 'Vuelo de Madrid (MAD) a Barcelona (BCN), directo, turista, con maleta en cabina y elección', tag: 'button', figures: `3012 ${price}` } })
-  for (const name of ['browser_click', 'browser_actions']) {
+  for (const [name, how, before, after] of [['browser_click', 'ref', 'e5', 'e9'], ['browser_actions', 'group', 'e5', 'e9'], ['browser_click', 'point', 'point', 'point']] as const) {
     const tool = browserTools.find((t) => t.name === name)!
-    const args = (ref: string) => (name === 'browser_click' ? { ref, ...press } : { steps: [{ action: 'click', ref, ...press }] })
+    const args = (ref: string) => (how === 'ref' ? { ref, ...press } : how === 'point' ? { x: 40, y: 60, ...press } : { steps: [{ action: 'click', ref, ...press }] })
     const e = conversationEnv()
-    e.page.els = flight('45 30')
-    await e.exec(tool, args('e5'))
-    e.page.els = flight('145 30')
+    e.page.els = flight('45 30', before)
+    await e.exec(tool, args(before))
+    e.page.els = flight('145 30', before)
     e.yes(e.pending()[0]!.id)
     await sleep(30)
     assert.match(e.blocked[0]!, /la página cambió/)
     // Kept for the same step once the page is read again: not for another price.
-    e.page.els = flight('145 30', 'e9')
-    assert.match((await e.exec(tool, args('e9'))).content, /Le pedí permiso/)
-    assert.deepEqual(e.clicked, [], name)
-    e.page.els = flight('45 30', 'e9')
-    await e.exec(tool, args('e9'))
-    assert.equal(e.clicked.length, 1, name)
+    e.page.els = flight('145 30', after)
+    assert.match((await e.exec(tool, args(after))).content, /Le pedí permiso/)
+    assert.deepEqual(e.clicked, [], how)
+    e.page.els = flight('45 30', after)
+    await e.exec(tool, args(after))
+    assert.equal(e.clicked.length, 1, how)
     e.cleanup()
   }
 })

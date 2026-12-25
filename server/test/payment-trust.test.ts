@@ -445,6 +445,7 @@ test('una regla antigua con límite también exige el importe y su moneda en la 
   const authorize: Tool = browserTools.find((x) => x.name === 'payment_authorize')!
   const click: Tool = browserTools.find((x) => x.name === 'browser_click')!
   const args = { merchant: 'Best Buy', amount: 50, currency: 'PEN', description: 'Pedido', saved_method: true }
+  e.setPage('Subtotal PEN 45.00\nTotal PEN 50.00')
   const action = await authorize.describe(args, e.ctx)
   // The model's word for the currency is all the gate has: the rule lets it through…
   assert.equal(e.policy.evaluate(e.agent.id, action, true).rule?.id, legacy.id)
@@ -459,6 +460,9 @@ test('una regla antigua con límite también exige el importe y su moneda en la 
   await authorize.run(args, granted)
   const entry = e.vault.ledger()[0]!
   assert.deepEqual([entry.ruleId, entry.amountCents, entry.currency, entry.status], [legacy.id, 5000, 'PEN', 'authorized'])
+  // Asked for again while it is good, it is the same one.
+  await authorize.run(args, { ...granted, action: await authorize.describe(args, e.ctx) })
+  assert.deepEqual(e.vault.ledger().map((x) => x.id), [entry.id])
   // The pay step too: the same number in another currency on the page it presses is not her total.
   const pay = { ref: 'e1', efecto: 'pagar', para_que: 'Pagar el pedido' }
   e.setPage('Total USD 50.00')
@@ -523,11 +527,31 @@ test('una tienda de confianza que no dice la moneda («$») pregunta una vez, en
   assert.match(press.details.Aviso!, /^Me dejas pagar aquí sin preguntarte/)
   e.setPage('Subtotal $18.00\nTax $7.00\nTotal USD 25.00')
   await assert.rejects(async () => click.describe(pay, e.ctx), /no muestra el total que se autorizó.*pone: Total USD 25\.00/)
-  // And a page that charges another amount is not asked under the trust either: the gate lets it by and the reserve refuses.
+  // A page that charges another amount is told to the agent, asked only if it insists, and never reserved under the trust.
+  await assert.rejects(async () => authorize.describe(args, e.ctx), /La página no pone ese total .*pone: Total USD 25\.00/)
   const other = await authorize.describe(args, e.ctx)
-  assert.equal(other.askAlways, undefined)
+  assert.deepEqual([other.askAlways, other.details.Aviso], [true, 'La página pone otro importe. Míralo antes de dar el sí.'])
   await assert.rejects(authorize.run(args, { ...e.ctx, action: other, grant: { approvalId: null, ruleId: trust.id } } as ToolContext), /no muestra el total/)
   assert.equal(e.dispatches(), 0)
+})
+
+test('la confianza no paga sola una página que aún puede sumar algo, ni otra vez lo que acaba de pagar', async (t) => {
+  const e = fresh(t)
+  const trust = e.rule()
+  const authorize: Tool = browserTools.find((x) => x.name === 'payment_authorize')!
+  const args = { merchant: 'Best Buy', amount: 6, currency: 'USD', description: 'Pedido', saved_method: true }
+  const asked = async () => { const a = await authorize.describe(args, e.ctx); return [e.policy.evaluate(e.agent.id, a, false).effect, a.details.Aviso] }
+  assert.deepEqual(await asked(), ['allow', undefined])
+  e.setPage('Total USD 6.00\nA 3% surcharge will be added to card payments')
+  assert.deepEqual(await asked(), ['ask', 'Me dejas pagar aquí sin preguntarte, pero la página no dice claro el total o su moneda.'])
+  // The same amount, on the same site, a while after one that went out: hers to say, on a card that says why.
+  e.setPage('Total USD 6.00')
+  const first = e.reserve(trust.id)
+  e.vault.mark(first.id, 'submitted')
+  assert.deepEqual(await asked(), ['ask', 'Hace poco ya salió aquí un pago igual y no sé si se cobró.'])
+  assert.throws(() => e.reserve(trust.id), /ya salió en este sitio un pago igual/)
+  assert.equal(e.vault.ledger().length, 1)
+  assert.equal(e.reserve(trust.id, undefined, 700).status, 'authorized', 'another amount is another purchase')
 })
 
 test('«Borrar todo» se lleva también una orden de confianza leída y aún sin aprobar', async (t) => {
@@ -552,8 +576,11 @@ test('una tarjeta ya rellenada no se autoriza otra vez para la misma intención,
   }
   assert.equal(e.vault.entry(first.id).status, 'filled')
   assert.deepEqual(e.vault.ledger().map((x) => x.status), ['filled'])
-  // Another intention in the same conversation is a new purchase: the filled one is then counted as sent.
-  const next = e.vault.authorize({ ...input(600, 'Otro pedido distinto'), intentId: 'intencion-2' })
+  // Another intention in the same conversation is a new purchase, hers to say if it charges the same: the filled one is then counted as sent.
+  const again = { ...input(600, 'Otro pedido distinto'), intentId: 'intencion-2' }
+  assert.throws(() => e.vault.authorize(again), /ya salió en este sitio un pago igual/)
+  assert.equal(e.vault.entry(first.id).status, 'filled')
+  const next = e.vault.authorize({ ...again, approvalId: 'apr_hers' })
   assert.equal(e.vault.entry(first.id).status, 'submitted')
   assert.equal(next.status, 'authorized')
 })

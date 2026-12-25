@@ -284,6 +284,14 @@ test('from an incognito chat it is written in the ledger and nowhere in her day'
   assert.equal(f.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE kind = 'payment'")!.n, 0)
 })
 
+test('one already sent for this order is refused before she is asked for it, not after her Face ID', async (t) => {
+  const f = await shop(t)
+  const ask = () => f.step('payment_authorize', { merchant: 'Libros del Puerto', amount: 34.9, currency: 'EUR', description: 'El faro', saved_method: true })
+  await f.pay()
+  assert.match((await ask()).content, /Ya se envió un intento/)
+  assert.deepEqual(f.app.approvals.list('pending'), [])
+})
+
 // ── When the window was hers ──
 
 /** Her window, as the desktop hands it over and as she gives it back. */

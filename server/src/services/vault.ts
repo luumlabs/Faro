@@ -3,6 +3,7 @@ import { ERASE } from './erase.ts'
 import type { SecretStore } from '../secrets.ts'
 import { bus } from '../bus.ts'
 import { id, now, parseJson, UserError , log } from '../util.ts'
+import { priceIn } from '../gate/payment-total.ts'
 import { normalizeDomain, Policy } from '../gate/policy.ts'
 import { parseSites, siteCovers, siteNear } from './sites.ts'
 import { agentReason, PassCli, trustedPassDigest } from '../../mcp/proton/src/pass.ts'
@@ -43,8 +44,12 @@ export const PASS_BRAND = 'Proton Pass'
 const PASS_ID = /^[A-Za-z0-9_=-]{1,200}$/
 /** Entries deleted from the chat whose secret is still to be deleted (Vault.forget, Vault.purge): ids only. */
 const PURGE = 'vault.purge'
+/** How long a payment she authorized can be sent. */
+const AUTHORIZED_MS = 20 * 60_000
 /** The next press of an order comes this soon: she sees its page, and says yes to it, right after the one before. */
-const SAME_ORDER_MS = 10 * 60_000
+export const SAME_ORDER_MS = 10 * 60_000
+/** One like it this soon after may be the same one made twice; the same thing bought or paid every day is another. */
+const ALIKE_MS = 20 * 60 * 60_000
 
 export interface VaultItem {
   id: string
@@ -114,18 +119,12 @@ function toLedger(r: any): LedgerEntry {
   }
 }
 
+/** What makes two payments the same order: hers (a message, a run), on that site. */
+interface Order { agentId: string; conversationId: string; intentId?: string; domain?: string }
+const intentKey = (o: Order) => JSON.stringify([o.agentId, o.conversationId, o.intentId, normalizeDomain(o.domain)])
+
 /** An authorization she may have paid with herself: she had the window while it was live (Vault.leaveToHer). */
 export const leftToHer = (p: Pick<LedgerEntry, 'status' | 'expiresAt' | 'createdAt'>): boolean => p.status === 'authorized' && p.expiresAt === p.createdAt
-
-/** «29,99 €», «US$ 12.50», «£8» → cents and currency (a price as a page writes it). */
-function priceOf(text: string): { cents: number; currency: string } | undefined {
-  const currency = /€|eur/i.test(text) ? 'EUR' : /£|gbp/i.test(text) ? 'GBP' : /\$|usd/i.test(text) ? 'USD' : undefined
-  const n = text.match(/\d[\d.,\u00a0 ]*/)?.[0]?.replace(/[\s\u00a0]/g, '')
-  if (!currency || !n) return undefined
-  const dec = n.match(/^(.*?)[.,](\d{2})$/)
-  const cents = Number((dec ? dec[1]! : n).replace(/\D/g, '') || '0') * 100 + (dec ? Number(dec[2]) : 0)
-  return cents > 0 ? { cents, currency } : undefined
-}
 
 function cardBrand(number: string): string {
   if (/^4/.test(number)) return 'Visa'
@@ -578,21 +577,16 @@ export class Vault {
     return this.db.tx(() => {
     // The gate's earlier verdict is advisory until this atomic reservation: another chat may have spent meanwhile.
     const policy = new Policy(this.db)
-    const intentKey = input.intentId ? JSON.stringify([input.agentId, input.conversationId, input.intentId, normalizeDomain(input.domain)]) : undefined
-    const attempt = intentKey ? this.db.get<{ ledger_id: string }>('SELECT ledger_id FROM payment_attempts WHERE intent_key = ?', intentKey) : undefined
-    // Sent once for this order, whatever came of it: a shop that says «it did not go through, try again» is hers to
-    // answer, never a reason to charge again.
-    const ended = attempt ? this.entry(attempt.ledger_id).status : undefined
-    if (ended === 'submitted') throw new UserError(say('vault.pagoYaEnviado'))
-    if (ended === 'confirmed') throw new UserError(say('vault.pagoYaHecho'))
-    if (ended === 'declined') throw new UserError(say('vault.pagoNoAceptado'))
+    const attempt = this.unsent(input)
     const previous = this.activeAuthorization(input.agentId, input.conversationId, input.domain, { paymentIntentId: input.intentId, routineRef: input.routineId ? { id: input.routineId } : undefined })
     if (previous && previous.ruleId === input.ruleId && previous.approvalId === input.approvalId && previous.amountCents === input.amountCents && previous.currency === input.currency.toUpperCase() && previous.description === input.description && previous.vaultItem === input.vaultItem) return previous
-    if (attempt && this.entry(attempt.ledger_id).status === 'filled') throw new UserError(say('vault.pagoYaEnviado'))
+    if (attempt?.status === 'filled') throw new UserError(say('vault.pagoYaEnviado'))
     // With her own yes to this one, the rule is only what it counts in: its limits, and the one purchase it lets through.
     if (input.ruleId && !input.approvalId) {
       const verdict = policy.evaluate(input.agentId, { tool: 'payment_authorize', category: 'payments', tier: 3, title: '', details: {}, paymentContext: { conversationId: input.conversationId, requestId: input.intentId, routineId: input.routineId }, domain: input.domain, merchant: input.domain, amountCents: input.amountCents, currency: input.currency.toUpperCase() }, true, [], previous?.status === 'authorized' ? previous.id : '')
       if (verdict.effect !== 'allow' || verdict.rule?.id !== input.ruleId) throw new UserError(say('vault.permisoPagoCambio'))
+      // Her rule lets a purchase by, not the same one made twice: that takes her yes, on a card that says so.
+      if (this.alike(input)) throw new UserError(say('vault.pagoIgual'))
     }
     // One live authorization per conversation: a new one replaces the previous one. Never filled, it is void; with
     // the card already filled it may have been charged (Enter in a field can submit), so it stays counted in the
@@ -614,13 +608,40 @@ export class Vault {
       vault_item: input.vaultItem,
       conversation_id: input.conversationId,
       incognito: this.fromIncognito(input.conversationId),
-      expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+      expires_at: new Date(Date.now() + AUTHORIZED_MS).toISOString(),
       created_at: now(),
     })
-    if (intentKey) this.db.run('INSERT INTO payment_attempts (intent_key, ledger_id) VALUES (?, ?) ON CONFLICT(intent_key) DO UPDATE SET ledger_id = excluded.ledger_id', intentKey, entryId)
+    if (input.intentId) this.db.run('INSERT INTO payment_attempts (intent_key, ledger_id) VALUES (?, ?) ON CONFLICT(intent_key) DO UPDATE SET ledger_id = excluded.ledger_id', intentKey(input), entryId)
     bus.publish({ type: 'ledger.updated' })
     return this.entry(entryId)
     })
+  }
+
+  /**
+   * The payment this order has here already, if any. Sent once, whatever came of it, it is not sent again: a shop that
+   * says «it did not go through, try again» is hers to answer, never a reason to charge again.
+   */
+  unsent(order: Order): LedgerEntry | undefined {
+    const attempt = order.intentId ? this.db.get<{ ledger_id: string }>('SELECT ledger_id FROM payment_attempts WHERE intent_key = ?', intentKey(order)) : undefined
+    const entry = attempt && this.entry(attempt.ledger_id)
+    if (entry?.status === 'submitted') throw new UserError(say('vault.pagoYaEnviado'))
+    if (entry?.status === 'confirmed') throw new UserError(say('vault.pagoYaHecho'))
+    if (entry?.status === 'declined') throw new UserError(say('vault.pagoNoAceptado'))
+    return entry
+  }
+
+  /**
+   * The last payment like this one (that amount, on that site) that went out in the last hours, or may have, or that she
+   * was left to make. `before`: here, one made that long ago or more. One from an incognito chat is known only there.
+   */
+  alike(p: { conversationId: string; domain?: string; amountCents: number; currency: string }, before = 0): LedgerEntry | undefined {
+    const at = (ms: number) => new Date(Date.now() - ms).toISOString()
+    const row = this.db.get(
+      `SELECT * FROM ledger WHERE domain = ? AND amount_cents = ? AND currency = ? AND created_at >= ? AND (created_at <= ? OR conversation_id IS NOT ?) AND (incognito = 0 OR conversation_id = ?)
+       AND (status IN ('filled', 'submitted', 'confirmed') OR (status = 'authorized' AND expires_at = created_at)) ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      normalizeDomain(p.domain) ?? '', p.amountCents, p.currency.toUpperCase(), at(ALIKE_MS), at(before), p.conversationId, p.conversationId,
+    )
+    return row && toLedger(row)
   }
 
   /**
@@ -633,7 +654,7 @@ export class Vault {
    */
   recordPurchase(input: { agentId: string; conversationId: string; approvalId: string; merchant: string; domain?: string; prices?: string; amountCents?: number; currency?: string; description: string }): { entry: LedgerEntry; undo: () => void } {
     const seen = (input.prices ?? '').split(' · ').map((p) => p.trim()).filter(Boolean)
-    const parsed = input.amountCents !== undefined ? { cents: input.amountCents, currency: input.currency ?? 'EUR' } : seen.length === 1 ? priceOf(seen[0]!) : undefined
+    const parsed = input.amountCents !== undefined ? { cents: input.amountCents, currency: input.currency ?? 'EUR' } : seen.length === 1 ? priceIn(seen[0]!) : undefined
     const merchant = input.merchant || input.domain || ''
     const domain = normalizeDomain(input.domain) ?? null
     const paid = {
@@ -733,6 +754,11 @@ export class Vault {
     const live = this.payments(conversationId, 60 * 60_000).filter((p) => p.status === 'authorized')
     for (const p of live) this.db.run('UPDATE ledger SET expires_at = created_at WHERE id = ?', p.id)
     if (live.length) bus.publish({ type: 'ledger.updated' })
+  }
+
+  /** She has just said yes to its last step: it is good for as long as one she gives now. One left to her is not (leaveToHer). */
+  renew(entryId: string) {
+    this.db.run("UPDATE ledger SET expires_at = ? WHERE id = ? AND status IN ('authorized', 'filled') AND expires_at > created_at", new Date(Date.now() + AUTHORIZED_MS).toISOString(), entryId)
   }
 
   mark(entryId: string, status: LedgerEntry['status']) {

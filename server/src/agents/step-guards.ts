@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Action } from '../gate/policy.ts'
 import { normalizeDomain } from '../gate/policy.ts'
-import { AMOUNT, approvedTotal, type ApprovedTotal, finalTotalMatches, fold, MONEY_VERBS, pageTotal, VERB_AND_AMOUNT } from '../gate/payment-total.ts'
+import { AMOUNT, approvedTotal, type ApprovedTotal, fold, MONEY_VERBS, pageTotal, priceIn, pricesIn, totalForARule, VERB_AND_AMOUNT } from '../gate/payment-total.ts'
 import { asEffect, EFFECT_WEIGHT, LOOKS, stepsOf, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
 import { ControlRefusal } from '../services/bridge.ts'
-import type { LedgerEntry } from '../services/vault.ts'
+import { leftToHer, SAME_ORDER_MS, type LedgerEntry } from '../services/vault.ts'
 import { say } from '../i18n/index.ts'
 import { money, sha256 } from '../util.ts'
 
@@ -110,13 +110,11 @@ const BOOK: RegExp[] = [/^(reservar|reserve|book)( it)? (ya|ahora|now)\b/, /^(co
 const SPEND_VERB = /\b(comprar|compra ya|pagar|paga|reservar|pedir|pide|contratar|alquilar|donar|finalizar|buy|pay|purchase|book|rent|donate|order now)\b/
 /** A total on the page: «Total (IVA incluido) 34,90 €», «Importe a pagar», «Order total». */
 const TOTAL_LINE = /\b(total|importe (total|a pagar)|a pagar|you pay|amount due)\b/i
-/** A price written on the page («29,99 €», «US$ 12.50», «£8»). */
-const PRICE = new RegExp(String.raw`(\d{1,3}(?:[.,  ]\d{3})*(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?)\s?(€|eur\b|usd\b|£|\$)|(€|us\$|\$|£)\s?\d[\d.,]*`, 'gi')
 /**
  * A card saved on the site, shown masked («Visa •••• 4242», «terminada en 4242»): never a brand alone, which a shop's
  * footer («Aceptamos Visa y PayPal») shows on every page.
  */
-const SAVED_CARD = /(•|\*|·|x){3,}\s?\d{4}\b|(terminada|acabada) en \d{4}|ending (in )?\d{4}|\b(visa|mastercard|amex|american express)\b[^\n\d]{0,12}\d{4}\b/i
+const SAVED_CARD = /(•|\*|·|x){3,24}\s?\d{4}\b|(terminada|acabada) en \d{4}|ending (in )?\d{4}|\b(visa|mastercard|amex|american express)\b[^\n\d]{0,12}\d{4}\b/i
 /** A price that repeats: what a paid plan shows («9,99 €/mes», «al año», «per month»). */
 const RECURRING = /(\/|al |por |per |a )(mes|month|ano|año|year|semana|week)\b|mensual|anual|monthly|yearly|annually/i
 /** A label that is only a price: a store's buy button for a paid item («4,99 €»). */
@@ -293,16 +291,8 @@ export function totalOn(label: string | undefined, text: string): string | undef
   return all.length === 1 ? all[0] : undefined
 }
 
-/** The prices a page shows, as written (at most six, no repeats): what the card puts next to a purchase. */
-export function pricesOn(text: string): string[] {
-  const out: string[] = []
-  for (const m of String(text ?? '').matchAll(PRICE)) {
-    const p = m[0].replace(/\s+/g, ' ').trim()
-    if (!out.includes(p)) out.push(p)
-    if (out.length >= 6) break
-  }
-  return out
-}
+/** The prices a page shows, as written (at most twelve, no repeats): what the card puts next to a purchase. */
+export const pricesOn = (text: string): string[] => pricesIn(text, 12)
 
 interface Element {
   role?: string
@@ -538,7 +528,7 @@ export async function guardScreenStep(ctx: ToolContext, tool: Pick<Tool, 'name' 
     } else {
       label = macLabels(action).find((l) => buyLabel(l, { mac: true }) || paymentCommitmentLabel(l))
     }
-    if (label) return asPurchase(action, label, [], action.app, pricesOn(label)[0])
+    if (label) return asPurchase(ctx, action, label, '', action.app, pricesOn(label)[0])
   }
   return action
 }
@@ -573,7 +563,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
     // ID, so the card shows what the page charges — its total and its prices — exactly as on the guarded path below,
     // and the ledger keeps that total.
     const text = await pageText(ctx)
-    return withAmounts(action, pricesOn(text), totalOn(el?.label || action.details?.Elemento, text))
+    return withAmounts(ctx, action, text, totalOn(el?.label || action.details?.Elemento, text))
   }
   // Only a control one of whose names reads as buying (or names a spending verb) is looked at closer.
   const el = await element()
@@ -585,7 +575,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, action.domain, ctx)
   const label = el.label || action.details?.Elemento || 'el botón'
   if (auth) return underAuthorization(ctx, auth, { ...action, details: { ...action.details, Elemento: label } })
-  return asPurchase(action, label, pricesOn(text), action.domain, totalOn(label, text))
+  return asPurchase(ctx, action, label, text, action.domain, totalOn(label, text))
 }
 
 /** What the page writes, to judge a payment by it. One that cannot be read is said to be so, never to show no total. */
@@ -599,19 +589,47 @@ async function payingText(ctx: ToolContext): Promise<string> {
   }
 }
 
-/** What a page writes of its total, as the rows of a card: its total lines or, with none, its prices. */
-export const totalRows = ({ totals, prices }: Pick<ApprovedTotal, 'totals' | 'prices'>): Record<string, string> =>
-  totals.length ? { 'Total en la página': totals.join(' · ') } : prices.length ? { 'Importes en la página': prices.join(' · ') } : {}
+/** The rows of a card that say what the page writes of its total. */
+const PAGE_ROWS = ['Total en la página', 'Importes en la página'] as const
+/** Under this name goes in Action.asRead all that weighs in the total she is asked about (ApprovedTotal.weighs), in short. */
+const ON_PAGE = 'total'
 
-/** She authorized it on a card that said the total was not clear, and the page still writes what she read there. */
-function readOnCard(ctx: ToolContext, auth: LedgerEntry, rows: Record<string, string>): boolean {
+/** What a page writes of its total, in one line for the agent. */
+export const writtenOn = ({ totals, prices }: Pick<ApprovedTotal, 'totals' | 'prices'>): string => (totals.length ? totals : prices).join(' · ')
+
+/**
+ * What a card says of a total its page does not settle: its total lines and its prices, for her to read, and all that
+ * weighs in it (`asRead`), which is what her yes covers: the other prices of a page may change with every look at it.
+ */
+export const askedTotal = (read: ApprovedTotal): { details: Record<string, string>; asRead: Record<string, string> } => ({
+  details: {
+    ...(read.totals.length ? { [PAGE_ROWS[0]]: read.totals.join(' · ') } : {}),
+    ...(read.prices.length ? { [PAGE_ROWS[1]]: read.prices.join(' · ') } : {}),
+  },
+  asRead: { [ON_PAGE]: sha256(read.weighs) },
+})
+
+/** What her card says, but for the prices of the page when what weighs in them is kept apart: two looks at one page are the same step. */
+export function judgedDetails(a: Action): Record<string, string> {
+  const details = { ...a.details }
+  if (a.asRead?.[ON_PAGE] !== undefined) for (const row of PAGE_ROWS) delete details[row]
+  return details
+}
+
+/** She authorized it on a card that said the total was not clear, and the page still says what she read there. */
+function readOnCard(ctx: ToolContext, auth: LedgerEntry, read: ApprovedTotal): boolean {
   if (!auth.approvalId) return false
   try {
-    const { details } = ctx.app.approvals.get(auth.approvalId)
-    return !!details.Aviso && ['Total en la página', 'Importes en la página'].every((k) => details[k] === rows[k])
+    return ctx.app.approvals.get(auth.approvalId).action?.asRead?.[ON_PAGE] === sha256(read.weighs)
   } catch {
     return false
   }
+}
+
+/** What her card says when a payment like this one went out a while ago, or was hers to make: she may be paying twice. */
+export function alikeNote(p: LedgerEntry | undefined): string | undefined {
+  if (!p) return undefined
+  return say(leftToHer(p) ? 'browserTools.avisoPagoParaTi' : p.status === 'confirmed' ? 'browserTools.avisoPagoHecho' : 'browserTools.avisoPagoEnviado')
 }
 
 /**
@@ -622,55 +640,68 @@ function readOnCard(ctx: ToolContext, auth: LedgerEntry, rows: Record<string, st
  * authorized it.
  *
  * Under a rule of hers nobody looks at the total before it goes, so it takes a total line that says the amount and its
- * currency (finalTotalMatches): «$» may be any dollar, and «50,00» in dollars once passed a limit of 50 soles. Short of
+ * currency (totalForARule): «$» may be any dollar, and «50,00» in dollars once passed a limit of 50 soles. Short of
  * that she is asked too.
  */
 export async function underAuthorization(ctx: ToolContext, auth: LedgerEntry, step: Action): Promise<Action> {
   const text = await payingText(ctx)
   const read = approvedTotal(text, auth.amountCents, auth.currency, step.details?.Elemento)
-  const rows = totalRows(read)
   const amount = money(auth.amountCents, auth.currency)
   const place = step.domain ?? auth.merchant
   if (read.says === 'other') {
     try {
       ctx.app.activity?.add(ctx.agent.id, 'blocked', say('browserTools.noPagueEnVLaPaginaNoMuestra', { v: place, money: amount }))
     } catch {}
-    const writes = Object.values(rows)[0]
+    const writes = writtenOn(read)
     throw new ToolError(
       `No pulso pagar: la página no muestra el total que se autorizó (${amount})${writes ? `; pone: ${writes}` : ''}. ` +
-        'Si el total real es otro, pide una autorización nueva por ese con payment_authorize. Si no lo es, no busques otro camino para pagar: pásale la página a tu persona con browser_handoff (motivo persona) o cuéntale qué pone.',
+        'Si el total real es otro, pide una autorización nueva por ese con payment_authorize. Si no lo es, no busques otro camino para pagar: pásale la página a tu persona con browser_handoff (motivo persona) para que lo pulse ella, o cuéntale qué pone.',
     )
   }
-  const paid = { tool: step.tool, browserUploadClick: step.browserUploadClick, category: 'payments' as const, domain: step.domain, merchant: auth.domain ?? step.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id }
+  const paid = { tool: step.tool, browserUploadClick: step.browserUploadClick, category: 'payments' as const, domain: step.domain, merchant: auth.domain ?? step.domain, amountCents: auth.amountCents, currency: auth.currency, paymentAuthorization: auth.id, ...(step.asRead ? { asRead: step.asRead } : {}) }
   const byRule = !!auth.ruleId && !auth.approvalId
-  const settled = byRule ? finalTotalMatches(text, auth.amountCents, auth.currency) : read.says === 'shown' || readOnCard(ctx, auth, rows)
+  const settled = byRule ? totalForARule(text, auth.amountCents, auth.currency, step.details?.Elemento) : read.says === 'shown' || readOnCard(ctx, auth, read)
   if (settled) return { ...paid, tier: 1, title: say('steps.pagoYaAutorizado', { place }), details: step.details }
+  const asked = askedTotal(read)
   return {
     ...paid,
     tier: 3,
     askAlways: true,
     effect: 'pagar',
     title: say('steps.pagoSinComprobar', { amount, place }),
-    details: { ...step.details, Total: amount, ...rows, Aviso: say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar') },
+    details: { ...step.details, Total: amount, ...asked.details, Aviso: say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar') },
+    asRead: { ...step.asRead, ...asked.asRead },
   }
 }
 
 /**
  * What a purchase asked without an authorization charges, on her card and in her ledger: «Total» (the page's total, or
- * its only price) and «Importes en la página». Both belong to what she approves (substance): a yes for 29,99 € never
- * covers the same button once the page says 129,99 €.
+ * its only price) and «Importes en la página». What weighs in them belongs to what she approves: a yes for 29,99 € never
+ * covers the same button once the page says 129,99 €, however far down it says it.
  */
-function withAmounts(action: Action, prices: string[], total: string | undefined): Action {
+function withAmounts(ctx: ToolContext, action: Action, text: string, total: string | undefined): Action {
   const title = total && !action.title.includes(total) ? `${action.title} · ${total}` : action.title
-  return { ...action, title, details: { ...action.details, ...(total ? { Total: total } : {}), ...(prices.length ? { 'Importes en la página': prices.join(' · ') } : {}) } }
+  const charged = total ? priceIn(total) : undefined
+  const prices = pricesOn(text)
+  const weighs = charged ? approvedTotal(text, charged.cents, charged.currency).weighs : JSON.stringify(pricesIn(text))
+  // An order may take several presses, one soon after another: only a payment from before them is told.
+  const before = charged && ctx.app.vault?.alike?.({ conversationId: ctx.conversationId, domain: action.domain, amountCents: charged.cents, currency: charged.currency }, SAME_ORDER_MS)
+  const notes = [action.details?.Aviso, alikeNote(before || undefined)].filter(Boolean).join(' ')
+  return {
+    ...action,
+    title,
+    details: { ...action.details, ...(total ? { Total: total } : {}), ...(prices.length ? { [PAGE_ROWS[1]]: prices.join(' · ') } : {}), ...(notes ? { Aviso: notes } : {}) },
+    ...(text ? { asRead: { ...action.asRead, [ON_PAGE]: sha256(weighs) } } : {}),
+  }
 }
 
 /** A step treated as a purchase: tier 3, asked as money, and the card says why (the model called it something else). */
-function asPurchase(action: Action, label: string, prices: string[], where: string | undefined, total?: string): Action {
+function asPurchase(ctx: ToolContext, action: Action, label: string, text: string, where: string | undefined, total?: string): Action {
   const effect = asEffect(action.effect)
   const said = say(effect ? EFFECT_WEIGHT[effect].said : 'steps.dichoOtraCosa')
   const on = named(label)
   return withAmounts(
+    ctx,
     {
       ...action,
       category: 'payments',
@@ -686,7 +717,7 @@ function asPurchase(action: Action, label: string, prices: string[], where: stri
         ...(action.title ? { 'Para qué (según el agente)': action.title } : {}),
       },
     },
-    prices,
+    text,
     total,
   )
 }
@@ -841,10 +872,11 @@ export function usesRefs(args: unknown): boolean {
  * own line for a payment): the same substance is the same step. A different purpose is a different step, asked again.
  */
 export function substance(a: Action): string {
-  const d = a.details ?? {}
+  const d = judgedDetails(a)
   const keep: Record<string, string> = {}
-  // What a purchase charges is part of it: the page's total and its prices (withAmounts); so are the figures of what is pressed (asRead).
-  for (const k of ['Sitio', 'Elemento', 'Campo', 'Texto', 'Tecla', 'Tarjeta', 'Cuenta', 'Archivo', 'App', 'Paso', 'Pasos', 'Total', 'Importes en la página', 'Total en la página']) {
+  // What a purchase charges is part of it: the page's total and its prices, or what weighs in them (asRead, where the
+  // figures of what is pressed are too); and, of a payment, what her card warned her of.
+  for (const k of ['Sitio', 'Elemento', 'Campo', 'Texto', 'Tecla', 'Tarjeta', 'Cuenta', 'Archivo', 'App', 'Paso', 'Pasos', 'Total', ...PAGE_ROWS, ...(a.category === 'payments' ? ['Aviso'] : [])]) {
     if (d[k] === undefined) continue
     keep[k] = k === 'Pasos' ? d[k]!.split('\n').map(withoutPurpose).join('\n') : d[k]!
   }

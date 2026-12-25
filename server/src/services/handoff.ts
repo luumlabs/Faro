@@ -140,7 +140,7 @@ export function wireHandoffs(app: App) {
     // The box for a code under its card goes with it (services/codes.ts).
     closeCodeWait(state.sessionKey)
     // She took it herself: a payment that was authorized and not sent may have been sent by her.
-    if (state.reason === 'person') app.vault?.leaveToHer?.(state.sessionKey)
+    if (state.reason === 'person') app.runtime?.leaveToHer?.(state.sessionKey)
     // Tests and older embeddings wire this without the challenge service: the ordinary handoff must keep working.
     const challenge = (app as Partial<Pick<App, 'challenge'>>).challenge
     if (how !== 'done' && how !== 'verified') {

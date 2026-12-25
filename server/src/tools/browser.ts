@@ -10,7 +10,7 @@ import type { Action } from '../gate/policy.ts'
 import { isHers } from '../services/basics.ts'
 import { activeOrder, fileStamp, orderStands } from './request-scope.ts'
 import { normalizeDomain } from '../gate/policy.ts'
-import { amountsOn, approvedTotal, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
+import { amountsOn, approvedTotal, totalForARule } from '../gate/payment-total.ts'
 import { isAppName, sameService, siteCovers } from '../services/sites.ts'
 import { money, sha256, sleep, truncate } from '../util.ts'
 import { Vault, type CardSecret } from '../services/vault.ts'
@@ -27,7 +27,7 @@ import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, reme
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
 import { assertNotMasked, asTyped, CURSOR, cursorLost, noteTyped, rememberMasked, startsOver, typedByAgent, typedSoFar } from './masked-secrets.ts'
 import { codeIsFrom, codeJustWritten, codeSent, herCodeIn, isMoneyCode, noteCodeWritten, noteHerCodes, webChannel } from './her-codes.ts'
-import { changesOutside, declaredEffect, guardBatchStep, totalRows, underAuthorization } from '../agents/step-guards.ts'
+import { alikeNote, askedTotal, changesOutside, declaredEffect, guardBatchStep, underAuthorization, writtenOn } from '../agents/step-guards.ts'
 import { clearHandoffNotices, handoffThread } from '../services/handoff.ts'
 import { leftToHerNote, tellPayment } from '../services/paid.ts'
 import { ControlRefusal, Untouched } from '../services/bridge.ts'
@@ -980,7 +980,10 @@ async function pointAction(ctx: ToolContext, x: unknown, y: unknown, effect: unk
   await requireVerification(ctx, d)
   refusePoint(d)
   await assertCodeSend(ctx, domain, effect)
-  return declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, pressing(named(label), domain ?? d.url)), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: `${at.x}, ${at.y}` })
+  const point = `${at.x}, ${at.y}`
+  const action = await declaredAction(ctx, 'browser_click', readEffect(effect), readPurpose(purpose, pressing(named(label), domain ?? d.url)), domain, { Sitio: domain ?? d.url, Elemento: label, Punto: point })
+  // On a password manager's page they may be a password's.
+  return { ...action, asRead: { ...action.asRead, [point]: vaultHost(d.url) ? '' : figuresOf(d) } }
 }
 
 const SECRET_FIELD = 'Ese campo es una contraseña, un código o una tarjeta: no lo escribes tú. Usa browser_fill_login, browser_code para un código de acceso o browser_fill_card. Si hace falta intervención manual, usa browser_handoff.'
@@ -1245,9 +1248,9 @@ async function paying<T>(ctx: ToolContext, domain: string | undefined, press: ()
   if (ctx.action?.category !== 'payments' || (ctx.action.tier >= 2 && !ctx.action.paymentAuthorization)) return press()
   const initial = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (!initial || initial.id !== ctx.action.paymentAuthorization) throw new ToolError('El permiso de ese pago ya no está vigente. No se envió el pago.')
-  // Its page may have moved since it was judged: what she would have been asked then is not pressed now.
+  // Its page may have moved since it was judged: what she would be asked now, and was not, is not pressed.
   const now = await underAuthorization(ctx, initial, { ...ctx.action, domain })
-  if (now.tier > ctx.action.tier) throw new ToolError('La página cambió y ya no deja claro el total. No se envió el pago: léela otra vez con browser_snapshot y vuelve a pulsar pagar.')
+  if (now.tier === 3 && now.asRead?.total !== ctx.action.asRead?.total) throw new ToolError('La página cambió y ya no deja claro el total. No se envió el pago: léela otra vez con browser_snapshot y vuelve a pulsar pagar.')
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
   if (ctx.signal.aborted || !auth || auth.id !== initial.id) throw new ToolError('El permiso del pago cambió. No se envió el pago.')
   // Consume BEFORE dispatch: a timeout/disconnect may mean the charge succeeded. Never replay that lease.
@@ -1283,7 +1286,8 @@ const browserClick = defineTool<{ ref?: string; x?: number; y?: number; efecto: 
   async describe(a, ctx) {
     if (a.ref === undefined && a.x !== undefined && a.y !== undefined) return pointAction(ctx, a.x, a.y, a.efecto, a.para_que)
     const d = await describeRef(ctx, a.ref)
-    return { ...(await clickAction(ctx, 'browser_click', d, a.efecto, a.para_que)), asRead: { [String(a.ref)]: figuresOf(d) } }
+    const action = await clickAction(ctx, 'browser_click', d, a.efecto, a.para_que)
+    return { ...action, asRead: { ...action.asRead, [String(a.ref)]: figuresOf(d) } }
   },
   async run(a, ctx) {
     const count = a.double ? 2 : 1
@@ -2240,7 +2244,7 @@ const browserHandoff = defineTool<{ reason: string; motivo?: string }>({
       } catch { challenge = undefined }
     }
     // Hers to finish, not only to let it through: a payment authorized and not sent is hers too from now on.
-    if (!captcha && a.motivo !== 'codigo' && a.motivo !== 'huella') ctx.app.vault?.leaveToHer?.(ctx.conversationId)
+    if (!captcha && a.motivo !== 'codigo' && a.motivo !== 'huella') ctx.app.runtime?.leaveToHer?.(ctx.conversationId)
     // What it waits for, in the one picture every app reads (services/bridge.ts): «Te toca», on every device.
     ctx.app.bridge.handoff?.(ctx.conversationId, { why, site, newSite: unknown })
     // A «Te toca» that asks for a code: under the card, a box for it, that goes to this site only (services/codes.ts).
@@ -2438,6 +2442,11 @@ const fillLogin = defineTool<{ username_ref?: string; password_ref?: string; acc
 
 // ── Payments ──
 
+/** The order a payment is for: hers, or this run's. */
+const orderOf = (ctx: ToolContext, domain: string | undefined) => ({ agentId: ctx.agent.id, conversationId: ctx.conversationId, domain, intentId: ctx.paymentIntentId ?? ctx.humanMessageId ?? ctx.runId })
+/** Amounts the agent was told that their page does not charge, with the total it wrote (paymentAuthorize). */
+const notCharged = new Map<string, string>()
+
 const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency: string; description: string; card?: string; saved_method?: boolean }>({
   name: 'payment_authorize',
   group: 'payments',
@@ -2465,33 +2474,54 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     const card = a.saved_method ? undefined : pickCredential(cards, a.card)
     const note = cardNote(ctx)
     if (!card && !a.saved_method) throw new ToolError((note ? `No tienes ninguna tarjeta utilizable del Cofre.${note}` : 'No tienes ninguna tarjeta del Cofre con la que puedas pagar.') + ' No lo intentes otra vez: dile a tu persona qué quieres comprar y dónde, para que pague ella o te dé una tarjeta en el Cofre.')
+    // Sent already for this order: said now, not after her Face ID.
+    ctx.app.vault.unsent(orderOf(ctx, domain))
     const amount = money(amountCents, currency)
     // What the page itself says it charges, next to the agent's amount: her Face ID covers what will be charged. One that
     // does not make it clear says so, with what it writes: her yes covers that too (step-guards.ts, underAuthorization).
     const text = domain ? ((await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }).catch(() => undefined))?.text ?? '') : ''
     const read = approvedTotal(text, amountCents, currency)
-    const onPage = pageTotal(text)
-    const unclear = !!domain && read.says === 'unsure'
+    const live = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, domain, ctx)
+    if (live?.approvalId && read.says !== 'other' && live.amountCents === amountCents && live.currency === currency && live.vaultItem === (card?.id ?? null))
+      throw new ToolError(`Tu persona ya autorizó ese pago (id ${live.id}) y sigue sin enviar: no lo pidas otra vez. ${card && live.status === 'authorized' ? 'Rellena la tarjeta con browser_fill_card y pulsa pagar.' : 'Pulsa pagar.'}`)
+    // Another amount than the page charges is a misread nearly always: the agent hears it, and she is asked only when it insists.
+    const other = read.says === 'other'
+    if (domain && (other || (read.says === 'unsure' && read.short))) {
+      const key = JSON.stringify([ctx.conversationId, domain, amountCents, currency])
+      const total = read.totals.join(' · ')
+      if (notCharged.get(key) !== total) {
+        if (notCharged.size > 200) notCharged.clear()
+        notCharged.set(key, total)
+        throw new ToolError(`La página no pone ese total (${amount}); pone: ${writtenOn(read)}. Pide la autorización por el total que cobra. Si va a ser ese de todas formas (falta sumar el envío, por ejemplo), repite esta misma llamada y se lo preguntaré a tu persona.${other ? ' Mientras la página ponga otro total, no se pulsará pagar.' : ''}`)
+      }
+    }
     const action: Action = {
       tool: 'payment_authorize',
       category: 'payments',
       tier: 3,
       paymentContext: { conversationId: ctx.conversationId, requestId: ctx.paymentIntentId, routineId: ctx.routineRef?.id },
       title: say('browserTools.pagarMoneyEnV', { money: amount, v: domain ?? a.merchant }),
-      // The site comes from the browser, not from the model: the person approves where the card goes.
-      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: amount, ...(unclear ? totalRows(read) : onPage ? { 'Total en la página': onPage.written } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio', ...(unclear ? { Aviso: say('browserTools.avisoTotalSinComprobar') } : {}) },
+      details: {},
       vaultItem: card?.id,
       domain,
       merchant: domain,
       amountCents,
       currency,
     }
-    // Under a rule nobody looks at the total, so the page has to say it, with its currency (finalTotalMatches). One that
-    // does not is asked here, once: with her own yes the pay button is judged as any payment she approves.
-    if (domain && read.says !== 'other' && !finalTotalMatches(text, amountCents, currency) && ctx.app.policy?.evaluate(ctx.agent.id, action, !!ctx.tainted).effect === 'allow') {
-      return { ...action, askAlways: true, details: { ...action.details, ...totalRows(read), Aviso: say('browserTools.avisoTotalParaTuRegla') } }
+    // Under a rule nobody looks at the total, so the page has to say it, with its currency (totalForARule), and a payment
+    // like one just made is not made again. Short of that she is asked here, once: with her own yes the pay button is
+    // judged as any payment she approves.
+    const byRule = !!domain && ctx.app.policy?.evaluate(ctx.agent.id, action, !!ctx.tainted).effect === 'allow'
+    const unclear = !domain ? undefined : other ? 'browserTools.avisoOtroTotal' : byRule && !totalForARule(text, amountCents, currency) ? 'browserTools.avisoTotalParaTuRegla' : read.says === 'unsure' ? 'browserTools.avisoTotalSinComprobar' : undefined
+    const page = unclear && askedTotal(read)
+    const notes = [unclear && say(unclear), alikeNote(ctx.app.vault.alike({ conversationId: ctx.conversationId, domain, amountCents, currency }))].filter(Boolean).join(' ')
+    return {
+      ...action,
+      // The site comes from the browser, not from the model: the person approves where the card goes.
+      details: { Sitio: domain ?? say('browserTools.sinPaginaAbierta'), Tienda: a.merchant, Total: amount, ...(page ? page.details : read.hers ? { 'Total en la página': read.hers } : {}), Concepto: a.description, Tarjeta: card?.label ?? 'Método guardado en el sitio', ...(notes ? { Aviso: notes } : {}) },
+      ...(page ? { asRead: page.asRead } : {}),
+      ...(byRule && notes ? { askAlways: true } : {}),
     }
-    return action
   },
   async run(a, ctx) {
     const domain = domainOf(await secureUrl(ctx))
@@ -2507,8 +2537,8 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     // Allowed by a rule (a store trust, or an older «Siempre» with a limit): reserved only on a page whose total says so.
     if (ctx.grant?.ruleId) {
       const { text } = await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal })
-      if (!finalTotalMatches(text ?? '', amountCents, ctx.action.currency!)) {
-        const writes = Object.values(totalRows(approvedTotal(text ?? '', amountCents, ctx.action.currency!)))[0]
+      if (!totalForARule(text ?? '', amountCents, ctx.action.currency!)) {
+        const writes = writtenOn(approvedTotal(text ?? '', amountCents, ctx.action.currency!))
         throw new ToolError(`No reservé el pago: la página no muestra el total que se autorizó (${money(amountCents, ctx.action.currency!)})${writes ? `; pone: ${writes}` : ''}. Léela otra vez con browser_snapshot y pide la autorización por el total real.`)
       }
       if (domainOf(await secureUrl(ctx)) !== domain || ctx.signal.aborted) throw new ToolError('La página o la orden cambiaron antes de reservar el pago.')
@@ -2516,22 +2546,21 @@ const paymentAuthorize = defineTool<{ merchant: string; amount: number; currency
     // Asked only because the page was not clear (describe): it counts all the same for the rule that lets it by, or a
     // purchase allowed once could be made twice.
     const allows = ctx.grant?.approvalId && ctx.action.askAlways ? ctx.app.policy.evaluate(ctx.agent.id, { ...ctx.action, askAlways: undefined }, !!ctx.tainted) : undefined
+    // One at a time in a conversation (Vault.authorize): the one it takes the place of is said, or it would be taken for good.
+    const elsewhere = ctx.app.vault.payments(ctx.conversationId, 60 * 60_000).find((p) => p.status === 'authorized' && p.domain !== normalizeDomain(domain) && Date.parse(p.expiresAt ?? '') > Date.now())
     const entry = ctx.app.vault.authorize({
-      agentId: ctx.agent.id,
-      conversationId: ctx.conversationId,
+      ...orderOf(ctx, domain),
       approvalId: ctx.grant?.approvalId ?? null,
       ruleId: ctx.grant?.ruleId ?? (allows?.effect === 'allow' ? allows.rule?.id : undefined) ?? null,
       merchant: a.merchant || domain,
-      domain,
       amountCents,
       currency: ctx.action.currency ?? a.currency,
       description: a.description,
       vaultItem: card?.id ?? null,
-      intentId: ctx.paymentIntentId ?? ctx.humanMessageId ?? ctx.runId,
       routineId: ctx.routineRef?.id,
     })
     ctx.app.activity.add(ctx.agent.id, 'payment', say('browserTools.autorizadoTofixedCurrencyEn', { toFixed: (amountCents / 100).toFixed(2), currency: entry.currency, domain }), { ledgerId: entry.id })
-    return { content: `Autorizado (id ${entry.id}) para ${domain}: una vez, 20 minutos. ${card ? `Tarjeta ${card.label}: usa browser_fill_card con este id y luego pulsa pagar.` : 'Usa el método guardado en el sitio y pulsa pagar; no rellenes otra tarjeta.'}` }
+    return { content: `Autorizado (id ${entry.id}) para ${domain}: una vez, 20 minutos. ${card ? `Tarjeta ${card.label}: usa browser_fill_card con este id y luego pulsa pagar.` : 'Usa el método guardado en el sitio y pulsa pagar; no rellenes otra tarjeta.'}${elsewhere ? ` La que quedaba sin usar en ${elsewhere.domain ?? elsewhere.merchant} ya no vale: solo hay una a la vez.` : ''}` }
   },
 })
 

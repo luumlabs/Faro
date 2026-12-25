@@ -53,6 +53,7 @@ export default {
   pagoYaHecho: 'The payment for this instruction went through and the shop confirmed it. Another charge will not be sent: one more payment needs a new instruction from you.',
   pagoNoAceptado: 'The shop did not accept the payment for this instruction. I will not try again on my own: it needs a new instruction from you.',
   permisoPagoCambio: 'The trust or its limit changed before reserving the payment. No money was reserved.',
+  pagoIgual: 'A payment just like this went out on this site a short while ago. The permission to pay without asking does not cover making it again, and no money was reserved: ask for the authorization again and the question will be put.',
   noSePudoLeer: 'The Vault credential could not be read. Check its connection before trying again.',
   noSePudoRegistrarUso: 'Credential access could not be recorded; the credential was not released.',
   credentialAmbiguous: 'Several credentials match: {list}. Retry with the exact id of the one intended for this task; do not choose by list order.',
