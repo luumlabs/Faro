@@ -171,6 +171,31 @@ function pages(req: IncomingMessage, body: string, res: ServerResponse, ports: {
       return html(page('Ayuda', `<input aria-label="Pregunta" id="p"><script>addEventListener('message', () => p.focus())</script>`))
     case '/plegado':
       return html(page('Plegado', `<details><summary>Envío</summary><button>Cambiar dirección</button></details><details open><summary>Pago</summary><button>Cambiar tarjeta</button></details>`))
+    case '/menu-que-vuelve':
+      // Its menu and its form are drawn again each time they open; the form takes a moment (`tarda`), as one that asks its server.
+      return html(
+        page(
+          'Lista',
+          `<h1>Lista</h1><p id="name">Primera</p><button onclick="openMenu()">Más opciones</button><p id="log">Guardados: 0</p><div id="place"></div>
+           <script>
+             var saved = 0, late = ${Number(u.searchParams.get('tarda')) || 0}, kind = 'text'
+             function openMenu() {
+               place.innerHTML = '<div role="menu"><button role="menuitem" onclick="openForm()">Cambiar nombre</button><button role="menuitem">Duplicar</button><p>19,99 €</p><button role="menuitem" onclick="buy()">Comprar ahora</button></div>'
+             }
+             function buy() { log.textContent = 'Comprado' }
+             function openForm() {
+               place.innerHTML = ''
+               setTimeout(() => { place.innerHTML = '<form onsubmit="save(event)"><label>Nombre nuevo <input name="nuevo" type="' + kind + '"></label><button>Guardar</button></form>' }, late)
+             }
+             function save(e) {
+               e.preventDefault()
+               document.getElementById('name').textContent = e.target.nuevo.value
+               place.innerHTML = ''
+               log.textContent = 'Guardados: ' + ++saved
+             }
+           </script>`,
+        ),
+      )
     case '/en-marcha':
       // It draws and counts all the time, as a page with an animation does, and so does a frame of another site in it.
       return html(

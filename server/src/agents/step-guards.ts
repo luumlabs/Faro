@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Action } from '../gate/policy.ts'
 import { normalizeDomain } from '../gate/policy.ts'
 import { approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
-import { EFFECT_WEIGHT, EFFECTS, type Effect } from '../tools/effects.ts'
+import { asEffect, EFFECT_WEIGHT, stepsOf, type Effect } from '../tools/effects.ts'
 import { isPress, menuTitle } from '../tools/mac-names.ts'
 import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
@@ -35,16 +35,12 @@ const ORDER: Effect[] = ['navegar', 'buscar', 'escribir', 'entrar', 'organizar',
 /** Tools that only write Faro's own state (memory, preferences, notes). */
 const OWN_STATE = new Set(['memory_remember', 'memory_update', 'agent_note', 'preference_save', 'preference_remove'])
 
-const asEffect = (v: unknown): Effect | undefined => (typeof v === 'string' && (EFFECTS as readonly string[]).includes(v) ? (v as Effect) : undefined)
-
-/** The effect the agent declared for a step (the most consequential one of a batch), if it declared one. */
+/** The effect the agent declared for a step, if it declared one: of a batch, the most consequential that it said of the whole or of a step. */
 export function declaredEffect(args: any): Effect | undefined {
-  const own = asEffect(args?.efecto)
-  if (own) return own
-  if (!Array.isArray(args?.steps)) return undefined
-  let worst: Effect | undefined
-  for (const s of args.steps) {
-    const e = asEffect(s?.efecto) ?? (s?.action === 'type' || s?.action === 'select' ? 'escribir' : s?.action ? 'navegar' : undefined)
+  const whole = asEffect(args?.efecto)
+  let worst = whole
+  for (const s of stepsOf<any>(args)) {
+    const e = asEffect(s?.efecto) ?? (whole ? undefined : s?.action === 'type' || s?.action === 'select' ? 'escribir' : s?.action ? 'navegar' : undefined)
     if (e && (!worst || ORDER.indexOf(e) > ORDER.indexOf(worst))) worst = e
   }
   return worst
@@ -414,10 +410,11 @@ export function looksLikePurchase(el: Element, pageText: string): boolean {
   return plan ? pricesOn(pageText).length > 0 && RECURRING.test(fold(pageText)) : pricesOn(pageText).length > 0
 }
 
-async function describeRef(ctx: ToolContext, ref: unknown): Promise<(Element & { url?: string }) | undefined> {
+/** `later`: in a batch, one that the steps before it bring is told as it was read (tools/browser.ts describeRef). */
+async function describeRef(ctx: ToolContext, ref: unknown, later = false): Promise<(Element & { url?: string }) | undefined> {
   if (typeof ref !== 'string' || !ref) return undefined
   try {
-    return (await ctx.app.bridge.call<Element & { url?: string }>('describe', { sessionKey: ctx.conversationId, ref }, { timeoutMs: 10_000, signal: ctx.signal })) ?? undefined
+    return (await ctx.app.bridge.call<Element & { url?: string }>('describe', { sessionKey: ctx.conversationId, ref, ...(later ? { later } : {}) }, { timeoutMs: 10_000, signal: ctx.signal })) ?? undefined
   } catch {
     return undefined
   }
@@ -534,11 +531,11 @@ export async function guardScreenStep(ctx: ToolContext, tool: Pick<Tool, 'name' 
     // needs it; `null`: not known before the batch runs (after a Tab, a choice or a press that may open another page),
     // and looked at when the step runs (guardBatchStep).
     let focus: Element | null | undefined
-    for (const s of args.steps) {
+    for (const [i, s] of args.steps.entries()) {
       let el: Element | undefined
       if (s?.action === 'click') {
         const at = pointOf(s)
-        el = await (at ? describeBy(ctx, 'describeAt', at) : describeRef(ctx, s.ref))
+        el = await (at ? describeBy(ctx, 'describeAt', at) : describeRef(ctx, s.ref, i > 0))
         focus = el ?? null
       } else if (s?.action === 'type') {
         const field = await describeRef(ctx, s.ref)
@@ -668,12 +665,13 @@ function asPurchase(action: Action, label: string, prices: string[], where: stri
 
 // ── The title of a batch of steps ──
 
-/** «3 pasos en mail.google.com» says nothing: a batch is titled by the purpose of its most consequential step. */
+/** «3 pasos en mail.google.com» says nothing: a batch is titled by the purpose of its most consequential step, or the one said of the whole. */
 export function batchTitle(args: any, fallback: string): string {
   if (!Array.isArray(args?.steps)) return fallback
+  const said = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
   let best: { rank: number; text: string } | undefined
-  for (const s of args.steps) {
-    const text = typeof s?.para_que === 'string' ? s.para_que.replace(/\s+/g, ' ').trim() : ''
+  for (const s of stepsOf<any>(args)) {
+    const text = said(s?.para_que) || said(args.para_que)
     if (!text) continue
     const rank = ORDER.indexOf(asEffect(s?.efecto) ?? 'navegar')
     if (!best || rank > best.rank) best = { rank, text }
@@ -790,9 +788,7 @@ export async function pageState(ctx: ToolContext, action: Action): Promise<PageS
 }
 
 export function purposeOf(args: any): string {
-  if (typeof args?.para_que === 'string') return args.para_que
-  if (Array.isArray(args?.steps)) return args.steps.map((s: any) => (typeof s?.para_que === 'string' ? s.para_que : '')).join(' ')
-  return ''
+  return [args, ...(Array.isArray(args?.steps) ? args.steps : [])].map((x) => (typeof x?.para_que === 'string' ? x.para_que : '')).join(' ').trim()
 }
 
 // ── What an approved step waits for ──

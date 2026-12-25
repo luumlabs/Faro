@@ -90,6 +90,8 @@ export interface Action {
   money?: boolean
   /** What the agent declared the step does on a page or in an app (tools/effects.ts), kept for what it changed. */
   effect?: string
+  /** In a group of steps, the fields judged as a secret's (a password, a code): none of the others may turn out to be one at its turn. */
+  secretFields?: string[]
   /** The server, not the agent, made this a purchase (agents/step-guards.ts): the card says so. */
   guard?: 'purchase'
   /** Only the person decides this action, each time. */

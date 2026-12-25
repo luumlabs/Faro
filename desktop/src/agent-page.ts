@@ -490,6 +490,7 @@ export function pageLib() {
     return {
       kind: [el.tagName, roleOf(el), attr('name'), id, page, own].join('\n'),
       name: numbersAside(words),
+      words,
       full: words + '\n' + href,
       /** Where a link goes, when its address says it (not a bare «#»). */
       to: /\w/.test(href) ? href : '',
@@ -593,7 +594,7 @@ export function pageLib() {
   /** What only `x` is in the page, if anything is. */
   const keyOf = (x: Known, exact: boolean) => [x.kind, x.name, x.others ? mark(x, x.says, exact) : ''].join('\n')
   /** What a ref was given for. Neither keeps a node the page dropped alive nor needs the document walked to find its own. */
-  type Anchor = Pick<Known, 'kind' | 'others' | 'to'> & {
+  type Anchor = Pick<Known, 'kind' | 'words' | 'others' | 'to'> & {
     node: WeakRef<Element>
     box?: WeakRef<Element>
     /** `mark` of what its box said, and which of the two it is. */
@@ -647,6 +648,16 @@ export function pageLib() {
     }
     return x.el
   }
+  /**
+   * What a ref that names nothing now was given for, when the page would know it again: something that comes and goes (a
+   * menu's option while the menu is closed), told as it was read.
+   */
+  const remembered = (ref: string): { tag: string; role: string; label: string } | null => {
+    const a = anchors().get(ref)
+    if (!a?.key) return null
+    const [tag, role] = a.kind.split('\n')
+    return { tag: tag!.toLowerCase(), role: role!, label: a.words }
+  }
   /** The ref an element has, while it is what that was given for. */
   const refOf = (x: Known, others = x.others): string | undefined => {
     const ref = x.el.getAttribute('data-faro-ref')
@@ -695,7 +706,7 @@ export function pageLib() {
       const exact = !o.whole || (x.others && holder.get(keys[i]![0]!) !== i)
       const key = keys[i]!.at(exact ? -1 : 0)!
       entries.set(ref, {
-        kind: x.kind, others: x.others, to: x.to, exact,
+        kind: x.kind, words: x.words, others: x.others, to: x.to, exact,
         node: new WeakRef(x.el), box: x.box && new WeakRef(x.box), said: mark(x, x.says, exact),
         // An icon with no name is known again only by its record.
         ...(o.whole && holder.get(key) === i && (x.named || x.others) ? { key } : {}),
@@ -1053,7 +1064,7 @@ export function pageLib() {
     return inside.length || el.tagName === 'SELECT' || el.tagName === 'SUMMARY' || PRESSED.test(roleOf(el)) ? undefined : el
   }
 
-  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, astray, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
+  return { ACT, CONTAINER, STRUCT, HERS, sensitiveText, isPasswordField, isSecret, codeText, codeBoxes, isCode, codeNamed, isVisible, away, norm, labelOf, nameOf, textOf, roleOf, describeShort, parentOf, composedContains, flatParent, reaches, deepAll, deepHit, scroller, noteScroll, scrollVersion, scrolledAt, scrolledSince, tellApart, recordNames, giveRefs, findRef, remembered, pageText, eachText, visibleText, quiet, hintWords, iconHint, standIn, pointerOnes, pressNames, connectionControl, typedMatches, astray, coverKindOf, fileInput, writable, fieldOf, held, shapeOf }
 }
 
 export type Lib = ReturnType<typeof pageLib>

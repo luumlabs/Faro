@@ -3038,6 +3038,57 @@ async function main() {
       const back = await tool('browser_back', {})
       expect(/Tienda Faro/.test(back), back)
     })
+    await scenario('un menú y un formulario que se dibujan de nuevo al abrirlos: se repite todo en una llamada, con lo que ya se leyó', async () => {
+      const js = (code: string) => front().webContents.executeJavaScript(code)
+      await open(`${H}/menu-que-vuelve?tarda=700`)
+      const go = (name: RegExp, s: string) => tool('browser_click', { ref: ref(s, name), efecto: 'navegar', para_que: 'abrir' })
+      const s = await snap()
+      const more = ref(s, /button "Más opciones"/)
+      const menu = await go(/button "Más opciones"/, s)
+      const [rename, buy] = [ref(menu, /menuitem "Cambiar nombre"/), ref(menu, /menuitem "Comprar ahora"/)]
+      await go(/menuitem "Cambiar nombre"/, menu)
+      await until(async () => (await text()).includes('Nombre nuevo'), 'no se abrió el formulario')
+      const form = await snap()
+      const [field, save] = [ref(form, /textbox "Nombre nuevo/), ref(form, /button "Guardar"/)]
+      const steps = (name: string) => [
+        { action: 'click', ref: more, efecto: 'navegar', para_que: 'abrir el menú' },
+        { action: 'click', ref: rename, efecto: 'navegar', para_que: 'abrir el formulario' },
+        { action: 'type', ref: field, text: name },
+        { action: 'click', ref: save, efecto: 'organizar', para_que: 'guardar el nombre' },
+      ]
+      await js("place.innerHTML = ''; 1")
+      for (const [i, name] of ['Segunda', 'Tercera'].entries()) {
+        const r = await tool('browser_actions', { steps: steps(name) })
+        expect(/^Inputs enviados: 1\. click \S+, 2\. click \S+, 3\. type \S+, 4\. click \S+\./.test(r), r.slice(0, 600))
+        const now = await text()
+        expect(now.includes(name) && now.includes(`Guardados: ${i + 1}`), `no quedó guardado: ${now}`)
+      }
+      // The first step's has to be there, and so does what the page would not know again: nothing is pressed.
+      const untouched = async (r: string, why: RegExp) => {
+        expect(why.test(r), r.slice(0, 400))
+        expect((await js('place.innerHTML')) === '', `abrió el menú: ${r.slice(0, 200)}`)
+      }
+      await untouched(await tool('browser_actions', { steps: steps('Cuarta').slice(1) }), /^Error: No encuentro/)
+      await untouched(await tool('browser_actions', { steps: [steps('')[0], { ...steps('')[1], ref: 'e99999' }] }), /^Error: No encuentro e99999/)
+      // What does not come is waited for a moment, and what was already done is told.
+      await js("openForm = () => { place.innerHTML = '' }; 1")
+      const never = await tool('browser_actions', { steps: steps('Cuarta') })
+      expect(/^Error: Paso 3 \(type\): No encuentro \S+: ya no está en la página[\s\S]* — antes se hicieron: 1\. click \S+, 2\. click \S+$/.test(never), never.slice(0, 500))
+      // One that comes back as a password's field is not written in: it was judged as an ordinary one.
+      await js("openForm = () => { place.innerHTML = '<form><label>Nombre nuevo <input name=nuevo type=password></label><button>Guardar</button></form>' }; 1")
+      const secret = await tool('browser_actions', { steps: steps('Cuarta') })
+      expect(/^Error: Paso 3 \(type\): Ese campo es de una contraseña/.test(secret), secret.slice(0, 500))
+      expect((await js("document.querySelector('input[name=nuevo]').value")) === '', 'escribió en la contraseña')
+      // Nor is a purchase made in a group, however it came to be there.
+      const bought = await tool('browser_actions', { steps: [steps('')[0], { action: 'click', ref: buy, efecto: 'navegar', para_que: 'mirar' }] })
+      expect(/^Error: Paso 2 \(click\): «Comprar ahora» completa una compra/.test(bought), bought.slice(0, 500))
+      expect(!(await text()).includes('Comprado'), 'compró')
+      // In another page nothing of this one comes back: it is told at once.
+      await open(`${H}/`)
+      const push = ref(await snap(), /button "Pulsar"/)
+      const gone = await tool('browser_actions', { steps: [{ action: 'click', ref: push, efecto: 'navegar', para_que: 'mirar' }, steps('')[1]] })
+      expect(/^Error: No encuentro/.test(gone) && (await text()).includes('Nada pulsado'), gone.slice(0, 300))
+    })
     await scenario('una página que no para de moverse: cada paso espera a lo suyo, no a que la página se pare', async () => {
       const said: string[] = []
       for (const mode of ['contador', 'tablero']) {

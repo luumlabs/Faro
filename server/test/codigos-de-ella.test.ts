@@ -435,7 +435,8 @@ test('browser: in Autonomous the code read in her Mensajes goes into the code fi
     assert.equal(w.ops('type').length, 0, 'never typed as ordinary text')
     assert.equal(w.ops('key')[0]?.params.key, 'Enter')
     // A batch writes it the same way.
-    await web('browser_actions').run({ steps: [{ action: 'type', ref: 'e1', text: 'lupe' }, { action: 'type', ref: 'e3', text: CODE }] }, w.ctx)
+    const steps = [{ action: 'type' as const, ref: 'e1', text: 'lupe' }, { action: 'type' as const, ref: 'e3', text: CODE }]
+    await web('browser_actions').run({ steps }, { ...w.ctx, action: await web('browser_actions').describe({ steps }, w.ctx) })
     assert.equal(w.ops('fill').length, 2)
     // Her own «Preguntar» for sign-ins still wins, and asks with a tap.
     w.app.policy.addRule({ agentId: null, category: 'credentials', tool: '*', conditions: {}, effect: 'ask', note: '' })

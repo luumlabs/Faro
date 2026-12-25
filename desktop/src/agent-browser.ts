@@ -3216,7 +3216,7 @@ export class AgentBrowser {
         const wc = s.win.webContents
         const documentId = this.where(wc).documentId
         const t = this.target(wc, p.ref)
-        const d = await this.exec<any>(
+        const look = () => this.whileThere(wc, this.exec<any>(
           t.frame,
           pageScript(
             (L, a: { ref: string }) => {
@@ -3256,7 +3256,20 @@ export class AgentBrowser {
             },
             { ref: t.ref },
           ),
-        )
+        ))
+        let d = await look()
+        // In a group of steps, something that the ones before it bring (a menu's option, a form that opens): judged
+        // before they run by what it was when it was read (`later`), and given a moment to appear at its turn (`wait`).
+        if (!d && (p.later || p.wait)) {
+          const was = await this.exec<{ tag: string; role: string; label: string } | null>(t.frame, pageScript((L, a: { ref: string }) => L.remembered(a.ref), { ref: t.ref }))
+          if (was && p.later) d = { ...was, submit: false, sensitive: false, later: true }
+          for (let i = 0; was && !d && i < 20; i++) {
+            await sleep(100)
+            this.live(String(p.sessionKey))
+            if (this.where(wc).documentId !== documentId) break
+            d = await look()
+          }
+        }
         if (!d) throw this.gone(s, t.ref)
         // frameOrigin: the frame's site as Chromium knows it (an about:srcdoc frame has its parent's), for the server's
         // own check before a login is filled.

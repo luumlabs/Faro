@@ -21,7 +21,7 @@ import { assertPublicUrl } from './netguard.ts'
 import { detectSecret } from '../memory/memory.ts'
 import { downloadNotes, takeDownloads } from './downloads.ts'
 import { agentWorkDir, faroClosed, protectedPaths, realPath, within, workRoots } from './seatbelt.ts'
-import { EFFECT_WEIGHT, effectNote, effectParams, readEffect, readPurpose, withRetryVerification, type Effect } from './effects.ts'
+import { EFFECT_WEIGHT, effectNote, effectParams, onlyMoves, readEffect, readPurpose, stepsOf, withRetryVerification, type Effect } from './effects.ts'
 import { named, pressing, wholeText, withPurpose } from './step-words.ts'
 import { checkOutboundUrl, codeHost, knownSite, nameFitsEnding, personGave, rememberHandoff, rememberOpened, siteOf, urlOrigin } from './provenance.ts'
 import { autoMode, channelCode, checkHandoff, CODE_REFUSED, givenSecret, HANDOFF_MOTIVO, HIDDEN, secretMayBeTyped, showsMoney } from './whole-mac.ts'
@@ -55,8 +55,6 @@ import { asksForCode } from '../../../shared/code-given.ts'
  */
 
 const REF_RE = /^(f\d{1,2}:)?e\d+$/
-/** Keys that only move around the page. Anything else (Enter, Space…) may press a focused button. */
-const NAV_KEYS = new Set(['Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
 
 interface Described {
   ref: string
@@ -119,9 +117,13 @@ async function secureUrl(ctx: ToolContext): Promise<string> {
   return url
 }
 
-/** The element a ref names. Its label is the page's words: on a password manager it is read like the page (it goes on her card and into what the agent is told). */
-async function describeRef(ctx: ToolContext, ref: unknown): Promise<Described> {
-  const d = await ctx.app.bridge.call<Described>('describe', { sessionKey: ctx.conversationId, ref: checkRef(ref) }, { signal: ctx.signal })
+/**
+ * The element a ref names. Its label is the page's words: on a password manager it is read like the page (it goes on her card and into what the agent is told).
+ * In a group of steps, one that the steps before it bring (a menu's option, a form that opens) may be told as it was
+ * read (`later`: before they run) or be given a moment to appear (`wait`: at its turn).
+ */
+async function describeRef(ctx: ToolContext, ref: unknown, group: { later?: true; wait?: true } = {}): Promise<Described> {
+  const d = await ctx.app.bridge.call<Described>('describe', { sessionKey: ctx.conversationId, ref: checkRef(ref), ...group }, { signal: ctx.signal })
   return d?.label && vaultHost(d.url) ? { ...d, label: hideLines(d.label, { conversationId: ctx.conversationId, exact: new Set(await captioned(ctx, d.url)) }) } : d
 }
 
@@ -956,9 +958,9 @@ async function declaredAction(ctx: ToolContext, tool: string, effect: Effect, ti
   return { tool, category: 'browser', tier: 1, title, details, domain }
 }
 
-/** A click: what the agent says it does, on the element the page really has under that reference. */
-async function clickAction(ctx: ToolContext, ref: unknown, effect: unknown, purpose: unknown, tool = 'browser_click'): Promise<Action> {
-  const d = await describeRef(ctx, ref)
+/** A click: what the agent says it does, on the element the page really has under that reference (`given`: described already). */
+async function clickAction(ctx: ToolContext, ref: unknown, effect: unknown, purpose: unknown, tool = 'browser_click', given?: Described): Promise<Action> {
+  const d = given ?? (await describeRef(ctx, ref))
   const domain = domainOf(d.url)
   const label = d.label || d.tag
   await requireVerification(ctx, d)
@@ -1128,7 +1130,7 @@ const clickedOn = (ctx: ToolContext, url: string | undefined) => cursorLost(ctx.
  * what Enter does. `before`: the keys that come before its text, not yet typed: what the steps before this one in the
  * same batch type, and where this text goes (typedAt).
  */
-async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: boolean, effect: unknown, purpose: unknown, tool = 'browser_type', before = ''): Promise<Action> {
+async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: boolean, effect: unknown, purpose: unknown, tool = 'browser_type', before = '', given?: Described): Promise<Action> {
   const secret = detectSecret(text)
   if (!secretMayBeTyped(ctx, text, secret)) {
     throw new ToolError(
@@ -1137,7 +1139,7 @@ async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: 
         : `Eso parece ${secret}: no lo escribes tú. Para contraseñas usa browser_fill_login, para tarjetas browser_fill_card, y si no están en el cofre, browser_handoff.`,
     )
   }
-  const d = await describeRef(ctx, ref)
+  const d = given ?? (await describeRef(ctx, ref))
   const domain = domainOf(d.url)
   // By itself, and joined to what it typed on this page just before: a hidden value is not typed in pieces either.
   assertNotMasked(ctx, asTyped(text), 'browser', typedSoFar(ctx.conversationId, typingPlace(d.url), before))
@@ -1171,7 +1173,7 @@ async function typeAction(ctx: ToolContext, ref: unknown, text: string, submit: 
  * a character is typing: read with what was typed before it (`typed`: this key's characters; `before`: a batch's).
  */
 async function keyAction(ctx: ToolContext, key: string, effect: unknown, purpose: unknown, tool = 'browser_key', typed = keyText(key), before = ''): Promise<Action> {
-  const moving = NAV_KEYS.has(key) || /^Shift\+Tab$/i.test(key)
+  const moving = onlyMoves(key)
   const url = await currentUrl(ctx).catch(() => undefined)
   const domain = domainOf(url)
   if (typed && typed !== CURSOR.lost) assertNotMasked(ctx, typed, 'browser', typedSoFar(ctx.conversationId, typingPlace(url), before))
@@ -1715,12 +1717,12 @@ export const BROWSER_STEP_SCHEMA = {
   required: ['action'],
 }
 
-const browserActions = defineTool<{ steps: BrowserStep[] }>({
+const browserActions = defineTool<{ steps: BrowserStep[]; efecto?: Effect }>({
   name: 'browser_actions',
   group: 'browser',
   description:
     'Varios pasos seguidos en la página en una sola llamada (más rápido); al final, los cambios. Cada campo del paso dice de qué action es; click, y type con submit o key con Enter o un atajo, llevan efecto y para_que. ' +
-      'Agrupa lo que no dependa de ver el resultado (un formulario). Los pagos van aparte (browser_click).',
+      'Agrupa lo que no dependa de ver el resultado (un formulario, un menú que ya leíste). Los pagos van aparte (browser_click).',
   parameters: obj({ steps: { type: 'array', description: 'Pasos en orden (máx. 20)', items: BROWSER_STEP_SCHEMA } }, ['steps']),
   async describe(a, ctx): Promise<Action> {
     if (!Array.isArray(a.steps) || !a.steps.length) throw new ToolError('steps debe ser una lista con al menos un paso')
@@ -1734,7 +1736,9 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
     // them leaves the cursor where the server cannot tell (CURSOR.lost).
     let typing = ''
     const typed = (text: string) => (typing = startsOver(ctx.conversationId, text) ? '' : typing + text)
-    for (const s of a.steps) {
+    const secretFields: string[] = []
+    for (const [i, s] of stepsOf(a).entries()) {
+      const seen = () => describeRef(ctx, s.ref, i ? { later: true } : {})
       if (s.action === 'click' && atPoint(s)) {
         // What has no ref (a map, a canvas, an odd control): x/y of the last screenshot, as browser_click takes them.
         const j = await pointAction(ctx, s.x, s.y, s.efecto, s.para_que)
@@ -1742,12 +1746,14 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
         judged.push({ ...j, tool: 'browser_actions' })
         line(pressing(named(j.details.Elemento ?? `${s.x}, ${s.y}`)), s.para_que)
       } else if (s.action === 'click') {
-        const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions')
+        const j = await clickAction(ctx, s.ref, s.efecto, s.para_que, 'browser_actions', await seen())
         typed(CURSOR.lost)
         judged.push(j)
         line(pressing(named(j.details.Elemento ?? s.ref ?? '')), s.para_que)
       } else if (s.action === 'type') {
-        const j = await typeAction(ctx, s.ref, String(s.text ?? ''), !!s.submit, s.efecto, s.para_que, 'browser_actions', typing + typedAt(s.append))
+        const d = await seen()
+        if (d.sensitive) secretFields.push(String(s.ref))
+        const j = await typeAction(ctx, s.ref, String(s.text ?? ''), !!s.submit, s.efecto, s.para_que, 'browser_actions', typing + typedAt(s.append), d)
         typed(typedAt(s.append) + asTyped(s.text))
         judged.push(j)
         line(say(s.submit ? 'steps.enElCampoYEnter' : 'steps.enElCampo', { on: named(j.details.Campo ?? s.ref ?? ''), text: j.details.Texto ?? '' }), s.para_que)
@@ -1757,7 +1763,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
         judged.push(j)
         line(say('steps.tecla', { key: s.key }), s.para_que)
       } else if (s.action === 'select') {
-        const d = await describeRef(ctx, s.ref)
+        const d = await seen()
         await requireVerification(ctx, d)
         judged.push({ tool: 'browser_actions', category: 'browser', tier: 1, title: say('browserTools.elegirOption', { option: s.option }), details: {}, domain: domainOf(d.url) })
         line(say('steps.elegirEn', { option: s.option, on: named(d.label || s.ref || '') }))
@@ -1775,6 +1781,7 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
       title: say('browserTools.nPasosEnV', { n: a.steps.length, v: domain ?? 'la página' }),
       details: { ...(domain ? { Sitio: domain } : {}), Pasos: lines.map((l, i) => `${i + 1}. ${l}`).join('\n'), ...(worst.details.Efecto ? { Efecto: worst.details.Efecto } : {}) },
       domain,
+      ...(secretFields.length ? { secretFields } : {}),
     }
   },
   async run(a, ctx) {
@@ -1784,14 +1791,14 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
     let scrollPageChanged = false
     let scrollChallenge: Snapshot | undefined
     let copied = ''
-    for (const [i, s] of a.steps.entries()) {
+    for (const [i, s] of stepsOf(a).entries()) {
       // Stop ends the batch: the body of a tool goes on after its run was cut, and the steps left must not be sent.
       ctx.signal?.throwIfAborted()
       let note = ''
       const reached = ctx.step?.reached
       try {
         const target = ['click', 'type', 'select'].includes(s.action)
-          ? (s.action === 'click' && atPoint(s) ? await ctx.app.bridge.call<Described>('describeAt', { sessionKey: key, ...checkPoint(s.x, s.y) }, { signal: ctx.signal }) : await describeRef(ctx, s.ref)) : undefined
+          ? (s.action === 'click' && atPoint(s) ? await ctx.app.bridge.call<Described>('describeAt', { sessionKey: key, ...checkPoint(s.x, s.y) }, { signal: ctx.signal }) : await describeRef(ctx, s.ref, i ? { wait: true } : {})) : undefined
         const expectedDocumentId = target ? await requireVerification(ctx, target, true) : s.action === 'key' ? await keyVerification(ctx, String(s.key ?? ''), true) : undefined
         const expected = { expectedDocumentId, expectedDomain: ctx.action?.domain }
         // What this step presses now, after what the steps before it did to the focus and the page: a purchase is
@@ -1817,6 +1824,8 @@ const browserActions = defineTool<{ steps: BrowserStep[] }>({
           if (r?.marked === 'disabled') note += ' (la página lo marca como desactivado: se pulsó igualmente)'
         } else if (s.action === 'type') {
           const d = await describeRef(ctx, s.ref)
+          // Judged as an ordinary field, perhaps before it was in the page: a secret's is judged for what it is, in a step of its own.
+          if (d.sensitive && ctx.action && !ctx.action.secretFields?.includes(String(s.ref))) throw new ToolError('Ese campo es de una contraseña, un código o una tarjeta y no lo era al revisar los pasos: va en su propio paso (browser_fill_login, browser_code, browser_fill_card o browser_type).')
           if (d.sensitive || channelText(ctx, s.text)) await typeSecret(ctx, d, s.ref, String(s.text ?? ''), !!s.submit, s.efecto)
           else {
             const r = await typeText(ctx, d, { ref: checkRef(s.ref), text: String(s.text ?? ''), submit: !!s.submit, append: !!s.append, ...expected })
@@ -1938,7 +1947,10 @@ async function waitReadable(ctx: ToolContext, text: string, gone: boolean, secon
   return { ...at, met, waited: Date.now() - started }
 }
 
-const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean; segundos?: number }>({
+/** The text to look for on the page: `texto`, or `text`, as the tools that type name theirs and a model often writes here. */
+const sought = (a: { texto?: unknown; text?: unknown }) => String(a.texto ?? a.text ?? '').trim()
+
+const browserWait = defineTool<{ texto?: string; text?: string; hasta_que_desaparezca?: boolean; segundos?: number }>({
   name: 'browser_wait',
   group: 'browser',
   description:
@@ -1948,11 +1960,11 @@ const browserWait = defineTool<{ texto?: string; hasta_que_desaparezca?: boolean
     hasta_que_desaparezca: bool('Esperar a que ese texto ya no esté («Cargando…»)'),
     segundos: num('Con texto, como mucho (por defecto 10, máx. 30); sin texto, cuánto esperar'),
   }),
-  describe: (a) => ({ tool: 'browser_wait', category: 'browser', tier: 0, title: a.texto ? say('steps.esperarA', { text: String(a.texto).slice(0, 60) }) : say('steps.esperarALaPagina'), details: {} }),
+  describe: (a) => ({ tool: 'browser_wait', category: 'browser', tier: 0, title: sought(a) ? say('steps.esperarA', { text: sought(a).slice(0, 60) }) : say('steps.esperarALaPagina'), details: {} }),
   async run(a, ctx) {
     const asked = Number(a.segundos) > 0
     const seconds = Math.min(30, Math.max(1, Number(a.segundos) || 10))
-    const text = String(a.texto ?? '').trim()
+    const text = sought(a)
     const started = Date.now()
     const protectedPage = !!text && vaultHost(await currentUrl(ctx).catch(() => undefined))
     const quiet = ctx.browserNoReopen ? { noReopen: true } : {}
@@ -1994,15 +2006,15 @@ const says = (words: string, text: string) => words.replace(/\s+/g, ' ').toLower
 /** What a line of a search result quotes of the page, without the ref and role Faro puts before it. */
 const pageWords = (line: string) => line.match(QUOTED_TEXT)?.[2] ?? line.match(ELEMENT_LINE)?.[3] ?? line
 
-const browserFind = defineTool<{ texto: string }>({
+const browserFind = defineTool<{ texto?: string; text?: string }>({
   name: 'browser_find',
   group: 'browser',
   description:
     'Busca un texto en toda la página y sus marcos, no solo en la lectura (hasta 15 resultados, con su [eN] o contexto). Para listados, tablas y páginas largas, en vez de desplazar.',
   parameters: obj({ texto: str('Lo que buscas, p. ej. «Añadir al carrito» o «Total»') }, ['texto']),
-  describe: (a) => ({ tool: 'browser_find', category: 'browser', tier: 0, title: say('browserTools.buscarSliceEnLaPagina', { slice: String(a.texto ?? '').slice(0, 60) }), details: {} }),
+  describe: (a) => ({ tool: 'browser_find', category: 'browser', tier: 0, title: say('browserTools.buscarSliceEnLaPagina', { slice: sought(a).slice(0, 60) }), details: {} }),
   async run(a, ctx) {
-    const text = String(a.texto ?? '').trim()
+    const text = sought(a)
     if (!text) throw new ToolError('Di qué texto buscar en la página.')
     const r = await ctx.app.bridge.call<{ url: string; title: string; lines: string[]; total: number }>('find', { sessionKey: ctx.conversationId, text }, { signal: ctx.signal })
     const found = r?.lines ?? []

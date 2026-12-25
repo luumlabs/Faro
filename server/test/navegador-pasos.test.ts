@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { BROWSER_STEP_SCHEMA, HANDOFF_WAIT_MS, browserTools, googleNote, withPageNow } from '../src/tools/browser.ts'
 import { MAC_STEP_SCHEMA } from '../src/tools/computer.ts'
 import { EFFECTS } from '../src/tools/effects.ts'
+import { batchTitle, declaredEffect, guardScreenStep, purposeOf } from '../src/agents/step-guards.ts'
 import { contextBlock, systemPrompt } from '../src/agents/prompt.ts'
 import type { Tool } from '../src/tools/types.ts'
 
@@ -159,6 +160,106 @@ test('schemas: every step field is declared, `efecto` with its enum (no more «F
   assert.ok(mac.action.enum.includes('click') && mac.action.enum.includes('menu'))
 })
 
+test('what the agent says once for a whole group is what its steps do, where one has to say it and does not', async () => {
+  // It writes `efecto` and `para_que` there as in mac_actions, and the group was refused with «Falta «efecto»».
+  const { ctx } = fake({})
+  const group = tool('browser_actions')
+  const keys = [{ action: 'key', key: 'Tab' }, { action: 'key', key: 'Enter' }]
+  const filed = await group.describe({ steps: keys, efecto: 'organizar', para_que: 'Archivar el correo' }, ctx)
+  assert.deepEqual([filed.tier, filed.category], [1, 'browser'])
+  const press = { action: 'click', ref: 'e4' }
+  const sent = await group.describe({ steps: [press], efecto: 'enviar' }, ctx)
+  assert.deepEqual([sent.tier, sent.category], [2, 'browser_submit'], 'judged for what it said')
+  // A step's own word stands; one that only fills or moves needs none; and nothing said anywhere is still refused.
+  assert.equal((await group.describe({ steps: [{ ...press, efecto: 'navegar' }], efecto: 'enviar' }, ctx)).tier, 1)
+  assert.equal((await group.describe({ steps: [{ action: 'type', ref: 'e2', text: 'Lima' }, { action: 'key', key: 'shift+tab' }], efecto: 'enviar' }, ctx)).tier, 1)
+  assert.equal((await group.describe({ steps: [{ action: 'type', ref: 'e2', text: 'Lima', submit: true }], efecto: 'enviar' }, ctx)).tier, 2)
+  for (const steps of [[press], keys]) await assert.rejects(async () => group.describe({ steps }, ctx), /Falta «efecto»/)
+  await assert.rejects(async () => group.describe({ steps: [press], efecto: 'pulsar' }, ctx), /Falta «efecto»/)
+  // What the whole did is never less than what one of its steps did.
+  const send = { action: 'click', ref: 'e4', efecto: 'enviar', para_que: 'Enviar la solicitud otra vez' }
+  assert.equal(declaredEffect({ efecto: 'navegar', steps: [press, send] }), 'enviar')
+  assert.equal(declaredEffect({ efecto: 'organizar', steps: [press, { action: 'type' }] }), 'organizar')
+  assert.equal(declaredEffect({ efecto: 'navegar', steps: [{ action: 'type' }, { action: 'key' }] }), 'navegar', 'an address typed and entered')
+  assert.equal(declaredEffect({ efecto: 'enviar' }), 'enviar')
+  // Its title: the purpose of the most consequential step, or the one of the whole.
+  assert.equal(batchTitle({ efecto: 'organizar', para_que: 'Archivar el correo', steps: keys }, '2 pasos'), 'Archivar el correo (2 pasos)')
+  assert.equal(batchTitle({ para_que: 'Rellenar la solicitud', steps: [{ action: 'type' }, send] }, '2 pasos'), 'Enviar la solicitud otra vez (2 pasos)')
+  assert.equal(batchTitle({ steps: keys }, '2 pasos'), '2 pasos')
+  assert.equal(purposeOf({ para_que: 'Terminar', steps: [press, send] }).includes('otra vez'), true, 'that it repeats on purpose may be said in either place')
+  // And a step that failed is told by the same word: a send that may have gone out is not «nothing was reached».
+  const failing = fake({ click: () => { throw new Error('sin respuesta') } })
+  for (const [efecto, reached] of [['enviar', true], ['navegar', false]] as const) {
+    const step: any = {}
+    const a = { steps: [press], efecto }
+    ;(failing.ctx.app.bridge as any).call = async (op: string, params: any) => {
+      if (op === 'click') { step.reached = true; throw new Error('sin respuesta') }
+      return op === 'describe' ? { tag: 'button', role: 'button', label: 'Seguir', sensitive: false, ref: params.ref, url: PAGE } : { url: PAGE, title: 'Carrito' }
+    }
+    await assert.rejects(async () => group.run(a, { ...failing.ctx, step, action: await group.describe(a, failing.ctx) }), /Paso 1 \(click\): sin respuesta/)
+    assert.equal(!!step.reached, reached, efecto)
+  }
+})
+
+test('a group may go through a menu it read before: what is not there yet is judged as it was, and looked at again at its turn', async () => {
+  // Its options and its form are drawn each time it opens. It had read them all, and doing it again took five calls.
+  const drawn: Record<string, any> = {
+    e1: { tag: 'button', role: 'button', label: 'Más opciones' },
+    e2: { tag: 'button', role: 'menuitem', label: 'Cambiar nombre' },
+    e3: { tag: 'input', role: 'textbox', label: 'Nombre nuevo' },
+    e4: { tag: 'button', role: 'button', label: 'Guardar' },
+  }
+  const setup = (els = drawn, text = '') => {
+    const f = fake({ snapshot: { url: PAGE, title: 'Lista', diff: '~ [e1] button "Más opciones"' } })
+    const asked: string[] = []
+    let open = false
+    f.ctx.app.bridge.call = async (op: string, params: any) => {
+      f.calls.push({ op, params })
+      if (op === 'text') return { url: PAGE, text }
+      if (op === 'click' && params.ref === 'e1') open = true
+      if (op !== 'describe') return op === 'snapshot' ? { url: PAGE, title: 'Lista', diff: '~ [e1] button "Más opciones"' } : { url: PAGE, title: 'Lista' }
+      asked.push(params.ref + (params.later ? ' antes' : params.wait ? ' a su turno' : ''))
+      const there = params.ref === 'e1' || open
+      if (!els[params.ref] || (!there && !params.later)) throw new Error(`No encuentro ${params.ref}: ya no está en la página`)
+      return { type: '', submit: false, sensitive: false, ...els[params.ref], ...(there ? {} : { later: true, sensitive: false }), ref: params.ref, url: PAGE, frameUrl: PAGE }
+    }
+    return { ...f, asked }
+  }
+  const steps = [
+    { action: 'click', ref: 'e1', efecto: 'navegar', para_que: 'Abrir el menú' },
+    { action: 'click', ref: 'e2', efecto: 'navegar', para_que: 'Abrir el formulario' },
+    { action: 'type', ref: 'e3', text: 'Segunda' },
+    { action: 'click', ref: 'e4', efecto: 'organizar', para_que: 'Guardar el nombre' },
+  ]
+  const did = (calls: { op: string; params: any }[]) => calls.filter((c) => c.op === 'click' || c.op === 'type' || c.op === 'fill').map((c) => `${c.op} ${c.params.ref}`)
+  const f = setup()
+  const action = await tool('browser_actions').describe({ steps }, f.ctx)
+  assert.match(action.details.Pasos!, /«Más opciones»[\s\S]*«Cambiar nombre»[\s\S]*«Nombre nuevo»[\s\S]*«Guardar»/, 'she sees what each step presses')
+  assert.deepEqual(f.asked, ['e1', 'e2 antes', 'e3 antes', 'e4 antes'], 'the first one has to be there')
+  assert.deepEqual(did(f.calls), [])
+  const r = await tool('browser_actions').run({ steps }, { ...f.ctx, action })
+  assert.match(r.content, /^Inputs enviados: 1\. click e1, 2\. click e2, 3\. type e3, 4\. click e4\./)
+  assert.deepEqual(did(f.calls), ['click e1', 'click e2', 'type e3', 'click e4'])
+  assert.deepEqual(f.asked.filter((x) => x.endsWith('a su turno')), ['e2 a su turno', 'e3 a su turno', 'e4 a su turno'])
+  // One that was never read, or that has to be there from the start: nothing is pressed.
+  for (const wrong of [[steps[0], { ...steps[1], ref: 'e99' }], steps.slice(1)]) {
+    const w = setup()
+    await assert.rejects(async () => run('browser_actions', { steps: wrong }, w.ctx), /No encuentro e/)
+    assert.deepEqual(did(w.calls), [])
+  }
+  // A secret's field is written in only when it was judged as one: this one was judged before it was there.
+  const secret = setup({ ...drawn, e3: { ...drawn.e3, type: 'password', sensitive: true } })
+  await assert.rejects(async () => run('browser_actions', { steps }, secret.ctx), /^Error: Paso 3 \(type\): Ese campo es de una contraseña[\s\S]*en su propio paso[\s\S]*antes se hicieron: 1\. click e1, 2\. click e2$/)
+  assert.deepEqual(did(secret.calls), ['click e1', 'click e2'])
+  // A purchase hidden in the menu is refused before anything is pressed, by the name it was read with.
+  const buys = { ...drawn, e2: { tag: 'button', role: 'menuitem', label: 'Comprar ahora' } }
+  const shop = setup(buys, 'Taza azul 19,99 €')
+  const judged = await tool('browser_actions').describe({ steps }, shop.ctx)
+  await assert.rejects(async () => guardScreenStep(shop.ctx, tool('browser_actions'), { steps }, judged), /«Comprar ahora» completa una compra/)
+  await assert.rejects(async () => tool('browser_actions').run({ steps }, { ...shop.ctx, action: judged }), /Paso 2 \(click\): «Comprar ahora» completa una compra/)
+  assert.deepEqual(did(shop.calls), ['click e1'])
+})
+
 test('click by x/y on the last screenshot: judged on what the page has there, sent as a real click there', async () => {
   const { ctx, calls } = fake({
     describeAt: { tag: 'div', role: 'generic-clickable', label: 'Hotel Mirador', sensitive: false, url: PAGE, frameUrl: PAGE },
@@ -299,6 +400,12 @@ test('browser_wait and browser_find: what they waited for or found, then the pag
   const none = fake({ find: { url: PAGE, title: 'Lista', lines: [], total: 0 } })
   assert.match((await run('browser_find', { texto: 'nada' }, none.ctx)).content, /No encuentro «nada» en la página/)
   assert.equal((await tool('browser_find').describe({ texto: 'x' }, f.ctx)).tier, 0, 'reading: never asked')
+  // `text`, as the tools that type name theirs: one search in four was written so, and refused.
+  assert.equal((await run('browser_find', { text: 'Factura de octubre' }, f.ctx)).content, found.content)
+  assert.equal((await tool('browser_find').describe({ text: 'Factura' }, f.ctx)).title, (await tool('browser_find').describe({ texto: 'Factura' }, f.ctx)).title)
+  assert.match((await run('browser_wait', { text: 'Pago confirmado', segundos: 60 }, w.ctx)).content, /^Apareció «Pago confirmado»/)
+  assert.match((await tool('browser_wait').describe({ text: 'Pago confirmado' }, w.ctx)).title, /Pago confirmado/)
+  await assert.rejects(async () => run('browser_find', {}, f.ctx), /Di qué texto buscar/)
   assert.equal((await tool('browser_wait').describe({}, f.ctx)).tier, 0)
 })
 
