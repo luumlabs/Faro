@@ -435,8 +435,8 @@ export class NativeLive {
         // What is at work there goes on with her giving it back only once a step of it needs the Mac (waitsForMac).
         resume: old?.resume ?? before?.resumable === true,
         confirmed: false,
-        // It has been theirs since then: what waits for it waits still.
-        since: before?.since ?? orphan?.since ?? now,
+        // It has been theirs since then, though the chat where they took it is gone: what waits for it waits still.
+        since: nativeViewState(this.app).control?.since ?? now,
         lastActivityAt: now,
         lastPersistedAt: now,
         target,

@@ -95,8 +95,9 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
         reacted(app, read, 'opened')
       } else if (e.type === 'run.finished') {
         const conversationId = String(e.conversationId ?? '')
-        // What waited for her to give something back has its own answer, though she asked something else meanwhile.
-        const since = waiting.get(conversationId) ?? (e.gaveBackAt as number | undefined)
+        // What waited for her to give something back has its own answer, though she asked something else meanwhile, and
+        // though she asked for it long before.
+        const asked = waiting.get(conversationId), since = Math.max(asked ?? 0, (e.gaveBackAt as number | undefined) ?? 0)
         if (!since) return
         const late = (Date.parse(String(e.startedAt ?? '')) || Date.now()) - since > WAIT_MAX_MS
         // The work is not over: it goes on with her yes or with the window she was handed (each has its own notice),
@@ -105,7 +106,8 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
         waiting.delete(conversationId)
         const promised = wasPromised(app, conversationId)
         if (late) return
-        if (!promised && seen(since)) return
+        // Quick since she asked, not since she gave it back: that may have been at the Mac, away from the chat.
+        if (!promised && asked && seen(asked)) return
         const tell = () => e.error || e.stopped ? leftHalfway(app, conversationId, since) : answerReady(app, conversationId, String(e.agentId ?? ''), since, String(e.runId ?? ''))
         const panel = panelOn(app, conversationId), at = performance.now()
         if (!panel || !pushService(app).macInUse()) return tell()

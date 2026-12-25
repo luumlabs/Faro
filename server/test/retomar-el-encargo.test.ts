@@ -20,8 +20,9 @@ const { PROVIDERS } = await import('../src/providers/catalog.ts')
 const { toolsFor } = await import('../src/tools/registry.ts')
 const { answerAsk } = await import('../src/services/attention.ts')
 const { watchNotices } = await import('../src/services/notices.ts')
+const { pushService } = await import('../src/services/push.ts')
 const { agendaTick, looker } = await import('../src/services/agenda.ts')
-const { backgroundRun } = await import('../src/services/pass.ts')
+const { backgroundConversation, backgroundRun } = await import('../src/services/pass.ts')
 const { NativeLive } = await import('../src/services/native-live.ts')
 const { nativeViewState, setNativeControl, waitsForMac } = await import('../src/services/native-view-state.ts')
 const { EngineError, expireStaleMacHandoffs, MacEngine, nativeComputerEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
@@ -610,6 +611,7 @@ test('the Mac it had handed her goes back as Faro closes: at its start she is to
   await e.she(conv, 'Pon mi huella en Banco.', handsTheMac)
   setNativeControl(e.app, undefined)
   await e.takesTheMac(other)
+  await e.she(other, 'Pásame la foto a la app.', ['mac_ui', { app: 'Fixture' }], 'Te espero.')
   asked(conv)
   asked(other)
   await e.stop()
@@ -619,6 +621,156 @@ test('the Mac it had handed her goes back as Faro closes: at its start she is to
   assert.deepEqual(pending(), [`computer:${other}`])
   const said = (chat: string) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').map((m: any) => m.content)
   assert.deepEqual([said(conv), said(other)], [['Faro se reinició mientras tenías la Mac. Te esperaba para seguir. Dime «sigue» y lo retomo.'], []])
+})
+
+test('Faro closes with what it had handed her: as it starts, every work that waited is told once, though she had opened its notice', async (t) => {
+  const e = setup(t)
+  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
+  const [mac, foto, page, over, kept] = Array.from({ length: 5 }, () => e.newChat())
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  const its = await e.run(e.promised(), needs, 'Te espero.')
+  await e.she(foto, 'Pásame la foto a la app.', needs, 'Te espero.')
+  // A look of Faro's own that falls with it waits for nothing: its next one comes by itself.
+  const look = backgroundConversation(e.app, e.agent.id)
+  e.app.conversations.add(look, { role: 'user', content: 'Mira lo suyo.', hidden: true, meta: { waits: { mac: String(nativeViewState(e.app).control!.since) } } })
+  for (const chat of [page, over, kept]) await e.she(chat, 'Resérvame mesa.', hands)
+  await e.giveBack(over, 'Mesa reservada.')
+  for (const thread of [`computer:${mac}`, `browser:${page}`]) e.app.notifications.send({ agentId: e.agent.id, title: 'Te toca', body: 'Pon tu clave', urgency: 'high', conversationId: thread.split(':')[1], thread })
+  e.app.notifications.markRead('all')
+  const { controlId } = e.app.bridge.control(kept)
+  /** Faro starts again, and the desktop says which pages she still holds. */
+  const starts = async (sessions: object[]) => {
+    await here.stop()
+    const { app } = setup(t, e.dir)
+    await app.start()
+    app.bridge.synced(sessions)
+    return [mac, its, foto, page, kept, over, look].map((chat) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').map((m: any) => m.content.split('.')[0]))
+  }
+  const itsMac = ['Faro se reinició mientras tenías la Mac'], itsPage = ['Se cerró el navegador que tenías']
+  assert.deepEqual(await starts([{ sessionKey: kept, reason: 'handoff', controlId }]), [itsMac, itsMac, itsMac, itsPage, [], [], []])
+  await here.she(over, 'Pon mi huella en Banco.', handsTheMac)
+  await returnMacHandoff(here.app, over, { mode: 'done' })
+  await here.idle(over)
+  assert.deepEqual(await starts([]), [itsMac, itsMac, itsMac, itsPage, itsPage, [], []])
+})
+
+test('a turn that Faro’s close cut as it waited goes on by itself: its chat is told to say «sigue» only for older work', async (t) => {
+  const e = setup(t)
+  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
+  const [mac, foto, both, page, over, stopped] = Array.from({ length: 6 }, () => e.newChat())
+  const task = e.create()
+  const its = e.app.tasks.executionConversation(task.id)
+  /** It works beside what she holds as Faro closes. */
+  const works = async (chat: string, text: string, ...replies: Reply[]) => {
+    let there = false
+    room = chat
+    next.push(...replies, { does: () => { there = true; return forever() } })
+    if (chat === its) void e.app.runtime.runTask(e.of(task))
+    else e.app.runtime.send(chat, { text, source: 'iphone' })
+    await until(() => there, 5000, 'its next step')
+  }
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  for (const chat of [over, stopped]) await e.she(chat, 'Resérvame mesa.', hands)
+  await e.she(both, 'Pásame la foto a la app.', needs, 'Te espero.')
+  for (const chat of [foto, both]) await works(chat, 'Pásame la nota a la app y ordena la carpeta.', needs)
+  await works(its, '', needs)
+  await works(page, 'Resérvame mesa y un taxi.', { does: () => { e.handOver(page); return looks } })
+  for (const chat of [page, over, stopped]) e.app.notifications.send({ agentId: e.agent.id, title: 'Te toca', body: 'Una comprobación', urgency: 'high', conversationId: chat, thread: `browser:${chat}` })
+  // Where she pressed Stop nothing waits for her, and its notice goes.
+  e.app.runtime.stop(stopped)
+  const asks = (app: any) => app.db.all("SELECT thread FROM notifications WHERE thread LIKE 'browser:%' AND read = 0").length
+  assert.equal(asks(e.app), 2)
+  await e.stop()
+  const again = setup(t, e.dir)
+  await again.app.start()
+  await until(() => !again.app.runtime.running().length, 5000, 'what was cut to end')
+  again.app.bridge.synced([])
+  const said = (chat: string) => again.app.conversations.messages(chat).filter((m: any) => ['interrupted', 'note'].includes(m.source)).map((m: any) => m.content.split(/[.;]/)[0])
+  const itsMac = 'Faro se reinició mientras tenías la Mac', itsPage = 'Se cerró el navegador que tenías', goesOn = 'Faro se reinició mientras trabajaba en esto'
+  // A routine that had done nothing yet runs again when due.
+  assert.deepEqual([mac, foto, both, its, page, over, stopped].map(said), [[itsMac], [goesOn], [itsMac, goesOn], [], [goesOn], [itsPage], []])
+  assert.equal(asks(again.app), 0)
+  // A page handed over there since then is told as any other.
+  await again.she(page, 'Y una habitación.', hands)
+  again.app.bridge.synced([])
+  assert.deepEqual(said(page), [goesOn, itsPage])
+})
+
+test('a chat that cannot be told that it waited leaves the others theirs', async (t) => {
+  const e = setup(t)
+  const chats = [e.newChat(), e.newChat(), e.newChat()]
+  for (const chat of chats) await e.she(chat, 'Resérvame mesa.', hands)
+  await e.stop()
+  const { app } = setup(t, e.dir)
+  await app.start()
+  const send = app.notifications.send.bind(app.notifications)
+  t.mock.method(app.notifications, 'send', (notice: any) => {
+    if (notice.conversationId === chats[0]) throw new Error('it cannot')
+    return send(notice)
+  })
+  app.bridge.synced([])
+  assert.deepEqual(chats.map((chat) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length), [0, 1, 1])
+})
+
+test('a page she took herself is told as closed, or as left, where a step waits for it, also when Faro has restarted meanwhile', async (t) => {
+  for (const [how, unusedMs] of [['gone', undefined], ['released', 30 * 60_000]] as const) {
+    const e = setup(t)
+    const waits = e.newChat(), free = e.newChat()
+    for (const chat of [waits, free]) e.takesThePage(chat)
+    await e.she(waits, 'Resérvame mesa.', reads, 'La página la tienes tú: sigo cuando la devuelvas.')
+    await e.she(free, '¿Qué hora es?', 'Las cinco.')
+    const held = [waits, free].map((sessionKey) => ({ sessionKey, reason: 'person', controlId: e.app.bridge.control(sessionKey).controlId }))
+    await e.stop()
+    const again = setup(t, e.dir)
+    await again.app.start()
+    again.app.bridge.synced(held)
+    for (const { sessionKey, controlId } of held) {
+      if (unusedMs === undefined) again.app.bridge.ended(sessionKey, how, controlId, 'closed')
+      else await again.app.bridge.release(sessionKey, unusedMs)
+    }
+    const said = (chat: string) => again.app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').length
+    assert.deepEqual([said(waits), said(free)], [1, 0], how)
+    await again.stop()
+  }
+})
+
+test('what she gives back at the Mac is written down before the helper answers: Faro may close, or she may write, meanwhile', async (t) => {
+  for (const meanwhile of ['nothing', 'she writes', 'Faro closes'] as const) {
+    const e = setup(t)
+    const conv = e.newChat()
+    await e.she(conv, 'Entra en la cuenta y descarga la factura.', handsTheMac)
+    let answers = () => {}
+    const helper = new Promise<void>((resolve) => { answers = resolve })
+    e.helper.call = async () => { await helper; return { ok: true } as any }
+    const asked = requests.length
+    next.push(work, 'Factura descargada.')
+    const back = returnMacHandoff(e.app, conv, { mode: 'done' })
+    const rows = () => e.app.db.all('SELECT kind FROM run_queue').map((r: any) => r.kind)
+    if (meanwhile === 'Faro closes') {
+      const stopping = e.stop()
+      answers()
+      await Promise.all([back, stopping])
+      const again = setup(t, e.dir)
+      next.push(work, 'Factura descargada.')
+      again.app.recoverCut()
+      await again.idle(conv)
+      assert.equal(again.did.length, 1, meanwhile)
+      await again.stop()
+      continue
+    }
+    assert.deepEqual(rows(), ['resume'], meanwhile)
+    if (meanwhile === 'she writes') {
+      e.app.runtime.send(conv, { text: 'Ya está, sigue.', source: 'iphone' })
+      await until(() => e.did.length > 0, 5000, 'her words to be heard')
+    } else {
+      await staysFalse(() => requests.length > asked, 50, 'a turn while the helper still holds the Mac')
+    }
+    answers()
+    await back
+    await e.idle(conv)
+    assert.deepEqual([e.did.length, rows()], [1, []], meanwhile)
+    await e.stop()
+  }
 })
 
 test('what she held since before turns said what they waited for: her chat goes on with what she said last, and nothing else has an order', async (t) => {
@@ -1030,6 +1182,7 @@ test('the Mac in her hands from one chat is waited for by what needs it in anoth
       await e.live.giveBack(other, phone)
     } },
   }
+  ways['handed over in a chat that is gone, and taken from another'] = { ...ways['taken from another chat once that one is gone']!, takes: ways['handed over']!.takes }
   for (const [way, { takes, ends }] of Object.entries(ways)) {
     const chat = e.newChat(), task = e.promised(), rang = e.rang().length
     await takes(chat)
@@ -1047,8 +1200,19 @@ test('the Mac in her hands from one chat is waited for by what needs it in anoth
     assert.deepEqual([e.did.splice(0).map((ctx) => ctx.routineRef?.id), e.of(task).lastResult], [[task.id], 'Informe listo.'], way)
     assert.deepEqual(e.rang().slice(rang).filter((title) => title.startsWith('Tarea terminada')), ['Tarea terminada · Informe'], way)
   }
-  // Her Stop where it waits ends that wait.
+  // One that cannot go on leaves the others theirs.
   const chat = e.newChat()
+  await e.takesTheMac(chat)
+  const [gone, good] = [await e.run(e.create(), needs, 'Te espero.'), await e.run(e.create(), needs, 'Te espero.')]
+  const { resume } = e.app.runtime
+  const broken = t.mock.method(e.app.runtime, 'resume', function (this: unknown, conv: string, ...rest: unknown[]) { if (conv === gone) throw new Error('retired'); return resume.call(this, conv, ...rest) })
+  next.push(work, 'Informe listo.')
+  await e.live.giveBack(chat, phone)
+  await until(() => e.did.length > 0, 5000, 'the other one')
+  await e.idle(good)
+  assert.deepEqual(e.did.splice(0).map((ctx) => ctx.conversationId), [good])
+  broken.mock.restore()
+  // Her Stop where it waits ends that wait.
   await e.takesTheMac(chat)
   const task = e.promised()
   const conv = await e.run(task, needs, 'Te espero.')
@@ -1219,6 +1383,46 @@ test('what waited for her is told as done once it is, whatever she asked meanwhi
   again.app.bridge.personHolds(conv, 'handoff', controlId)
   await again.giveBack(conv, work, 'Taxi pedido.')
   assert.deepEqual([again.did.length, ready(again)], [1, told + 2])
+})
+
+test('what she gives back many hours later is told as done all the same', async (t) => {
+  const e = setup(t)
+  t.after(watchNotices(e.app))
+  const conv = e.newChat()
+  await e.she(conv, 'Resérvame mesa.', hands)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 9 * 3_600_000 })
+  await e.giveBack(conv, work, 'Mesa reservada.')
+  assert.deepEqual([e.did.length, e.rang()], [1, ['Faro terminó']])
+})
+
+test('what ends in seconds once she gives it back at the Mac is told too: she had asked for it long before', async (t) => {
+  const e = setup(t)
+  t.after(watchNotices(e.app))
+  // She is at the Mac, away from that chat.
+  t.mock.method(pushService(e.app), 'present', () => true)
+  let now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const later = () => t.mock.timers.setTime(now += 20 * 60_000)
+  const ends: ((conv: string) => Promise<unknown>)[] = [
+    (conv) => e.giveBack(conv, work, 'Mesa reservada.'),
+    async (conv) => { next.push(work, 'Factura descargada.'); await returnMacHandoff(e.app, conv, { mode: 'done' }); await e.idle(conv) },
+  ]
+  for (const [k, reply] of [hands, handsTheMac].entries()) {
+    for (const meanwhile of [false, true]) {
+      const conv = e.newChat(), rang = e.rang().length
+      await e.she(conv, 'Hazlo, y dime cuándo está.', reply)
+      later()
+      // A quick answer that she sees there is not what she waits for.
+      if (meanwhile) await e.she(conv, '¿Qué hora es?', 'Las cinco.')
+      if (meanwhile) later()
+      await ends[k]!(conv)
+      assert.deepEqual(e.rang().slice(rang), ['Faro terminó'], `${k} ${meanwhile}`)
+    }
+  }
+  // One that is quick from her words on, she sees there.
+  const rang = e.rang().length
+  await e.she(e.newChat(), '¿Qué hora es?', 'Las cinco.')
+  assert.equal(e.rang().length, rang)
 })
 
 test('Faro restarts as a run says that it waits: it is still pending, and told as done once', async (t) => {

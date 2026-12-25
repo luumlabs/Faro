@@ -53,6 +53,7 @@ import {
 import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, rangItself, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
+import { clearThreadNotices } from '../services/native-view-state.ts'
 import { bus } from '../bus.ts'
 import { id, localHour, log, parseJson, shorten, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
 import { INTERRUPTED_UNKNOWN } from './conversations.ts'
@@ -430,7 +431,7 @@ export interface QueueItem {
 }
 
 /** The routine whose run what waits or runs is, or goes on with (after she gave something back, answered or decided). */
-const routineOf = (q: QueueItem) => q.routineId ?? (q.opts.alone === 'more' ? q.opts.routineRef?.id : undefined)
+const routineOf = (q: Pick<QueueItem, 'opts'> & { routineId?: string | null }) => q.routineId ?? (q.opts.alone === 'more' ? q.opts.routineRef?.id : undefined)
 /** Whether it does the work of a watch for a single time. */
 const isOnce = (q: QueueItem) => !!(q.opts.watchOnce || q.opts.routineRef?.once)
 /** What she gave back, her browser window or the Mac, waiting to go on with there (tools/request-scope.ts goOnWorking). */
@@ -713,6 +714,8 @@ export class Runtime {
   private held = new Set<string>()
   /** What the last turn of a conversation was left waiting for, of what she holds there (needsWhatSheHolds). */
   private leftWaiting = new Map<string, QueueOpts['waits']>()
+  /** What each turn that a restart cut was waiting for, and where its work began. */
+  private cutWaiting = new Map<string, { waits: NonNullable<QueueOpts['waits']>; since: number }>()
   /** «Borrar todo» is erasing: what stopped by it is cut, not failed, and nothing new starts until it is done (eraseAll, erased). */
   private erasing = false
   private app: App
@@ -792,12 +795,14 @@ export class Runtime {
     const active = this.active.get(conversationId)
     const item = active?.currentItem
     if (!item) return
-    const routine = routineOf(item)
-    const { humanMessageId, workMessageId, alone } = item.opts
-    const began = routine && (item.kind !== 'scheduled' || continues(item)) ? lastRun(this.app.db, conversationId)
-      : this.app.conversations.message(humanMessageId ?? workMessageId ?? active.openedBy ?? '')
     // Not begun yet, nothing waits for it.
-    return { work: alone === 'brief' ? '' : routine ?? '', since: began?.seq ?? Infinity }
+    return { work: item.opts.alone === 'brief' ? '' : routineOf(item) ?? '', since: this.beganWith(conversationId, item, active.openedBy)?.seq ?? Infinity }
+  }
+
+  /** The message that the work of a turn began with. `openedBy`: the one that opened the turn. */
+  private beganWith(conversationId: string, item: Pick<QueueItem, 'kind' | 'input' | 'opts'> & { routineId?: string | null }, openedBy?: string) {
+    return routineOf(item) && (item.kind !== 'scheduled' || continues(item)) ? lastRun(this.app.db, conversationId)
+      : this.app.conversations.message(item.opts.humanMessageId ?? item.opts.workMessageId ?? openedBy ?? item.input.messageId ?? '')
   }
 
   /**
@@ -1563,8 +1568,9 @@ export class Runtime {
           this.letGo(conversationId, [...this.open].filter((step) => r.approvals.includes(step.approvalId)))
           this.store.remove(r.id)
         }
-        // Nor does anything there wait for what she holds.
+        // Nor does anything there wait for what she holds, nor ask her for it.
         safely(() => this.app.db.run("UPDATE messages SET meta = json_remove(meta, '$.waits') WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.waits') IS NOT NULL", conversationId))
+        for (const surface of ['browser', 'computer']) clearThreadNotices(this.app, `${surface}:${conversationId}`)
       }
       if (waited) {
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
@@ -5023,7 +5029,15 @@ export class Runtime {
 
   /** What the previous process left in the queues, read before anything of this one can add a row. */
   leftover(): Leftover {
-    return { rows: this.store.all(), steps: this.store.openSteps() }
+    const rows = this.store.all()
+    for (const row of rows) if (row.state === 'running' && row.opts.waits) this.cutWaiting.set(row.conversationId, { waits: row.opts.waits, since: this.beganWith(row.conversationId, row)?.seq ?? 0 })
+    return { rows, steps: this.store.openSteps() }
+  }
+
+  /** Whether all that waited there for what she held is the turn that a restart cut, and no older work: it is taken up by itself, or its conversation says why not. */
+  wasCutWaiting(conversationId: string, surface: Surface): boolean {
+    const cut = this.cutWaiting.get(conversationId), hold = cut?.waits[surface]
+    return hold !== undefined && !this.app.db.get("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' AND seq < ? AND json_extract(meta, ?) = ? LIMIT 1", conversationId, cut!.since, `$.waits.${surface}`, hold)
   }
 
   /**
@@ -5527,7 +5541,7 @@ function lockedOut(signal: AbortSignal): boolean {
 }
 
 /** The same work going on in a turn of its own (past the step ceiling, or after a restart cut it): «Detener» ends it too. */
-function continues(q: QueueItem): boolean {
+function continues(q: Pick<QueueItem, 'kind' | 'input'>): boolean {
   return (q.kind === 'resume' || q.kind === 'scheduled') && q.input.source === 'continue'
 }
 

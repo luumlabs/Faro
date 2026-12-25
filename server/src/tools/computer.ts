@@ -671,14 +671,15 @@ const handoffContexts = new Map<string, HandoffContext>()
 type Asked = { ctx: ToolContext; reason: string; on: number; failures: number; again?: Promise<void> }
 const asked = new Map<string, Asked>()
 
-/** She gave the Mac back, at the Mac or from the chat's live view, and work was waiting for it: it goes on. */
-export function resumeMacConversation(app: App, conversationId: string, works: Waiting[], paymentIntentId?: string) {
+/** She gave the Mac back, at the Mac or from the chat's live view, and work was waiting for it: it goes on, once the helper has let go of it (`free`). */
+export function resumeMacConversation(app: App, conversationId: string, works: Waiting[], paymentIntentId?: string, free?: Promise<unknown>) {
   sheTookOver(conversationId)
   const code = givenFor(conversationId)?.surface === 'mac'
     ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
     : ''
+  const note = `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`
   try {
-    goOnWorking(app, conversationId, works, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', { paymentIntentId })
+    goOnWorking(app, conversationId, works, note, 'mac', { paymentIntentId, ...(free ? { known: free.then(() => note) } : {}) })
   } catch (e: any) {
     // Told by the helper, among its other news: those still have to be heard.
     log.warn('mac handback:', e?.message ?? e)
@@ -3692,6 +3693,8 @@ async function releaseMacHoldEngine(
     /** Given back by the sweep because she was away, not by her: what a waiting mac_handoff is told. */
     expired?: boolean
     expectedLastActivityAt?: number
+    /** The hold is gone; `free`: the helper has answered so. What waited is written down now: Faro may close, or she may write, meanwhile. */
+    onGone?: (free?: Promise<unknown>) => void
   },
 ): Promise<boolean> {
   const state = nativeViewState(app)
@@ -3724,10 +3727,9 @@ async function releaseMacHoldEngine(
   }
 
   const eng = shared
-  if (eng?.running) {
-    const cmd = opts.reason === 'person' ? 'live_return' : 'handoff_end'
-    await eng.call(cmd, owner ? { handoffId: owner } : {}, 10_000).catch(() => undefined)
-  }
+  const free = eng?.running ? eng.call(opts.reason === 'person' ? 'live_return' : 'handoff_end', owner ? { handoffId: owner } : {}, 10_000).catch(() => undefined) : undefined
+  opts.onGone?.(free)
+  await free
   return true
 }
 
@@ -3753,10 +3755,8 @@ export async function returnMacHandoff(
   const resumable = how === 'done' && (opts?.resume ?? (ctrl?.resumable === true))
   const works = resumable ? workWaiting(app, conversationId, 'mac', String(ctrl?.since)) : []
   const reason = ctrl?.reason ?? 'handoff'
-  const released = await releaseMacHoldEngine(app, conversationId, { reason, owner, how })
-  if (!released) return { returned: false, how }
-  if (works.length) resumeMacConversation(app, conversationId, works)
-  return { returned: true, how }
+  const returned = await releaseMacHoldEngine(app, conversationId, { reason, owner, how, onGone: (free) => works.length && resumeMacConversation(app, conversationId, works, undefined, free) })
+  return { returned, how }
 }
 
 /**

@@ -648,9 +648,9 @@ export class App {
       // Recovery finishes before any heartbeat can run a task from an unsettled queue.
       endIncognito(this, { all: true })
       this.sweepUploadCopies()
+      const left = this.runtime.leftover()
       sayMacWentBack(this)
       // What a restart cut goes on with the tools it had, so its connectors get a moment to come up first.
-      const left = this.runtime.leftover()
       const connectors = this.mcp.connectAll()
       if (left.rows.length || left.steps.length) await untilAborted(connectors, AbortSignal.timeout(3_000)).catch(() => undefined)
       this.recoverCut(left)

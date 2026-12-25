@@ -8,8 +8,9 @@ import { closeCodeWait, givenFor } from './codes.ts'
 import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoffsUpdated } from './native-view-state.ts'
 import { answerThread } from './notices.ts'
 import { leftToHerNote } from './paid.ts'
+import { isBackgroundConversation } from './pass.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
-import { goOnWorking, lastRun, workWaiting } from '../tools/request-scope.ts'
+import { goOnWorking, lastRun, workWaiting, type Surface } from '../tools/request-scope.ts'
 
 export { listActiveHandoffs }
 
@@ -94,6 +95,10 @@ export async function sweepStaleHandoffs(
 }
 
 export function wireHandoffs(app: App) {
+  const waits = (surface: Surface) => (key: string, hold: string) => {
+    app.runtime.needsWhatSheHolds?.(key, surface, hold)
+    keepWaited(app, surface === 'mac' ? 'mac' : key, hold)
+  }
   // What the agent worked for when something left unused woke it (the person's last message there, or the last run of a
   // routine), by conversation: woken again once they come back, or it runs again, or a page handed over again and again
   // would ring every half hour with nobody there.
@@ -118,13 +123,14 @@ export function wireHandoffs(app: App) {
   const mac = nativeViewState(app)
   mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, String(hold.since), hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
   mac.returned = (key) => void woken.delete(key)
-  mac.waits = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'mac', hold)
+  mac.waits = waits('mac')
   mac.freed = ({ conversationId, since }) => {
-    for (const { id } of app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND conversation_id != ? AND json_extract(meta, '$.waits.mac') = ?", conversationId, String(since))) {
-      goOnWorking(app, id, workWaiting(app, id, 'mac', String(since)), FREE_MAC_NOTE, 'mac')
-    }
+    keepWaited(app, 'mac')
+    each(whoWaits(app, 'mac', String(since)), 'freed mac', (id) => {
+      if (id !== conversationId) goOnWorking(app, id, workWaiting(app, id, 'mac', String(since)), FREE_MAC_NOTE, 'mac')
+    })
   }
-  app.bridge.waitsFor = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'browser', hold)
+  app.bridge.waitsFor = waits('browser')
   app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
@@ -145,6 +151,7 @@ export function wireHandoffs(app: App) {
   })
   app.bridge.onEnded((state: ControlState, how: HandbackHow, waited: boolean) => {
     const hold = state.controlId ?? ''
+    keepWaited(app, state.sessionKey)
     clearHandoffNotices(app, state.sessionKey)
     // The box for a code under its card goes with it (services/codes.ts).
     closeCodeWait(state.sessionKey)
@@ -155,7 +162,9 @@ export function wireHandoffs(app: App) {
     if (how !== 'done' && how !== 'verified') {
       // The hold ended without «Listo, sigue» and without a passed verification: its lease closes unverified.
       void challenge?.cancel(state.sessionKey, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
-      if (state.resumable && !waited && (how === 'gone' || state.unusedMs !== undefined)) unused(state.sessionKey, hold, state.reason, { site: state.site, unusedMs: state.unusedMs }, UNUSED_NOTE)
+      // After a restart, only its mark says that a step waits for a page she took herself.
+      const awaited = state.resumable || (!!hold && whoWaits(app, 'browser', hold).includes(state.sessionKey))
+      if (awaited && !waited && (how === 'gone' || state.unusedMs !== undefined)) unused(state.sessionKey, hold, state.reason, { site: state.site, unusedMs: state.unusedMs }, UNUSED_NOTE)
       return
     }
     woken.delete(state.sessionKey)
@@ -193,20 +202,57 @@ export function wireHandoffs(app: App) {
   app.bridge.onSynced((held) => noLongerHeld(app, 'browser', held))
 }
 
-/** Faro starts: the Mac it had handed over went back as it closed; only one they took from the phone is still theirs. */
-export function sayMacWentBack(app: App) {
-  noLongerHeld(app, 'computer', [nativeViewState(app).held])
+/** For each of these chats: one where it fails leaves the others theirs. */
+function each(chats: Iterable<string>, what: string, does: (id: string) => void) {
+  for (const id of chats) {
+    try {
+      does(id)
+    } catch (e: any) {
+      log.warn(`${what}:`, e?.message ?? e)
+    }
+  }
 }
 
-/** The notices of what nobody holds any more (`held`: who does) go, and the person is told: this Faro never saw it end. */
-function noLongerHeld(app: App, surface: 'browser' | 'computer', held: Array<string | undefined>) {
+/** Which time she took what some work waits for: the Mac («mac»), or the page of a chat (its id). On disk: Faro may close before it ends. */
+const WAITED = 'handoffs.waited'
+const waited = (app: App) => app.db.setting<Record<string, string>>(WAITED, {})
+
+/** Some work waits for it (`hold`), or it ended. */
+function keepWaited(app: App, what: string, hold?: string) {
+  const { [what]: before, ...others } = waited(app)
+  if (before !== hold) app.db.setSetting(WAITED, hold === undefined ? others : { ...others, [what]: hold })
+}
+
+/** The chats with work that waits for what she holds since then. */
+const whoWaits = (app: App, surface: Surface, hold: string) =>
+  app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND json_extract(meta, ?) = ?", `$.waits.${surface}`, hold).map((r) => r.id)
+
+/** Faro starts: the Mac it had handed over went back as it closed; only one they took from the phone is still theirs. */
+export function sayMacWentBack(app: App) {
+  noLongerHeld(app, 'mac', [nativeViewState(app).held])
+}
+
+/** The notices of what nobody holds any more (`held`: who does) go, and whoever waited for it is told: this Faro never saw it end. */
+function noLongerHeld(app: App, surface: Surface, held: Array<string | undefined>) {
+  const mac = surface === 'mac', threads = mac ? 'computer:' : 'browser:'
   try {
-    for (const { thread } of app.db.all<{ thread: string }>('SELECT DISTINCT thread FROM notifications WHERE thread GLOB ? AND read = 0', `${surface}:*`)) {
-      const key = thread.slice(surface.length + 1)
+    const left = new Set<string>()
+    for (const { thread } of app.db.all<{ thread: string }>('SELECT DISTINCT thread FROM notifications WHERE thread GLOB ? AND read = 0', `${threads}*`)) {
+      const key = thread.slice(threads.length)
       if (held.includes(key)) continue
       clearThreadNotices(app, thread)
-      leftWaiting(app, key, { mac: surface === 'computer' })
+      left.add(key)
     }
+    // She may have opened its notice, and work of other chats that waited for the Mac has none.
+    for (const [what, hold] of Object.entries(waited(app))) {
+      if ((what === 'mac') !== mac || String(mac ? nativeViewState(app).control?.since : app.bridge.control(what)?.controlId) === hold) continue
+      keepWaited(app, what)
+      for (const id of whoWaits(app, surface, hold)) if (!isBackgroundConversation(app.db, id)) left.add(id)
+    }
+    // One whose turn the restart cut goes on by itself, or has said why not (agents/runtime.ts takeUp).
+    each(left, 'handoff notices', (id) => {
+      if (!app.runtime.wasCutWaiting?.(id, surface)) leftWaiting(app, id, { mac })
+    })
   } catch (e: any) {
     log.warn('handoff notices:', e?.message ?? e)
   }

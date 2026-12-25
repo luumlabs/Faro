@@ -353,6 +353,8 @@ export const ERASED_SETTINGS = [
   'said.reading',
   // Chats still to be read for what was in hand in them (memory/reflect.ts).
   'matters.unread',
+  // The chats that wait for a page or the Mac she holds (services/handoff.ts).
+  'handoffs.waited',
 ]
 
 /** Families of settings erased by their beginning: one key per rhythm signal, receipt, conversation or ask. */
