@@ -153,7 +153,7 @@ const dollars = (n: number) =>
   new Intl.NumberFormat(language().locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n)
 
 /** The names said in one setting, separated by commas. */
-const namesIn = (said: string) => said.split(',').map((n) => n.trim()).filter(Boolean)
+export const namesIn = (said: string) => said.split(',').map((n) => n.trim()).filter(Boolean)
 /** Those that were not there. */
 const newIn = (next: string, old: string) => namesIn(next).filter((n) => !namesIn(old).includes(n))
 

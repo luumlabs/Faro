@@ -24,13 +24,17 @@ export interface Lookable {
   looks: boolean | undefined
 }
 
-/** The connectors with something to look at, and what she said of each (one of those that is not connected right now is still hers to change). */
+/**
+ * The connectors with something to look at, and what she said of each. One of those that is not connected right now is
+ * still hers to change, and to answer about: Faro starts before they do, with her question about one still open.
+ */
 export function lookable(app: App): Lookable[] {
   const reads = new Set((app.mcp?.tools?.() ?? []).filter((t) => t.reads).map((t) => t.serverId))
+  const asked = app.db.all<{ names: string }>("SELECT json_extract(options, '$[0].set.value') AS names FROM asks WHERE status = 'open' AND json_extract(options, '$[0].set.name') = 'looksAt'").flatMap((r) => r.names.split(', '))
   return (app.mcp?.servers?.() ?? [])
-    .map((s) => ({ s, looks: mayLook(app.db, s.id) }))
-    .filter(({ s, looks }) => (reads.has(s.id) || looks !== undefined) && !moneyConnector(s) && !bankConnector(s))
-    .map(({ s, looks }) => ({ id: s.id, name: s.name.replace(/\s*,\s*/g, ' '), looks }))
+    .map((s) => ({ s, name: s.name.replace(/\s*,\s*/g, ' '), looks: mayLook(app.db, s.id) }))
+    .filter(({ s, name, looks }) => (reads.has(s.id) || looks !== undefined || (s.enabled && !s.toolCount && asked.includes(name))) && !moneyConnector(s) && !bankConnector(s))
+    .map(({ s, name, looks }) => ({ id: s.id, name, looks }))
 }
 
 /** What names an address: an operation that takes one goes wherever it is told, and that is not looking at her things. */

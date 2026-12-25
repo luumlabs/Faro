@@ -14,6 +14,7 @@ import { lastPresence, validTime } from '../services/rhythm.ts'
 import { manyAsked } from '../agents/asking.ts'
 import { clip, id, sha256 } from '../util.ts'
 import { rememberForOrder } from './request-scope.ts'
+import { ordered } from './search-profile.ts'
 import { liveRequest } from './self.ts'
 import { language, say, sayIn, type Lang } from '../i18n/index.ts'
 
@@ -320,6 +321,7 @@ export const planCheckTool = defineTool<{
       revision: a.revision,
       doneWhen: a.termina_cuando,
       asked: !!requested,
+      ordered: ordered(ctx),
     })
     if (check.source?.changesOnly) {
       const source = check.source

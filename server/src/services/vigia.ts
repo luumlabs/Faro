@@ -31,6 +31,7 @@ import { ASLEEP, backgroundConversation, backgroundRun, FINAL_RULE, handOver, kn
 import { hersFirst } from './pass-tools.ts'
 import { noteWhetherReady, roundTick } from './round.ts'
 import { reviewSettingAsks } from './setting-asks.ts'
+import { hasOneIndex } from '../tools/search-profile.ts'
 import { BANK_NOT_HERE, bankCarried } from './bank-context.ts'
 
 /*
@@ -100,6 +101,8 @@ export interface CheckSource {
   fingerprint?: string
   /** She asked for it in her own words (tools/proactive.ts): what it finds is hers, like a reminder. */
   asked?: true
+  /** She was promised it in work she ordered (isOrdered). */
+  ordered?: true
   /** The appointment moved since it was last looked at: from which hour to which (calendar-watch.ts followMoved). */
   moved?: { from: string; to: string }
 }
@@ -239,6 +242,7 @@ export function parseCheckSource(raw: unknown): CheckSource | null {
       if (condition && typeof v.fingerprint === 'string') { source.condition = condition; source.fingerprint = v.fingerprint }
       if (v.asked === true) source.asked = true
     }
+    if (v.ordered === true) source.ordered = true
     const moved = v.moved as Partial<NonNullable<CheckSource['moved']>> | undefined
     if (typeof moved?.from === 'string' && typeof moved.to === 'string') source.moved = { from: moved.from, to: moved.to }
     return source
@@ -265,6 +269,18 @@ function sameLook(a: CheckRow, b: CheckRow): boolean {
 
 // Existing rows can have no source or a malformed legacy source. They keep their original timed behavior.
 const sourceJson = 'CASE WHEN json_valid(source) THEN source END'
+/** It waits for something to change too, and not only for its hour. */
+const follows = `json_extract(${sourceJson}, '$.kind') IS NOT NULL`
+/**
+ * Whether a look was promised to her in work she ordered: Faro's own promises look too, but not as her order. Kept with
+ * its source, or in its place when it follows none.
+ */
+function isOrdered(raw: string | null): boolean {
+  const kept = parseJson<Pick<CheckSource, 'ordered' | 'asked'> | null>(raw, null)
+  return kept?.ordered === true || kept?.asked === true
+}
+/** Such a look is searched as in her chat and a review as Faro's own work is: while that is with just one index, it goes by itself. */
+const goesApart = (app: App, r: CheckRow): boolean => isOrdered(r.source) && hasOneIndex(app, r.agent_id) && !app.db.setting('web.ownSearch', false)
 const notMargin = `COALESCE(json_extract(${sourceJson}, '$.kind'), '') <> 'margin'`
 const timedCheck = `COALESCE(json_type(${sourceJson}, '$.changesOnly') = 'true' AND json_extract(${sourceJson}, '$.kind') = 'calendar', 0) = 0`
 
@@ -486,7 +502,7 @@ export function checkSourceInput(raw: unknown, revision?: unknown): CheckSource 
 
 export function planCheck(
   app: Pick<App, 'db'> & Partial<Pick<App, 'tasks'>>,
-  input: { agentId: string; conversationId: string | null; when?: unknown; marginMinutes?: unknown; inMinutes?: unknown; everyMinutes?: unknown; reason: unknown; what: unknown; private?: unknown; strict?: unknown; tainted?: boolean; at?: Date; source?: unknown; revision?: unknown; doneWhen?: unknown; asked?: boolean },
+  input: { agentId: string; conversationId: string | null; when?: unknown; marginMinutes?: unknown; inMinutes?: unknown; everyMinutes?: unknown; reason: unknown; what: unknown; private?: unknown; strict?: unknown; tainted?: boolean; at?: Date; source?: unknown; revision?: unknown; doneWhen?: unknown; asked?: boolean; ordered?: boolean },
 ): { check: Check; moved: boolean; nudged: boolean; removedAt?: string } {
   const at = input.at ?? new Date()
   if (proactivityMode(app.db) === 'off') throw new UserError('La proactividad está apagada: tu persona no quiere que vuelvas a mirar nada por tu cuenta.')
@@ -554,14 +570,16 @@ export function planCheck(
     const clash = followUpClash(app as Pick<App, 'db' | 'tasks'>, { agentId: input.agentId, at: new Date(due), text: what, skipCheck: same?.id, source })
     if (clash) throw new UserError(`Ya tienes ${clash} para ese momento: no te apuntes otra cosa para lo mismo. Si hace falta, mueve o cancela esa.`)
   }
+  const ordered = !!input.ordered && input.private === false || isOrdered(same?.source ?? null)
+  const kept = (source: object | null) => (ordered ? JSON.stringify({ ...source, ordered }) : source ? JSON.stringify(source) : null)
   if (same) {
     // Keep the original cursor and any durable receipt when she changes the delivery frequency.
-    let saved = source ? JSON.stringify(source) : same.source
+    let saved: object | null = source ?? parseJson(same.source, null)
     let continuous = source?.continuous
     if (source?.changesOnly && same.source) {
       const original = parseJson<CheckSource>(same.source, source)
       continuous ??= original.continuous
-      saved = JSON.stringify({ ...original, continuous, ...(source.asked ? { asked: true } : {}) })
+      saved = { ...original, continuous, ...(source.asked ? { asked: true } : {}) }
     }
     app.db.update('checks', same.id, {
       due_at: dueAt,
@@ -571,7 +589,7 @@ export function planCheck(
       tainted: same.tainted || input.tainted ? 1 : 0,
       ...(!same.tainted && input.tainted && input.conversationId ? { conversation_id: input.conversationId } : {}),
       bank: Math.max(Number(same.bank ?? 0) || 0, bank),
-      source: saved,
+      source: kept(saved),
       done_when: doneWhen ?? same.done_when,
       // Moved without saying how often: it goes on repeating as it did.
       ...(continuous === false ? { repeat: null } : repeat ? { repeat } : {}),
@@ -595,7 +613,7 @@ export function planCheck(
     strict: input.strict === true ? 1 : 0,
     status: 'pending',
     created_at: at.toISOString(),
-    source: source ? JSON.stringify(source) : null,
+    source: kept(source),
     done_when: doneWhen,
     repeat: repeat ?? null,
     habit: habit ?? null,
@@ -737,7 +755,7 @@ function checkPrompt(app: App, r: CheckRow, at: Date, quotes: Quote[] = [], prev
   const seen = again && app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status = 'done' AND result != '' ORDER BY ran_at DESC LIMIT 60", r.agent_id, r.id).find((p) => sameLook(p, r))
   if (seen) quotes.push({ text: seen.result!, check: seen.id })
   // One started by its source long before its hour (runChecksForSource): the one planned still waits.
-  const planned = app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status = 'pending' AND source IS NOT NULL", r.agent_id, r.id).find((p) => sameLook(p, r))
+  const planned = source && app.db.all<CheckRow>("SELECT * FROM checks WHERE agent_id = ? AND id <> ? AND status = 'pending'", r.agent_id, r.id).find((p) => sameLook(p, r))
   const condition = source?.condition
   const series = previous?.changesOnly ? app.db.get<{ value: string }>('SELECT value FROM faro_calendar_meta WHERE key = ?', `watch:${previous.id}`) : undefined
   const occurrences = series ? calendarWatchOccurrences(series.value, condition ?? 'latest', Number(previous?.revision)) : []
@@ -957,7 +975,7 @@ function startCheck(app: App, r: CheckRow, at: Date, changedSource?: string, mar
   void readyToLook(app, agent)
     // She removed it while the provider was being configured: no pass starts for a check that is gone.
     .then((): BackgroundResult | Promise<BackgroundResult> =>
-      app.db.get('SELECT 1 FROM checks WHERE id = ?', r.id) ? backgroundRun(app, { agentId: r.agent_id, text: prompt, tainted: !!r.tainted, kind: 'check', folderId: folder?.id, checkIds: [r.id], ...(wantsFirstAlert ? { changeAlertId: r.id } : {}), written, promised: !r.private, hers: !r.private && !!parseCheckSource(r.source)?.asked }) : { status: 'skipped', text: '' },
+      app.db.get('SELECT 1 FROM checks WHERE id = ?', r.id) ? backgroundRun(app, { agentId: r.agent_id, text: prompt, tainted: !!r.tainted, kind: 'check', folderId: folder?.id, checkIds: [r.id], ...(wantsFirstAlert ? { changeAlertId: r.id } : {}), written, promised: !r.private, hers: !r.private && !!parseCheckSource(r.source)?.asked, ordered: isOrdered(r.source) }) : { status: 'skipped', text: '' },
     )
     .then(
       finish,
@@ -982,7 +1000,7 @@ const checkRetryMs = (attempts: number) => 5 * 60_000 * 4 ** Math.max(0, attempt
  */
 function dueAgain(app: Pick<App, 'db'>, id: string, when: Date): void {
   const ts = when.toISOString()
-  app.db.run('UPDATE checks SET due_at = ? WHERE id = ? AND source IS NOT NULL AND due_at > ?', ts, id, ts)
+  app.db.run(`UPDATE checks SET due_at = ? WHERE id = ? AND ${follows} AND due_at > ?`, ts, id, ts)
 }
 
 /**
@@ -1097,7 +1115,7 @@ export function runDueChecks(app: App, at = new Date()): number {
     if (started >= 5) break
     if (r.private ? held : promisedHeld) continue
     // The vigía is about to look: it takes this one too.
-    if (soon && r.agent_id === main && !margins?.has(r.id)) continue
+    if (soon && r.agent_id === main && !margins?.has(r.id) && !goesApart(app, r)) continue
     if (startCheck(app, r, at, undefined, margins?.get(r.id))) started++
   }
   if (started || !held) bus.publish({ type: 'check.updated' })
@@ -1153,7 +1171,7 @@ export function runChecksForSource(app: App, kind: CheckSourceKind, id: string, 
   const observed = upsertNumber(revision)
   if (observed === undefined) return 0
   if (app.runtime.isPaused() || proactivityMode(app.db) === 'off') return 0
-  const rows = app.db.all<CheckRow>("SELECT * FROM checks WHERE status = 'pending' AND source IS NOT NULL")
+  const rows = app.db.all<CheckRow>(`SELECT * FROM checks WHERE status = 'pending' AND ${follows}`)
   let started = 0
   for (const r of rows) {
     if (started >= 5) break
@@ -1240,7 +1258,8 @@ const FULL_MS = 12 * 3_600_000
 
 /** The checks a full pass takes with it: due within FOLD_MS, or by now those bound to their hour and those she was told of (a look at 18:35 is not the look at 19:00). */
 const toFold = (app: App, agentId: string, at: Date) =>
-  app.db.all<CheckRow>(`SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' AND ${timedCheck} AND ${notMargin} AND due_at <= ? AND ((strict = 0 AND private = 1) OR due_at <= ?) AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at LIMIT 5`, agentId, new Date(at.getTime() + FOLD_MS).toISOString(), at.toISOString(), at.toISOString())
+  app.db.all<CheckRow>(`SELECT * FROM checks WHERE agent_id = ? AND status = 'pending' AND ${timedCheck} AND ${notMargin} AND due_at <= ? AND ((strict = 0 AND private = 1) OR due_at <= ?) AND (retry_at IS NULL OR retry_at <= ?) ORDER BY due_at`, agentId, new Date(at.getTime() + FOLD_MS).toISOString(), at.toISOString(), at.toISOString())
+    .filter((r) => !goesApart(app, r)).slice(0, 5)
 
 /**
  * Every everyHours while she is awake (or a little before, with a check that is due), a review; never two at once.
@@ -1931,7 +1950,7 @@ export function initProactive(app: App, at = new Date()) {
     notified = notified + (json_extract(${sourceJson}, '$.delivery') = 'notice'), asked = asked + (json_extract(${sourceJson}, '$.delivery') = 'ask')
     WHERE status IN ('pending','running') AND NOT (${timedCheck}) AND private = 0 AND repeat IS NULL AND json_extract(${sourceJson}, '$.delivery') IN ('notice','ask')`, at.toISOString())
   // One that follows a source and was started early by its change is due again now, not at its planned time.
-  app.db.run("UPDATE checks SET status = 'pending', due_at = CASE WHEN source IS NOT NULL AND due_at > ? THEN ? ELSE due_at END WHERE status = 'running'", at.toISOString(), at.toISOString())
+  app.db.run(`UPDATE checks SET status = 'pending', due_at = CASE WHEN ${follows} AND due_at > ? THEN ? ELSE due_at END WHERE status = 'running'`, at.toISOString(), at.toISOString())
   const { quiet } = rhythm(app.db, at)
   const owed = app.db.setting<WakeOwed | null>(WAKE_OWED, null)
   const today = wakeDay(quiet, at)

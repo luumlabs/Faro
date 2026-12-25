@@ -165,8 +165,8 @@ export function gap(app: App, agent: Agent, at = new Date()): number | undefined
 
 const LAST = 'round.lastAt'
 const looking = new WeakSet<App>()
-/** The ones she asked to have looked at now: they do not wait for their turn. */
-const askedFor = new WeakMap<App, Set<string>>()
+/** The ones she wants looked at now, which do not wait for their turn: whether she ordered the look (lookNow). */
+const askedFor = new WeakMap<App, Map<string, boolean>>()
 
 /** She asked for it and it has not begun: it goes first, once what Faro is on ends. */
 export const isNext = (app: App, folderId: string): boolean => !!askedFor.get(app)?.has(folderId)
@@ -183,10 +183,14 @@ function firstAsked(app: App, agentId: string, at: Date): Subject | undefined {
 /** Whether it goes round by itself: her proactivity is on «Autónomo», the vigía is not off, and its model can look at things. */
 export const goesRound = (app: App): boolean => proactivityMode(app.db) === 'auto' && vigiaConfig(app.db).enabled && canLook(app, app.agents.main())
 
-/** She wants this looked at now: at once, or as soon as what it is on ends. */
-export function lookNow(app: App, folder: Folder, at = new Date()): ReturnType<typeof roundTick> {
+/**
+ * She wants this looked at now: at once, or as soon as what it is on ends. Not `ordered`: Faro goes back to it by
+ * itself, with her yes to what it had missed.
+ */
+export function lookNow(app: App, folder: Folder, { ordered = true, at = new Date() } = {}): ReturnType<typeof roundTick> {
   if (folder.status !== 'on') app.folders.set(folder.id, 'on')
-  askedFor.set(app, (askedFor.get(app) ?? new Set()).add(folder.id))
+  const asked = askedFor.get(app) ?? new Map<string, boolean>()
+  askedFor.set(app, asked.set(folder.id, ordered || !!asked.get(folder.id)))
   return roundTick(app, at)
 }
 
@@ -233,8 +237,9 @@ export function roundTick(app: App, at = new Date()): Promise<BackgroundResult> 
   if (far) return went(app, lookAtHorizon(app, agent, at).then((ok): BackgroundResult => ({ status: ok ? 'quiet' : 'failed', text: '' })))
   if (!next) return undefined
   const folder = next.folder ?? (next.matter ? app.folders.begin(next.matter) : app.folders.standing(agent.id, 'day'))
+  const ordered = !!askedFor.get(app)?.get(folder.id)
   askedFor.get(app)?.delete(folder.id)
-  return went(app, look(app, agent, { ...next, folder }, at))
+  return went(app, look(app, agent, { ...next, folder }, at, ordered))
 }
 
 /** It is on this until it ends, well or not. */
@@ -250,7 +255,7 @@ function went(app: App, work: Promise<BackgroundResult>): Promise<BackgroundResu
 
 // ── One look ──
 
-async function look(app: App, agent: Agent, s: Subject & { folder: Folder }, at: Date): Promise<BackgroundResult> {
+async function look(app: App, agent: Agent, s: Subject & { folder: Folder }, at: Date, ordered: boolean): Promise<BackgroundResult> {
   try {
     await readyToLook(app, agent)
   } catch (e) {
@@ -262,7 +267,7 @@ async function look(app: App, agent: Agent, s: Subject & { folder: Folder }, at:
   const notes = app.folders.notes(s.folder.id)
   const text = lookPrompt(app, agent.id, s, notes, at, quotes)
   const res = await backgroundRun(app, {
-    agentId: agent.id, kind: 'look', folderId: s.folder.id, text, recall: aboutOf(s), bank: s.folder.bank,
+    agentId: agent.id, kind: 'look', folderId: s.folder.id, text, recall: aboutOf(s), bank: s.folder.bank, ordered,
     // What it watches by itself may have come from a line of her calendar that somebody else wrote.
     tainted: s.kind === 'watch' || notes.some((n) => n.tainted) || !!s.matter?.tainted,
     written: withNotes(quotedWords(app, quotes), notes),

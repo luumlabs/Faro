@@ -106,6 +106,8 @@ export interface PassInput {
   promised?: boolean
   /** She asked for it in her own words. */
   hers?: boolean
+  /** She ordered it, or it comes of work she ordered: what it searches is searched as in her chat (tools/search-profile.ts). */
+  ordered?: boolean
   /** The folder its note goes to (memory/folders.ts). */
   folderId?: string
   /** What it is about, in the words her memory is asked with: its order is not what it is about. */

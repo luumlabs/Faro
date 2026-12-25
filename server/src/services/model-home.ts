@@ -111,7 +111,7 @@ const STARTS_MS = 20_000
 export async function wakeModel(app: App, startsMs = STARTS_MS): Promise<void> {
   const main = app.agents.main()
   if (!main) return
-  if (await app.providers.modelInfo(main.provider, main.model)) return
+  if (await app.providers.modelInfo(main.provider, main.model) || app.runtime.isClosing()) return
   const home = modelHome(app, main, app.providers.list().find((p) => p.id === main.provider)?.baseUrl)
   if (!home?.here || !macApps.can(app)) return
   await sleep(startsMs)

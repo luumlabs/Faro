@@ -3,9 +3,10 @@ import type { Principal } from '../api/auth.ts'
 import type { Message } from '../agents/conversations.ts'
 import { bus } from '../bus.ts'
 import { say } from '../i18n/index.ts'
-import { applySetting, herQuestion, settingEntry, settingsHistory } from '../settings/registry.ts'
+import { applySetting, herQuestion, namesIn, settingEntry, settingsHistory } from '../settings/registry.ts'
 import { sentencesOf } from '../memory/roots.ts'
 import { rememberForOrder } from '../tools/request-scope.ts'
+import { hasOneIndex } from '../tools/search-profile.ts'
 import type { ToolContext } from '../tools/types.ts'
 import { sha256, UserError } from '../util.ts'
 import { createAsk, withdrawAsk, type AskOption, type NewAsk } from './attention.ts'
@@ -13,7 +14,6 @@ import { lookable } from './connector-looks.ts'
 import { agrees, asksFor, saysNo, speaksOf, type Asked } from './her-yes.ts'
 import { notebookIn } from './pass.ts'
 import { lookNow } from './round.ts'
-import { staysOnMac } from './side-providers.ts'
 
 /*
  * A change that is hers to make and Faro proposes (settings/registry.ts `asks`): one question in the code's own words,
@@ -74,7 +74,7 @@ export function settle(app: App, change: HerChange, who: Principal | undefined, 
   bus.publish({ type: 'settings.updated' })
   const folder = change.folder ? app.folders.find(change.folder) : undefined
   // Unless she has left that since then. What it watches may be resting only because it could not look there.
-  if (folder && folder.status !== (folder.kind === 'watch' ? 'no' : 'rest')) void lookNow(app, folder)
+  if (folder && folder.status !== (folder.kind === 'watch' ? 'no' : 'rest')) void lookNow(app, folder, { ordered: false })
   return `${done.changed ? 'Ya está cambiado' : 'Ya estaba así'}: «${change.name}» es ${JSON.stringify(done.value)} (${e!.description}) ${(change.value && e!.then?.()) || 'Díselo en una línea; no hace falta que hagas nada más.'}`
 }
 
@@ -115,15 +115,14 @@ export function saidInChat(app: Pick<App, 'db'>, ask: Put, m: Message | undefine
 /** Where a message of hers was written, as the change it makes keeps it. */
 export const writtenAt = (m: Message): Principal => (m.source === 'mac' ? { kind: 'desktop', strong: false } : { kind: 'device', deviceId: '', name: '', publicKey: null })
 
-/** Nobody has ever put her this question, or she never saw it. */
+/** Nobody has ever put her this question, she never saw it, or it was taken back. */
 const unasked = (app: App, name: string) => settingEntry(name)!.keys.every((key) => app.db.setting(key, null) === null) &&
-  !app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = ? AND NOT (status IN ('expired', 'withdrawn') AND seen_at IS NULL)", name)
-
-/** Her yes to more indexes is for an agent that thinks on her own computer while she does not search in private (tools/search-profile.ts keptToOne). */
-const hasOneIndex = (app: App, agentId: string) => staysOnMac(app, { agentId }) === 'local' && !app.db.setting('web.privateSearchOnly', false)
+  !app.db.get("SELECT 1 FROM asks WHERE json_extract(options, '$[0].set.name') = ? AND NOT (status = 'withdrawn' OR status = 'expired' AND seen_at IS NULL)", name)
 
 /** Whether her yes would still change what the question says: she may have changed it herself since, or what it was for. */
 function stands(app: App, { name, value }: HerChange, since: string, agentId: string): boolean {
+  // Another connector she switched on meanwhile is not one of those it names.
+  if (name === 'looksAt') return namesIn(String(value)).every((n) => lookable(app).some((c) => c.name === n && c.looks === undefined))
   if ((settingsHistory(app, { name, limit: 1 })[0]?.at ?? '') > since || (name === 'ownSearch' && !hasOneIndex(app, agentId))) return false
   try {
     return !!herQuestion(app, name, value, 'desktop')

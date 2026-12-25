@@ -94,6 +94,18 @@ for (const [kind, more] of KINDS) test(`a ${kind} source check whose early pass 
   await app.stop().catch(() => undefined)
 })
 
+test('one that follows nothing, taken by a review a little before its hour, keeps that hour when the review is cut', async () => {
+  const { app, row, at } = await sourceCheck({ inMinutes: 20, source: undefined, revision: undefined })
+  const hour = row().due_at
+  // Whose order it is says nothing of what it follows.
+  for (const source of [null, JSON.stringify({ ordered: true })]) for (const cut of [() => V.initProactive(app), () => V.sweepCheckLeases(app, at)]) {
+    app.db.run("UPDATE checks SET status = 'running', source = ?, last_attempt_at = ?", source, new Date(+at - 3 * 3_600_000).toISOString())
+    cut()
+    assert.deepEqual([row().status, row().due_at], ['pending', hour])
+  }
+  await app.stop().catch(() => undefined)
+})
+
 for (const [kind, more] of KINDS) test(`a ${kind} source check whose pass a pause kept from starting, or a restart cut, is due again at once`, async t => {
   // The skip callback and the scheduler must read the same clock, including on a busy runner.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 12, 12) })

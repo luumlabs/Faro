@@ -117,7 +117,7 @@ test('a look brings what they have in hand up to date; that it is over is hers t
 
 const { connectTo } = await import('./support/connector.ts')
 const { answerAsk, listAsks } = await import('../src/services/attention.ts')
-const { settle } = await import('../src/services/setting-asks.ts')
+const { reviewSettingAsks, settle } = await import('../src/services/setting-asks.ts')
 const { readSettings, applySetting } = await import('../src/settings/registry.ts')
 const { mayLook, noteLooks } = await import('../src/services/connector-looks.ts')
 
@@ -217,6 +217,53 @@ test('her yes adds the connectors she was asked about, and leaves the others as 
   applySetting(f.app, 'looksAt', 'Todoist', { by: 'api', who: MAC })
   answerAsk(f.app, asks()[0]!.id, { option: asks()[0]!.options[0]!.id }, new Date(), MAC)
   assert.equal(readSettings(f.app).looksAt, 'Notion, Todoist')
+})
+
+test('the question about her connectors is there while they connect, at every start, and goes when she has dealt with one', async (t) => {
+  const { f, asks } = await connected(t)
+  await look(f, [SEARCH])
+  const put = asks()[0]!
+  // Faro has just started: the connectors are hers, and what each one does is not known yet.
+  const hub = f.app.mcp as unknown as Record<'lists' | 'connections', Map<string, unknown>>
+  const lists = new Map(hub.lists)
+  hub.lists.clear()
+  hub.connections.clear()
+  reviewSettingAsks(f.app)
+  assert.deepEqual(asks().map((a) => a.id), [put.id])
+  // What she lets it do in another one is not about these.
+  await connectTo(f.app, { id: 'mcp_todo', name: 'Todoist', url: 'https://mcp.todoist.example/mcp' }, [{ name: 'list_tasks', annotations: { readOnlyHint: true } }])
+  applySetting(f.app, 'looksAt', 'Todoist', { by: 'api', who: MAC })
+  reviewSettingAsks(f.app)
+  assert.deepEqual(asks().map((a) => a.id), [put.id])
+  answerAsk(f.app, put.id, { option: put.options[0]!.id }, new Date(), MAC)
+  assert.equal(readSettings(f.app).looksAt, 'Linear, Notion, Todoist')
+
+  // Asked again, she says no to one of the two in Ajustes: the question that names both is over.
+  f.app.db.setSetting('mcp.looks', {})
+  for (const [id, list] of lists) hub.lists.set(id, list)
+  await look(f, [SEARCH])
+  assert.match(asks()[0]!.question, /Linear, Notion y Todoist/)
+  noteLooks(f.app.db, { mcp_linear: false })
+  reviewSettingAsks(f.app)
+  assert.deepEqual(asks(), [])
+  // A connector she takes away, or one that turns out to have nothing to look at, leaves nothing to ask.
+  await look(f, [SEARCH])
+  assert.equal(asks()[0]!.question, '¿Miro en Notion y Todoist cuando trabajo por mi cuenta? Solo para leer.')
+  hub.lists.set('mcp_todo', (hub.lists.get('mcp_todo') as { reads: boolean }[]).map((x) => ({ ...x, reads: false })))
+  reviewSettingAsks(f.app)
+  assert.deepEqual(asks(), [])
+  // One that has not come up yet, and nobody was asked about, is not put to her.
+  await connectTo(f.app, { id: 'mcp_docs', name: 'Docs', url: 'https://mcp.docs.example/mcp' }, [{ name: 'list_docs', annotations: { readOnlyHint: true } }])
+  hub.lists.delete('mcp_docs')
+  for (const leaves of [() => f.app.mcp.setEnabled('mcp_notion', false), () => f.app.mcp.remove('mcp_notion')]) {
+    f.app.db.run("UPDATE mcp_servers SET enabled = 1 WHERE id = 'mcp_notion'")
+    hub.lists.set('mcp_notion', lists.get('mcp_notion'))
+    await look(f, [SEARCH])
+    assert.equal(asks()[0]!.question, '¿Miro en Notion cuando trabajo por mi cuenta? Solo para leer.')
+    await leaves()
+    reviewSettingAsks(f.app)
+    assert.deepEqual(asks(), [], 'paused, or gone')
+  }
 })
 
 test('what she has left since she was asked does not come back with her yes', async (t) => {

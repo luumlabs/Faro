@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,8 +26,12 @@ const { readSettings, applySetting } = await import('../src/settings/registry.ts
 const { setLanguage } = await import('../src/i18n/index.ts')
 const { goOnWorking, workWaiting } = await import('../src/tools/request-scope.ts')
 const { backgroundRun } = await import('../src/services/pass.ts')
-const { proactiveTick } = await import('../src/services/vigia.ts')
-const { reviewSettingAsks } = await import('../src/services/setting-asks.ts')
+const { maybeVigia, proactiveTick, repeatChecks, runChecksForSource, runDueChecks } = await import('../src/services/vigia.ts')
+const { rhythm, vigiaConfig, wakeDay } = await import('../src/services/rhythm.ts')
+const { lookFromNotebook } = await import('../src/services/own-work.ts')
+const { lookNow, roundTick } = await import('../src/services/round.ts')
+const { internalCalendar } = await import('../src/services/internal-calendar.ts')
+const { reviewSettingAsks, settle } = await import('../src/services/setting-asks.ts')
 
 const MAC = { kind: 'desktop', strong: false } as const
 const LOOK = { query: 'horario del faro de Alto' }
@@ -42,12 +47,14 @@ function world(t: TestContext, provider = 'local') {
   const agent = app.agents.create({ template: 'main', role: 'main', provider, model: 'fixture' })
   const chat = app.conversations.current(agent.id)
   const model = PROVIDERS.find((p) => p.id === provider)!
-  let looks = 0, thinking = () => {}
+  let looks = 0, thinking = () => {}, plan: string | undefined
   t.mock.method(model, 'models', async () => [{ id: 'fixture', tools: true }])
-  // It searches once in each turn, and then it is done.
+  // It searches once in each turn, and then it is done. With a look to plan, that turn is for it.
   t.mock.method(model, 'chat', async function* (req: ChatRequest) {
     thinking()
-    const calls = req.tools.some((x) => x.name === 'web_search') && req.messages.at(-1)?.role !== 'tool' && [{ id: `c${++looks}`, name: 'web_search', arguments: JSON.stringify(LOOK) }]
+    const name = plan ? 'plan_check' : 'web_search'
+    const calls = req.tools.some((x) => x.name === name) && req.messages.at(-1)?.role !== 'tool' && [{ id: `c${++looks}`, name, arguments: plan ?? JSON.stringify(LOOK) }]
+    if (calls) plan = undefined
     yield { type: 'done', finishReason: 'stop', usage: { input: 10, output: 1, cachedInput: 0 }, message: { role: 'assistant', content: calls ? '' : 'Listo.', ...(calls ? { toolCalls: calls } : {}) } }
   })
   const index = publicIndex(t, ({ channel }) => (channel === 'web' ? [{ url: PAGE, title: 'Horario', text: 'Abre a las diez.' }] : []))
@@ -81,7 +88,26 @@ function world(t: TestContext, provider = 'local') {
     return conv
   }
   const questions = () => listAsks(app.db, 'all').filter((a) => a.options.some((o) => o.set?.name === 'ownSearch'))
-  return { app, agent, chat, idle, found, whom, task, run, look, questions, turnedAway }
+  /** She asks for it in her chat, and the quiet that her turn leaves on the engine goes by (providers/local-turns.ts). */
+  const she = async () => {
+    app.runtime.send(chat.id, { text: 'Avísame si cambia el horario del faro', source: 'iphone' })
+    await idle(chat.id)
+    ;(app.providers as any).localTurns.clear()
+  }
+  /** The look it plans in the middle of this work: she is promised it, unless it is said otherwise. */
+  const planned = async (work: () => Promise<unknown>, over: Record<string, unknown> = {}) => {
+    plan = JSON.stringify({ motivo: 'Puede cambiar', que_mirar: 'El horario del faro de Alto', en_minutos: 15, privado: false, ...over })
+    await work()
+    return app.db.get<{ id: string }>("SELECT id FROM checks WHERE status = 'pending' ORDER BY rowid DESC")!.id
+  }
+  const ended = (id: string) => until(() => app.db.get<{ status: string }>('SELECT status FROM checks WHERE id = ?', id)!.status !== 'running', 5000, 'the look to end')
+  /** Its hour comes, and it runs as the beat runs it. */
+  const due = async (id: string) => {
+    app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), id)
+    assert.equal(runDueChecks(app), 1)
+    await ended(id)
+  }
+  return { app, agent, chat, idle, found, whom, task, run, look, questions, turnedAway, she, planned, ended, due }
 }
 
 test('what she asked for is searched as in her chat, also at its hour; what Faro set itself stays with one index', async (t) => {
@@ -97,8 +123,6 @@ test('what she asked for is searched as in her chat, also at its hour; what Faro
     assert.equal(await w.whom(async () => { room = await w.run(w.task(over)) }), 'todos', name)
     assert.match(w.found(room), new RegExp(PAGE), name)
   }
-  // A look she was told about, or asked for in her own words.
-  for (const over of [{ promised: true }, { hers: true }]) assert.equal(await w.whom(() => w.look(over)), 'todos', Object.keys(over)[0])
   assert.deepEqual(w.questions(), [])
   assert.equal(await w.whom(() => w.look()), 'DuckDuckGo', 'a look of its own')
   assert.equal(await w.whom(() => w.run(w.task({ createdBy: 'agent', own: true }))), 'DuckDuckGo', 'a routine of its own')
@@ -106,6 +130,99 @@ test('what she asked for is searched as in her chat, also at its hour; what Faro
   const room = await w.run(w.task({ createdBy: 'agent', own: true }))
   for (const conv of [room, w.chat.id])
     assert.equal(await w.whom(async () => { w.app.runtime.send(conv, { text: 'Mira también el domingo', source: 'iphone' }); await w.idle(conv) }), 'todos', w.app.conversations.get(conv).kind)
+})
+
+test('a look at its hour is searched as the work it was planned in, whatever Faro promises her by itself', async (t) => {
+  const w = world(t)
+  w.app.db.setSetting('vigia.enabled', false)
+  const routine = (own: boolean) => () => w.run(w.task({ createdBy: 'agent', own }))
+  for (const [name, work, over, whom] of [
+    ['what she asked for in her chat', w.she, {}, 'todos'],
+    ['an idea of Faro’s in her chat', w.she, { privado: true }, 'DuckDuckGo'],
+    ['a routine of hers', routine(false), {}, 'todos'],
+    ['a routine of Faro’s', routine(true), {}, 'DuckDuckGo'],
+    ['a review of Faro’s', () => w.look({ kind: 'vigia' }), {}, 'DuckDuckGo'],
+  ] as const) {
+    const id = await w.planned(work, over)
+    assert.equal(await w.whom(() => w.due(id)), whom, name)
+  }
+})
+
+test('that look goes on being hers: moved, repeated, followed by another, or brought forward by what it follows', async (t) => {
+  const w = world(t)
+  w.app.db.setSetting('vigia.enabled', false)
+  const review = () => w.look({ kind: 'vigia' })
+  // Faro moves the one she ordered, without saying again that she was promised it, and she orders one Faro had promised.
+  for (const [first, then, over] of [[w.she, review, { privado: true, fuente: { tipo: 'mail', id: 'avisos del faro' } }], [review, w.she, {}]] as const) {
+    const id = await w.planned(first)
+    assert.equal(await w.planned(then, { en_minutos: 40, ...over }), id, 'it is the same one')
+    assert.equal(await w.whom(() => w.due(id)), 'todos')
+  }
+  await w.due(await w.planned(w.she, { que_mirar: 'El parte del puerto', cada_minutos: 60 }))
+  const next = () => {
+    assert.equal(repeatChecks(w.app), 1)
+    return w.app.db.get<{ id: string }>("SELECT id FROM checks WHERE status = 'pending'")!.id
+  }
+  assert.equal(await w.whom(() => w.due(next())), 'todos', 'the next one')
+  const more = await w.planned(() => w.due(next()), { que_mirar: 'El parte de mañana' })
+  assert.equal(await w.whom(() => w.due(more)), 'todos', 'one it plans while it looks')
+
+  const calendar = internalCalendar(w.app)
+  let visit = calendar.create({ calendarId: 'faro', title: 'Visita al faro', start: '2027-03-01T10:00:00.000Z', end: '2027-03-01T11:00:00.000Z', allDay: false, timeZone: 'UTC', location: '', notes: '', repeat: 'none', reminderMinutes: null }, randomUUID())
+  const watch = await w.planned(w.she, { que_mirar: 'Si cambia la visita al faro', fuente: { tipo: 'calendar', id: visit.id, solo_cambios: true } })
+  const moves = (hour: number) => w.whom(async () => {
+    visit = calendar.update({ ...visit, start: `2027-03-01T${hour}:00:00.000Z`, end: `2027-03-01T${hour + 1}:00:00.000Z` })
+    assert.equal(runChecksForSource(w.app, 'calendar', visit.id, calendar.record(visit.id)!.revision), 1)
+    await w.ended(watch)
+  })
+  assert.equal(await moves(12), 'todos')
+  assert.equal(await moves(14), 'todos', 'and it changed again')
+  // One she asked for in her own words before looks said whose order they were.
+  w.app.db.run("UPDATE checks SET source = json_remove(json_set(source, '$.asked', json('true')), '$.ordered') WHERE id = ?", watch)
+  assert.equal(await moves(16), 'todos')
+})
+
+test('«Míralo ya» is an order of hers; what Faro goes back to by itself is not', async (t) => {
+  const w = world(t)
+  const mine = w.app.folders.watch(w.agent.id, { title: 'El horario del faro', why: 'x', ref: 'horario', nextAt: new Date(Date.now() + 86_400_000).toISOString() })
+  const looked = () => { const before = w.app.folders.get(mine.id).lastAt; return until(() => w.app.folders.get(mine.id).lastAt !== before, 5000, 'the look to end') }
+  assert.equal(await w.whom(async () => { lookFromNotebook(w.app, mine.id); await looked() }), 'todos')
+  // Her yes to its reading Reddit sends it back to what it was at when it missed it.
+  const goesBack = () => settle(w.app, { name: 'readsReddit', value: true, folder: mine.id }, MAC)
+  assert.equal(await w.whom(async () => { goesBack(); await looked() }), 'DuckDuckGo')
+  // Both, before it can begin: hers stands.
+  w.app.db.setSetting('paused', true)
+  lookNow(w.app, mine)
+  goesBack()
+  w.app.db.setSetting('paused', false)
+  assert.equal(await w.whom(async () => { void roundTick(w.app); await looked() }), 'todos')
+})
+
+test('a review takes with it the looks that are due, but not one she ordered while it would be searched as Faro’s own', async (t) => {
+  const w = world(t)
+  // She is up and her day began; the next review is ten minutes away.
+  const at = new Date(), hour = (n: number) => `${String((at.getHours() + n) % 24).padStart(2, '0')}:00`
+  const near = () => w.app.db.setSetting('vigia.lastRunAt', new Date(at.getTime() - (vigiaConfig(w.app.db).everyHours * 60 - 10) * 60_000).toISOString())
+  w.app.db.setSetting('rhythm.quiet', { start: hour(2), end: hour(8) })
+  w.app.db.setSetting('rhythm.lastWakeDay', wakeDay(rhythm(w.app.db).quiet, at))
+  near()
+  const begins = async (id: string) => {
+    w.app.db.run('UPDATE checks SET due_at = ? WHERE id = ?', new Date(at.getTime() - 60_000).toISOString(), id)
+    const review = await maybeVigia(w.app, at)
+    await review?.run
+    return !!review
+  }
+  const hers = await w.planned(w.she)
+  assert.equal(await begins(hers), false)
+  assert.equal(await w.whom(() => w.due(hers)), 'todos')
+  assert.equal(await begins(await w.planned(() => w.look({ kind: 'vigia' }), { privado: true })), true, 'one of Faro’s own')
+  near()
+  // Searched alike, one look is enough for both.
+  w.app.db.setSetting('web.ownSearch', true)
+  const again = await w.planned(w.she)
+  assert.equal(runDueChecks(w.app), 0)
+  assert.equal(await begins(again), true)
+  assert.equal(w.app.db.get<{ status: string }>('SELECT status FROM checks WHERE id = ?', again)!.status, 'done')
 })
 
 test('a routine that stopped for her to do her part goes on searching where it did', async (t) => {
@@ -176,7 +293,8 @@ test('the question goes when its reason does: she changed it herself, searches i
   await proactiveTick(w.app)
   assert.equal(w.questions()[0]!.status, 'open')
 
-  // Unseen, it can be put again once it makes sense.
+  // Taken back, it can be put again once it makes sense, though she had seen it.
+  w.app.db.run('UPDATE asks SET seen_at = ?', new Date().toISOString())
   w.app.db.setSetting('web.privateSearchOnly', true)
   await proactiveTick(w.app)
   assert.deepEqual([w.questions()[0]!.status, await put()], ['withdrawn', undefined])

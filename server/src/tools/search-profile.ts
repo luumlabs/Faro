@@ -1,3 +1,4 @@
+import type { App } from '../app.ts'
 import { isBrief, isHers } from '../services/basics.ts'
 import { passIn } from '../services/pass.ts'
 import { directHuman } from '../services/payment-trust.ts'
@@ -27,12 +28,11 @@ const hushed = (ctx: ToolContext, privacy = staysOnMac(ctx.app, {agentId:ctx.age
 export const readsReddit = (ctx: ToolContext): boolean =>
   ctx.app.db.setting('web.redditSession', false) && ctx.app.bridge.connected && !ctx.app.storeWeb && !hushed(ctx)
 
-/** She asked for it: she is there, it goes on with what she said, or the hour came of a routine she ordered or a look she was promised. */
-function asked(ctx: ToolContext): boolean {
+/** She ordered it: she is there, it goes on with what she said, or the hour came of a routine of hers or of a look she was promised in work she ordered. */
+export function ordered(ctx: ToolContext): boolean {
   if (ordinarySearchChat(ctx)) return true
-  const pass = ctx.pass ? passIn(ctx.app.db, ctx.conversationId) : undefined
   const { workMessageId, routineRef } = workOrder(ctx)
-  return !!pass?.hers || !!pass?.promised || !!workMessageId ||
+  return !!ctx.pass && !!passIn(ctx.app.db, ctx.conversationId)?.ordered || !!workMessageId ||
     !!routineRef && !isBrief(ctx.app.db, routineRef.id) && isHers(ctx.app.tasks.find(routineRef.id))
 }
 
@@ -43,7 +43,10 @@ function asked(ctx: ToolContext): boolean {
 export function keptToOne(ctx: ToolContext): boolean {
   const privacy = staysOnMac(ctx.app, {agentId:ctx.agent.id, conversationId:ctx.conversationId})
   return !hushed(ctx, privacy) && (privacy === 'local' || isOnDevice(ctx.app, ctx.agent.provider)) &&
-    !ctx.app.db.setting('web.ownSearch', false) && !asked(ctx)
+    !ctx.app.db.setting('web.ownSearch', false) && !ordered(ctx)
 }
+
+/** Whether that is so of an agent while she has not said it: what her yes is about. */
+export const hasOneIndex = (app: App, agentId: string): boolean => staysOnMac(app, { agentId }) === 'local' && !app.db.setting('web.privateSearchOnly', false)
 
 export const webSearchScope = (ctx: ToolContext): WebSearchScope => hushed(ctx) || keptToOne(ctx) ? 'private' : 'agent-reach'
