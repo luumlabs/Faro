@@ -198,6 +198,7 @@ test('a choice made by a watch resumes only its task, even with Main open', asyn
   const ask = A.getAsk(app.db, slide.ask!)
   assert.equal(ask.conversationId, room)
   assert.equal(ask.originConversationId, room)
+  assert.equal(app.db.get<{ hers: number }>('SELECT hers FROM asks WHERE id = ?', ask.id)!.hers, 1, 'a watch of hers asks for her')
   A.answerAsk(app, ask.id, { option: tap(slide, 'Sevilla') })
   assert.match(await heard(app, room), /Busco vuelo y hotel en SEVILLA/)
   assert.deepEqual(app.conversations.messages(main, { includeHidden: true }), before)

@@ -420,25 +420,61 @@ test('questions: answered once (the agent resumes once, in the card’s chat), �
   cleanup()
 })
 
-test('her answer is for the question she read: another day, amount or person is asked, and what a question replaces is said', () => {
+test('her answer is for the card she read: anything else in it is asked, and what a question replaces is said', () => {
   const { app, agent, chat, stubResume, cleanup } = setup()
   stubResume()
   quietNow(app, false)
-  const ask = (question: string, asunto?: string, from = chat.id) => A.createAsk(app, { agentId: agent.id, originConversationId: from, conversationId: chat.id, question, options: twoOptions, asunto, tainted: false, origin: 'chat', foreground: true })
-  const dinner = (day: number, who: string) => `¿Reservo la mesa en el restaurante del centro para el jueves ${day} con ${who}?`
-  A.answerAsk(app, ask(dinner(12, 'Marta')).ask.id, { option: 'o1' })
-  assert.throws(() => ask('Para el jueves 12, ¿reservo mesa en el restaurante del centro?'), /Ya te respondió/)
-  assert.deepEqual(ask(dinner(14, 'Marta')).replaced, [])
-  assert.deepEqual(ask(dinner(12, 'Lucas')).replaced, [dinner(14, 'Marta')])
-  // The agent gave both the same subject: its words may change, what they are about may not.
-  A.answerAsk(app, ask('¿Pago 40 € de la luz?', 'luz').ask.id, { option: 'o1' })
-  assert.throws(() => ask('Ha llegado el recibo: 40 €. ¿Lo pago?', 'luz'), /Ya te respondió/)
-  const last = ask('¿Pago 52 € de la luz?', 'luz').ask
-  assert.equal(last.status, 'open')
+  const yesNo = ['Sí', 'No']
+  type Card = [question: string, why?: string, labels?: string[], asunto?: string]
+  const ask = ([question, why = '', labels = yesNo, asunto]: Card, over: object = {}) => A.createAsk(app, { agentId: agent.id, originConversationId: chat.id, conversationId: chat.id, question, why, options: labels.map((etiqueta) => ({ etiqueta, entonces: etiqueta })), asunto, tainted: false, origin: 'chat', foreground: true, ...over })
+  /** Whether a second one is put to her once she has answered the first. */
+  const asked = (first: Card, second: Card, over: object = {}): boolean => {
+    app.db.run('DELETE FROM asks')
+    A.answerAsk(app, ask(first, over).ask.id, { option: 'o1' })
+    try {
+      return !!ask(second, over)
+    } catch (e: any) {
+      assert.match(e.message, /Ya te respondió/)
+      return false
+    }
+  }
+  const table: Card = ['¿Confirmo la reserva?', 'Mesa para 2 el jueves, 40 € de fianza.']
+  assert.equal(asked(table, table), false)
+  assert.equal(asked(table, ['¿confirmo la reserva?', 'mesa para 2 el jueves: 40 € de fianza']), false, 'the same words')
+  assert.equal(asked(table, ['¿Confirmo la reserva?']), false, 'and nothing said of another')
+  assert.equal(asked(table, ['¿Confirmo la reserva?', 'Mesa para 8 el sábado, 200 € de fianza.']), true)
+  assert.equal(asked(table, ['¿Confirmo la reserva?', 'Mesa para 2 el jueves, 40 $ de fianza.']), true)
+  assert.equal(asked(['¿Compro las entradas?', '', ['Sí, por 40 €', 'No']], ['¿Compro las entradas?', '', ['Sí, por 190 €', 'No']]), true)
+  assert.equal(asked(['¿Compro las entradas?', '', ['Sí, por 40 €', 'No']], ['¿Compro las entradas?', '', ['No', 'Sí, por 40 €']]), false)
+  for (const [a, b] of [
+    ['¿Le digo a Marta que voy a la cena?', '¿Le digo a Marta que no voy a la cena?'],
+    ['¿Le mando el contrato a Juana?', '¿Le mando el contrato a Juan?'],
+    ['¿Pido la pizza con anchoas?', '¿Pido la pizza sin anchoas?'],
+    ['¿Pago 50 € a Ana y 20 € a Luis?', '¿Pago 20 € a Ana y 50 € a Luis?'],
+    ['¿Borro las fotos de Ana que ya están copiadas?', '¿Borro las fotos de Ana?'],
+    ['¿Pago 40 € de la luz?', 'Ha llegado el recibo: 40 €. ¿Lo pago?'],
+  ] as const) assert.equal(asked([a, '', yesNo, 'lo mismo'], [b, '', yesNo, 'lo mismo']), true, b)
+  // One of Faro's own does nothing on it: she is not asked again what she answered, in other words or not.
+  const own = { origin: 'background', foreground: false }
+  assert.equal(asked(['Te llegó a las 3:12 una alerta de Google. ¿La miro?'], ['Te llegó una alerta de Google. ¿La miro?'], own), false)
+  assert.equal(asked(['Te llegó a las 3:12 una alerta de Google. ¿La miro?'], ['Te llegó a las 5:40 una alerta de Google. ¿La miro?'], own), true)
+  assert.equal(asked(['¿Contesto a la invitación de Juana?'], ['¿Contesto a la invitación de Juan?'], own), true)
+  assert.equal(asked(['¿Contesto a la invitación de Juana?', '', yesNo, 'la fiesta'], ['Juana espera tu respuesta: ¿se la doy?', '', yesNo, 'la fiesta'], own), false)
+  assert.equal(asked(['¿Contesto a la invitación de Juana?', '', yesNo, 'la fiesta'], ['Son 15 en la fiesta de Juana: ¿contesto?', '', yesNo, 'la fiesta'], own), true)
+  // Nor does a task it set itself; a routine of hers does what she answers.
+  const reworded: [Card, Card] = [['¿Contesto hoy a la invitación de Juana?'], ['¿Contesto a la invitación de Juana?']]
+  assert.equal(asked(...reworded, { origin: 'task', foreground: false }), false)
+  assert.equal(asked(...reworded, { origin: 'task', foreground: false, hers: true }), true)
+
+  app.db.run('DELETE FROM asks')
+  const dinner = (day: number): Card => [`¿Reservo la mesa en el restaurante del centro para el jueves ${day} con Marta?`]
+  assert.deepEqual(ask(dinner(14)).replaced, [])
+  assert.deepEqual(ask(dinner(21)).replaced, [dinner(14)[0]])
   // Asked from elsewhere, that one is withdrawn and not named there; asked again word for word, there is nothing to say.
-  const elsewhere = app.conversations.create(agent.id, 'task', 'La luz').id
-  assert.deepEqual([ask('¿Pago 53 € de la luz?', 'luz', elsewhere).replaced, A.getAsk(app.db, last.id)!.status], [[], 'withdrawn'])
-  assert.deepEqual(ask('¿Pago 53 € de la luz?', 'luz', elsewhere).replaced, [])
+  const last = app.db.get<{ id: string }>("SELECT id FROM asks WHERE status = 'open'")!
+  const elsewhere = { originConversationId: app.conversations.create(agent.id, 'task', 'La cena').id }
+  assert.deepEqual([ask(dinner(28), elsewhere).replaced, A.getAsk(app.db, last.id)!.status], [[], 'withdrawn'])
+  assert.deepEqual(ask(dinner(28), elsewhere).replaced, [])
   cleanup()
 })
 

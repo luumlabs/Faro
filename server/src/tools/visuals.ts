@@ -5,7 +5,7 @@ import { linkRole, type LinkRole } from '../../../shared/articles.ts'
 import { createAsk, getAsk, withdrawAsk, type Ask } from '../services/attention.ts'
 import { lastPresence } from '../services/rhythm.ts'
 import { normalize } from '../memory/memory.ts'
-import { originOf } from './proactive.ts'
+import { herTurn, originOf } from './proactive.ts'
 import { rememberForOrder } from './request-scope.ts'
 import { sha256 } from '../util.ts'
 import type { Db } from '../db.ts'
@@ -337,6 +337,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
         asunto: s.asunto,
         tainted: ctx.tainted,
         origin,
+        hers: herTurn(ctx),
         foreground,
       })
       made.push(result.ask)

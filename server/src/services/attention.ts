@@ -892,14 +892,19 @@ function sameSubject(a: { thread: string; question: string }, b: { thread: strin
   return x.length >= 2 && y.length >= 2 && Math.max(containedIn(x, y), containedIn(y, x)) >= 0.8
 }
 
+/** The words, figures and signs of a text, in their order. */
+const read = (text: string): string[] => text.normalize('NFC').toLowerCase().match(/\d+(?:[.,:]\d+)*|[\p{L}\p{N}]+|\p{S}/gu) ?? []
+
 /**
- * Whether her answer to one question answers the other: nothing in it that she had not read there, neither a word
- * (unless the agent `named` both the same) nor a figure. Another day, amount or person is another thing to decide.
+ * Whether her answer to that question stands for this one too. What works for her does what she answered: only on the
+ * card she read, with the same words in what is asked, in why and in what there is to choose. What Faro asks by itself
+ * does nothing outside on it, and is not asked again with nothing new in it: no figure, nor a word unless the agent
+ * `named` both the same.
  */
-function answers(asked: string, question: string, named: boolean): boolean {
-  const figures = (q: string): string[] => q.match(/\d+(?:[.,:]\d+)*/g) ?? []
-  const read = figures(asked)
-  return asked === question || (figures(question).every((f) => read.includes(f)) && (named || containedIn(terms(question), terms(asked)) === 1))
+function answers(r: AskRow, { question, why, options, own, named }: { question: string; why: string; options: Pick<AskOption, 'label'>[]; own: boolean; named: boolean }): boolean {
+  const same = (a: string, b: string) => read(a).join(' ') === read(b).join(' ')
+  if (own) return read(question).every((w) => (named && !/^\d/.test(w)) || read(r.question).includes(w))
+  return same(r.question, question) && (!why || same(r.why, why)) && options.every((o) => parseJson<AskOption[]>(r.options, []).some((had) => same(had.label, o.label)))
 }
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric', month: 'long' })
@@ -1001,7 +1006,7 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
     }
     const answered = parseJson<Ask['answer']>(r.answer, null)
     const named = r.thread === thread && typeof input.asunto === 'string' && !!normalize(input.asunto)
-    if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000 && answers(r.question, question, named)) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
+    if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000 && answers(r, { question, why, options, own: input.origin !== 'chat' && !input.hers, named })) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
   }
 
   // One live question per subject: this one takes the place of those open on it. If one of them rang and nobody has
