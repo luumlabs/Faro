@@ -488,8 +488,15 @@ jobs:
         run: |
           mkdir -p .toolchain
           ln -s "$(go env GOROOT)" .toolchain/go
-          python3 native/tsnet/prepare-module.py --verify
-          GOPROXY=https://proxy.golang.org,direct bash native/tsnet/build.sh test
+          bash native/tsnet/build.sh setup
+          source .toolchain/env.sh
+          export GOPROXY=https://proxy.golang.org,direct
+          # Go gives up at the first answer the network fails to give. What it needs is asked for again before that counts
+          # as a failure, and fetched once for the pins and for the tests.
+          again() { for wait in 20 60; do "$@" && return; echo "::notice::Trying again in $wait s: $*"; sleep "$wait"; done; "$@"; }
+          again python3 native/tsnet/prepare-module.py --verify
+          (cd native/tsnet && again go mod download)
+          bash native/tsnet/build.sh test
       # Every package bundled into the server and the Proton connector, and every one copied whole into the app, has its
       # license text (scripts/licenses.mjs --strict, as for a version to publish). This step checks the server payload.
       # It omits the desktop's own bundles: assemble-mac.sh checks all of them when it builds the app.
