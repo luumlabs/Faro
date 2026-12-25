@@ -40,6 +40,10 @@ public enum CuaFailure {
         return value["status"] as? String == "refused" || value["effect"] as? String == "refused"
     }
 
+    /// The session this call names is over: the driver ends one that nobody used for five minutes and turns away
+    /// every call that names it, before sending anything, until it is started again (CuaTransport).
+    public static func sessionEnded(_ reply: [String: Any]) -> Bool { refused(reply) && refusalCode(reply) == "session_ended" }
+
     /// The driver's code for a refusal: its own, or its refusal's.
     static func code(_ value: [String: Any]) -> String? {
         (value["code"] as? String) ?? ((value["refusal"] as? [String: Any])?["code"] as? String)

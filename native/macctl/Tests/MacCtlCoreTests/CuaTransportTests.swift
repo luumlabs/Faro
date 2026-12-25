@@ -72,6 +72,15 @@ private final class Drivers: @unchecked Sendable {
     }
 }
 
+/// The tool calls a driver was asked, in order.
+private final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: [[String: Any]] = []
+    func note(_ request: [String: Any]) { lock.lock(); calls.append(request["params"] as? [String: Any] ?? [:]); lock.unlock() }
+    var tools: [String] { lock.lock(); defer { lock.unlock() }; return calls.map { $0["name"] as? String ?? "" } }
+    var arguments: [NSDictionary] { lock.lock(); defer { lock.unlock() }; return calls.map { $0["arguments"] as? NSDictionary ?? [:] } }
+}
+
 final class CuaTransportTests: XCTestCase, @unchecked Sendable {
     private func body(_ response: CuaResponse) -> [String: Any]? {
         guard case .reply(let data) = response else { return nil }
@@ -175,6 +184,88 @@ final class CuaTransportTests: XCTestCase, @unchecked Sendable {
         let client = CuaTransport(timeout: 1) { drivers.next() }
         guard case .unavailable = await client.call("click", arguments: Data("{}".utf8), session: "s") else { return XCTFail("nothing was sent: safe fallback") }
         guard case .unavailable = await client.call("click", arguments: Data("not json".utf8), session: "s") else { return XCTFail("arguments that are not an object are never sent") }
+    }
+
+    /// What the driver says of a session that ended while nobody used it (0.4.8, on her Mac: every key after five quiet
+    /// minutes was refused with these words until Faro was opened again).
+    private static var ended: [String: Any] { ["isError": true, "structuredContent": ["status": "refused", "refusal": ["code": "session_ended", "message": "session 's' has ended; call start_session with session 's' to start it again"]]] }
+
+    func testASessionThatEndedWhileNobodyUsedItIsStartedAgainAndTheSameCallGoesOnce() async {
+        let asked = Asked()
+        let driver = FakeDriver { stdin, stdout in
+            for answer in [Self.ended, ["structuredContent": ["active": true]], ["structuredContent": ["effect": "confirmed"]], ["again": true]] {
+                guard let request = FakeDriver.line(stdin) else { return }
+                asked.note(request)
+                FakeDriver.answer(stdout, id: request["id"]!, result: answer)
+            }
+        }
+        let drivers = Drivers(driver)
+        let client = CuaTransport(timeout: 1) { drivers.next() }
+        let reply = body(await client.call("press_key", arguments: Data(#"{"key":"return"}"#.utf8), session: "s"))
+        XCTAssertEqual(((reply?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["effect"] as? String, "confirmed")
+        XCTAssertEqual(asked.tools, ["press_key", "start_session", "press_key"])
+        XCTAssertEqual(asked.arguments[0], asked.arguments[2], "the very same step")
+        XCTAssertEqual(asked.arguments[1], ["session": "s"])
+        // The driver it talks to is the same, and the next call is one request again.
+        let next = body(await client.call("press_key", arguments: Data("{}".utf8), session: "s"))
+        XCTAssertEqual((next?["result"] as? [String: Any])?["again"] as? Bool, true)
+        XCTAssertEqual(drivers.asked, 1)
+    }
+
+    func testASessionThatDoesNotComeBackIsSaidAndTheCallIsNotRepeatedForEver() async {
+        // Started, and ended again: once is enough.
+        for (answers, expected) in [
+            ([Self.ended, [:], Self.ended], ["click", "start_session", "click"]),
+            ([Self.ended, ["isError": true]], ["click", "start_session"]),
+        ] as [([[String: Any]], [String])] {
+            let asked = Asked()
+            nonisolated(unsafe) let given = answers
+            let driver = FakeDriver { stdin, stdout in
+                for answer in given {
+                    guard let request = FakeDriver.line(stdin) else { return }
+                    asked.note(request)
+                    FakeDriver.answer(stdout, id: request["id"]!, result: answer)
+                }
+            }
+            let client = CuaTransport(timeout: 1) { driver.take() }
+            let reply = body(await client.call("click", arguments: Data("{}".utf8), session: "s"))
+            XCTAssertTrue(reply.map(CuaFailure.sessionEnded) ?? false, "nothing was sent, and it says why")
+            XCTAssertEqual(asked.tools, expected)
+        }
+    }
+
+    func testADriverThatDoesNotAnswerAsItsSessionStartsIsLeftAndTheStepWasNotSent() async {
+        let mute = FakeDriver { stdin, stdout in
+            guard let request = FakeDriver.line(stdin) else { return }
+            FakeDriver.answer(stdout, id: request["id"]!, result: Self.ended)
+            _ = FakeDriver.line(stdin)
+            _ = FakeDriver.line(stdin)
+        }
+        let fresh = FakeDriver { stdin, stdout in
+            guard let request = FakeDriver.line(stdin) else { return }
+            FakeDriver.answer(stdout, id: request["id"]!, result: ["fresh": true])
+        }
+        let drivers = Drivers(mute, fresh)
+        let client = CuaTransport(timeout: 0.12) { drivers.next() }
+        let first = body(await client.call("click", arguments: Data("{}".utf8), session: "s"))
+        XCTAssertTrue(first.map(CuaFailure.sessionEnded) ?? false, "not «uncertain»: the click never went out")
+        let second = body(await client.call("click", arguments: Data("{}".utf8), session: "s"))
+        XCTAssertEqual((second?["result"] as? [String: Any])?["fresh"] as? Bool, true, "what that driver says late answers nothing")
+        XCTAssertEqual(drivers.asked, 2)
+    }
+
+    func testAnyOtherRefusalStartsNoSession() async {
+        let asked = Asked()
+        let driver = FakeDriver { stdin, stdout in
+            while let request = FakeDriver.line(stdin) {
+                asked.note(request)
+                FakeDriver.answer(stdout, id: request["id"]!, result: ["isError": true, "structuredContent": ["status": "refused", "refusal": ["code": "lane_busy"]]])
+            }
+        }
+        let client = CuaTransport(timeout: 1) { driver.take() }
+        let reply = body(await client.call("click", arguments: Data("{}".utf8), session: "s"))
+        XCTAssertEqual(reply.flatMap(CuaFailure.refusalCode), "lane_busy")
+        XCTAssertEqual(asked.tools, ["click"])
     }
 
     func testARequestTheDriverWillNotRunIsNotAResult() async {

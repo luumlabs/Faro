@@ -25,7 +25,6 @@ enum Cua {
     private static let transport = CuaTransport { CuaDriver.shared.connection() }
     private static let session = "faro-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
     private static let previewSession = "faro-live-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
-    private static var previewLastUse = Date.distantPast
     private static let prepared: Void = transport.prepare()
 
     /// Starts the driver, once: the first click does not wait for it.
@@ -42,20 +41,6 @@ enum Cua {
         guard await !ProtectedAccess.leased else {
             throw MacCtlError(ErrorCode.cuaUnavailable, "Protected access uses Faro's scoped window capture")
         }
-        // Driver sessions expire while the phone is away. Renew only our observation lifecycle, never authority.
-        if Date().timeIntervalSince(previewLastUse) > 60 {
-            let args = try JSONSerialization.data(withJSONObject: ["session": previewSession])
-            switch await transport.call("start_session", arguments: args, session: previewSession) {
-            case .unavailable: throw MacCtlError(ErrorCode.cuaUnavailable, "Cua live observation is not connected")
-            case .uncertain: throw MacCtlError(ErrorCode.captureFailed, "Cua did not confirm the observation session")
-            case .reply(let data):
-                guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      reply["ok"] as? Bool == true, let result = reply["result"] as? [String: Any], result["isError"] as? Bool != true else {
-                    throw MacCtlError(ErrorCode.captureFailed, "Cua refused the observation session")
-                }
-            }
-        }
-        previewLastUse = Date()
         let arguments = try JSONSerialization.data(withJSONObject: [
             "pid": Int(pid), "window_id": Int(window), "display_only": true,
             "include_accessibility_tree": false, "include_screenshot": true, "max_dimension": 1280,

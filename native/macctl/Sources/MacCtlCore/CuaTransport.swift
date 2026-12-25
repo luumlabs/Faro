@@ -139,10 +139,21 @@ public final class CuaTransport: @unchecked Sendable {
         args["session"] = session
         if wire == nil { wire = connection() }
         guard let wire else { return .unavailable }
+        func ask(_ name: String, _ args: [String: Any]) -> CuaWire.Outcome { wire.request("tools/call", ["name": name, "arguments": args], timeout: timeout) }
+        var outcome = ask(tool, args)
+        // The session ended while nobody used it: nothing was sent. Started again, the same call goes once more.
+        if case .result(let result) = outcome, CuaFailure.sessionEnded(["ok": true, "result": result]) {
+            switch ask("start_session", ["session": session]) {
+            case .result(let started) where started["isError"] as? Bool != true: outcome = ask(tool, args)
+            case .result, .refused: break
+            // No answer to be trusted on this wire any more. The refusal stands: the call never went out.
+            case .unsent, .lost: self.wire = nil
+            }
+        }
         // Handed up in the shape the adapter reads: `ok` says whether the driver ran the tool at all, `result` is the
         // tool's own answer (which may itself be an error: `isError`).
         let reply: [String: Any]
-        switch wire.request("tools/call", ["name": tool, "arguments": args], timeout: timeout) {
+        switch outcome {
         case .unsent: self.wire = nil; return .unavailable
         case .lost: self.wire = nil; return .uncertain
         case .result(let result): reply = ["ok": true, "result": result]
