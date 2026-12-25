@@ -892,6 +892,16 @@ function sameSubject(a: { thread: string; question: string }, b: { thread: strin
   return x.length >= 2 && y.length >= 2 && Math.max(containedIn(x, y), containedIn(y, x)) >= 0.8
 }
 
+/**
+ * Whether her answer to one question answers the other: nothing in it that she had not read there, neither a word
+ * (unless the agent `named` both the same) nor a figure. Another day, amount or person is another thing to decide.
+ */
+function answers(asked: string, question: string, named: boolean): boolean {
+  const figures = (q: string): string[] => q.match(/\d+(?:[.,:]\d+)*/g) ?? []
+  const read = figures(asked)
+  return asked === question || (figures(question).every((f) => read.includes(f)) && (named || containedIn(terms(question), terms(asked)) === 1))
+}
+
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString(language().locale, { weekday: 'long', day: 'numeric', month: 'long' })
 const hhmm = (d: Date) => d.toLocaleTimeString(language().locale, { hour: '2-digit', minute: '2-digit' })
 
@@ -930,7 +940,7 @@ function noticeButtons(askId: string, options: AskOption[], replyPolicy: Ask['re
 }
 
 /** Validates and stores a question, supersedes older ones on its subject, and delivers it. */
-export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk): { ask: Ask; delivered: 'chat' | 'ahora' | 'resumen'; held: string | null; nightHeld?: string } {
+export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk): { ask: Ask; delivered: 'chat' | 'ahora' | 'resumen'; held: string | null; replaced: string[]; nightHeld?: string } {
   assertSafeAsk(input, app.host)
   const at = input.at ?? new Date()
   const question = oneLine(input.question, 200)
@@ -990,7 +1000,8 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
       continue
     }
     const answered = parseJson<Ask['answer']>(r.answer, null)
-    if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
+    const named = r.thread === thread && typeof input.asunto === 'string' && !!normalize(input.asunto)
+    if (answered && Date.parse(answered.at) >= at.getTime() - ANSWERED_DAYS * 86_400_000 && answers(r.question, question, named)) throw new UserError(`Ya te respondió «${answered.label}» el ${shortDay(answered.at)}: actúa según eso, no se lo vuelvas a preguntar.`)
   }
 
   // One live question per subject: this one takes the place of those open on it. If one of them rang and nobody has
@@ -1069,7 +1080,9 @@ export function createAsk(app: AttentionApp & Pick<App, 'agents'>, input: NewAsk
   // The older questions on its subject are withdrawn, and so are the notices on it.
   supersede(app, thread, notification?.id ?? askId, delivered !== 'resumen')
   for (const r of older) withdrawAsk(app, r.id)
-  return { ask: publish(app.db, askId, 'ask.created'), delivered, held, ...(nightHeld ? { nightHeld } : {}) }
+  // What the agent asked before in this conversation and waits no more for an answer.
+  const replaced = older.filter((r) => r.origin_conversation_id === input.originConversationId && r.question !== question).map((r) => r.question)
+  return { ask: publish(app.db, askId, 'ask.created'), delivered, held, replaced, ...(nightHeld ? { nightHeld } : {}) }
 }
 
 const NEWS = 'Novedad ('

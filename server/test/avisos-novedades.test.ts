@@ -116,6 +116,13 @@ test('news a watch of hers read outside rings her chat’s question again once, 
   assert.equal(app.notifications.rangToday().count, 0, 'none of it is Faro’s own count')
 })
 
+test('a question that takes the place of another asked there says which one waits no more', async (t) => {
+  const { ctx } = setup(t)
+  assert.doesNotMatch((await askPerson.run(dinner() as any, ctx())).content, /Sustituye/)
+  const other = await askPerson.run(dinner({ pregunta: '¿Le digo a Lucía que sí a la cena del sábado?' }) as any, ctx())
+  assert.match(other.content, / Sustituye a «¿Le digo a Lucía que sí a la cena del viernes\?»: eso ya no espera respuesta\./)
+})
+
 test('a question Faro asked by itself rings again once for a watch’s news, counted in the watch', async (t) => {
   const { app, pass, routine } = setup(t)
   assert.match((await askPerson.run(dinner() as any, pass())).content, /enviada ya/)

@@ -174,7 +174,8 @@ export const askPerson = defineTool<AskArgs>({
     const weighty = a.por_que_ahora === 'seguridad' || a.por_que_ahora === 'dinero' || !!weightOf(made.ask.question, made.ask.why, ...made.ask.options.map((o) => o.label))
     const mine = weighty && !routine ? ownActivity(app.db, `${made.ask.question}\n${made.ask.why}`) : { line: '', dated: false }
     const hour = routine ? ` Si la acepta, Faro la programa a las ${routine.time}.` : ''
-    const told = (content: string) => ({ content: `${content}${hour}${mine.line ? ` ${mine.line}${mine.dated ? ' Si fuiste tú, ask_resolve la retira.' : ''}` : ''}${manyAsked(app, ctx.agent.id)}` })
+    const instead = made.replaced.length ? ` Sustituye a ${made.replaced.map((q) => `«${q}»`).join(' y ')}: eso ya no espera respuesta.` : ''
+    const told = (content: string) => ({ content: `${content}${instead}${hour}${mine.line ? ` ${mine.line}${mine.dated ? ' Si fuiste tú, ask_resolve la retira.' : ''}` : ''}${manyAsked(app, ctx.agent.id)}` })
     const labels = made.ask.options.map((o) => `«${o.label}»`).join(', ')
     if (made.delivered === 'chat') return told(`Pregunta en su pantalla (${made.ask.id}) con ${labels} y «Más tarde». Termina tu turno; su respuesta te llegará en un turno nuevo.`)
     if (made.delivered === 'ahora') return told(`Pregunta enviada ya a sus dispositivos (${made.ask.id}) con ${labels} y «Más tarde». Termina tu turno; su respuesta te llegará en un turno nuevo.`)

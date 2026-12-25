@@ -88,6 +88,7 @@ The server evaluates each action against the assignment and the access you have 
 - **What waits for you goes on with the same order.** When Faro stops for you to do your part (a check that wants a
   person, a question, a step to approve), it goes on afterwards for what you had asked, or for the routine that was at
   work, with the limits it had. Giving a window back never authorizes a payment, and stopping it there ends the work.
+- **Your answer counts for the question you read.** If the day, the amount or the person changes, Faro asks again.
 - **What Faro does by itself** may read, open an app to look, and tell you or ask you. It does not send, delete, pay or
   rearrange your things, it cannot borrow the authority of your last chat nor of your answer to a question of its own,
   and it looks at a connector only once you have said yes to that one. The morning summary is one of these.

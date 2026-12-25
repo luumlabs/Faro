@@ -420,6 +420,28 @@ test('questions: answered once (the agent resumes once, in the card’s chat), �
   cleanup()
 })
 
+test('her answer is for the question she read: another day, amount or person is asked, and what a question replaces is said', () => {
+  const { app, agent, chat, stubResume, cleanup } = setup()
+  stubResume()
+  quietNow(app, false)
+  const ask = (question: string, asunto?: string, from = chat.id) => A.createAsk(app, { agentId: agent.id, originConversationId: from, conversationId: chat.id, question, options: twoOptions, asunto, tainted: false, origin: 'chat', foreground: true })
+  const dinner = (day: number, who: string) => `¿Reservo la mesa en el restaurante del centro para el jueves ${day} con ${who}?`
+  A.answerAsk(app, ask(dinner(12, 'Marta')).ask.id, { option: 'o1' })
+  assert.throws(() => ask('Para el jueves 12, ¿reservo mesa en el restaurante del centro?'), /Ya te respondió/)
+  assert.deepEqual(ask(dinner(14, 'Marta')).replaced, [])
+  assert.deepEqual(ask(dinner(12, 'Lucas')).replaced, [dinner(14, 'Marta')])
+  // The agent gave both the same subject: its words may change, what they are about may not.
+  A.answerAsk(app, ask('¿Pago 40 € de la luz?', 'luz').ask.id, { option: 'o1' })
+  assert.throws(() => ask('Ha llegado el recibo: 40 €. ¿Lo pago?', 'luz'), /Ya te respondió/)
+  const last = ask('¿Pago 52 € de la luz?', 'luz').ask
+  assert.equal(last.status, 'open')
+  // Asked from elsewhere, that one is withdrawn and not named there; asked again word for word, there is nothing to say.
+  const elsewhere = app.conversations.create(agent.id, 'task', 'La luz').id
+  assert.deepEqual([ask('¿Pago 53 € de la luz?', 'luz', elsewhere).replaced, A.getAsk(app.db, last.id)!.status], [[], 'withdrawn'])
+  assert.deepEqual(ask('¿Pago 53 € de la luz?', 'luz', elsewhere).replaced, [])
+  cleanup()
+})
+
 test('a routine of hers asks each night, whether she answered or let the last one pass; the same day it does not insist, and Faro’s own question is still asked once', () => {
   const { app, agent, chat, stubResume, cleanup } = setup()
   stubResume()

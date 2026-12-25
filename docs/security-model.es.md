@@ -90,6 +90,7 @@ El servidor evalúa las acciones según el encargo y los permisos que ya concedi
   pide a una persona, una pregunta, un paso que aprobar), después sigue con lo que le habías pedido, o con la rutina que
   estaba en marcha, y con los límites que tenía. Devolver una ventana nunca autoriza un pago, y si lo detienes ahí, el
   trabajo termina.
+- **Tu respuesta vale para la pregunta que leíste.** Si cambia el día, la cantidad o la persona, Faro pregunta de nuevo.
 - **Lo que Faro hace por su cuenta** puede leer, abrir una app para mirar, y avisarte o preguntarte. No envía, borra,
   paga ni reordena tus cosas, no puede tomar prestada la autoridad de tu último chat ni la de tu respuesta a una
   pregunta suya, y solo mira un conector cuando has dicho que sí a ese. El resumen de la mañana es una de estas cosas.
