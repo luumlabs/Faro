@@ -111,8 +111,8 @@ async function setup() {
   app.bridge.attach(desktop as any)
   const agent = app.agents.main() ?? app.agents.create({ template: 'main', role: 'main', provider: 'fake-remoto', model: 'm', reasoning: 'off' } as any)
   const conv = app.conversations.create(agent.id).id
-  const resumed: { conversationId: string; text: string }[] = []
-  app.runtime.resume = ((conversationId: string, text: string) => void resumed.push({ conversationId, text })) as any
+  const resumed: { conversationId: string; text: string; givenAt?: number }[] = []
+  app.runtime.resume = ((conversationId: string, text: string, ...rest: any[]) => void resumed.push({ conversationId, text, givenAt: rest.at(-1)?.givenAt })) as any
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
@@ -308,6 +308,8 @@ test('stuck: the window closing while she holds it ends the handoff', async () =
 
 test('«Listo, sigue» from the phone: the waiting agent gets the page as she left it', async () => {
   const { app, desktop, conv, call, resumed } = await setup()
+  // It waits within a turn of hers.
+  app.runtime.atWork = () => ''
   const run = handoff.run({ reason: 'Escanea el código QR' }, toolCtx(app, conv))
   await tick()
   const notice = app.db.get<{ title: string; body: string; thread: string }>('SELECT title, body, thread FROM notifications ORDER BY created_at DESC LIMIT 1')!
@@ -320,7 +322,7 @@ test('«Listo, sigue» from the phone: the waiting agent gets the page as she le
   assert.match(r.content, /te devolvió el control/)
   assert.match(r.content, /Saved Messages/, 'a fresh reading of the page')
   assert.equal(r.tainted, true)
-  assert.equal(resumed.length, 0, 'it was waiting: it simply continues')
+  assert.deepEqual(resumed.map((r) => typeof r.givenAt), ['number'], 'it was waiting: it simply continues, once it has it (retomar-el-encargo.test.ts)')
   const acquisitionAt = desktop.sent.findIndex(m => m.op === 'takeover')
   assert.equal(desktop.sent.slice(acquisitionAt + 1).filter(m => m.op === 'snapshot').length, 1, 'one fresh page read after the explicit Done')
 })
@@ -388,15 +390,19 @@ test('Stop while Faro waits for a window she took ends the wait; the window stay
   assert.equal(app.bridge.isHeld(conv), true, 'one she took is not taken back by Stop')
 })
 
-test('a window the agent handed over is not waited on here: browser_handoff does its own waiting', async () => {
+test('a step on a window the agent handed over is turned away at once: browser_handoff did the waiting, and told her', async () => {
   const { app, desktop, conv } = await setup()
   await app.bridge.call('takeover', { sessionKey: conv })
   await tick()
   assert.equal(app.bridge.control(conv)?.reason, 'handoff')
   // The handoff's own reading while she holds it goes straight to the desktop.
   await app.bridge.call('snapshot', { sessionKey: conv, noReopen: true })
-  await app.bridge.call('snapshot', { sessionKey: conv })
-  assert.equal(desktop.ops('snapshot').length, 2)
+  const waits: unknown[] = []
+  app.bridge.waitsFor = (key: string, hold: string) => waits.push([key, hold])
+  await assert.rejects(app.bridge.call('snapshot', { sessionKey: conv }), /sigue con él.*seguirás cuando lo devuelva/)
+  assert.equal(desktop.ops('snapshot').length, 1)
+  assert.deepEqual(waits, [[conv, app.bridge.control(conv)!.controlId]], 'and that work goes on once she gives it back')
+  assert.equal(app.db.all('SELECT 1 FROM notifications').length, 0)
 })
 
 // ── Input from the phone ──

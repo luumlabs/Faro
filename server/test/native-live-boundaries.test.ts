@@ -22,7 +22,7 @@ function fixture(t: TestContext) {
   const conversation = `native_boundary_${++next}`
   const settings = new Map<string, unknown>()
   const app: any = {
-    db: { setting: (key: string, fallback: unknown) => settings.get(key) ?? fallback, setSetting: (key: string, value: unknown) => settings.set(key, value), get: () => ({ kind: 'chat', tainted: 0, incognito: 0 }) },
+    db: { setting: (key: string, fallback: unknown) => settings.get(key) ?? fallback, setSetting: (key: string, value: unknown) => settings.set(key, value), get: () => ({ kind: 'chat', tainted: 0, incognito: 0 }), all: () => [] },
     conversations: { get: (key: string) => { assert.equal(key, conversation); return { kind: 'chat' } }, find: () => ({ kind: 'chat' }), consumedHumanId: () => undefined },
     runtime: { isRunning: () => false, stop() {}, resume() {} },
     activity: { add() {} },

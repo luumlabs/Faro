@@ -106,7 +106,7 @@ export interface ControlState {
   stale?: true
   /**
    * Giving it back starts the agent again in a turn of its own: it asked for this window (a handoff), or a step of
-   * its run was turned away because she still held it, and since then she has not stopped it nor has another turn begun.
+   * its run was turned away because she still held it, and since then she has not stopped it.
    */
   resumable: boolean
   /** She was told she still holds it and Faro waits: once per hold. */
@@ -119,6 +119,9 @@ export type ControlView = Omit<ControlState, 'resumable' | 'reminded' | 'stale' 
   idleMs: number
   stale: boolean
 }
+
+/** Which time she took it, for the work that waits for her to give it back. */
+const holdOf = (s: ControlState) => s.controlId ?? ''
 
 /** How the wait for a window she took herself ended. */
 type HerTurn = 'returned' | 'ended' | 'timeout' | 'stopped' | 'aborted'
@@ -183,8 +186,8 @@ export class BrowserBridge {
   holdWaitMs = 75_000
   /** The conversations with a step that waits for the person's yes (services/handoff.ts wires it). */
   awaiting: () => string[] = () => []
-  /** The turn at work in a conversation waits for the window she holds there (services/handoff.ts wires it). */
-  waitsFor: (sessionKey: string) => void = () => {}
+  /** The turn at work in a conversation waits for the window she holds there; `hold`, which time she took it (services/handoff.ts wires it). */
+  waitsFor: (sessionKey: string, hold: string) => void = () => {}
 
   onConnect(hook: () => void) {
     this.connectHooks.push(hook)
@@ -288,9 +291,9 @@ export class BrowserBridge {
 
   /** browser_handoff handed this window over: what for and where (the desktop only knows that she holds it). */
   handoff(sessionKey: string, info: { why?: string; site?: string; newSite?: boolean }) {
-    this.waitsFor(sessionKey)
     const s = this.held.get(sessionKey)
     if (!s) return
+    this.waitsFor(sessionKey, holdOf(s))
     s.reason = 'handoff'
     s.resumable = true
     this.touch(sessionKey, Date.now(), false)
@@ -378,15 +381,10 @@ export class BrowserBridge {
     if (s.reason === 'handoff') void this.release(sessionKey)
   }
 
-  /** Whether the work of a conversation goes on when she gives back the window she holds there. */
-  waits(sessionKey: string): boolean {
-    return (this.held.get(sessionKey) ?? this.orphaned.get(sessionKey))?.resumable === true
-  }
-
-  /** A turn begins in that conversation: what an earlier one left waiting for a window she took is not continued behind it. */
-  turnStarted(sessionKey: string) {
+  /** Which time she took it, when the work of a conversation goes on once she gives back the window she holds there. */
+  waits(sessionKey: string): string | undefined {
     const s = this.held.get(sessionKey) ?? this.orphaned.get(sessionKey)
-    if (s?.reason === 'person') s.resumable = false
+    return s?.resumable ? holdOf(s) : undefined
   }
 
   /** Whoever waited for her to finish in a window she took goes on (or stops). */
@@ -419,14 +417,15 @@ export class BrowserBridge {
   }
 
   /**
-   * What an agent's page operation must do first when she took the window herself: wait while she holds it, and read
-   * the page again before acting once she gave it back. Rejects with the sentence the agent reads, or with its run's
-   * own stop. True when the operation is that reading: it is owed until its result arrives (call()).
+   * What an agent's page operation must do first when she holds the window, or took it herself: wait while she holds
+   * it (one handed over has had its wait), and read the page again before acting once she gave it back. Rejects with
+   * the sentence the agent reads, or with its run's own stop. True when the operation is that reading: it is owed
+   * until its result arrives (call()).
    */
   private async afterHer(op: string, sessionKey: string, { signal, unseen }: CallOptions): Promise<boolean> {
     const s = this.held.get(sessionKey)
-    if (s && s.reason === 'person' && !s.waiting) {
-      // One wait per turn: a step of it was already turned away, so the next one hears it at once.
+    if (s && !s.waiting) {
+      // One wait each time she takes it: once a step was turned away, the next one hears it at once.
       const how = s.resumable ? 'timeout' : await this.herTurn(sessionKey, signal)
       if (how === 'timeout') {
         if (this.held.get(sessionKey) === s) this.kept(s)
@@ -441,11 +440,11 @@ export class BrowserBridge {
     return true
   }
 
-  /** She kept the window past a step's wait: giving it back continues that run, and she is told once that Faro waits. */
+  /** She kept the window past a step's wait: giving it back continues that run, and one she took tells her once that Faro waits. */
   private kept(s: ControlState) {
     s.resumable = true
-    this.waitsFor(s.sessionKey)
-    if (s.reminded) return
+    this.waitsFor(s.sessionKey, holdOf(s))
+    if (s.reminded || s.reason === 'handoff') return
     s.reminded = true
     for (const hook of this.keptHooks) {
       try {
@@ -714,7 +713,7 @@ export class BrowserBridge {
       if (held && !held.waiting && handoffIdleMs(held.lastActivityAt) >= HANDOFF_EXPIRE_MS) {
         return this.release(key).then(() => this.call<T>(op, params, options))
       }
-      if (this.unread.has(key) || held?.reason === 'person') {
+      if (this.unread.has(key) || (held && !held.waiting)) {
         return this.afterHer(op, key, opts).then(async (reading) => {
           const result = await this.send<T>(op, params, timeoutMs)
           // Read only now: a reading that failed leaves the page as unknown to the agent as it was.

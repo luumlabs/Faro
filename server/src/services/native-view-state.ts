@@ -46,8 +46,8 @@ type State = {
   unused?: (hold: NativeControlState, unusedMs: number, seen: boolean) => void
   /** Told that they gave the Mac back as done. */
   returned?: (conversation: string) => void
-  /** Told that the turn at work in a conversation waits for the Mac they hold there (services/handoff.ts). */
-  waits?: (conversation: string) => void
+  /** Told that the turn at work in a conversation waits for the Mac they hold there; `hold`, which time they took it (services/handoff.ts). */
+  waits?: (conversation: string, hold: string) => void
   /** Told that giving it back goes on with that conversation's work (services/native-live.ts keeps it with the hold). */
   kept?: (conversation: string) => void
 }
@@ -238,7 +238,7 @@ export function waitsForMac(app: App, conversationId: string): boolean {
   if (state.control?.conversationId !== conversationId) return false
   state.control.resumable = true
   state.kept?.(conversationId)
-  state.waits?.(conversationId)
+  state.waits?.(conversationId, String(state.control.since))
   return true
 }
 

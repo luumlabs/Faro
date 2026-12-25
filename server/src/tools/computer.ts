@@ -13,7 +13,7 @@ import { Vault } from '../services/vault.ts'
 import { appAccountsNote, custodyNote, pickCredential } from './cofre-notes.ts'
 import { hideVaultSecrets, loginsHere, missingNote } from './browser.ts'
 import { fromIncognito } from './incognito.ts'
-import { goOnWorking } from './request-scope.ts'
+import { goOnWorking, workWaiting, type Waiting } from './request-scope.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
 import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
 import { alsoCalled, changed, hear, hearRows, heardOf, toldChanged } from './mac-readings.ts'
@@ -671,14 +671,14 @@ const handoffContexts = new Map<string, HandoffContext>()
 type Asked = { ctx: ToolContext; reason: string; on: number; failures: number; again?: Promise<void> }
 const asked = new Map<string, Asked>()
 
-/** She gave the Mac back, at the Mac or from the chat's live view, and its work was waiting for it: it goes on. */
-export function resumeMacConversation(app: App, conversationId: string, paymentIntentId?: string) {
+/** She gave the Mac back, at the Mac or from the chat's live view, and work was waiting for it: it goes on. */
+export function resumeMacConversation(app: App, conversationId: string, works: Waiting[], paymentIntentId?: string) {
   sheTookOver(conversationId)
   const code = givenFor(conversationId)?.surface === 'mac'
     ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
     : ''
   try {
-    goOnWorking(app, conversationId, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
+    goOnWorking(app, conversationId, works, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
   } catch (e: any) {
     // Told by the helper, among its other news: those still have to be heard.
     log.warn('mac handback:', e?.message ?? e)
@@ -730,7 +730,6 @@ function wire(engine: MacEngine) {
       for (const [conversation, id] of handoffOwners) if (id === owner) handoffOwners.delete(conversation)
       asked.delete(owner)
       const waiters = handbacks.get(owner)
-      const waited = (waiters?.size ?? 0) > 0
       const ctxInfo = handoffContexts.get(owner)
       handoffContexts.delete(owner)
       for (const w of [...(waiters ?? [])]) w('returned')
@@ -739,11 +738,11 @@ function wire(engine: MacEngine) {
         const state = nativeViewState(ctxInfo.app)
         const ctrl = state.control
         const stillOurs = ctrl?.handoffId === owner || state.held === ctxInfo.conversationId
-        const resumable = stillOurs && ctrl?.resumable === true && !waited
+        const works = stillOurs && ctrl?.resumable ? workWaiting(ctxInfo.app, ctxInfo.conversationId, 'mac', String(ctrl.since)) : []
         if (stillOurs) setNativeControl(ctxInfo.app, undefined, { how: 'done' })
         clearThreadNotices(ctxInfo.app, `computer:${ctxInfo.conversationId}`)
         ctxInfo.app.db?.setSetting?.('computer.live.hold', null)
-        if (resumable) resumeMacConversation(ctxInfo.app, ctxInfo.conversationId)
+        if (works.length) resumeMacConversation(ctxInfo.app, ctxInfo.conversationId, works)
       }
     }
   })
@@ -3135,7 +3134,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
       await reading(ctx, 'handoff', { reason: a.reason, handoffId: owner, conversationId: ctx.conversationId })
       if (handbacks.get(owner)?.size) {
         asked.set(owner, { ctx, reason: a.reason, on: macEngine().generation, failures: 0 })
-        const now = Date.now()
+        const now = Date.now(), before = nativeViewState(ctx.app).control
         setNativeControl(ctx.app, {
           conversationId: ctx.conversationId,
           handoffId: owner,
@@ -3144,7 +3143,8 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
           why: a.reason,
           ...(lastApps.get(ctx.conversationId) ? { app: lastApps.get(ctx.conversationId) } : {}),
           agentId: ctx.agent.id,
-          since: now,
+          // Theirs already: what waits for it waits still.
+          since: before?.conversationId === ctx.conversationId ? before.since : now,
           lastActivityAt: now,
           resumable: true,
         })
@@ -3752,12 +3752,12 @@ export async function returnMacHandoff(
   }
   const mode: HandoffReturnMode = opts?.mode ?? 'done'
   const how = mode === 'release' ? 'released' : 'done'
-  const waited = !!(owner && handbacks.get(owner)?.size)
-  const resumable = how === 'done' && !waited && (opts?.resume ?? (ctrl?.resumable === true))
+  const resumable = how === 'done' && (opts?.resume ?? (ctrl?.resumable === true))
+  const works = resumable ? workWaiting(app, conversationId, 'mac', String(ctrl?.since)) : []
   const reason = ctrl?.reason ?? 'handoff'
   const released = await releaseMacHoldEngine(app, conversationId, { reason, owner, how })
   if (!released) return { returned: false, how }
-  if (resumable) resumeMacConversation(app, conversationId)
+  if (works.length) resumeMacConversation(app, conversationId, works)
   return { returned: true, how }
 }
 

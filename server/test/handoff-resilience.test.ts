@@ -401,7 +401,9 @@ test('a Mac the person took from the agent and left is only said; one nothing wa
 test('the turn that hands over a window or the Mac, or needs the one they hold there, is known to wait for it', async (t) => {
   const w = setupWorld(t)
   const needed: string[] = []
-  w.app.runtime.needsWhatSheHolds = (key: string, surface: string) => needed.push(`${key === w.chatA.id ? 'A' : 'B'} ${surface}`)
+  const hold = (key: string, surface: string) => (surface === 'mac' ? String(nativeViewState(w.app).control!.since) : w.bridge.control(key)!.controlId)
+  w.app.runtime.needsWhatSheHolds = (key: string, surface: string, held: string) => { assert.equal(held, hold(key, surface)); needed.push(`${key === w.chatA.id ? 'A' : 'B'} ${surface}`) }
+  await w.bridge.call('takeover', { sessionKey: w.chatB.id })
   w.bridge.handoff(w.chatB.id, { why: 'Inicia sesión' })
   const setting = w.db.setting.bind(w.db)
   w.db.setting = ((name: string, fallback: unknown) => (name === 'tools.timeoutMs' ? 20 : setting(name, fallback))) as any

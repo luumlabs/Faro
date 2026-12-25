@@ -23,7 +23,7 @@ const { App } = await import('../src/app.ts')
 const { answerAsk, listAsks } = await import('../src/services/attention.ts')
 const { readSettings, applySetting } = await import('../src/settings/registry.ts')
 const { setLanguage } = await import('../src/i18n/index.ts')
-const { goOnWorking } = await import('../src/tools/request-scope.ts')
+const { goOnWorking, workWaiting } = await import('../src/tools/request-scope.ts')
 const { backgroundRun } = await import('../src/services/pass.ts')
 const { proactiveTick } = await import('../src/services/vigia.ts')
 const { reviewSettingAsks } = await import('../src/services/setting-asks.ts')
@@ -75,7 +75,7 @@ function world(t: TestContext, provider = 'local') {
   /** `hands`: it hands her a window for her part, and ends waiting for her. */
   const run = async (one: Task, hands = false) => {
     const conv = app.tasks.executionConversation(one.id)
-    thinking = () => { if (hands) app.runtime.needsWhatSheHolds(conv, 'browser') }
+    thinking = () => { if (hands) app.runtime.needsWhatSheHolds(conv, 'browser', 'ctrl_1') }
     await app.runtime.runTask(app.tasks.get(one.id))
     await idle(conv)
     return conv
@@ -112,7 +112,7 @@ test('a routine that stopped for her to do her part goes on searching where it d
   const w = world(t)
   for (const [own, whom] of [[false, 'todos'], [true, 'DuckDuckGo']] as const) {
     const room = await w.run(w.task({ createdBy: 'agent', own }), true)
-    assert.equal(await w.whom(async () => { goOnWorking(w.app, room, 'Tu persona ya hizo su parte. Sigue.', 'browser'); await w.idle(room) }), whom)
+    assert.equal(await w.whom(async () => { goOnWorking(w.app, room, workWaiting(w.app, room, 'browser', 'ctrl_1'), 'Tu persona ya hizo su parte. Sigue.', 'browser'); await w.idle(room) }), whom)
   }
 })
 

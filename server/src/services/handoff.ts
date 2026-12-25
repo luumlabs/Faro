@@ -9,7 +9,7 @@ import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoff
 import { answerThread } from './notices.ts'
 import { leftToHerNote } from './paid.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
-import { goOnWorking } from '../tools/request-scope.ts'
+import { goOnWorking, workWaiting } from '../tools/request-scope.ts'
 
 export { listActiveHandoffs }
 
@@ -96,9 +96,10 @@ export function wireHandoffs(app: App) {
   const woken = new Map<string, string | undefined>()
   /**
    * What the agent waited for is its own again with nobody having said it was done: said, and it goes on without it
-   * (`note`). `seen`: they were there, so the step may be done; the agent looks, and what it finds is what is said.
+   * (`note`). `hold`: which time she took it. `seen`: they were there, so the step may be done; the agent looks, and
+   * what it finds is what is said.
    */
-  const unused = (key: string, reason: ControlState['reason'], left: Left, note: string, seen = false) => {
+  const unused = (key: string, hold: string, reason: ControlState['reason'], left: Left, note: string, seen = false) => {
     if (!app.conversations.find(key)) return
     const last = app.conversations.lastDirectHumanId(key)
     // One the person took may be as they want it: that one is only said, like one that closed.
@@ -107,13 +108,14 @@ export function wireHandoffs(app: App) {
     if (!wakes) return
     if (woken.size > 200) woken.clear()
     woken.set(key, last)
-    goOnWorking(app, key, note, left.mac ? 'mac' : 'browser', undefined, !seen)
+    const surface = left.mac ? 'mac' : 'browser'
+    goOnWorking(app, key, workWaiting(app, key, surface, hold), note, surface, undefined, !seen)
   }
   const mac = nativeViewState(app)
-  mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
+  mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, String(hold.since), hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
   mac.returned = (key) => void woken.delete(key)
-  mac.waits = (key) => app.runtime.needsWhatSheHolds?.(key, 'mac')
-  app.bridge.waitsFor = (key) => app.runtime.needsWhatSheHolds?.(key, 'browser')
+  mac.waits = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'mac', hold)
+  app.bridge.waitsFor = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'browser', hold)
   app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
     publishHandoffsUpdated(app)
@@ -133,6 +135,7 @@ export function wireHandoffs(app: App) {
     }
   })
   app.bridge.onEnded((state: ControlState, how: HandbackHow, waited: boolean) => {
+    const hold = state.controlId ?? ''
     clearHandoffNotices(app, state.sessionKey)
     // The box for a code under its card goes with it (services/codes.ts).
     closeCodeWait(state.sessionKey)
@@ -143,22 +146,24 @@ export function wireHandoffs(app: App) {
     if (how !== 'done' && how !== 'verified') {
       // The hold ended without «Listo, sigue» and without a passed verification: its lease closes unverified.
       void challenge?.cancel(state.sessionKey, how === 'released' ? 'stopped' : 'control_changed').catch(() => undefined)
-      if (state.resumable && !waited && (how === 'gone' || state.unusedMs !== undefined)) unused(state.sessionKey, state.reason, { site: state.site, unusedMs: state.unusedMs }, UNUSED_NOTE)
+      if (state.resumable && !waited && (how === 'gone' || state.unusedMs !== undefined)) unused(state.sessionKey, hold, state.reason, { site: state.site, unusedMs: state.unusedMs }, UNUSED_NOTE)
       return
     }
     woken.delete(state.sessionKey)
-    // A run she stopped continues nothing, and the turn that heard it waiting goes on by itself.
-    if (!state.resumable || waited) return
+    // A run she stopped continues nothing.
+    if (!state.resumable) return
     try {
       app.conversations.get(state.sessionKey)
     } catch {
       return
     }
-    const resume = (note: string) => goOnWorking(app, state.sessionKey, note, 'browser')
+    const works = workWaiting(app, state.sessionKey, 'browser', hold)
+    const resume = (note: string) => goOnWorking(app, state.sessionKey, works, note, 'browser')
     // A code she gave under the card waits for its field: the turn that goes on is told where it is (never the code).
     const code = givenFor(state.sessionKey)?.surface === 'browser' ? `\n${CODE_GIVEN_NOTE}` : ''
     const said = [`${how === 'verified' ? VERIFIED_NOTE : RESUME_NOTE}${code}`, leftToHerNote(app, state.sessionKey)].filter(Boolean).join('\n')
-    const live = challenge?.lease(state.sessionKey)
+    // The call that heard it waiting reads the verdict itself.
+    const live = waited ? undefined : challenge?.lease(state.sessionKey)
     if (!live || !challenge) return resume(said)
     // Exact resumption: the lease knows the document and the human step; the verdict is read before the agent goes on.
     // Only `clear` unlocks the suspended step; `unknown`/`blocked` say so in the note the resumed turn reads first.

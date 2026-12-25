@@ -134,6 +134,8 @@ export interface ToolResult {
    * `unknown` = it may have been sent and could not be checked. Absent is legacy/unspecified, never proof of success.
    */
   effect?: ToolEffect
+  /** Host-only: whether the step was to change something outside Faro (agents/step-guards.ts changesOutside). Absent when it never got to be one. */
+  acts?: boolean
   /** What must happen next (observe before repeating, ask the person, report…). Absent = not declared. */
   next?: ToolNext
   /** Screenshots and other images the model should see (only sent to vision models). */

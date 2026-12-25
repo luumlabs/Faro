@@ -11,7 +11,7 @@ import type { ChatRequest, StreamEvent } from '../src/providers/types.ts'
 /*
  * «Tomar el control» / «Devolver el control» on the live picture, where it touches the agent's run:
  *  - giving the window back starts the agent again only when a step of its run was turned away because she still
- *    held it, and never after she pressed Stop, after another turn began, or after Faro restarted;
+ *    held it, and never after she pressed Stop or after Faro restarted;
  *  - what the agent owes after her hands were on the page is a reading it really gets: a successful snapshot (or
  *    opening a page). A refused capture, Faro's own check of the total and a reading that failed clear nothing;
  *  - a step waiting for her window ends with its run, however that run ends, and is never sent afterwards;
@@ -243,7 +243,7 @@ test('a step was turned away and then she pressed Stop: giving it back continues
   assert.equal(resumed.length, 0)
 })
 
-test('a step was turned away and then another turn began: the earlier one is not continued behind it', async () => {
+test('a step was turned away and then another turn began: it goes on all the same once she gives it back', async () => {
   const { app, conv, call, giveBack, resumed } = await setup()
   app.bridge.holdWaitMs = 40
   await call('POST', `/api/browser/${conv}/take`)
@@ -252,7 +252,7 @@ test('a step was turned away and then another turn began: the earlier one is not
   app.runtime.send(conv, { text: 'Otra cosa: ¿qué hora es?', source: 'mac' })
   await until(() => !app.runtime.isRunning(conv))
   await giveBack(conv)
-  assert.equal(resumed.length, 0)
+  assert.equal(resumed.length, 1)
 })
 
 test('Faro restarted while she held the window: giving it back continues nothing', async () => {
@@ -399,8 +399,7 @@ test('she is told once per hold that Faro waits for the browser, and the notice 
   assert.equal(notices().length, 0, 'taking it tells her nothing')
   await assert.rejects(app.bridge.call('snapshot', { sessionKey: conv }), STILL_HERS)
   await assert.rejects(app.bridge.call('click', { sessionKey: conv, ref: 'e1' }), STILL_HERS)
-  // Another turn, whose step waits and is turned away again: still the same hold.
-  app.bridge.turnStarted(conv)
+  // Another step, turned away again: still the same hold.
   await assert.rejects(app.bridge.call('scroll', { sessionKey: conv, direction: 'down' }), STILL_HERS)
   assert.deepEqual(notices().map((n) => [n.title, n.body, n.read]), [['Tienes el control del navegador', 'Faro espera a que se lo devuelvas para seguir.', 0]])
   await giveBack(conv)

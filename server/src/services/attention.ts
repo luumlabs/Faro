@@ -1397,8 +1397,8 @@ function watchOutcome(app: AttentionApp & Pick<App, 'conversations'>, input: { a
       const outcome: AskOutcome = { status, text, at: now() }
       app.db.run('UPDATE asks SET outcome = ? WHERE id = ?', JSON.stringify(outcome), input.askId)
       publish(app.db, input.askId, 'ask.updated')
-      // What it was asked in may have told her already how that turn ended (a routine that failed, one that is done).
-      if (status === 'failed' && !app.db.get('SELECT 1 FROM notifications WHERE conversation_id = ? AND alert = 1 AND created_at >= ? LIMIT 1', input.conversationId, after[start]!.created_at)) {
+      // How a task's work ended may have been told as such (agents/runtime.ts toldHer).
+      if (status === 'failed' && !e.told) {
         const r = askRow(app.db, input.askId)
         app.notifications.send({
           agentId: r?.agent_id ?? null,

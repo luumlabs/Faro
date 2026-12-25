@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts'
 import { id, log, now, parseJson } from '../util.ts'
+import type { Surface } from '../tools/request-scope.ts'
 import type { Input } from './runtime.ts'
 
 /*
@@ -33,12 +34,21 @@ export interface RoutineRef {
   once?: string
 }
 
+/** A step of a watch for a single time that failed, and nothing has made good since (agents/runtime.ts reckon). */
+export interface LeftUndone {
+  tool: string
+  /** It was only to look at something. */
+  looked?: true
+}
+
 export interface QueueOpts {
   /** Host-owned activation of the one-shot watch whose news this run is handling. */
   watchOnce?: string
   /** Part of it was left without doing or, in a watch for a single time, without a confirmed outcome: it does not end as done. */
-  watchPartial?: boolean
-  /** She gave back, as a turn ran there, what was waited for: the last message there by then (runtime.ts givenBack). */
+  watchPartial?: true | LeftUndone
+  /** What she holds that this work needs, by its hold (runtime.ts needsWhatSheHolds): its next round waits for it too. */
+  waits?: Partial<Record<Surface, string>>
+  /** Given back while a turn of this work ran: the last message there by then (runtime.ts judgeGivenBack). */
   givenAt?: number
   depth: number
   /** The original authenticated instruction; hidden continuation text never becomes authority. */
@@ -316,5 +326,5 @@ function stepRow(r: any): StepRow {
 }
 
 function pickOpts(o: Partial<QueueOpts>): QueueOpts {
-  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce } : {}), ...(o.watchPartial ? { watchPartial: true } : {}), ...(typeof o.givenAt === 'number' ? { givenAt: o.givenAt } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
+  return { depth: o.depth ?? 0, ...(o.watchOnce ? { watchOnce: o.watchOnce } : {}), ...(o.watchPartial ? { watchPartial: o.watchPartial } : {}), ...(o.waits ? { waits: o.waits } : {}), ...(typeof o.givenAt === 'number' ? { givenAt: o.givenAt } : {}), ...(o.humanMessageId ? { humanMessageId: o.humanMessageId } : {}), ...(o.workMessageId ? { workMessageId: o.workMessageId } : {}), ...(o.paymentIntentId ? { paymentIntentId: o.paymentIntentId } : {}), ...(o.routineRef ? { routineRef: o.routineRef } : {}), ...(o.instructionRevoked ? { instructionRevoked: true } : {}), ...(o.background ? { background: true } : {}), ...(o.tainted ? { tainted: true } : {}), ...(o.cap ? { cap: o.cap } : {}), ...(o.incognito ? { incognito: true } : {}), ...(o.round ? { round: o.round } : {}), ...(typeof o.steps === 'number' ? { steps: o.steps } : {}), ...(o.began ? { began: o.began } : {}), ...(o.actedBefore ? { actedBefore: true } : {}), ...(o.alone ? { alone: o.alone } : {}), ...(o.activeAt ? { activeAt: o.activeAt } : {}), ...(o.cutBy ? { cutBy: o.cutBy } : {}), ...(o.falls ? { falls: o.falls } : {}) }
 }

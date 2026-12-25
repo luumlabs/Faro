@@ -2,6 +2,7 @@ import type { Stats } from 'node:fs'
 import type { RoutineRef } from '../agents/queue-store.ts'
 import type { App } from '../app.ts'
 import type { Task } from '../services/basics.ts'
+import { nativeViewState } from '../services/native-view-state.ts'
 import { isBackgroundConversation } from '../services/pass.ts'
 import { parseJson, sha256, stableJson } from '../util.ts'
 import type { ToolContext } from './types.ts'
@@ -79,36 +80,57 @@ export function noteOrder(ctx: ToolContext) {
   if (ctx.openedBy) ctx.app.db.run("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.order', json(?)) WHERE id = ?", JSON.stringify(workOrder(ctx)), ctx.openedBy)
 }
 
-/**
- * The order of the turn that was left waiting for what she holds, whatever came there since: a routine's is still the
- * routine's, and in a turn of hers (or one that went on for her) what she said last leads.
- */
-export function orderAtWork(app: Pick<App, 'db' | 'conversations'>, conversationId: string, surface: Surface): WorkOrder {
-  const hers = app.conversations.consumedHumanId(conversationId, true)
-  const opened = app.db.get<{ work: string | null }>("SELECT json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, ?) = 1 ORDER BY seq DESC LIMIT 1", conversationId, `$.waits.${surface}`)
-  // Held since before turns said what they wait for: in her chat, what she said last.
-  if (!opened) return hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {}
-  const { workMessageId, ...order } = parseJson<WorkOrder>(opened.work, {})
-  return hers && (!opened.work || workMessageId) ? { workMessageId: hers, background: false } : order
+/** Work that waits for her to give back what she holds: whose order it is, and the last turn of it that waited. */
+export interface Waiting {
+  order: WorkOrder
+  seq: number
+  /** A turn of it runs there: the last message by then. What it uses of what she gave back since, it went on with. */
+  givenAt?: number
+}
+
+/** Which time she took it, when giving back what she holds there goes on with the work of that conversation. */
+export function heldFromWork(app: App, conversationId: string, surface: Surface): string | undefined {
+  if (surface === 'browser') return app.bridge?.waits?.(conversationId)
+  const mac = nativeViewState(app).control
+  return mac?.conversationId === conversationId && mac.resumable ? String(mac.since) : undefined
 }
 
 /**
- * She did what a conversation's work was waiting for (gave back its browser window, the Mac), or nobody came
- * (`partial`: that part of it is not done): it goes on for the order it had, and still knows whether it had read
- * anything from outside.
+ * The work that waits for her to give that back (`hold`: which time she took it), each once and in the order it began
+ * to wait: a routine's is still the routine's, and in a turn of hers (or one that went on for her) what she said last
+ * leads. Asked as she gives it back.
  */
-export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, note: string, source: Surface, paymentIntentId?: string, partial = false) {
+export function workWaiting(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, surface: Surface, hold: string): Waiting[] {
+  const hers = app.conversations.consumedHumanId(conversationId, true)
+  const works = new Map<string, Waiting>()
+  for (const { seq, work } of app.db.all<{ seq: number; work: string | null }>("SELECT seq, json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, ?) = ? ORDER BY seq", conversationId, `$.waits.${surface}`, hold)) {
+    const { workMessageId, ...order } = parseJson<WorkOrder>(work, {})
+    works.set(order.routineRef?.id ?? '', { seq, order: hers && (!work || workMessageId) ? { workMessageId: hers, background: false } : order })
+  }
+  // Held since before turns said what they wait for: in her chat, what she said last.
+  if (!works.size) works.set('', { seq: 0, order: hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {} })
+  const atWork = app.runtime.atWork?.(conversationId)
+  const running = atWork === undefined ? undefined : works.get(atWork)
+  if (running) running.givenAt = app.conversations.lastSeq(conversationId)
+  return [...works.values()]
+}
+
+/**
+ * She did what work was waiting for (gave back her browser window, the Mac), or nobody came (`partial`: that part of it
+ * is not done): each goes on for the order it had, and still knows whether it had read anything from outside.
+ */
+export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, works: Waiting[], note: string, source: Surface, paymentIntentId?: string, partial = false) {
   const conversation = app.conversations.find(conversationId)
   // A look of Faro's own is not gone on with: its next one comes by itself.
   if (!conversation || isBackgroundConversation(app.db, conversationId)) return
-  const order = orderAtWork(app, conversationId, source)
-  app.runtime.resume(conversationId, note, source, conversation.tainted, conversation.incognito, undefined, undefined, {
-    ...order,
-    paymentIntentId: order.paymentIntentId ?? paymentIntentId,
-    ...(partial ? { watchPartial: true } : {}),
-    // Given back while a turn runs there: it goes on after that one, unless that one has gone on with it by itself.
-    ...(app.runtime.isRunning(conversationId) ? { givenAt: app.conversations.lastSeq(conversationId) } : {}),
-  })
+  for (const { order, givenAt } of works) {
+    app.runtime.resume(conversationId, note, source, conversation.tainted, conversation.incognito, undefined, undefined, {
+      ...order,
+      paymentIntentId: order.paymentIntentId ?? paymentIntentId,
+      ...(partial ? { watchPartial: true } : {}),
+      ...(givenAt !== undefined ? { givenAt } : {}),
+    })
+  }
 }
 
 /** Bind an observation to this message without copying file names or card contents into it.
@@ -153,4 +175,14 @@ export function questionOrder(app: Pick<App, 'db' | 'conversations'>, conversati
   if (!opened) return
   const { workMessageId: _hers, ...order } = parseJson<WorkOrder>(opened.work, {})
   return order
+}
+
+/** The message that opened the last run of a task in its room. */
+export const lastRun = (db: App['db'], conversationId: string) =>
+  db.get<{ seq: number; at: string }>("SELECT seq, created_at AS at FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.routineOrder') = 1 ORDER BY seq DESC LIMIT 1", conversationId)
+
+/** What the last run of a task asked her, or what went on with it, and she has yet to answer. */
+export function openQuestion(app: Pick<App, 'db' | 'conversations'>, conversationId: string, taskId: string): { question: string } | undefined {
+  return app.db.all<{ id: string; question: string }>("SELECT id, question FROM asks WHERE origin_conversation_id = ? AND status = 'open' AND created_at >= ? ORDER BY created_at DESC", conversationId, lastRun(app.db, conversationId)?.at ?? '')
+    .find((a) => questionOrder(app, conversationId, a.id)?.routineRef?.id === taskId)
 }

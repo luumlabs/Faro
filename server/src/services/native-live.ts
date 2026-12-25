@@ -22,6 +22,7 @@ import {
   type NativeTarget,
 } from './native-view-state.ts'
 import { say } from '../i18n/index.ts'
+import { workWaiting } from '../tools/request-scope.ts'
 
 type Event = { t: 'click'; x: number; y: number; button: 'left' | 'right' } | { t: 'scroll'; dx: number; dy: number; x?: number; y?: number } | { t: 'key'; key: string } | { t: 'text'; text: string }
 type Engine = { call<T = any>(cmd: string, args?: Record<string, unknown>, timeout?: number): Promise<T>; on?(name: string, listener: (event: any) => void): unknown; off?(name: string, listener: (event: any) => void): unknown; readonly running?: boolean; readonly info?: { liveLane?: boolean } }
@@ -224,8 +225,8 @@ export class NativeLive {
     if (this.events !== engine) { this.events?.off?.('event', this.onEvent); engine.on?.('event', this.onEvent); this.events = engine }
     return engine
   }
-  private resume(held: Hold) {
-    if (held.resume) resumeMacConversation(this.app, held.conversation, held.target.paymentIntentId)
+  private resume({ resume, conversation, since, target }: Hold) {
+    if (resume) resumeMacConversation(this.app, conversation, workWaiting(this.app, conversation, 'mac', String(since)), target.paymentIntentId)
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -420,7 +421,7 @@ export class NativeLive {
       }
       if (orphan) nativeViewState(this.app).targets.delete(orphan.conversation)
       const old = orphan ? undefined : this.hold
-      const sameChatResumable = nativeViewState(this.app).control?.conversationId === conversation && nativeViewState(this.app).control?.resumable === true
+      const before = existingCtrl?.conversationId === conversation ? existingCtrl : undefined
       const previousLease = orphan?.lease ?? old?.lease ?? nativeHandoffOwner(conversation)
       const lease = id('native_hold')
       const now = Date.now()
@@ -432,9 +433,10 @@ export class NativeLive {
         owner: owner(who),
         lease,
         // What is at work there goes on with her giving it back only once a step of it needs the Mac (waitsForMac).
-        resume: old?.resume ?? sameChatResumable,
+        resume: old?.resume ?? before?.resumable === true,
         confirmed: false,
-        since: old?.conversation === conversation ? old.since : now,
+        // It has been theirs since then: what waits for it waits still.
+        since: before?.since ?? now,
         lastActivityAt: now,
         lastPersistedAt: now,
         target,
