@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { publicIndex } from './support/public-index.ts'
 import { browserOf, drawnSearch, drawnThread } from './support/reddit.ts'
-import { until } from './support/wait.ts'
+import { until, waitFor } from './support/wait.ts'
 import { PROVIDERS } from '../src/providers/catalog.ts'
 import type { ChatRequest } from '../src/providers/types.ts'
 import { duck } from '../src/tools/private-index.ts'
@@ -166,6 +166,14 @@ test('that look goes on being hers: moved, repeated, followed by another, or bro
   assert.equal(await w.whom(() => w.due(next())), 'todos', 'the next one')
   const more = await w.planned(() => w.due(next()), { que_mirar: 'El parte de mañana' })
   assert.equal(await w.whom(() => w.due(more)), 'todos', 'one it plans while it looks')
+  // While it looks, Faro sets itself a look at the very same: it carries hers on.
+  const waits = () => w.app.db.get<{ id: string; private: number; repeats: number }>("SELECT id, private, repeat IS NOT NULL AS repeats FROM checks WHERE status = 'pending' AND what = 'El parte del puerto'")!
+  const its = await w.planned(() => w.due(waits().id), { que_mirar: 'El parte del puerto', privado: true })
+  assert.equal(repeatChecks(w.app), 0)
+  assert.deepEqual({ ...waits() }, { id: its, private: 0, repeats: 1 })
+  assert.equal(await w.whom(() => w.due(its)), 'todos')
+  repeatChecks(w.app)
+  assert.equal(await w.whom(() => w.due(waits().id)), 'todos', 'and so does the one after it')
 
   const calendar = internalCalendar(w.app)
   let visit = calendar.create({ calendarId: 'faro', title: 'Visita al faro', start: '2027-03-01T10:00:00.000Z', end: '2027-03-01T11:00:00.000Z', allDay: false, timeZone: 'UTC', location: '', notes: '', repeat: 'none', reminderMinutes: null }, randomUUID())
@@ -196,6 +204,19 @@ test('«Míralo ya» is an order of hers; what Faro goes back to by itself is no
   goesBack()
   w.app.db.setSetting('paused', false)
   assert.equal(await w.whom(async () => { void roundTick(w.app); await looked() }), 'todos')
+  // Until a look there ends well: one that fails is gone back to by itself, for her.
+  const model = PROVIDERS.find((p) => p.id === 'local')!, works = model.chat
+  model.chat = async function* () { model.chat = works; throw Object.assign(new Error('El modelo no contestó'), { status: 500 }) }
+  await waitFor(() => lookNow(w.app, w.app.folders.get(mine.id)))
+  assert.equal(w.app.folders.get(mine.id).failures, 1)
+  const later = () => w.whom(async () => {
+    const before = w.app.folders.get(mine.id).lastAt
+    w.app.folders.set(mine.id, 'on')
+    w.app.db.run('UPDATE folders SET next_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mine.id)
+    for (let h = 1; w.app.folders.get(mine.id).lastAt === before; h++) await waitFor(() => roundTick(w.app, new Date(Date.now() + h * 3_600_000)))
+  })
+  assert.equal(await later(), 'todos')
+  assert.equal(await later(), 'DuckDuckGo', 'and what comes after that one is not hers')
 })
 
 test('a review takes with it the looks that are due, but not one she ordered while it would be searched as Faro’s own', async (t) => {

@@ -1239,6 +1239,29 @@ test('a changes-only alert awaits an actual delivery; a continuous alert remains
   } finally { cleanup() }
 })
 
+test('a look planned while one of the same is under way takes on what that one was, and keeps what it has of its own', () => {
+  const { app, agent, chat, cleanup } = setup()
+  type Look = Partial<Pick<Row, 'private' | 'source' | 'habit'>>
+  /** What is left of `next`, planned as `under` ran, once that one has ended. */
+  const after = (under: Look, next: Look) => {
+    app.db.run('DELETE FROM checks')
+    app.db.update('checks', daily(app, agent.id, chat.id).id, { status: 'done', ran_at: new Date().toISOString(), ...under })
+    const { id } = V.planCheck(app, { agentId: agent.id, conversationId: chat.id, inMinutes: 30, reason: 'r', what: rows(app)[0]!.what }).check
+    app.db.update('checks', id, next)
+    assert.equal(V.repeatChecks(app), 0)
+    const { private: own, source, habit, repeat } = row(app, id)
+    return [own, source, habit, !!repeat]
+  }
+  const ordered = '{"ordered":true}'
+  assert.deepEqual(after({ private: 0, source: ordered, habit: 'h1' }, { private: 1 }), [0, ordered, 'h1', true])
+  assert.deepEqual(after({ private: 1 }, { private: 0, source: ordered, habit: 'h2' }), [0, ordered, 'h2', true])
+  assert.deepEqual(after({ private: 1, habit: 'h1' }, { private: 1, habit: 'h2' }), [1, null, 'h2', true])
+  // One that is for a single time goes on being that.
+  const event = { kind: 'calendar', id: 'ev_1', changesOnly: true }
+  assert.deepEqual(after({ source: JSON.stringify({ ...event, continuous: true }) }, { source: JSON.stringify({ ...event, continuous: false }) }).at(-1), false)
+  cleanup()
+})
+
 test('changing between a first alert and every change preserves the undelivered change on one pending row', async () => {
   const { app, agent, chat, cleanup } = setup()
   const calendar = internalCalendar(app)

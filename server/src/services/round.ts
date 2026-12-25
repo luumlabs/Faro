@@ -168,6 +168,9 @@ const looking = new WeakSet<App>()
 /** The ones she wants looked at now, which do not wait for their turn: whether she ordered the look (lookNow). */
 const askedFor = new WeakMap<App, Map<string, boolean>>()
 
+/** Looks she ordered that have not ended well yet: what Faro takes up again there is still hers. */
+const owedToHer = new WeakMap<App, Set<string>>()
+
 /** She asked for it and it has not begun: it goes first, once what Faro is on ends. */
 export const isNext = (app: App, folderId: string): boolean => !!askedFor.get(app)?.has(folderId)
 
@@ -237,9 +240,13 @@ export function roundTick(app: App, at = new Date()): Promise<BackgroundResult> 
   if (far) return went(app, lookAtHorizon(app, agent, at).then((ok): BackgroundResult => ({ status: ok ? 'quiet' : 'failed', text: '' })))
   if (!next) return undefined
   const folder = next.folder ?? (next.matter ? app.folders.begin(next.matter) : app.folders.standing(agent.id, 'day'))
-  const ordered = !!askedFor.get(app)?.get(folder.id)
+  const owed = owedToHer.get(app) ?? new Set<string>()
+  if (askedFor.get(app)?.get(folder.id)) owedToHer.set(app, owed.add(folder.id))
   askedFor.get(app)?.delete(folder.id)
-  return went(app, look(app, agent, { ...next, folder }, at, ordered))
+  return went(app, look(app, agent, { ...next, folder }, at, owed.has(folder.id)).then((r) => {
+    if (r.status !== 'failed' && r.status !== 'skipped') owed.delete(folder.id)
+    return r
+  }))
 }
 
 /** It is on this until it ends, well or not. */

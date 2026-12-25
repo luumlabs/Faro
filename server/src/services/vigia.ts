@@ -660,7 +660,12 @@ export function repeatChecks(app: Pick<App, 'db'>, at = new Date()): number {
     if (!next && open.filter((p) => p.status === 'pending').length >= MAX_PENDING_CHECKS) continue
     app.db.tx(() => {
       if (next) {
-        if (!next.repeat && parseCheckSource(next.source)?.continuous !== false) app.db.run('UPDATE checks SET repeat = ?, habit = COALESCE(habit, ?) WHERE id = ?', r.repeat ?? null, r.habit ?? null, next.id)
+        app.db.update('checks', next.id, {
+          ...(!next.repeat && parseCheckSource(next.source)?.continuous !== false ? { repeat: r.repeat ?? null, habit: next.habit ?? r.habit ?? null } : {}),
+          // One she was promised is still that, and in work she ordered, too.
+          private: Math.min(next.private, r.private),
+          ...(isOrdered(r.source) ? { source: JSON.stringify({ ...parseJson<object | null>(next.source, null), ordered: true }) } : {}),
+        })
       } else {
         app.db.insert('checks', {
           id: id('chk'),
