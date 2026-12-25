@@ -54,6 +54,14 @@ test('the same hecho twice, even with different words, leaves one notice', async
   assert.equal(count(app), 1, 'retries and reformulations of the same fact keep one durable identity')
 })
 
+test('any id is one: with the dot of a version, or spaces, it still tells the fact again from a new one', async t => {
+  const { app, ctx } = setup(t)
+  for (const [hecho, notices] of [['modelo:v1.5', 1], ['modelo:v1.5', 1], ['modelo:v1.6', 2], ['curso de C++', 3], ['curso de  C++ ', 3], ['curso de C#', 4], ['', 5], ['', 6]] as const) {
+    assert.doesNotMatch((await notify().run({ title: 'Hay novedades', body: 'Mira qué trae.', hecho }, ctx())).content, /Error/)
+    assert.equal(count(app), notices, `«${hecho}»`)
+  }
+})
+
 test('a repeated hecho is answered as already sent, not as «Aviso enviado»', async t => {
   const { app, ctx } = setup(t)
   const first = await notify().run({ title: 'Tómate la pastilla', body: 'Son las 9.', hecho: 'recordatorio-pastilla', urgency: 'high' }, ctx())
@@ -107,7 +115,5 @@ test('the durable identity survives a restart: the same hecho after reopening fa
 
 test('hecho is validated: an id, not a phrase, at most 120 characters', async t => {
   const { ctx } = setup(t)
-  await assert.rejects(() => notify().run({ title: 'x', body: 'y', hecho: 'una frase con espacios' }, ctx()), /hecho/)
   await assert.rejects(() => notify().run({ title: 'x', body: 'y', hecho: 'a'.repeat(121) }, ctx()), /hecho/)
-  await assert.rejects(() => notify().run({ title: 'x', body: 'y', hecho: '' }, ctx()), /hecho/)
 })

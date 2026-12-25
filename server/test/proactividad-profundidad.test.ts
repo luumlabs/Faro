@@ -710,7 +710,15 @@ test('writing in the chat while a card is open: the agent sees the open question
   app.db.setSetting('digest.lastAt', ago(1))
   assert.equal(A.expireAsks(app, new Date(Date.now() + 2 * 3_600_000)), 1)
   assert.doesNotThrow(() => A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Te apunto al yoga del jueves?', options: twoOptions, asunto: 'yoga' }))
-  await assert.rejects(tool('ask_resolve').run({ id: card.ask.id, respuesta: 'x' }, ctx()), /ya no está abierta/)
+  // One closed before (her tap came first, or its time went by) is told as it closed, and stays so.
+  assert.equal((await tool('ask_resolve').run({ id: card.ask.id, respuesta: 'x' }, ctx())).content, 'Ya estaba cerrada: te respondió «No, déjala, la uso los domingos». Actúa según eso.')
+  assert.match((await tool('ask_resolve').run({ id: other.ask.id, respuesta: 'Sí' }, ctx())).content, /^Ya estaba cerrada, sin respuesta\. Si te contesta ahora/)
+  // The whole of what she wrote, not the short of it that a card shows.
+  const long = A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Qué hago con las macetas?', options: twoOptions, asunto: 'macetas' }).ask.id
+  const words = 'Deja las tres grandes en el balcón, sube las pequeñas a la azotea y, si ves que hiela, mételas todas'
+  A.answerAsk(app, long, { text: words })
+  assert.match((await tool('ask_resolve').run({ id: long, respuesta: 'x' }, ctx())).content, new RegExp(words))
+  assert.deepEqual([card, other].map((c) => A.getAsk(app.db, c.ask.id).status), ['answered', 'expired'])
   // Taking back one that no longer makes sense leaves a line in the Bitácora.
   const moot = A.createAsk(app, { ...askBase(agent.id, chat.id), question: '¿Le digo a Laura que reserve antes de las 18:00?', options: twoOptions, asunto: 'laura-reserva' })
   assert.match((await tool('ask_resolve').run({ id: moot.ask.id, retirar: true }, ctx())).content, /^Retirada/)

@@ -1287,13 +1287,14 @@ const HER_WORDS = 'Haz lo que pide; si algo no está claro, pregúntale en una f
  * the question is answered with them, without another turn (the agent is already acting on them). Or it withdraws a
  * question that no longer makes sense.
  */
-export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unknown; withdraw?: boolean; agentId?: string; message?: Message }, at = new Date()): Ask & { did?: string } {
+export function resolveAsk(app: AttentionApp, askId: string, input: { text?: unknown; withdraw?: boolean; agentId?: string; message?: Message }, at = new Date()): Ask & { did?: string; late?: boolean } {
   const r = askRow(app.db, askId)
   if (!r) throw new UserError('No encontré esa pregunta')
   if (input.agentId && r.agent_id !== input.agentId) throw new UserError('Esa pregunta no es tuya')
   if (hasVaultEditProposal(app.db, askId) && !input.withdraw) throw new UserError(say('vault.proposalReview'), 422)
   assertSafeAnswer(app, r, input.text)
-  if (r.status !== 'open') throw new UserError('Esa pregunta ya no está abierta')
+  // Closed before (her tap came first): what was asked of it is so already.
+  if (r.status !== 'open') return { ...toAsk(r, app.db), late: true }
   if (input.withdraw) {
     const done = withdrawAsk(app, askId)!
     // Taking back a question she may have seen is something done: the Bitácora says so (and a pass is not erased).
