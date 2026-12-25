@@ -114,7 +114,7 @@ function world(mode: Mode, said: string[] = []) {
     notifications: { send: (n: any) => notices.push(n), markRead() {} },
     agents: { main: () => ({ id: 'agt_1' }), list: () => [{ id: 'agt_1', name: 'Manos' }] },
     vault: { list: () => logins, loginsFor: () => [], cards: () => [], activeAuthorization: () => undefined },
-    runtime: { atWork: () => '', resume() {} },
+    runtime: { atWork: () => ({ work: '', since: 0 }), resume() {} },
   }
   const ctx: any = { app, agent: { id: 'agt_1', name: 'Manos', tools: ['mac', 'browser'] }, conversationId: c.id, runId: 'run_1', signal: new AbortController().signal, tainted: false }
   return {

@@ -423,6 +423,8 @@ export interface QueueItem {
   steeringClosed?: boolean
   /** When this item entered the queue (ms), used for burst coalescing. */
   queuedAt?: number
+  /** All that it says is not known yet: it ends once it is (resume). Never on disk. */
+  known?: Promise<void>
   /** Coalesced human items grouped into one coherent pass. */
   coalesced?: QueueItem[]
 }
@@ -563,6 +565,8 @@ interface Active {
   unsaid?: boolean
   /** The last message there was here when a notice told her how a task's work had ended (toldHer). */
   told?: number
+  /** When she gave back what work of hers here waited for: she waits for its answer since then (services/notices.ts). */
+  gaveBackAt?: number
   generating?: AbortController
   queue: QueueItem[]
   /** Wakes an active burst-coalescing wait early when a new message or shutdown arrives. */
@@ -780,10 +784,20 @@ export class Runtime {
     return this.active.has(conversationId)
   }
 
-  /** Whose work the turn at work in a conversation does: its routine's id, or '' when it is no routine's. */
-  atWork(conversationId: string): string | undefined {
-    const item = this.active.get(conversationId)?.currentItem
-    return item && (routineOf(item) ?? '')
+  /**
+   * The work that the turn at work in a conversation does: its routine's id, or '' when it is no routine's (the morning
+   * brief goes on with no order), and the message it began with.
+   */
+  atWork(conversationId: string): { work: string; since: number } | undefined {
+    const active = this.active.get(conversationId)
+    const item = active?.currentItem
+    if (!item) return
+    const routine = routineOf(item)
+    const { humanMessageId, workMessageId, alone } = item.opts
+    const began = routine && (item.kind !== 'scheduled' || continues(item)) ? lastRun(this.app.db, conversationId)
+      : this.app.conversations.message(humanMessageId ?? workMessageId ?? active.openedBy ?? '')
+    // Not begun yet, nothing waits for it.
+    return { work: alone === 'brief' ? '' : routine ?? '', since: began?.seq ?? Infinity }
   }
 
   /**
@@ -1374,9 +1388,10 @@ export class Runtime {
    * Something the conversation waited for comes back to it (what she decided, a key she gave, her browser window), with
    * a turn of its own after what is queued. Several results waiting there for the same work are grouped into one turn.
    * `scope`: the order that work had, and its limits (tools/request-scope.ts). Whoever brings the result says it: it
-   * is never told from the result, nor from where it lands.
+   * is never told from the result, nor from where it lands. `known`: what it says in place of `text`, once that is
+   * known: its turn waits for that. Her next words, which go before it, and a restart have `text`.
    */
-  resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope: Omit<WorkOrder, 'alone'> & Pick<QueueOpts, 'watchPartial' | 'givenAt'> & { alone?: boolean | 'more'; depth?: number; meta?: Record<string, unknown> } = {}): boolean {
+  resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope: Omit<WorkOrder, 'alone'> & Pick<QueueOpts, 'watchPartial' | 'givenAt'> & { alone?: boolean | 'more'; depth?: number; meta?: Record<string, unknown>; known?: Promise<string> } = {}): boolean {
     // Erasing: a result delivered now would start a turn with the history that is going.
     if (this.erasing) return false
     const conversation = this.app.conversations.get(conversationId)
@@ -1441,6 +1456,11 @@ export class Runtime {
       this.store.update(waiting.rowId, { input: waiting.input, opts: waiting.opts })
       return true
     }
+    if (scope.known) item.known = scope.known.then((words) => {
+      const fresh = this.store.input(item.rowId) ?? item.input
+      item.input = { ...fresh, text: fresh.text.replace(text, () => words) }
+      this.store.update(item.rowId, { input: item.input })
+    }).catch(() => undefined).finally(() => { item.known = undefined })
     this.enqueue(conversationId, item)
     return true
   }
@@ -1504,6 +1524,8 @@ export class Runtime {
     const a = this.active.get(conversationId)
     const hers = by === 'her'
     const paused = this.isPaused()
+    // Nothing runs yet: a burst of hers, or how her check ended, is waited for (waitBurst).
+    const waited = !!a && !a.current && !!a.queue.length
     if (!paused) {
       // What it withdraws is said in the line she reads («Detenido. También retiré: …»), never only to the agent.
       const withdrawn = hers ? [...this.open].filter((s) => s.conversationId === conversationId).map((s) => s.title) : []
@@ -1544,7 +1566,7 @@ export class Runtime {
         // Nor does anything there wait for what she holds.
         safely(() => this.app.db.run("UPDATE messages SET meta = json_remove(meta, '$.waits') WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, '$.waits') IS NOT NULL", conversationId))
       }
-      if (!a?.current && a?.queue.length) {
+      if (waited) {
         const err = Object.assign(new Error(by === 'lock' ? 'Se bloqueó la pantalla' : STOPPED_BY_HER), { by })
         if (hers) {
           for (const q of a.queue.splice(0)) {
@@ -1602,6 +1624,7 @@ export class Runtime {
    */
   private async waitBurst(active: Active, conversationId: string): Promise<void> {
     await Promise.resolve()
+    await this.untilKnown(active)
     // What she says beside her window arrives whole: there is no burst to wait for.
     if (isBeside(this.app, conversationId)) return
     if (this.closing || this.erasing || this.isPaused() || !this.isCoalesceablePerson(active.queue[0])) return
@@ -1631,6 +1654,14 @@ export class Runtime {
           resolve()
         }
       })
+    }
+  }
+
+  /** What she gave back says how her check ended: its turn waits to know it, unless it leaves the queue or her next words go before it. */
+  private async untilKnown(active: Active): Promise<void> {
+    for (let next = active.queue[0]; next?.known; next = active.queue[0]) {
+      await Promise.race([next.known, new Promise<void>((resolve) => { active.burstWake = resolve })])
+      active.burstWake = undefined
     }
   }
 
@@ -1706,6 +1737,7 @@ export class Runtime {
         active.current = controller
         active.currentItem = item
         active.openedBy = undefined
+        if (givenBack(item) && item.opts.workMessageId) active.gaveBackAt ??= item.queuedAt ?? Date.now()
         if (batch && batch.length > 1) {
           this.store.coalesce(
             item.rowId,
@@ -1823,7 +1855,7 @@ export class Runtime {
       const finalProgress = began && wrote === began.shown ? began.stored : wrote
       this.activeProgress.delete(conversationId)
       // Nothing here may throw: this promise is awaited by nobody (enqueue), so it would be an unhandled rejection.
-      safely(() => bus.publish({ type: 'run.finished', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, error, ...(active.stopped ? { stopped: true } : {}), ...(active.told ? { told: active.told } : {}), ...(finalProgress ? { taskProgress: finalProgress } : {}) }))
+      safely(() => bus.publish({ type: 'run.finished', conversationId, agentId, runId: active.runId, startedAt: active.startedAt, error, ...(active.stopped ? { stopped: true } : {}), ...(active.told ? { told: active.told } : {}), ...(active.gaveBackAt ? { gaveBackAt: active.gaveBackAt } : {}), ...(finalProgress ? { taskProgress: finalProgress } : {}) }))
       // Faro quitting cuts the work to go on with it at the next start: only work that ended leaves her Mac tidy.
       if (!this.closing) void this.tidy(conversationId)
       // A turn that outlived the database (Faro quitting while it wound down) has nothing left to schedule.
@@ -4759,8 +4791,9 @@ export class Runtime {
             const result = this.routineFailed(task, conversation.id, e, acted, !!news?.retry || streak)
             this.settleRoutine(task.id, () => { if (occurrenceCurrent()) app.tasks.ran(task.id, result, conversation.id, acted ? 'uncertain' : cut ? 'stopped' : 'failed') })
             if (checkFirst) safely(() => this.checkedFirst(task.id))
-            // What its look found: one she stopped has been seen (she was there); one that failed is tried again.
-            safely(() => (cut ? news?.taken?.() : news?.failed?.()))
+            // What its look found: one she stopped has been seen (she was there), and one that waits for her goes on with
+            // it; one that just failed is tried again.
+            safely(() => (cut || waitsOnHer(app, conversation.id, task.id) ? news?.taken?.() : news?.failed?.()))
           } finally {
             resolve()
           }

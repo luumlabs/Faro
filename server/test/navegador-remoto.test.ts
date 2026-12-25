@@ -309,7 +309,7 @@ test('stuck: the window closing while she holds it ends the handoff', async () =
 test('«Listo, sigue» from the phone: the waiting agent gets the page as she left it', async () => {
   const { app, desktop, conv, call, resumed } = await setup()
   // It waits within a turn of hers.
-  app.runtime.atWork = () => ''
+  app.runtime.atWork = () => ({ work: '', since: 0 })
   const run = handoff.run({ reason: 'Escanea el código QR' }, toolCtx(app, conv))
   await tick()
   const notice = app.db.get<{ title: string; body: string; thread: string }>('SELECT title, body, thread FROM notifications ORDER BY created_at DESC LIMIT 1')!

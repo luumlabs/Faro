@@ -24,7 +24,7 @@ const { agendaTick, looker } = await import('../src/services/agenda.ts')
 const { backgroundRun } = await import('../src/services/pass.ts')
 const { NativeLive } = await import('../src/services/native-live.ts')
 const { nativeViewState, setNativeControl, waitsForMac } = await import('../src/services/native-view-state.ts')
-const { EngineError, MacEngine, nativeComputerEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
+const { EngineError, expireStaleMacHandoffs, MacEngine, nativeComputerEngine, returnMacHandoff, setMacEngine } = await import('../src/tools/computer.ts')
 const { orderStands, questionOrder, rememberForOrder } = await import('../src/tools/request-scope.ts')
 const { sha256 } = await import('../src/util.ts')
 
@@ -139,6 +139,16 @@ function setup(t: TestContext, dir = '') {
   }
   /** Its page can be read, as the desktop reads it. */
   const reading = () => { app.bridge.call = async () => ({ url: 'https://example.test/', title: 'Fixture', text: 'Una página' }) }
+  /** The desktop itself, which refuses the agent's steps while she holds that window (desktop/src/agent-browser.ts live). */
+  const desktop = () => {
+    const socket: any = Object.assign(new EventEmitter(), { readyState: 1, close() {}, send(raw: string) {
+      const { id, params } = JSON.parse(raw)
+      const answer = app.bridge.control(params?.sessionKey ?? '') ? { error: 'Tu persona tiene el control de esta ventana.', untouched: true } : { result: { url: 'https://example.test/', title: 'Fixture', text: 'Una página' } }
+      if (id) setImmediate(() => socket.emit('message', JSON.stringify({ id, ...answer })))
+    } })
+    app.bridge.attach(socket)
+    app.bridge.holdWaitMs = 5
+  }
   const returned = (conv: string) => app.bridge.ended(conv, 'done', app.bridge.control(conv).controlId, 'live')
   const giveBack = async (conv: string, ...replies: Reply[]) => { room = conv; next.push(...replies); returned(conv); await idle(conv) }
   /** Nobody has touched the page she was handed in half an hour. */
@@ -167,7 +177,7 @@ function setup(t: TestContext, dir = '') {
   const log = (): string[] => app.db.all("SELECT title FROM activity WHERE kind IN ('task', 'incomplete', 'uncertain', 'error') ORDER BY seq").map((r: any) => r.title)
   const rang = (): string[] => app.db.all('SELECT title FROM notifications WHERE alert = 1 ORDER BY created_at, rowid').map((n: any) => n.title)
   const of = (task: { id: string }) => app.tasks.get(task.id)
-  const e = { app, agent, dir, helper, live, did, terminal, idle, stop, newChat, she, create, promised, run, asksToPay, handOver, reading, returned, giveBack, nobodyComes, takesThePage, takesTheMac, stops, taps, answer, log, rang, of }
+  const e = { app, agent, dir, helper, live, did, terminal, idle, stop, newChat, she, create, promised, run, asksToPay, handOver, reading, desktop, returned, giveBack, nobodyComes, takesThePage, takesTheMac, stops, taps, answer, log, rang, of }
   here = e
   return e
 }
@@ -512,6 +522,19 @@ test('what never had an order gets none: the morning brief, a turn nobody asked 
   assert.equal(e.did.length, 0, 'an answer that is not known to be hers')
 })
 
+test('the morning brief that hands her a page is pending while she has it, and goes on once', async (t) => {
+  const e = setup(t)
+  e.reading()
+  const brief = e.create({ title: 'Resumen' })
+  e.app.db.setSetting('morningBrief.taskId', brief.id)
+  const conv = await e.run(brief, handsAndBack(() => reads), 'Buenos días.', 'Buenos días otra vez.')
+  assert.deepEqual([e.of(brief).lastOutcome, next.splice(0).length], ['completed', 1], 'its own run went on with it')
+  await e.run(brief, hands)
+  assert.deepEqual([e.of(brief).lastOutcome, e.log().at(-1)], ['incomplete', 'Quedó pendiente «Resumen»'])
+  await e.giveBack(conv, 'Buenos días.', 'Buenos días otra vez.')
+  assert.equal(next.splice(0).length, 1)
+})
+
 test('a look of Faro’s own is not gone on with: its next one comes by itself', async (t) => {
   const e = setup(t)
   let its = ''
@@ -562,18 +585,40 @@ test('one part of hers after another, it is still the same order', async (t) => 
 
 test('after a restart it is still known what it was doing', async (t) => {
   const e = setup(t)
-  const task = e.create(), other = e.create()
+  const task = e.create(), other = e.create(), third = e.create()
   await e.run(task, asks, 'Te espero.')
   const its = await e.run(other, hands)
-  const { controlId } = e.app.bridge.control(its)
+  const taken = await e.run(third, { does: () => { e.takesThePage(room); return reads } }, 'Te espero.')
+  const [hold, hers] = [its, taken].map((conv) => e.app.bridge.control(conv).controlId)
   await e.stop()
   const again = setup(t, e.dir)
   await again.answer(her, work)
   assert.equal(again.did[0].routineRef.id, task.id)
-  // The desktop says she still holds it.
-  again.app.bridge.personHolds(its, 'handoff', controlId)
+  // The desktop says she still holds them: the one it handed her, and the one she took.
+  again.app.bridge.personHolds(its, 'handoff', hold)
   await again.giveBack(its, work)
   assert.equal(again.did[1].routineRef.id, other.id)
+  again.app.bridge.personHolds(taken, 'person', hers)
+  await again.giveBack(taken, work)
+  assert.equal(again.did[2]?.routineRef.id, third.id)
+})
+
+test('the Mac it had handed her goes back as Faro closes: at its start she is told, unless she took it from her phone', async (t) => {
+  const e = setup(t)
+  const conv = e.newChat(), other = e.newChat()
+  const asked = (chat: string) => e.app.notifications.send({ agentId: e.agent.id, title: 'Te paso la Mac', body: 'Escribe el código', urgency: 'high', conversationId: chat, thread: `computer:${chat}` })
+  await e.she(conv, 'Pon mi huella en Banco.', handsTheMac)
+  setNativeControl(e.app, undefined)
+  await e.takesTheMac(other)
+  asked(conv)
+  asked(other)
+  await e.stop()
+  const { app } = setup(t, e.dir)
+  await app.start()
+  const pending = () => app.db.all("SELECT thread FROM notifications WHERE thread LIKE 'computer:%' AND read = 0").map((n: any) => n.thread)
+  assert.deepEqual(pending(), [`computer:${other}`])
+  const said = (chat: string) => app.conversations.messages(chat).filter((m: any) => m.source === 'interrupted').map((m: any) => m.content)
+  assert.deepEqual([said(conv), said(other)], [['Faro se reinició mientras tenías la Mac. Te esperaba para seguir. Dime «sigue» y lo retomo.'], []])
 })
 
 test('what she held since before turns said what they waited for: her chat goes on with what she said last, and nothing else has an order', async (t) => {
@@ -747,35 +792,104 @@ test('a pause ends once for what she gives back, and the work it is of may pause
   await e.idle(conv)
 })
 
-test('the verdict of a check she did, come after the turn that waited has ended, is gone on with once', async (t) => {
-  const e = setup(t)
-  e.reading()
+test('what goes on after a check she did waits to know how it ended, where her words, her Stop and a restart find it', async (t) => {
+  let e = setup(t)
   let verdict = () => {}
-  t.mock.method(e.app.challenge, 'lease', () => ({ id: 'lease_1', origin: 'https://example.test', agentId: e.agent.id }))
-  t.mock.method(e.app.challenge, 'complete', () => new Promise((done) => { verdict = () => done({ ok: true, verdict: { state: 'clear', evidence: {} } }) }))
-  const after = async (last: () => unknown) => {
-    const conv = e.newChat()
-    await e.she(conv, 'Prepara el informe.', handsAndBack(last))
-    next.push(work, 'Informe listo.')
-    e.app.db.setSetting('paused', true)
-    verdict()
-    await staysFalse(() => e.app.runtime.isRunning(conv), 30, 'a turn in a Faro that is paused')
-    e.app.db.setSetting('paused', false)
-    agendaTick(e.app)
-    await e.idle(conv)
-    return [e.did.splice(0).length, next.splice(0).length]
+  const checks = () => {
+    e.reading()
+    t.mock.method(e.app.challenge, 'lease', () => ({ id: 'lease_1', origin: 'https://example.test', agentId: e.agent.id }))
+    t.mock.method(e.app.challenge, 'complete', () => new Promise((done) => { verdict = () => done({ ok: true, verdict: { state: 'clear', evidence: {} } }) }))
   }
-  assert.deepEqual(await after(() => {}), [1, 0])
-  assert.deepEqual(await after(() => reads), [0, 2], 'that turn went on with the page')
+  checks()
+  const passed = /quedó superada/, unknown = /sin un veredicto comprobable/
+  /** She gives it back once the turn that handed it over has ended, or while it still speaks and then `last`. Nothing is asked of the model yet. */
+  const waits = async (last?: () => unknown) => {
+    const conv = room = e.newChat()
+    next.push(last ? handsAndBack(last) : hands)
+    e.app.runtime.send(conv, { text: 'Prepara el informe.', source: 'iphone' })
+    const asked = requests.length + (last ? 1 : 0)
+    if (!last) { await e.idle(conv); e.returned(conv) }
+    await until(() => requests.length >= asked, 5000, 'its turn')
+    await staysFalse(() => !e.app.runtime.isRunning(conv) || requests.length > Math.max(asked, 1), 40, 'a turn that does not wait for it')
+    return conv
+  }
+  const did = () => [e.did.splice(0).length, next.splice(0).length]
+  const read = () => JSON.stringify(requests.at(-2)!.messages)
+  for (const last of [undefined, () => {}]) {
+    requests.length = 0
+    const conv = await waits(last)
+    next.push(work, 'Informe listo.')
+    verdict()
+    await e.idle(conv)
+    assert.deepEqual(did(), [1, 0])
+    assert.match(read(), passed)
+    assert.doesNotMatch(read(), unknown)
+  }
+
+  // Other work was there as she gave it back: it is told that too.
+  let conv = e.newChat()
+  await e.she(conv, 'Prepara el informe.', hands)
+  await e.she(conv, '¿Qué hora es?', { does: () => { e.returned(conv); verdict(); return 'Las diez.' } }, work, 'Informe listo.')
+  assert.deepEqual(did(), [1, 0])
+  assert.match(read(), passed)
+  assert.match(read(), /esta conversación estaba con otra cosa/)
+
+  // Her words come before it is known: they take it up at once, in one turn, and nothing is left behind.
+  requests.length = 0
+  conv = await waits()
+  await e.she(conv, 'Ya está, sigue.', work, 'Informe listo.', work)
+  assert.deepEqual(did(), [1, 1])
+  assert.match(read(), unknown)
+  verdict()
+  await staysFalse(() => e.app.runtime.isRunning(conv), 40, 'another turn')
+
+  // Her Stop, which finds nothing running yet.
+  requests.length = 0
+  conv = await waits()
+  assert.equal(e.app.runtime.stop(conv), true)
+  await e.idle(conv)
+  assert.match(e.app.conversations.messages(conv).at(-1)!.content, /^Detenido/)
+  verdict()
+  await staysFalse(() => e.app.runtime.isRunning(conv), 40, 'what she stopped')
+  assert.deepEqual([did(), e.app.db.all('SELECT 1 FROM run_queue').length], [[0, 0], 0])
+
+  // Paused meanwhile, it goes on when she resumes Faro.
+  requests.length = 0
+  conv = await waits()
+  e.app.db.setSetting('paused', true)
+  verdict()
+  await until(() => !e.app.runtime.isRunning(conv), 5000, 'its pause')
+  e.app.db.setSetting('paused', false)
+  next.push(work, 'Informe listo.')
+  agendaTick(e.app)
+  await e.idle(conv)
+  assert.deepEqual(did(), [1, 0])
+
+  requests.length = 0
+  conv = await waits()
+  await e.stop()
+  e = setup(t, e.dir)
+  checks()
+  next.push(work, 'Informe listo.')
+  e.app.runtime.recover()
+  await e.idle(conv)
+  assert.deepEqual(did(), [1, 0])
+  assert.match(read(), unknown)
+
+  // The turn that handed it over went on with the page itself: nothing waits.
+  requests.length = 0
+  await e.she(e.newChat(), 'Prepara el informe.', handsAndBack(() => reads), 'Informe listo.', work)
+  assert.deepEqual(did(), [0, 1])
   // A call that was waiting for her reads it itself, and it can be read only once.
-  const read = e.app.challenge.complete.mock
-  read.resetCalls()
+  const complete = e.app.challenge.complete.mock
+  complete.resetCalls()
   for (const waits of [true, false]) {
     const conv = e.newChat()
     e.handOver(conv)
     const heard = waits && e.app.bridge.waitForHandback(conv, 5000, new AbortController().signal, e.app.bridge.control(conv).controlId)
     e.returned(conv)
-    assert.deepEqual([await heard, read.callCount()], waits ? ['returned', 0] : [false, 1])
+    assert.deepEqual([await heard, complete.callCount()], waits ? ['returned', 0] : [false, 1])
+    if (!waits) { verdict(); await e.idle(conv) }
   }
 })
 
@@ -787,6 +901,10 @@ test('given back at the very moment it was handed over, the turn that handed it 
   await e.run(task, atOnce, 'Informe listo.')
   await e.she(e.newChat(), 'Prepara el informe.', atOnce, 'Informe listo.')
   assert.deepEqual([requests.length, e.of(task).lastResult], [4, 'Informe listo.'], 'no other turn behind')
+  next.push(atOnce, 'Vale.')
+  e.app.runtime.resume(room = e.newChat(), '[Algo terminó.]', 'delegation', false)
+  await e.idle(room)
+  assert.equal(requests.length, 6, 'nor when nobody asked for it')
 })
 
 test('work that goes on in rounds never takes up what other work waits for', async (t) => {
@@ -820,6 +938,148 @@ test('what she gives back as another turn uses the page still goes on for the on
   await e.she(conv, '¿Qué dice?', { does: () => { e.returned(conv); return reads } }, 'Dice esto.', work, 'Informe listo.')
   assert.equal(e.did[0]?.routineRef.id, task.id)
   assert.equal(e.of(task).lastResult, 'Informe listo.')
+})
+
+test('other work that uses for its own what she gives back does not take it from what waited for it, which looks first', async (t) => {
+  const e = setup(t)
+  e.desktop()
+  const beside = /esta conversación estaba con otra cosa/
+  /** `other`: a turn there that uses, for its own, what she gives back just then. Then what waited goes on: for whom. */
+  const goesOn = async (conv: string, other: (use: Reply) => Promise<unknown>, use = reads, gives: () => unknown = () => e.returned(conv)) => {
+    await other({ does: async () => { await gives(); return use } })
+    await e.idle(conv)
+    const [ctx, ...more] = e.did.splice(0)
+    assert.deepEqual([more.length, next.splice(0).length], [0, 0], 'once, and nobody is left waiting')
+    assert.match(String(requests.at(-2)!.messages.at(-1)!.content), beside)
+    return ctx?.routineRef?.id ?? ctx?.workMessageId
+  }
+  const hotels = (use: Reply): Reply[] => [looks, use, 'Estos son los hoteles.', work, 'Mesa reservada.']
+  const last = (conv: string) => e.app.conversations.lastDirectHumanId(conv)
+
+  const two = e.newChat()
+  await e.she(two, 'Resérvame mesa el jueves.', hands)
+  assert.equal(await goesOn(two, (use) => e.she(two, 'Búscame además un hotel.', ...hotels(use))), last(two), 'two orders of hers')
+  // The second one was turned away itself before she gave it back.
+  await e.she(two, 'Resérvame mesa el viernes.', hands)
+  assert.equal(await goesOn(two, (use) => e.she(two, 'Búscame otro hotel.', reads, use, 'Estos son.', work, 'Mesa reservada.')), last(two))
+
+  const older = e.newChat()
+  await e.she(older, 'Búscame un hotel.', asking('¿Centro o Reforma?', 'Centro', 'Reforma'), 'Dime cuál.')
+  await e.she(older, 'Y resérvame mesa.', hands)
+  assert.equal(await goesOn(older, (use) => e.answer(her, ...hotels(use))), last(older), 'her tap on an older card')
+
+  const task = e.create()
+  const its = await e.run(task, hands)
+  assert.equal(await goesOn(its, (use) => e.run(task, looks, use, 'Informe de hoy.', work, 'Informe de ayer.')), task.id, 'a new run of the routine')
+
+  // Or as it is about to begin: nothing waits for that run yet.
+  await e.run(task, hands)
+  const { conversations } = e.app, add = conversations.add.bind(conversations)
+  const opens = t.mock.method(conversations, 'add', (...said: Parameters<typeof add>) => { opens.mock.restore(); e.returned(its); return add(...said) })
+  await e.run(task, reads, 'Informe de hoy.', work, 'Informe de ayer.')
+  assert.deepEqual(e.did.splice(0).map((ctx) => ctx.routineRef?.id), [task.id])
+
+  const mac = e.newChat()
+  await e.she(mac, 'Pon mi huella en Banco.', handsTheMac)
+  assert.equal(await goesOn(mac, (use) => e.she(mac, '¿Qué canción suena?', looks, use, 'Una de Bach.', work, 'Hecho.'), ['mac_ui', { app: 'Fixture' }],
+    () => returnMacHandoff(e.app, mac, { mode: 'done' })), last(mac), 'the Mac')
+
+  // Given back to the very work that waits for it, there is nothing else to look for.
+  await e.she(two, 'Y un taxi.', hands)
+  await e.giveBack(two, work, 'Pedido.')
+  assert.doesNotMatch(String(requests.at(-2)!.messages.at(-1)!.content), beside)
+})
+
+test('her order keeps what waits for it, though a tap of hers on an older card waits there too', async (t) => {
+  const e = setup(t)
+  e.desktop()
+  for (const first of ['her order', 'the card']) {
+    const conv = e.newChat()
+    await e.she(conv, 'Búscame un hotel.', asking(`¿Centro o Reforma? (${first})`, 'Centro', 'Reforma'), 'Dime cuál.')
+    if (first === 'the card') {
+      await e.she(conv, '¿Qué hora es?', 'Las diez.')
+      await e.answer(her, hands)
+    }
+    const order = await e.she(conv, 'Y resérvame mesa el jueves.', ...(first === 'the card' ? [reads, 'La página la tienes tú.'] : [hands]))
+    if (first === 'her order') await e.answer(her, reads, 'La página la tienes tú.')
+    assert.equal(e.app.db.all("SELECT 1 FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.waits.browser') = ?", conv, e.app.bridge.control(conv).controlId).length, 2)
+    await e.giveBack(conv, work, 'Hecho.')
+    assert.deepEqual(e.did.splice(0).map((ctx) => ctx.workMessageId), [order], first)
+  }
+})
+
+test('the Mac in her hands from one chat is waited for by what needs it in another, which goes on however she lets go of it', async (t) => {
+  const e = setup(t)
+  t.mock.method(e.helper, 'herIdleSeconds', async () => 86_400)
+  const needs: Reply = ['mac_ui', { app: 'Fixture' }]
+  // Both go on at once: each request gets its own.
+  const each: Reply = { does: () => {
+    const { messages } = requests.at(-1)!
+    return !JSON.stringify(messages).includes('Tarea programada') ? 'Huella puesta.' : messages.at(-1)!.role === 'tool' ? 'Informe listo.' : work
+  } }
+  const ways: Record<string, { takes: (chat: string) => unknown; ends: (chat: string) => unknown }> = {
+    'handed over': { takes: (chat) => e.she(chat, 'Pon mi huella en Banco.', handsTheMac), ends: (chat) => returnMacHandoff(e.app, chat, { mode: 'done' }) },
+    'taken from her phone, with nothing waiting there': { takes: (chat) => e.takesTheMac(chat), ends: (chat) => e.live.giveBack(chat, phone) },
+    'nobody uses it any more': { takes: (chat) => e.takesTheMac(chat), ends: () => expireStaleMacHandoffs(e.app, { now: Date.now() + 86_400_000 }) },
+    'stopped where she holds it': { takes: (chat) => e.she(chat, 'Pon mi huella en Banco.', handsTheMac), ends: (chat) => { e.stops(chat); return returnMacHandoff(e.app, chat, { mode: 'done' }) } },
+    'taken from another chat once that one is gone': { takes: (chat) => e.takesTheMac(chat), ends: async (chat) => {
+      e.app.conversations.delete(chat)
+      const other = e.newChat()
+      await e.takesTheMac(other)
+      await staysFalse(() => e.did.length > 0, 40, 'the Mac, which she has still')
+      await e.live.giveBack(other, phone)
+    } },
+  }
+  for (const [way, { takes, ends }] of Object.entries(ways)) {
+    const chat = e.newChat(), task = e.promised(), rang = e.rang().length
+    await takes(chat)
+    await e.run(task, needs, way === 'handed over' ? ['mac_handoff', { reason: 'Escribe el código', motivo: 'codigo' }] : 'Te espero.', 'Te espero.')
+    next.length = 0
+    assert.match(String(requests.at(-1)!.messages.at(-1)!.content), /desde otra conversación\..*seguirás cuando la devuelva/s)
+    assert.deepEqual([e.of(task).lastOutcome, e.rang().slice(rang)], ['incomplete', []], way)
+    next.push(...Array<Reply>(3).fill(each))
+    requests.length = 0
+    await ends(chat)
+    await until(() => e.of(task).lastOutcome === 'completed', 5000, 'its end')
+    await e.idle(chat)
+    next.length = 0
+    assert.ok(requests.some((r) => /Tarea programada.*ya no tiene el control de la Mac/s.test(JSON.stringify(r.messages))), way)
+    assert.deepEqual([e.did.splice(0).map((ctx) => ctx.routineRef?.id), e.of(task).lastResult], [[task.id], 'Informe listo.'], way)
+    assert.deepEqual(e.rang().slice(rang).filter((title) => title.startsWith('Tarea terminada')), ['Tarea terminada · Informe'], way)
+  }
+  // Her Stop where it waits ends that wait.
+  const chat = e.newChat()
+  await e.takesTheMac(chat)
+  const task = e.promised()
+  const conv = await e.run(task, needs, 'Te espero.')
+  e.stops(conv)
+  await e.live.giveBack(chat, phone)
+  await staysFalse(() => e.app.runtime.isRunning(conv), 50, 'what she stopped')
+})
+
+test('a payment the window she held was in the middle of is of nobody when several wait for it', async (t) => {
+  const e = setup(t)
+  const task = e.create()
+  const conv = e.app.tasks.executionConversation(task.id)
+  const intents = async (alsoHers: boolean) => {
+    nativeViewState(e.app).targets.set(conv, { app: 'Fixture', pid: 1, paymentIntentId: 'of the window' })
+    await e.live.take(conv, phone)
+    if (!alsoHers) return
+    await e.she(conv, 'Resérvame mesa.', ['mac_ui', { app: 'Fixture' }], 'Te espero.')
+    const run = await e.run(task, ['mac_ui', { app: 'Fixture' }], 'Te espero.')
+    assert.equal(run, conv)
+  }
+  for (const several of [true, false]) {
+    if (several) await intents(true)
+    else {
+      await intents(false)
+      await e.she(conv, 'Resérvame mesa.', ['mac_ui', { app: 'Fixture' }], 'Te espero.')
+    }
+    next.push(work, 'Hecho.', ...(several ? [work, 'Hecho.'] : []))
+    await e.live.giveBack(conv, phone)
+    await e.idle(conv)
+    assert.deepEqual(e.did.splice(0).map((ctx) => [ctx.routineRef ? 'routine' : 'hers', ctx.paymentIntentId === 'of the window']), several ? [['hers', false], ['routine', false]] : [['hers', true]])
+  }
 })
 
 test('what she gives back and then stops, all while the turn still speaks, continues nothing', async (t) => {
@@ -930,6 +1190,37 @@ test('an answer in her chat is not said to be ready while it waits for what she 
   }
 })
 
+test('what waited for her is told as done once it is, whatever she asked meanwhile or still holds, also after a restart', async (t) => {
+  const e = setup(t)
+  const off = watchNotices(e.app)
+  const ready = ({ rang } = e) => rang().filter((title) => title === 'Faro terminó').length
+  const conv = e.newChat()
+  await e.she(conv, 'Resérvame mesa.', { does: () => { for (const reply of [handsTheMac, hands]) (reply as { does: () => unknown }).does() } })
+  assert.equal(ready(), 0)
+  await e.she(conv, '¿Qué hora es?', 'Las cinco.')
+  assert.equal(ready(), 1)
+  await e.giveBack(conv, 'La página ya está; te espero en la Mac.')
+  const told = ready()
+  next.push(work, 'Mesa reservada.')
+  await returnMacHandoff(e.app, conv, { mode: 'done' })
+  await e.idle(conv)
+  assert.equal(ready(), told + 1)
+
+  // A routine whose end she was not promised ends in silence, as always.
+  await e.giveBack(await e.run(e.create(), hands), work, 'Informe listo.')
+  assert.equal(ready(), told + 1)
+
+  await e.she(conv, 'Y un taxi.', hands)
+  const { controlId } = e.app.bridge.control(conv)
+  off()
+  await e.stop()
+  const again = setup(t, e.dir)
+  t.after(watchNotices(again.app))
+  again.app.bridge.personHolds(conv, 'handoff', controlId)
+  await again.giveBack(conv, work, 'Taxi pedido.')
+  assert.deepEqual([again.did.length, ready(again)], [1, told + 2])
+})
+
 test('Faro restarts as a run says that it waits: it is still pending, and told as done once', async (t) => {
   const e = setup(t)
   const task = e.promised()
@@ -976,6 +1267,13 @@ test('what a turn of hers in its room asked her, or handed her, is not the task�
   await e.she(conv, 'Luego me lo traduces.', asking('¿Al inglés británico o al americano?', 'Británico', 'Americano'), 'Dime cuál.')
   await e.giveBack(conv, work, 'Informe listo.')
   assert.equal(e.rang().at(-1), 'Tarea terminada · Informe')
+  // Nor what a turn that nobody asked for was handed there.
+  const plain = e.promised(), its = await e.run(plain, hands)
+  next.push(handsTheMac)
+  e.app.runtime.resume(its, '[Algo terminó.]', 'delegation', false)
+  await e.idle(its)
+  await e.giveBack(its, work, 'Informe listo.')
+  assert.equal(e.of(plain).lastOutcome, 'completed')
   const f = await watching(t)
   await f.beat('hay entradas', tells, hands)
   await f.she(f.conv, '¿Y hay aparcamiento?', asking('¿En el recinto o en la calle?', 'Recinto', 'Calle'), 'Dime cuál.')
@@ -1100,6 +1398,12 @@ test('nobody came to do her part, or she let go of it: it is left undone, and sa
   await e.run(task, hands)
   await e.app.bridge.release(conv)
   assert.deepEqual([e.of(task).lastOutcome, e.log().length], ['incomplete', 2])
+  // It goes on without her at each run, and once for the same one.
+  await e.run(task, hands)
+  await e.nobodyComes(conv, { does: () => { e.handOver(conv); return work } }, 'Hecho lo demás.')
+  assert.equal(e.did.length, 1)
+  await e.nobodyComes(conv, work)
+  assert.deepEqual([e.did.length, next.splice(0).length], [1, 1])
 })
 
 test('a routine she removes takes with it what was going on for it', async (t) => {
@@ -1376,6 +1680,19 @@ test('it does not close while she does her part, though she has read its notice 
   const g = await watching(t)
   await g.beat('hay entradas', tells, asks, { does: () => { g.taps(); return 'Te espero.' } }, work, 'Reservadas.')
   assert.deepEqual([g.did.length, g.on()], [1, false])
+})
+
+test('one that fails with her part pending goes on with it once, and is not shown the same news again', async (t) => {
+  const fails: Reply = { error: Object.assign(new Error('El modelo no contestó'), { status: 400 }) }
+  const e = await watching(t)
+  await e.beat('hay entradas', { does: () => { e.handOver(e.conv); return looks } }, fails)
+  assert.deepEqual([e.of(e.watch).lastOutcome, e.of(e.watch).watch.retryAt, e.on()], ['failed', undefined, true])
+  await e.giveBack(e.conv, work, 'Reservadas.')
+  assert.deepEqual([e.did.length, e.on()], [1, false])
+
+  const f = await watching(t)
+  await f.beat('hay entradas', looks, fails)
+  assert.ok(f.of(f.watch).watch.retryAt, 'with nothing of hers pending, it is looked at again')
 })
 
 test('one that only asked her is over once it did what she said, and goes on looking if she says no', async (t) => {

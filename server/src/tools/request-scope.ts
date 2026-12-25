@@ -86,13 +86,16 @@ export interface Waiting {
   seq: number
   /** A turn of it runs there: the last message by then. What it uses of what she gave back since, it went on with. */
   givenAt?: number
+  /** Other work is at work there as she gives it back, and may use it before this one goes on. */
+  beside?: boolean
 }
 
 /** Which time she took it, when giving back what she holds there goes on with the work of that conversation. */
 export function heldFromWork(app: App, conversationId: string, surface: Surface): string | undefined {
   if (surface === 'browser') return app.bridge?.waits?.(conversationId)
+  // The Mac is one for all of them: held from another, what waits for it here says so by its mark (workWaiting).
   const mac = nativeViewState(app).control
-  return mac?.conversationId === conversationId && mac.resumable ? String(mac.since) : undefined
+  return mac && (mac.conversationId !== conversationId || mac.resumable) ? String(mac.since) : undefined
 }
 
 /**
@@ -102,31 +105,51 @@ export function heldFromWork(app: App, conversationId: string, surface: Surface)
  */
 export function workWaiting(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, surface: Surface, hold: string): Waiting[] {
   const hers = app.conversations.consumedHumanId(conversationId, true)
-  const works = new Map<string, Waiting>()
+  const works = new Map<string, Waiting & { from: number }>()
   for (const { seq, work } of app.db.all<{ seq: number; work: string | null }>("SELECT seq, json_extract(meta, '$.order') AS work FROM messages WHERE conversation_id = ? AND role = 'user' AND json_extract(meta, ?) = ? ORDER BY seq", conversationId, `$.waits.${surface}`, hold)) {
     const { workMessageId, ...order } = parseJson<WorkOrder>(work, {})
-    works.set(order.routineRef?.id ?? '', { seq, order: hers && (!work || workMessageId) ? { workMessageId: hers, background: false } : order })
+    const key = order.routineRef?.id ?? '', before = works.get(key)
+    // Her order stays with what waits for it, though a turn with nobody's (her tap on an older card) waits there too.
+    works.set(key, { from: before?.from ?? seq, seq, order: hers && (!work || workMessageId) ? { workMessageId: hers, background: false } : before?.order.workMessageId ? before.order : order })
   }
   const atWork = app.runtime.atWork?.(conversationId)
   // Given back as it was handed over, or held since before turns said what they wait for: in her chat, what she said last.
-  if (!works.size) works.set(atWork ?? '', { seq: 0, order: hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {} })
-  const running = atWork === undefined ? undefined : works.get(atWork)
-  if (running) running.givenAt = app.conversations.lastSeq(conversationId)
-  return [...works.values()]
+  if (!works.size) works.set(atWork?.work ?? '', { from: Infinity, seq: 0, order: hers && app.conversations.get(conversationId).kind === 'chat' ? { workMessageId: hers, background: false } : {} })
+  return [...works].map(([work, { from, ...w }]) => {
+    if (!atWork) return w
+    // What waited since before the work at work there began is not its own, though it is hers too, or of the same routine.
+    return work === atWork.work && from >= atWork.since ? { ...w, givenAt: app.conversations.lastSeq(conversationId) } : { ...w, beside: true }
+  })
+}
+
+/** To work that something else ran beside: that may have done it, or used the page for its own. */
+const BESIDE_NOTE = '[Cuando lo devolvió, esta conversación estaba con otra cosa, que ha podido usarlo también. Mira antes aquí arriba y en lo que te devolvió si lo que esperaba ya está hecho: si lo está, no lo repitas.]'
+
+/** How what waited goes on. */
+interface GoingOn {
+  /** The payment that the window she held was in the middle of. */
+  paymentIntentId?: string
+  /** Nobody came: that part of it is not done. */
+  partial?: boolean
+  /** The note, once all that it says is known; until then, the one given. */
+  known?: Promise<string>
 }
 
 /**
- * She did what work was waiting for (gave back her browser window, the Mac), or nobody came (`partial`: that part of it
- * is not done): each goes on for the order it had, and still knows whether it had read anything from outside.
+ * She did what work was waiting for (gave back her browser window, the Mac), or nobody came: each goes on for the order
+ * it had, and still knows whether it had read anything from outside.
  */
-export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, works: Waiting[], note: string, source: Surface, paymentIntentId?: string, partial = false) {
+export function goOnWorking(app: Pick<App, 'db' | 'conversations' | 'runtime'>, conversationId: string, works: Waiting[], note: string, source: Surface, { paymentIntentId, partial, known }: GoingOn = {}) {
   const conversation = app.conversations.find(conversationId)
   // A look of Faro's own is not gone on with: its next one comes by itself.
   if (!conversation || isBackgroundConversation(app.db, conversationId)) return
-  for (const { order, givenAt } of works) {
-    app.runtime.resume(conversationId, note, source, conversation.tainted, conversation.incognito, undefined, undefined, {
+  for (const { order, givenAt, beside } of works) {
+    const words = (text: string) => (beside ? `${text}\n${BESIDE_NOTE}` : text)
+    app.runtime.resume(conversationId, words(note), source, conversation.tainted, conversation.incognito, undefined, undefined, {
       ...order,
-      paymentIntentId: order.paymentIntentId ?? paymentIntentId,
+      // Whose it is, with several waiting, nobody knows.
+      paymentIntentId: order.paymentIntentId ?? (works.length === 1 ? paymentIntentId : undefined),
+      ...(known ? { known: known.then(words) } : {}),
       ...(partial ? { watchPartial: true } : {}),
       ...(givenAt !== undefined ? { givenAt } : {}),
     })

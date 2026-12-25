@@ -9,7 +9,7 @@ import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoff
 import { answerThread } from './notices.ts'
 import { leftToHerNote } from './paid.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
-import { goOnWorking, workWaiting } from '../tools/request-scope.ts'
+import { goOnWorking, lastRun, workWaiting } from '../tools/request-scope.ts'
 
 export { listActiveHandoffs }
 
@@ -46,6 +46,9 @@ export const UNTOUCHED_MAC_NOTE = '[Tu persona no ha tocado la Mac desde que se 
 /** They were at the Mac after it was handed over, and left without a word: the step may be done. */
 export const LEFT_MAC_NOTE = '[Tu persona estuvo en la Mac después de que se la pasaras y se fue sin decir si terminó. La tienes tú otra vez: mira con mac_ui si ese paso quedó hecho. Si lo está, sigue; si no, díselo en una frase.]'
 
+/** They held it in one conversation, and this work waited for it in another. */
+export const FREE_MAC_NOTE = '[Tu persona ya no tiene el control de la Mac. Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]'
+
 /** A code she gave under «Te toca» waits for its field (services/codes.ts): what the turn that goes on is told. */
 export const CODE_GIVEN_NOTE = '[Tu persona te dio el código (no lo ves): ponlo con browser_code en el campo del código.]'
 
@@ -54,7 +57,7 @@ export function clearHandoffNotices(app: Partial<Pick<App, 'db' | 'notifications
   clearThreadNotices(app, handoffThread(conversationId), keep)
 }
 
-/** What Faro waited for: a window of the browser, or the Mac. Without `unusedMs`, a window that closed. */
+/** What Faro waited for: a window of the browser, or the Mac. Without `unusedMs`, a window that closed, or the Mac as Faro did. */
 type Left = { site?: string; mac?: boolean; unusedMs?: number }
 
 /**
@@ -66,7 +69,7 @@ function leftWaiting(app: App, conversationId: string, { site, mac, unusedMs }: 
   const conversation = app.conversations.find(conversationId)
   if (!conversation) return
   const { agentId, incognito, tainted } = conversation
-  const title = unusedMs === undefined ? say('bridge.seCerroElNavegador') : mac ? say('bridge.teEspereEnLaMac') : site && !incognito ? say('bridge.teEspereEn', { sitio: site }) : say('bridge.teEspere')
+  const title = unusedMs === undefined ? say(mac ? 'bridge.seReinicioConLaMac' : 'bridge.seCerroElNavegador') : mac ? say('bridge.teEspereEnLaMac') : site && !incognito ? say('bridge.teEspereEn', { sitio: site }) : say('bridge.teEspere')
   const body = unusedMs === undefined ? say('bridge.teEsperabaParaSeguir') : say(mac ? 'bridge.recupereLaMac' : 'bridge.recupereLaPagina', { min: Math.round(unusedMs / 60_000) })
   app.notifications.send({ agentId, title, body, urgency: 'normal', conversationId, thread: answerThread(conversationId), tainted })
   app.conversations.add(conversationId, { role: 'assistant', content: `${title}. ${body}`, source: 'interrupted' })
@@ -91,9 +94,10 @@ export async function sweepStaleHandoffs(
 }
 
 export function wireHandoffs(app: App) {
-  // The person's last message when something left unused woke the agent, by conversation: woken again once they come
-  // back, or a page handed over again and again would ring every half hour with nobody there.
-  const woken = new Map<string, string | undefined>()
+  // What the agent worked for when something left unused woke it (the person's last message there, or the last run of a
+  // routine), by conversation: woken again once they come back, or it runs again, or a page handed over again and again
+  // would ring every half hour with nobody there.
+  const woken = new Map<string, string>()
   /**
    * What the agent waited for is its own again with nobody having said it was done: said, and it goes on without it
    * (`note`). `hold`: which time she took it. `seen`: they were there, so the step may be done; the agent looks, and
@@ -101,20 +105,25 @@ export function wireHandoffs(app: App) {
    */
   const unused = (key: string, hold: string, reason: ControlState['reason'], left: Left, note: string, seen = false) => {
     if (!app.conversations.find(key)) return
-    const last = app.conversations.lastDirectHumanId(key)
+    const last = `${app.conversations.lastDirectHumanId(key) ?? ''} ${lastRun(app.db, key)?.seq ?? ''}`
     // One the person took may be as they want it: that one is only said, like one that closed.
-    const wakes = left.unusedMs !== undefined && reason === 'handoff' && !(woken.has(key) && woken.get(key) === last) && !app.runtime.isRunning(key)
+    const wakes = left.unusedMs !== undefined && reason === 'handoff' && woken.get(key) !== last && !app.runtime.isRunning(key)
     if (!wakes || !seen) leftWaiting(app, key, left)
     if (!wakes) return
     if (woken.size > 200) woken.clear()
     woken.set(key, last)
     const surface = left.mac ? 'mac' : 'browser'
-    goOnWorking(app, key, workWaiting(app, key, surface, hold), note, surface, undefined, !seen)
+    goOnWorking(app, key, workWaiting(app, key, surface, hold), note, surface, { partial: !seen })
   }
   const mac = nativeViewState(app)
   mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, String(hold.since), hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
   mac.returned = (key) => void woken.delete(key)
   mac.waits = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'mac', hold)
+  mac.freed = ({ conversationId, since }) => {
+    for (const { id } of app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM messages WHERE role = 'user' AND conversation_id != ? AND json_extract(meta, '$.waits.mac') = ?", conversationId, String(since))) {
+      goOnWorking(app, id, workWaiting(app, id, 'mac', String(since)), FREE_MAC_NOTE, 'mac')
+    }
+  }
   app.bridge.waitsFor = (key, hold) => app.runtime.needsWhatSheHolds?.(key, 'browser', hold)
   app.bridge.awaiting = () => app.db.all<{ id: string }>("SELECT DISTINCT conversation_id AS id FROM approvals WHERE status = 'pending' AND conversation_id IS NOT NULL").map((r) => r.id)
   app.bridge.onControlChange?.(() => {
@@ -150,24 +159,23 @@ export function wireHandoffs(app: App) {
       return
     }
     woken.delete(state.sessionKey)
-    // A run she stopped continues nothing.
-    if (!state.resumable) return
-    try {
-      app.conversations.get(state.sessionKey)
-    } catch {
-      return
-    }
+    if (!app.conversations.find(state.sessionKey)) return
     const works = workWaiting(app, state.sessionKey, 'browser', hold)
-    const resume = (note: string) => goOnWorking(app, state.sessionKey, works, note, 'browser')
+    // A run she stopped continues nothing. One she took herself and a step waited for is known by its mark, once Faro restarts.
+    if (!state.resumable && !works.some((w) => w.seq)) return
+    const goesOn = (note: string, known?: Promise<string>) => goOnWorking(app, state.sessionKey, works, note, 'browser', { known })
     // A code she gave under the card waits for its field: the turn that goes on is told where it is (never the code).
     const code = givenFor(state.sessionKey)?.surface === 'browser' ? `\n${CODE_GIVEN_NOTE}` : ''
     const said = [`${how === 'verified' ? VERIFIED_NOTE : RESUME_NOTE}${code}`, leftToHerNote(app, state.sessionKey)].filter(Boolean).join('\n')
     // The call that heard it waiting reads the verdict itself.
     const live = waited ? undefined : challenge?.lease(state.sessionKey)
-    if (!live || !challenge) return resume(said)
+    if (!live || !challenge) return goesOn(said)
     // Exact resumption: the lease knows the document and the human step; the verdict is read before the agent goes on.
-    // Only `clear` unlocks the suspended step; `unknown`/`blocked` say so in the note the resumed turn reads first.
-    void challenge
+    // Only `clear` unlocks the suspended step; `unknown`/`blocked` say so in the note the resumed turn reads first. That
+    // turn waits for it in the queue, where her Stop, her next words and a restart find it: until the verdict is read, or
+    // when the probe itself fails, its note says that the verification is unconfirmed, never that it passed.
+    const unconfirmed = `${said}\n\n${challengeOutcomeText(undefined, state.site)}`
+    goesOn(unconfirmed, challenge
       .complete(state.sessionKey, { controlId: state.controlId })
       .then((result) => {
         const verdict = result.ok ? result.verdict : undefined
@@ -175,26 +183,31 @@ export function wireHandoffs(app: App) {
         const code = verdict?.state === 'blocked' ? verdict.evidence.code : undefined
         const retry = !!code && !!result.lease && retryOpen({ app, agent: { id: result.lease.agentId } as any, conversationId: state.sessionKey }, result.lease.origin)
         const text = retry ? verificationRetryNote(code!) : challengeOutcomeText(verdict, state.site)
-        resume(`${said}\n\n${text}${verdict && verdict.state !== 'clear' ? ' No des por hecho el paso suspendido: la verificación no está confirmada.' : ''}`)
+        return `${said}\n\n${text}${verdict && verdict.state !== 'clear' ? ' No des por hecho el paso suspendido: la verificación no está confirmada.' : ''}`
       })
-      // The probe itself failed: the resumed turn is told the verification is unconfirmed, never that it passed.
-      .catch(() => resume(`${said}\n\n${challengeOutcomeText(undefined, state.site)}`))
+      .catch(() => unconfirmed))
   })
   // A held challenge that is passed beyond doubt gives the window back to the agent; she may still press it herself.
   ;(app as Partial<Pick<App, 'challenge'>>).challenge?.onCleared?.((lease) => app.bridge.returnVerified(lease.conversationId, lease.controlId, lease.id))
-  // Faro restarted, or the desktop came back: a handoff notice for a window nobody holds any more goes, and the
-  // person is told that window closed (which this Faro never saw).
-  app.bridge.onSynced((held) => {
-    try {
-      const open = app.db.all<{ thread: string }>("SELECT DISTINCT thread FROM notifications WHERE thread LIKE 'browser:%' AND read = 0")
-      for (const { thread } of open) {
-        const key = thread.slice('browser:'.length)
-        if (held.includes(key)) continue
-        clearHandoffNotices(app, key)
-        leftWaiting(app, key)
-      }
-    } catch (e: any) {
-      log.warn('handoff notices:', e?.message ?? e)
+  // Faro restarted, or the desktop came back.
+  app.bridge.onSynced((held) => noLongerHeld(app, 'browser', held))
+}
+
+/** Faro starts: the Mac it had handed over went back as it closed; only one they took from the phone is still theirs. */
+export function sayMacWentBack(app: App) {
+  noLongerHeld(app, 'computer', [nativeViewState(app).held])
+}
+
+/** The notices of what nobody holds any more (`held`: who does) go, and the person is told: this Faro never saw it end. */
+function noLongerHeld(app: App, surface: 'browser' | 'computer', held: Array<string | undefined>) {
+  try {
+    for (const { thread } of app.db.all<{ thread: string }>('SELECT DISTINCT thread FROM notifications WHERE thread GLOB ? AND read = 0', `${surface}:*`)) {
+      const key = thread.slice(surface.length + 1)
+      if (held.includes(key)) continue
+      clearThreadNotices(app, thread)
+      leftWaiting(app, key, { mac: surface === 'computer' })
     }
-  })
+  } catch (e: any) {
+    log.warn('handoff notices:', e?.message ?? e)
+  }
 }

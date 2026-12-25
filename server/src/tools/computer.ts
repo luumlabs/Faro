@@ -678,7 +678,7 @@ export function resumeMacConversation(app: App, conversationId: string, works: W
     ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
     : ''
   try {
-    goOnWorking(app, conversationId, works, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
+    goOnWorking(app, conversationId, works, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', { paymentIntentId })
   } catch (e: any) {
     // Told by the helper, among its other news: those still have to be heard.
     log.warn('mac handback:', e?.message ?? e)
@@ -1447,10 +1447,10 @@ async function acting<T>(ctx: ToolContext, cmd: string, args: Record<string, unk
   }
 }
 
-/** She has the Mac, which a step of this turn needs: the turn ends there and, held in this conversation, goes on when she gives it back. */
+/** She has the Mac, which a step of this turn needs: it goes on when she gives it back. Held in this conversation, the turn ends there. */
 const macIsHers = (ctx: ToolContext) => waitsForMac(ctx.app, ctx.conversationId)
   ? 'Tu persona tiene el control de la Mac. No la toques: termina tu turno con una frase; seguirás cuando la devuelva.'
-  : 'Tu persona tiene el control de la Mac desde otra conversación. Sigue con lo que no la necesite, o termina tu turno y díselo.'
+  : 'Tu persona tiene el control de la Mac desde otra conversación. No la toques: haz lo que no la necesite y termina tu turno con una frase; seguirás cuando la devuelva.'
 
 /** Why a step was not done. One the helper cut or refused because she has just taken the Mac was stopped by nobody. */
 const turnedAway = (ctx: ToolContext, err: unknown) =>
@@ -3088,9 +3088,7 @@ const macHandoff = defineTool<{ reason: string; motivo?: string }>({
   async run(a, ctx) {
     await expireStaleMacHandoffs(ctx.app, { by: ctx.conversationId }).catch(() => undefined)
     const heldByOther = nativeViewState(ctx.app).held
-    if (heldByOther && heldByOther !== ctx.conversationId) {
-      throw new ToolError('Tu persona tiene el control de la Mac en otra conversación. Espera a que lo devuelva o expire antes de pasar el control desde aquí.')
-    }
+    if (heldByOther && heldByOther !== ctx.conversationId) throw new ToolError(macIsHers(ctx))
     const owner = handoffOwners.get(ctx.conversationId) ?? id('handoff')
     handoffOwners.set(ctx.conversationId, owner)
     handoffContexts.set(owner, {

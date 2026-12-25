@@ -73,7 +73,8 @@ function fixture(t: any, watchMs = 0) {
   const resumed: { note: string }[] = []
   const app: any = {
     bridge, challenge, db,
-    runtime: { isRunning: () => false, resume: (_key: string, note: string) => resumed.push({ note }) },
+    // Its turn begins once all that it says is known (agents/runtime.ts).
+    runtime: { isRunning: () => false, resume: async (_key: string, note: string, ...rest: any[]) => resumed.push({ note: (await rest.at(-1)?.known) ?? note }) },
     conversations: { get: () => ({ incognito: false }), find: () => ({ incognito: false, tainted: true }), consumedHumanId: () => undefined },
     notifications: { send() {}, markRead() {} },
   }

@@ -412,7 +412,8 @@ test('the turn that hands over a window or the Mac, or needs the one they hold t
   const looks = (key: string) => macTool('mac_ui').run({ app: 'TextEdit' }, w.makeCtx(key))
   await assert.rejects(looks(w.chatA.id), /seguirás cuando la devuelva/)
   await assert.rejects(looks(w.chatB.id), /desde otra conversación/)
-  assert.deepEqual(needed, ['A mac'], 'what another conversation needs does not go on with it')
+  await assert.rejects(macTool('mac_handoff').run({ reason: 'Escribe el código', motivo: 'codigo' }, w.makeCtx(w.chatB.id)), /desde otra conversación/)
+  assert.deepEqual(needed, ['A mac', 'B mac', 'B mac'], 'there is one Mac for all of them')
 })
 
 test('unified /api/handoffs routes list active handoffs and allow returning/releasing both surfaces cleanly', async (t) => {

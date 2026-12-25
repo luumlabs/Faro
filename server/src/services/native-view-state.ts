@@ -46,8 +46,10 @@ type State = {
   unused?: (hold: NativeControlState, unusedMs: number, seen: boolean) => void
   /** Told that they gave the Mac back as done. */
   returned?: (conversation: string) => void
-  /** Told that the turn at work in a conversation waits for the Mac they hold there; `hold`, which time they took it (services/handoff.ts). */
+  /** Told that the turn at work in a conversation waits for the Mac they hold, there or elsewhere; `hold`, which time they took it (services/handoff.ts). */
   waits?: (conversation: string, hold: string) => void
+  /** Told that nobody holds the Mac any more, however that hold ended: what waits for it in other conversations goes on (services/handoff.ts). */
+  freed?: (hold: NativeControlState) => void
   /** Told that giving it back goes on with that conversation's work (services/native-live.ts keeps it with the hold). */
   kept?: (conversation: string) => void
 }
@@ -227,18 +229,20 @@ export function setNativeControl(
     })
   }
   publishHandoffsUpdated(app)
+  if (!next && prevControl) state.freed?.(prevControl)
 }
 
 /**
- * A step of a conversation's turn needs the Mac they hold there: that work goes on when they give it back. False when
- * they do not hold it there.
+ * A step of a conversation's turn needs the Mac they hold: that work goes on when they give it back. False when they
+ * hold it in another conversation, which waits for nothing by that.
  */
 export function waitsForMac(app: App, conversationId: string): boolean {
   const state = nativeViewState(app)
-  if (state.control?.conversationId !== conversationId) return false
+  if (!state.control) return false
+  state.waits?.(conversationId, String(state.control.since))
+  if (state.control.conversationId !== conversationId) return false
   state.control.resumable = true
   state.kept?.(conversationId)
-  state.waits?.(conversationId, String(state.control.since))
   return true
 }
 

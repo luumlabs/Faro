@@ -95,7 +95,8 @@ export function watchNotices(app: App, goneMs = GONE_MS): () => void {
         reacted(app, read, 'opened')
       } else if (e.type === 'run.finished') {
         const conversationId = String(e.conversationId ?? '')
-        const since = waiting.get(conversationId)
+        // What waited for her to give something back has its own answer, though she asked something else meanwhile.
+        const since = waiting.get(conversationId) ?? (e.gaveBackAt as number | undefined)
         if (!since) return
         const late = (Date.parse(String(e.startedAt ?? '')) || Date.now()) - since > WAIT_MAX_MS
         // The work is not over: it goes on with her yes or with the window she was handed (each has its own notice),
@@ -145,7 +146,9 @@ export function waitsOnHer(app: App, conversationId: string, taskId?: string): b
   return (['browser', 'mac'] as const).some((surface) => {
     const hold = heldFromWork(app, conversationId, surface)
     if (hold === undefined) return false
-    return taskId ? workWaiting(app, conversationId, surface, hold).some((w) => w.order.routineRef?.id === taskId && w.seq >= since) : !!app.runtime.isLeftWaiting?.(conversationId, surface, hold)
+    if (!taskId) return !!app.runtime.isLeftWaiting?.(conversationId, surface, hold)
+    // The morning brief waits with no order (tools/request-scope.ts workOrder).
+    return workWaiting(app, conversationId, surface, hold).some(({ seq, order }) => seq >= since && (order.routineRef ? order.routineRef.id === taskId : isBrief(app.db, taskId)))
   })
 }
 

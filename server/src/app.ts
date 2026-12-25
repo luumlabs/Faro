@@ -29,7 +29,7 @@ import { announceAsk, repairCredentialAsks } from './services/attention.ts'
 import { Vault } from './services/vault.ts'
 import { BrowserBridge } from './services/bridge.ts'
 import { ChallengeSessions } from './services/challenge-session.ts'
-import { sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
+import { sayMacWentBack, sweepStaleHandoffs, wireHandoffs } from './services/handoff.ts'
 import { BrowserProfiles } from './services/profiles.ts'
 import { McpHub } from './services/mcp.ts'
 import { passExpiryNotice, protonSetup } from './services/proton-setup.ts'
@@ -648,6 +648,7 @@ export class App {
       // Recovery finishes before any heartbeat can run a task from an unsettled queue.
       endIncognito(this, { all: true })
       this.sweepUploadCopies()
+      sayMacWentBack(this)
       // What a restart cut goes on with the tools it had, so its connectors get a moment to come up first.
       const left = this.runtime.leftover()
       const connectors = this.mcp.connectAll()

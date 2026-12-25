@@ -436,7 +436,7 @@ export class NativeLive {
         resume: old?.resume ?? before?.resumable === true,
         confirmed: false,
         // It has been theirs since then: what waits for it waits still.
-        since: before?.since ?? now,
+        since: before?.since ?? orphan?.since ?? now,
         lastActivityAt: now,
         lastPersistedAt: now,
         target,
