@@ -58,6 +58,13 @@ test('it asks in its own voice, and under the question lies the thing itself', a
   await says({ tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar 34,90 €', details: { Sitio: 'libros.example', Tarjeta: 'Visa ·· 4242' }, action: { amountCents: 3490, currency: 'EUR', domain: 'libros.example' } })
   assert.match(c.$('.permit-sum').textContent, /Visa\u00a0··\u00a04242$/, 'which card, also when the purchase has no description')
 
+  // What it warns of is read without opening anything, under the amount and over the answers.
+  const warns = 'No puedo confirmar en la página que el total sea ese: también dice «Gastos de gestión 12,00 €». Míralo antes de dar el sí.'
+  const unclear = await says({ tool: 'payment_authorize', category: 'payments', tier: 3, title: 'Pagar 34,90 €', details: { Sitio: 'libros.example', Total: '34,90 €', Tarjeta: 'Visa ·· 4242', Aviso: warns }, action: { amountCents: 3490, currency: 'EUR', domain: 'libros.example' } })
+  assert.deepEqual([unclear.amount, unclear.notes, unclear.rows], ['34,90 €', [warns], []])
+  const purchase = await says({ tool: 'browser_click', category: 'payments', tier: 3, title: 'Hacer el pedido · 34,90 €', details: { Sitio: 'libros.example', Elemento: 'Realizar pedido', Total: '34,90 €', Aviso: warns } })
+  assert.deepEqual([purchase.asks, purchase.notes], ['¿Puedo hacer el pedido · 34,90 €?', [warns]])
+
   const buy = await says({ tool: 'purchase_authorize', category: 'payments', tier: 3, title: 'Comprar «una cafetera» por hasta 60,00 € sin volver a preguntarte', details: { Compra: 'Una cafetera de seis tazas', 'Tope por compra': '60,00 €', Moneda: 'EUR', Sitio: 'La tienda que lo tenga', Pagos: 'Una sola compra', Caduca: '25 de diciembre' } })
   assert.deepEqual([buy.asks, buy.amount, buy.rows], ['¿Puedo comprarlo sin volver a preguntarte?', '60,00 €', ['Sitio: La tienda que lo tenga', 'Pagos: Una sola compra', 'Caduca: 25 de diciembre']])
   assert.match(c.words(c.$('.permit-sum')), /^Tope por compra.*Una cafetera de seis tazas$/)

@@ -938,6 +938,10 @@ const OF_THINGS = /\bsub ?total\b|\b(?:items?|articulos?|products?|productos?|me
 const SUBTOTAL = /^sub ?total\b/
 /** What is offered with the things bought, and is none of them. */
 const COVERS = /\b(?:garantia|seguro|warranty|insurance|protection|proteccion|tip|propina|donat\w*|donativo)\b/
+/** «IVA 7,33 €», «Montaje 5,00 €»: a tax, or what a shop does besides, when that is what the price is of. */
+const TAX_OR_SERVICE = /^(?:(?:sales|estimated|state|city|local|tourist) )*(?:tax(?:es)?|iva|igv|itbis|vat|gst|hst|tasas?|impuestos?|montaje|instalacion|puesta en marcha|embalaje|envoltorio|assembly|installation|handling|gift ?wrap\w*|equipaje|baggage|parking|aparcamiento|desayuno|breakfast|limpieza|cleaning)\b/
+/** Whether a price with this name is a charge. The others are of things, and which of them a page offers may change with every look at it. */
+const isCharge = (name: string): boolean => [DEPOSIT, COVERS, SHIPPING, FEE, TAX_OR_SERVICE].some((kind) => kind.test(name))
 /** The button to pay, by how it begins. */
 const PRESSED = new RegExp(`^(?:${AMOUNT_VERBS}|confirm\\w*|authori[sz]e|autorizar|tramitar|realizar|completar?|complete|continu\\w*|proceed)\\b`)
 /** «Paga en 3 plazos», «4 interest-free payments», over the price of each. */
@@ -945,7 +949,21 @@ const IN_SO_MANY = /(?<=^(?:pay|paga) (?:in|en) )\d{1,2}$|\b\d{1,2}(?= (?:[a-z-]
 /** So many of something, on a page with no total. */
 const QUANTITY = /\b(?:qty|quantity|cantidad|cant)\W{0,3}(?:[2-9]|\d\d)|(?<![\d.,])(?:[2-9]|\d{2,3}) (?:uds?|unidades|units|noches|nights|personas|people|guests|huespedes|adultos|adults|pasajeros|passengers|viajeros|travell?ers|entradas|boletos|billetes|tickets|articulos|items|productos|cuotas|mensualidades|installments|instalments)\b|\b(?:adultos|adults|personas|people|guests|huespedes|pasajeros|passengers|viajeros|entradas|tickets|noches|nights|unidades|units):? (?:[2-9]|\d\d)$|^(?:(?:[-−] ?)?(?:[2-9]|\d\d) ?\+|x ?(?:[2-9]|\d\d)|(?:[2-9]|\d\d) (?:dias|days|semanas|weeks|horas|hours|meses|months))$/
 /** «12 personas lo están viendo», «Quedan 3 unidades»: how many of others, or in the shop, which changes by itself. */
-const BY_ITSELF = /\b(?:viendo|mirando|viewing|watching|looking|their|quedan?|ultim[oa]s|left|last|disponibles?|available|stock|vendid[oa]s?|sold|compr(?:ado|aron)|bought)\b/
+const BY_ITSELF = /\b(?:viendo|mirando|viewing|watching|looking|their|quedan?|ultim[oa]s|left|last|remaining|restantes?|disponibles?|available|stock|vendid[oa]s?|sold|compr(?:ado|aron)|bought|online|en linea|conectad[oa]s?|libres?|a este precio|at this price)\b|\b(?:personas|people|viajeros|huespedes|guests|clientes|customers)\b.*\b(?:han|tienen|estan|les|delante|booked|booking|ordered|added|have|are|ahead|carts?)\b|\b(?:han|cestas?|carritos?|carts?)\b.*\b(?:personas|people)\b/
+/** «09:58», «9 min 58 s»: a clock, or what is left of a while. */
+const CLOCK = /\b\d{1,2}(?::\d\d){1,2}\b|\b\d{1,3} ?(?:m|min(?:s|utos?|utes?)?|s|seg(?:undos?)?|secs?|seconds?)\b/gi
+/** What a price is of: «34,90 € por clase», «$12.00/seat», «Price per lesson $42.00», «30 € la entrada». */
+const PRICE_OF = /(?:¤ ?\/ ?|\b(?:per|por|cada) |¤ (?:la|el|an?) )([a-z]{3,})/g
+/** What says that there are several of any of these: «10 clases», «Seats 5». */
+const severalOf = (nouns: string[]): RegExp | undefined => {
+  const its = [...new Set(nouns.filter((w) => !OF_A_PRICE.test(w)).map((w) => w.replace(/s$/, '')))].slice(0, 8)
+  return its.length ? new RegExp(its.map((noun) => `(?<![\\d.,/-])(?:[2-9]|\\d\\d) (?:[a-z]+ )?${noun}|\\b${noun}[a-z]{0,2}:? (?:[2-9]|\\d\\d)$`).join('|')) : undefined
+}
+/** «2 noches · Quedan 3 habitaciones», «Quantity: 2 (in stock)»: what a line says apart. */
+const partsOf = (row: string): string[] => {
+  const aside: string[] = [], rest = row.replace(/[([]([^)\]]*)[)\]]/g, (_, within: string) => (aside.push(within), ' '))
+  return [rest, ...aside].flatMap((one) => one.split(/ [·|–—-] |[|;]|, |\. /)).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean)
+}
 
 /** A line's words, with each of its prices as «¤». */
 const wordsOf = (text: string): string => fold(text.replace(PRICE, ' ¤ ')).replace(/[^a-z0-9¤%+]+/g, ' ').trim()
@@ -997,7 +1015,7 @@ function sentencesOf(line: string): Sentence[] {
  * `button`: what the control to press is called.
  */
 export function approvedTotal(text: string, amountCents: number, currency: string, button = ''): ApprovedTotal {
-  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !/^[A-Z]{3}$/.test(currency)) return { says: 'other', short: false, totals: [], prices: [], open: [], weighs: '' }
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !(/^[A-Z]{3}$/.test(currency) || SHARED[currency])) return { says: 'other', short: false, totals: [], prices: [], open: [], weighs: '' }
   const checkout = billCheckout(text)
   const rows = linesOf(checkout ?? text)
   const fits = (p: PagePrice) => p.currency === currency || !!SHARED[p.currency!]?.has(currency)
@@ -1039,8 +1057,10 @@ export function approvedTotal(text: string, amountCents: number, currency: strin
   const totals = [...new Set([...page.lines.flatMap((l) => [l.said, ...l.more.flatMap((m) => m.written || [])]), ...others.map((b) => b.row)])]
   const higher = prices.filter((p) => !(p.cents < amountCents))
   const { lines } = page
-  // How many there are of what is bought: «2 personas», «Cantidad: 2».
-  const many = rows.flatMap((row, i) => (/^\d+$/.test(row) ? [`${rows[i - 1] ?? ''} ${row}`, row] : [row]).filter((one) => QUANTITY.test(fold(one)) && !BY_ITSELF.test(fold(one))).slice(0, 1))
+  // How many there are of what is bought: «2 personas», «Cantidad: 2»; «10 clases», at «34,90 € por clase».
+  const several = says === 'shown' ? undefined : severalOf(rows.flatMap((row, i) => (priced[i]!.some(ok) ? [...fold(row.replace(PRICE, ' ¤ ')).matchAll(PRICE_OF)].map((m) => m[1]!) : [])))
+  const isMany = (one: string) => (QUANTITY.test(fold(one)) || !!several?.test(fold(one))) && !BY_ITSELF.test(fold(one))
+  const many = says === 'shown' ? [] : rows.flatMap((row, i) => (/^\d+$/.test(row) ? [`${rows[i - 1] ?? ''} ${row}`, row].filter(isMany).slice(0, 1) : partsOf(row).filter(isMany)))
   const hers = lines.findLast((l) => l.whole && ok(l)) ?? lines.findLast(ok) ?? prices.find(ok)
   return {
     says,
@@ -1056,7 +1076,7 @@ export function approvedTotal(text: string, amountCents: number, currency: strin
       // Money written in a way that is not read here.
       rows.filter((row, i) => !priced[i]!.length && MONEY.test(fold(row))),
       // What leaves it open, but for prices with no name of a charge: which offers a page shows may change with every look at it, as its clocks do.
-      ...(says === 'unsure' ? [[...page.open].map((row) => row.replace(/\b\d{1,2}(?::\d\d){1,2}\b/g, '')), many] : []),
+      ...(says === 'shown' ? [] : [[...page.open], many].map((all) => all.map((row) => row.replace(CLOCK, '')))),
     ]),
   }
 }
@@ -1375,9 +1395,19 @@ function readTotal(page: Page, amount: number, ok: (p: PagePrice) => boolean, bu
     let loose = false
     said.forEach((all, i) => {
       if (theirs.has(i)) return
-      const its = all.some((one) => isLoose(one, i)), from = i && words[i]!.startsWith('¤') && !priced[i - 1]!.length ? i - 1 : i
-      loose ||= its
-      if (isMultiplied(rows[i]!) || (its && [DEPOSIT, COVERS, SHIPPING, FEE].some((kind) => kind.test(nameOf(from)))) || all.some((one) => chargesMore(one, i) || chargesBesides(one, i) || leavesOut(one, i) || isToCome(one, i) || notesMore(one, i))) page.open.add(rows.slice(from, i + 1 + next(i).length).join(' '))
+      const from = i && words[i]!.startsWith('¤') && !priced[i - 1]!.length ? i - 1 : i
+      // Named before its price, or after it: «Propina 3,00 €», «$3.00 tip»; not a thing's «9,99 € Envío gratis».
+      const after = /^¤ (de |del |for )?([^¤]+)/.exec(words[i]!)
+      const charge = isCharge(nameOf(from)) || (!!after && (from === i || !!after[1]) && !NOT_ADDED.test(after[2]!) && isCharge(after[2]!))
+      const open = all.filter((one) => {
+        const its = isLoose(one, i)
+        loose ||= its
+        return (its && charge) || chargesMore(one, i) || chargesBesides(one, i) || leavesOut(one, i) || isToCome(one, i) || notesMore(one, i)
+      })
+      if (!open.length && !isMultiplied(rows[i]!)) return
+      // Of a line that says several things, only what leaves it open.
+      const its = open.length && all.length > 1 ? [open.map((one) => one.text.trim()).join(' · '), ...(open.some((one) => one.prices.length) ? [] : rows.slice(i + 1, i + 1 + next(i).length))] : rows.slice(from, i + 1 + next(i).length)
+      page.open.add(its.join(' '))
     })
     return isOneOfSeveral(said) || loose || page.open.size > 0
   }
@@ -1385,13 +1415,22 @@ function readTotal(page: Page, amount: number, ok: (p: PagePrice) => boolean, bu
   /** Whether the amount is for a month or for one of something, on a page that speaks of several: «$6.99/month», «You pay all 12 months today»; «Price per lesson $42.00», «10 lessons». */
   function isOneOfSeveral(said: Sentence[][]): boolean {
     const its = hits.length ? hits : totalLines(rows, true)
-    if ((monthly || its.some((l) => l.monthly || FOR_A_MONTH.test(l.title))) && said.some((all) => all.some((one) => one.pieces.some((t) => isBilled(t) || (MONTHS_AT_ONCE.test(t) && !NOT_AT_ONCE.test(t) && !/^(?:or|o) ¤/.test(t)))))) return true
+    /** What tells of several leaves it open, but for how many are left of them. */
+    const tell = (told: string[]) => {
+      for (const one of told) if (!BY_ITSELF.test(fold(one))) page.open.add(one.trim())
+      return told.length > 0
+    }
+    if ((monthly || its.some((l) => l.monthly || FOR_A_MONTH.test(l.title))) && tell(said.flatMap((all) => all.flatMap((one) => (one.pieces.some((t) => isBilled(t) || (MONTHS_AT_ONCE.test(t) && !NOT_AT_ONCE.test(t) && !/^(?:or|o) ¤/.test(t))) ? one.text : []))))) return true
     // With a total that names all, only what a row over it says that the amount is for: «$12.00 per seat», «Seats», «5».
     const names = sure ? rows.flatMap((row, i) => (theirs.has(i) || !priced[i]!.some(ok) ? [] : /¤ (?:per|por|cada|la|el|an?) (?!month|year|week|semana)([a-z]{4,})/.exec(wordsOf(row))?.[1] ?? [])) : its.flatMap((l) => (/\d/.test(l.title) ? [] : l.title.match(/[a-z]{4,}/g) ?? []))
-    const nouns = new Set(names.filter((w) => !OF_A_PRICE.test(w)).map((w) => w.replace(/s$/, '')))
-    const several = [...nouns].slice(0, 8).map((noun) => new RegExp(`(?<![\\d.,/-])(?:[2-9]|\\d\\d) (?:[a-z]+ )?${noun}|\\b${noun}[a-z]{0,2}:? (?:[2-9]|\\d\\d)$`))
+    const several = severalOf(names)
     const totals = new Set(its.flatMap((l) => [l.at, l.to]))
-    return several.length > 0 && rows.some((row, i) => !totals.has(i) && several.some((many) => many.test(fold(/^\d+$/.test(rows[i + 1] ?? '') ? `${row} ${rows[i + 1]}` : row))))
+    return !!several && tell(rows.flatMap((row, i) => {
+      const all = /^\d+$/.test(rows[i + 1] ?? '') ? `${row} ${rows[i + 1]}` : row, isIt = (one: string) => several.test(fold(one))
+      if (totals.has(i) || !isIt(all)) return []
+      const parts = partsOf(all).filter(isIt)
+      return parts.length ? parts : all
+    }))
   }
 }
 

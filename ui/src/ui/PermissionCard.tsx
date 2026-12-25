@@ -82,7 +82,7 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
   const site = a.action.domain ?? a.action.merchant ?? a.details.Sitio
   const store = a.details.Tienda && String(a.details.Tienda).toLowerCase() !== String(site ?? '').toLowerCase() ? a.details.Tienda : undefined
   const noCard = needsCard(a)
-  const rows = useMemo(() => cardRows(a.details, { money: !!money, site, store, noCard }), [a.details, money?.amountCents, site, store, noCard])
+  const rows = useMemo(() => cardRows(a.details, { money: !!money, pays: a.category === 'payments', site, store, noCard }), [a.details, a.category, money?.amountCents, site, store, noCard])
   const outside = outsideSource(a.tainted, messages)
   const offered = !!a.always?.offered && !noCard
   const proof = needsStrong(a, 'approve') ? approvalProof() : ''
@@ -170,6 +170,11 @@ export function PermissionCard({ approval: a, keys = false }: { approval: Approv
 
   const notes = (
     <>
+      {rows.warns && (
+        <p className="permit-note">
+          <bdi>{visible(rows.warns)}</bdi>
+        </p>
+      )}
       {noCard && <p className="permit-note">{t('ui.sinTarjeta')}</p>}
       {a.carriesForgotten && <p className="permit-note">{t('approvalCard.llevaAlgoOlvidado')}</p>}
       {outside && <p className="permit-note">{t('approvalCard.estaConversacionIncluyeTexto', { outside: t(`approvalCard.${outside}`) })}</p>}

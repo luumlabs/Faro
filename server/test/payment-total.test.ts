@@ -1215,7 +1215,23 @@ test('what leaves a total open weighs in it too, and is told as the page writes 
     ['Total 34,90 €\nPrecios sin IVA', ['Precios sin IVA'], ['Total 34,90 €\nEsperas y peajes se suman al cobro']],
     ['Total 34,90 €\n2 x 34,90 €', ['2 x 34,90 €'], ['Total 34,90 €\n6 x 34,90 €']],
     ['34,90 € por persona\n2 personas', [], ['34,90 € por persona\n6 personas']],
-    ['Precio por entrada 34,90 €\nEntradas\n2', [], ['Precio por entrada 34,90 €\nEntradas\n6']],
+    ['Precio por entrada 34,90 €\nEntradas\n2', ['Entradas 2'], ['Precio por entrada 34,90 €\nEntradas\n6']],
+    // a service, a tax, and a charge named after its price
+    ['Total 34,90 €\nMontaje 5,00 €', ['Montaje 5,00 €'], ['Total 34,90 €\nMontaje 30,00 €']],
+    ['Total 34,90 €\nIVA 7,33 €', ['IVA 7,33 €'], ['Total 34,90 €\nIVA 14,00 €']],
+    ['Total 34,90 €\n3,00 € de propina', ['3,00 € de propina'], ['Total 34,90 €\n30,00 € de propina']],
+    ['Total 34,90 €\nLimpieza con sábanas incluidas 6,00 €', ['Limpieza con sábanas incluidas 6,00 €'], ['Total 34,90 €\nLimpieza con sábanas incluidas 26,00 €']],
+    // how many times a price is charged, whatever else its line says
+    ['Price per lesson 34,90 €\nLessons 10', ['Lessons 10'], ['Price per lesson 34,90 €\nLessons 20']],
+    ['34,90 € por clase\n10 clases', [], ['34,90 € por clase\n20 clases']],
+    ['34,90 €/asiento\nAsientos: 5', [], ['34,90 €/asiento\nAsientos: 50']],
+    ['34,90 €/mes\n3 meses facturados a la vez', ['3 meses facturados a la vez'], ['34,90 €/mes\n12 meses facturados a la vez']],
+    ['34,90 € por noche\n2 noches · Quedan 3 habitaciones', [], ['34,90 € por noche\n9 noches · Quedan 3 habitaciones']],
+    ['34,90 € por hora\n3 horas de alquiler', [], ['34,90 € por hora\n8 horas de alquiler']],
+    ['Total 34,90 €\nEnvío 2,00 €\nCantidad: 2 · En stock', ['Envío 2,00 €'], ['Total 34,90 €\nEnvío 2,00 €\nCantidad: 20 · En stock']],
+    ['Total 34,90 €\nEnvío 2,00 €\nCantidad: 2 (en stock)', ['Envío 2,00 €'], ['Total 34,90 €\nEnvío 2,00 €\nCantidad: 20 (en stock)']],
+    // of a line that says several things, only what leaves it open
+    ['Total 34,90 €\nGastos de gestión 1,00 € · Quedan 5 entradas', ['Gastos de gestión 1,00 €'], ['Total 34,90 €\nGastos de gestión 9,00 € · Quedan 5 entradas']],
   ] as [string, string[], string[]][]) {
     const its = read(page)
     assert.deepEqual([its.says, its.open], ['unsure', open], page)
@@ -1223,9 +1239,46 @@ test('what leaves a total open weighs in it too, and is told as the page writes 
     for (const besides of ['Taza 9,99 €', 'Plato 8,50 €', '12 personas lo están viendo', 'Quedan 3 unidades', '3 people have this in their cart', 'Últimas\n5']) assert.equal(read(`${page}\n${besides}`).weighs, its.weighs, `${page}\n${besides}`)
   }
   assert.deepEqual(read('Total 34,90 €').open, [])
-  const [now, soon] = ['09:58', '09:12'].map((left) => read(`Total 34,90 €\nPaga antes de ${left} o se añadirán gastos de gestión de 1,00 €`))
-  assert.equal(now!.says, 'unsure')
-  assert.equal(now!.weighs, soon!.weighs)
+  // Also where the page writes another total.
+  const [fee, more] = ['3,00 €', '30,00 €'].map((its) => read(`Total 44,90 €\nGastos de gestión ${its}`))
+  assert.deepEqual([fee!.says, more!.says, fee!.weighs === more!.weighs], ['other', 'other', false])
+})
+
+test('what moves by itself on a page that leaves its total open is no change of it; what is hers is', () => {
+  const read = (line: string) => approvedTotal(`Total 34,90 €\nGastos de gestión 1,00 €\n${line}`, 3490, 'EUR', 'Pagar')
+  for (const [now, soon] of [
+    // the time she has, also in the line that leaves it open
+    ['Paga antes de 09:58 o se añadirán gastos de gestión de 1,00 €', 'Paga antes de 09:12 o se añadirán gastos de gestión de 1,00 €'],
+    ['Tienes 09:58 para completar la compra de tus 2 entradas', 'Tienes 09:12 para completar la compra de tus 2 entradas'],
+    ['Tienes 9 min 58 s para comprar tus 2 entradas', 'Tienes 9 min 12 s para comprar tus 2 entradas'],
+    ['Your 2 tickets are held for 09:58', 'Your 2 tickets are held for 09:12'],
+    // how many others there are
+    ['12 personas han reservado hoy', '14 personas han reservado hoy'], ['Hoy lo han pedido 12 personas', 'Hoy lo han pedido 14 personas'],
+    ['12 personas lo tienen en su cesta', '14 personas lo tienen en su cesta'], ['En la cesta de 12 personas', 'En la cesta de 14 personas'],
+    ['12 personas (3 de España) lo están viendo', '14 personas (4 de España) lo están viendo'], ['87 users online', '88 users online'],
+    ['Hay 35 personas delante de ti', 'Hay 31 personas delante de ti'], ['12 people added this to cart', '14 people added this to cart'],
+    ['12 people booked this today', '14 people booked this today'], ['In 12 people’s carts', 'In 14 people’s carts'],
+    // and how many are left
+    ['Solo hay 5 entradas a este precio', 'Solo hay 4 entradas a este precio'], ['Only 5 tickets at this price', 'Only 4 tickets at this price'], ['5 tickets remaining', '4 tickets remaining'],
+    // and the things a page offers, whatever it says of each
+    ['Taza 9,99 € Envío gratis', 'Plato 8,50 € Envío gratis'], ['Taza\n9,99 € Entrega mañana', 'Plato\n8,50 € Entrega mañana'], ['Taza 9,99 € (IVA incl.)', 'Plato 8,50 € (IVA incl.)'], ['Taza 9,99 € · Envío 2,99 €', 'Plato 8,50 € · Envío 1,99 €'],
+    ['Cafetera Express 29,99 €', 'Cafetera Express 24,99 €'], ['Antes 12,00 €\n9,99 € sin gastos de envío', 'Antes 10,00 €\n8,50 € sin gastos de envío'],
+  ]) {
+    assert.equal(read(now!).says, 'unsure', now)
+    assert.equal(read(now!).weighs, read(soon!).weighs, now)
+  }
+  for (const [hers, other] of [
+    ['2 artículos en tu cesta', '20 artículos en tu cesta'], ['Carrito (2 artículos)', 'Carrito (20 artículos)'], ['Tu pedido: 2 artículos', 'Tu pedido: 20 artículos'], ['Your cart: 2 items', 'Your cart: 20 items'],
+    ['Reserva para 2 personas', 'Reserva para 6 personas'], ['2 personas, 3 noches', '6 personas, 3 noches'], ['Your 2 tickets are held for 09:58', 'Your 8 tickets are held for 09:58'],
+  ]) assert.notEqual(read(hers!).weighs, read(other!).weighs, hers)
+})
+
+test('a total in a sign that several countries write is read as the page writes it', () => {
+  for (const [sign, currency] of [['C$', 'C$'], ['Bs', 'BS']] as const) {
+    const [clear, fee, more, other] = ['Total # 45.00', 'Total # 45.00\nService fee # 4.00', 'Total # 45.00\nService fee # 9.00', 'Total # 54.00'].map((page) => approvedTotal(page.replaceAll('#', sign), 4500, currency))
+    assert.deepEqual([clear, fee, more, other].map((read) => read!.says), ['shown', 'unsure', 'unsure', 'other'], sign)
+    assert.notEqual(fee!.weighs, more!.weighs, sign)
+  }
 })
 
 test('the prices of a page are told as it writes them, and one is kept in its own currency', () => {

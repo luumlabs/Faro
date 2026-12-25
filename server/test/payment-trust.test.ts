@@ -530,7 +530,7 @@ test('una tienda de confianza que no dice la moneda («$») pregunta una vez, en
   // A page that charges another amount is told to the agent, asked only if it insists, and never reserved under the trust.
   await assert.rejects(async () => authorize.describe(args, e.ctx), /La página no pone ese total .*pone: Total USD 25\.00/)
   const other = await authorize.describe(args, e.ctx)
-  assert.deepEqual([other.askAlways, other.details.Aviso], [true, 'La página pone otro importe. Míralo antes de dar el sí.'])
+  assert.deepEqual([other.askAlways, other.details.Aviso], [true, 'La página pone otro importe: «Total USD 25.00». Míralo antes de dar el sí.'])
   await assert.rejects(authorize.run(args, { ...e.ctx, action: other, grant: { approvalId: null, ruleId: trust.id } } as ToolContext), /no muestra el total/)
   assert.equal(e.dispatches(), 0)
 })

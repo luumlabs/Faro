@@ -251,7 +251,7 @@ test('«Comprar ya» declared «navegar» asks as money in Autonomous, says why,
   assert.equal(a!.tier, 3)
   assert.equal(a!.category, 'payments')
   assert.match(a!.title, /Comprar en amazon\.es: pulsar «Comprar ya»/)
-  assert.match(a!.details.Aviso!, /lo había descrito como «abrir o leer algo»/)
+  assert.match(a!.details.Efecto!, /lo había descrito como «abrir o leer algo»/)
   assert.match(a!.details['Importes en la página']!, /29,99 €/)
   assert.equal(a!.action.guard, 'purchase')
   assert.equal(e.pending().length, 1)

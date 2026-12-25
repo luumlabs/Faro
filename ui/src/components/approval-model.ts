@@ -8,6 +8,7 @@
  *  - Who a message goes to, its subject and its words, and what a command is, where it runs and whether it has
  *    network — and what a stop will end or a replace will end (the job, by its command) — are on the card itself:
  *    never behind «Details», never cut without saying so.
+ *  - What Faro warns of a payment (the page speaks of a fee, one just like it went out a while ago) is on the card too.
  *  - An approval the server marks `tainted` always says so: with the source's name when a known tool read it since
  *    she last spoke, in general words otherwise. Never silent.
  *  - Esc / ⌘↩ answer only a card that has been on screen a moment, never a held key, and always the request that
@@ -42,6 +43,9 @@ export function plainDetails(details: unknown): Record<string, string> {
 
 /** Detail rows that say why it asks: a plain sentence at the foot of «Details». */
 export const WHY = new Set(['Por qué', 'Por qué te pregunto', 'Motivo', 'Razón'])
+
+/** Of a payment, what to look at before saying yes: always in sight, in a sentence. */
+const WARNS = new Set(['Aviso'])
 
 /** Detail rows that are a message's words: shown as the letter itself, under Para and Asunto. */
 export const BODY = /^(Mensaje|Cuerpo|Texto|Contenido)$/
@@ -90,6 +94,8 @@ export interface CardRows {
   run: Row[]
   /** The message's own words. */
   body?: Row
+  /** What a payment's card warns of. */
+  warns?: string
   why?: string
   /** Behind «Details». */
   technical: Row[]
@@ -99,10 +105,10 @@ const same = (a: string, b: string | undefined) => !!b && a.trim().toLowerCase()
 
 /**
  * An approval's details, each in its place on the card. `money`: the card has the money header (amount · site ·
- * store), which is the only thing a row may repeat without being shown again; `noCard`: «Tarjeta» says there is none
- * (the card says so in a sentence instead).
+ * store), which is the only thing a row may repeat without being shown again; `pays`: it is a payment or a purchase,
+ * with that header or not; `noCard`: «Tarjeta» says there is none (the card says so in a sentence instead).
  */
-export function cardRows(details: Record<string, unknown>, o: { money?: boolean; site?: string; store?: string; noCard?: boolean } = {}): CardRows {
+export function cardRows(details: Record<string, unknown>, o: { money?: boolean; pays?: boolean; site?: string; store?: string; noCard?: boolean } = {}): CardRows {
   const rows: Row[] = Object.entries(details ?? {})
     .map(([k, v]) => [k, v === undefined || v === null ? '' : String(v)] as const)
     .filter(([, v]) => v.trim())
@@ -111,8 +117,9 @@ export function cardRows(details: Record<string, unknown>, o: { money?: boolean;
     .filter(([k]) => !(k === 'Tarjeta' && o.noCard))
   const why = rows.find(([k]) => WHY.has(k))?.[1]
   const body = rows.find(([k]) => BODY.test(k))
+  const warns = o.pays ? rows.find(([k]) => WARNS.has(k))?.[1] : undefined
   // What it buys and with which card sit under the amount, as a receipt.
-  const rest = rows.filter(([k]) => !WHY.has(k) && k !== body?.[0] && !(o.money && (k === 'Concepto' || k === 'Tarjeta')))
+  const rest = rows.filter(([k]) => !WHY.has(k) && k !== body?.[0] && !(o.money && (k === 'Concepto' || k === 'Tarjeta')) && !(o.pays && WARNS.has(k)))
   const trust = rest.some(([k]) => k === TRUST_MARK)
   const envelope = rest.filter(([k]) => ENVELOPE.has(k) || (trust && TRUST_TERMS.has(k)))
   // A row that is already among the terms of a trust («Sustituye») is drawn there, not a second time here.
@@ -125,7 +132,7 @@ export function cardRows(details: Record<string, unknown>, o: { money?: boolean;
   // The page's own word for what is pressed, and its site: the question over them is the agent's sentence.
   const at = o.money || trust ? [] : [...PLACE].flatMap((k) => rest.filter((r) => r[0] === k))
   const technical = rest.filter((r) => !lead.includes(r) && !run.includes(r) && !at.includes(r) && !told(r))
-  return { ...(cap ? { limit: what ? { cap, what } : { cap } } : {}), at, lead, run, body, why, technical }
+  return { ...(cap ? { limit: what ? { cap, what } : { cap } } : {}), at, lead, run, body, ...(warns ? { warns } : {}), why, technical }
 }
 
 export const CLAMP_LINES = 6

@@ -289,6 +289,7 @@ test('Airbnb’s «Confirmar y pagar» declared «navegar» asks as money, with 
   const [a] = e.pending()
   assert.equal(a!.tier, 3)
   assert.match(a!.title, /pulsar «Confirmar y pagar» · 323,00 €$/)
+  assert.match(a!.details.Efecto!, /\. Lo trato como una compra, aunque lo había descrito como «[^»]+»\.$/)
   assert.equal(a!.details.Total, '323,00 €')
   e.app.db.close()
 })
@@ -482,6 +483,9 @@ test('on the Mac, the accessibility «Press» on a buy button is a purchase, as 
     assert.equal(r.tier, 3, paso)
   }
   assert.equal((await guardScreenStep({} as any, { name: 'mac_press', group: 'mac' }, {}, mac('ShowMenu en «Comprar ya»'))).tier, 2)
+  // What it charges is on its button. There is no page to speak of.
+  const buys = await guardScreenStep({ app: {} } as any, { name: 'mac_press', group: 'mac' }, {}, mac('Pulsar «4,99 €»'))
+  assert.deepEqual([buys.category, buys.details.Total, buys.details.Aviso], ['payments', '4,99 €', undefined])
 })
 
 // ── After her Face ID for an amount, the pay click goes only where the page charges that amount ──
@@ -508,7 +512,7 @@ test('29,99 € asked for where the checkout totals 34,90 €: she is asked only
   assert.match(card!.details.Total!, /29,99/)
   assert.equal(card!.details['Total en la página'], 'Total 34,90 €')
   assert.equal(card!.details['Importes en la página'], '29,99 € · 4,91 € · 34,90 €')
-  assert.equal(card!.details.Aviso, 'La página pone otro importe. Míralo antes de dar el sí.')
+  assert.equal(card!.details.Aviso, 'La página pone otro importe: «Total 34,90 €». Míralo antes de dar el sí.')
   e.yes(card!.id)
   await until(() => e.app.vault.ledger().length === 1)
   await until(() => !e.app.runtime.running().length)
@@ -971,8 +975,29 @@ test('her yes to a page that leaves its total open covers what she read of it: a
   }
 })
 
+test('a clock that runs on the page she said yes to takes nothing from her yes, nor do the others who look at it', async (t) => {
+  const at = (left: string, people: number) => `Total 34,90 €\nPaga antes de ${left} o se añadirán gastos de gestión de 1,00 €\nTienes ${left} para completar la compra de tus 2 entradas\n${people} personas han reservado hoy\nPago: Visa •••• 4242`
+  const e = setup()
+  t.after(() => e.app.db.close())
+  const { press, card } = await authorized(e, at('09:58', 12), 34.9, 'EUR')
+  assert.match(card.details.Aviso!, /«Paga antes de 09:58 o se añadirán gastos de gestión de 1,00 €»/)
+  e.web.PAGES[TIENDA]!.text = at('08:31', 15)
+  await press()
+  assert.deepEqual([e.web.clicked.length, e.pending()], [1, []])
+  // Neither from one asked at the button, whose page keeps moving while she answers.
+  const f = setup()
+  t.after(() => f.app.db.close())
+  f.web.PAGES[TIENDA]!.text = at('09:58', 12)
+  const r = await f.web.read(TIENDA)
+  await f.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+  f.web.PAGES[TIENDA]!.text = at('08:31', 15)
+  f.yes(f.pending()[0]!.id)
+  await until(() => f.web.clicked.length > 0 && !f.app.runtime.running().length)
+  assert.deepEqual([f.web.clicked.length, f.pending()], [1, []])
+})
+
 test('her card says in the words of the page what leaves its total open, also with no authorization, and nothing of one that is clear', async (t) => {
-  const why = 'No puedo confirmar en la página que el total sea ese: también dice «Gastos de gestión 4,00 € · Recargo del 3 % con tarjeta de crédito». Míralo antes de dar el sí.'
+  const why = 'No puedo confirmar en la página que el total sea ese: también dice «Gastos de gestión 4,00 €» y «Recargo del 3 % con tarjeta de crédito». Míralo antes de dar el sí.'
   const fees = 'Total 34,90 €\nGastos de «gestión» 4,00 €\nRecargo del 3 % con tarjeta de crédito'
   for (const [page, notice] of [
     [fees, why],
@@ -987,6 +1012,20 @@ test('her card says in the words of the page what leaves its total open, also wi
     assert.deepEqual([e.pending()[0]!.details.Total, e.pending()[0]!.details.Aviso], ['34,90 €', notice], page)
     await e.exec('payment_authorize', { merchant: 'Tienda', amount: 34.9, currency: 'EUR', description: 'Esterilla', saved_method: true })
     assert.equal(e.pending()[1]!.details.Aviso, notice, page)
+  }
+  // What a long line adds is quoted where it says it, whatever quotation marks the page writes, and the rest is counted.
+  const long = `El transportista "Rápido" avisa por SMS del día y la hora aproximada en que pasa por cada domicilio, ${'también en festivos y fines de semana, '.repeat(2)}y cobra en la entrega 12,00 € de gastos de gestión del despacho`
+  for (const [page, notice] of [
+    [`Total 34,90 €\n${long}`, /también dice «…[^«»"]{10,90}y cobra en la entrega 12,00 € de gastos de gestión del despacho»\. Míralo/],
+    // Of several, those that weigh the most, or that do not say how much.
+    [`${fees}\nSeguro de anulación 29,00 €.\nPropina 2,00 €`, /también dice «Recargo del 3 % con tarjeta de crédito», «Seguro de anulación 29,00 €» y 2 más\. Míralo/],
+  ] as const) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    e.web.PAGES[TIENDA]!.text = `${page}\nPago: Visa •••• 4242`
+    const r = await e.web.read(TIENDA)
+    await e.exec('browser_click', { ref: r.order, efecto: 'pagar', para_que: 'Hacer el pedido' })
+    assert.match(e.pending()[0]!.details.Aviso!, notice)
   }
   // What the button to press says that it charges settles it.
   const e = setup()
@@ -1155,6 +1194,29 @@ test('a page that cannot be read is not pressed, and the step says that, never t
   const out = await press()
   assert.match(out.content, /no pude leer la página para comprobar el total \(la ventana no contestó\)/)
   assert.deepEqual([e.web.clicked, e.pending(), paid(e)], [[], [], [[3490, 'EUR', 'authorized']]])
+})
+
+test('what reads as buying is never pressed blind: on a page whose words do not come, whatever its effect was said to be', async (t) => {
+  for (const [silent, why] of [[() => Promise.reject(new Error('la ventana no contestó')), / \(la ventana no contestó\)/], [async () => ({ url: AMAZON, text: ' ' }), /cobra algo\. Léela/]] as const) {
+    const e = setup()
+    t.after(() => e.app.db.close())
+    const r = await e.web.read(AMAZON)
+    const call = (e.app.bridge as any).call
+    const words = (come: boolean) => { (e.app.bridge as any).call = (op: string, ...rest: unknown[]) => (op === 'text' && !come ? silent() : call(op, ...rest)) }
+    words(false)
+    const step = { ref: r.buy, efecto: 'navegar', para_que: 'Seguir' }
+    for (const out of [await e.exec('browser_click', step), await e.exec('browser_actions', { steps: [{ action: 'click', ...step }, { action: 'click', ref: r.cart, efecto: 'navegar', para_que: 'Seguir' }] })]) {
+      assert.match(out.content, /No pulso «Comprar ya»: no pude leer la página para comprobar si cobra algo/)
+      assert.match(out.content, why)
+      assert.match(out.content, /si es una compra, púlsalo en su propio paso, con browser_click y efecto pagar/)
+    }
+    assert.deepEqual([e.web.clicked, e.pending()], [[], []])
+    // Another button of the page is pressed as before, and this one once the page is read: as the purchase it is.
+    await e.exec('browser_click', { ref: r.cart, efecto: 'navegar', para_que: 'Añadirla' })
+    words(true)
+    await e.exec('browser_click', step)
+    assert.deepEqual([e.web.clicked.length, e.pending().map((a) => a.details.Total)], [1, ['29,99 €']])
+  }
 })
 
 // ── Selection checkboxes/radios («Pay» / «Pago») vs real payment buttons/links ──

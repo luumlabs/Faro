@@ -8,7 +8,7 @@ import { named, withoutPurpose } from '../tools/step-words.ts'
 import { ToolError, type Tool, type ToolContext } from '../tools/types.ts'
 import { ControlRefusal } from '../services/bridge.ts'
 import { leftToHer, SAME_ORDER_MS, type LedgerEntry } from '../services/vault.ts'
-import { say } from '../i18n/index.ts'
+import { listed, say } from '../i18n/index.ts'
 import { money, sha256, shorten } from '../util.ts'
 
 /*
@@ -393,12 +393,24 @@ async function describeBy(ctx: ToolContext, op: 'describeAt' | 'focused', at: Re
   }
 }
 
-async function pageText(ctx: ToolContext): Promise<string> {
+/**
+ * What the page writes, to judge by it what a press charges. One that cannot be read is said to be so, never to show no
+ * total. `name`: what is pressed reads as buying and was not said to be: with no words around it nothing tells, so it
+ * is not pressed blind.
+ */
+async function payingText(ctx: ToolContext, name?: string): Promise<string> {
+  const unread = (why = '') =>
+    new ToolError(`${name ? `No pulso «${name}»` : 'No pulso pagar'}: no pude leer la página para comprobar ${name ? 'si cobra algo' : 'el total'}${why && ` (${why})`}. Léela otra vez con browser_snapshot antes de volver a intentarlo${name ? '; si es una compra, púlsalo en su propio paso, con browser_click y efecto pagar' : ''}.`)
+  let text: string
   try {
-    return (await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { timeoutMs: 10_000, signal: ctx.signal }))?.text ?? ''
-  } catch {
-    return ''
+    text = (await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }))?.text ?? ''
+  } catch (e: any) {
+    // She holds the window: that is what the step says.
+    if (e instanceof ControlRefusal || ctx.signal?.aborted) throw e
+    throw unread(String(e?.message ?? e))
   }
+  if (name && !text.trim()) throw unread()
+  return text
 }
 
 /**
@@ -447,7 +459,7 @@ async function pressedByKey(ctx: ToolContext, key: unknown): Promise<Element | u
 async function refuseInBatch(ctx: ToolContext, el: Element | undefined): Promise<void> {
   const names = el ? namesOf(el).filter((n) => spendLabel(n)) : []
   if (!el || !names.length) return
-  const text = await pageText(ctx)
+  const text = await payingText(ctx, names[0])
   const name = names.find((n) => looksLikePurchase({ ...el, label: n }, text))
   if (name) throw new ToolError(`«${name}» completa una compra: los pagos van en su propio paso, con browser_click y efecto pagar, para que tu persona lo apruebe. Haz antes los demás pasos.`)
 }
@@ -528,7 +540,7 @@ export async function guardScreenStep(ctx: ToolContext, tool: Pick<Tool, 'name' 
     } else {
       label = macLabels(action).find((l) => buyLabel(l, { mac: true }) || paymentCommitmentLabel(l))
     }
-    if (label) return asPurchase(ctx, action, label, '', action.app)
+    if (label) return asPurchase(ctx, action, label, undefined, action.app)
   }
   return action
 }
@@ -562,7 +574,7 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
     // Declared «pagar» with no authorization (the path EFFECT_HELP gives an honest model): she approves it with Face
     // ID, so the card shows what the page charges — its total and its prices — exactly as on the guarded path below,
     // and the ledger keeps that total.
-    const text = await pageText(ctx)
+    const text = await payingText(ctx)
     return withAmounts(ctx, action, text, el?.label || action.details?.Elemento)
   }
   // Only a control one of whose names reads as buying (or names a spending verb) is looked at closer.
@@ -570,23 +582,12 @@ async function guardClick(ctx: ToolContext, element: () => Promise<Element | und
   if (!el) return unchanged
   const names = namesOf(el, el.label || action.details?.Elemento, action.details?.Elemento).filter((n) => spendLabel(n))
   if (!names.length) return unchanged
-  const text = await pageText(ctx)
+  const text = await payingText(ctx, names[0])
   if (!names.some((n) => looksLikePurchase({ ...el, label: n }, text))) return unchanged
   const auth = ctx.app.vault.activeAuthorization(ctx.agent.id, ctx.conversationId, action.domain, ctx)
   const label = el.label || action.details?.Elemento || 'el botón'
   if (auth) return underAuthorization(ctx, auth, { ...action, details: { ...action.details, Elemento: label } })
   return asPurchase(ctx, action, label, text, action.domain)
-}
-
-/** What the page writes, to judge a payment by it. One that cannot be read is said to be so, never to show no total. */
-async function payingText(ctx: ToolContext): Promise<string> {
-  try {
-    return (await ctx.app.bridge.call<{ text?: string }>('text', { sessionKey: ctx.conversationId }, { signal: ctx.signal }))?.text ?? ''
-  } catch (e: any) {
-    // She holds the window: that is what the step says.
-    if (e instanceof ControlRefusal || ctx.signal?.aborted) throw e
-    throw new ToolError(`No pulso pagar: no pude leer la página para comprobar el total (${e?.message ?? e}). Léela otra vez con browser_snapshot antes de volver a intentarlo.`)
-  }
 }
 
 /** The rows of a card that say what the page writes of its total. */
@@ -609,17 +610,39 @@ export const askedTotal = (read: ApprovedTotal): { details: Record<string, strin
   asRead: { [ON_PAGE]: sha256(read.weighs) },
 })
 
-/** Why she is asked about a total that its page leaves unsettled, in the page's own words when they are what leaves it open. */
-export function notSettled({ open }: ApprovedTotal, byRule = false): string {
-  const words = open.slice(0, 2).map((line) => shorten(line.replace(/[«»“”]/g, ''), 80)).join(' · ')
-  if (!words) return say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar')
-  return say(byRule ? 'browserTools.avisoReglaPorque' : 'browserTools.avisoTotalPorque', { open: words })
+/**
+ * Words of a page, in quotation marks of ours: two of its lines (of more, those that charge the most or do not say how
+ * much), and how many more there are. Of a long line, what is around its figure.
+ */
+function quoted(lines: string[]): string {
+  const cost = (line: string) => priceIn(line)?.cents ?? Infinity
+  const kept = new Set([...lines].sort((a, b) => (cost(a) === cost(b) ? 0 : cost(b) - cost(a))).slice(0, 2))
+  const said = lines.filter((line) => kept.has(line)).map((line) => {
+    const words = line.replace(/["«»“”„‟❝❞＂]/g, '').replace(/\s+/g, ' ').replace(/[\s.,;:]+$/, ''), at = words.search(/\d/), from = words.length > 160 && at > 80 ? words.indexOf(' ', at - 80) + 1 : 0
+    return say('steps.nombrado', { what: `${from ? '…' : ''}${shorten(words.slice(from), 160)}` })
+  })
+  return listed([...said, ...(lines.length > 2 ? [say('today.nMas', { n: lines.length - 2 })] : [])])
 }
 
-/** What her card says, but for the prices of the page when what weighs in them is kept apart: two looks at one page are the same step. */
+/** Why she is asked about a total that its page leaves unsettled, in the page's own words when they are what leaves it open. */
+export function notSettled({ open }: ApprovedTotal, byRule = false): string {
+  if (!open.length) return say(byRule ? 'browserTools.avisoTotalParaTuRegla' : 'browserTools.avisoTotalSinComprobar')
+  return say(byRule ? 'browserTools.avisoReglaPorque' : 'browserTools.avisoTotalPorque', { open: quoted(open) })
+}
+
+/** Why she is asked about an amount that is not the one its page writes, with what it writes. */
+export const otherTotal = ({ totals }: ApprovedTotal): string =>
+  totals.length ? say('browserTools.avisoOtroTotalCual', { totals: quoted(totals.slice(-2)) }) : say('browserTools.avisoOtroTotal')
+
+/**
+ * What her card says, but for what it writes of the page when all that weighs in it is kept apart (its prices, and the
+ * words quoted, where a clock may run): two looks at one page are the same step.
+ */
 export function judgedDetails(a: Action): Record<string, string> {
   const details = { ...a.details }
-  if (a.asRead?.[ON_PAGE] !== undefined) for (const row of PAGE_ROWS) delete details[row]
+  if (a.asRead?.[ON_PAGE] === undefined) return details
+  for (const row of PAGE_ROWS) delete details[row]
+  if (details.Aviso) details.Aviso = details.Aviso.replace(/«[^»]*»|“[^”]*”/g, '')
   return details
 }
 
@@ -683,18 +706,18 @@ export async function underAuthorization(ctx: ToolContext, auth: LedgerEntry, st
 
 /**
  * What a purchase asked without an authorization charges, on her card and in her ledger: «Total» (the page's total, or
- * its only price) and «Importes en la página». What weighs in them belongs to what she approves: a yes for 29,99 € never
+ * its only price) and «Importes en la página» (`text`: none in an app of the Mac). What weighs in them belongs to what she approves: a yes for 29,99 € never
  * covers the same button once the page says 129,99 €, however far down it says it.
  */
-function withAmounts(ctx: ToolContext, action: Action, text: string, label: string | undefined): Action {
-  const total = totalOn(label, text)
+function withAmounts(ctx: ToolContext, action: Action, text: string | undefined, label: string | undefined): Action {
+  const total = totalOn(label, text ?? '')
   const title = total && !action.title.includes(total) ? `${action.title} · ${total}` : action.title
   const charged = total ? priceIn(total) : undefined
-  const prices = pricesOn(text)
-  const read = charged && approvedTotal(text, charged.cents, charged.currency, label)
+  const prices = pricesOn(text ?? '')
+  const read = charged && text !== undefined ? approvedTotal(text, charged.cents, charged.currency, label) : undefined
   // An order may take several presses, one soon after another: only a payment from before them is told.
   const before = charged && ctx.app.vault?.alike?.({ conversationId: ctx.conversationId, domain: action.domain, amountCents: charged.cents, currency: charged.currency }, SAME_ORDER_MS)
-  const unclear = !read || read.says === 'shown' ? undefined : read.says === 'other' ? say('browserTools.avisoOtroTotal') : notSettled(read)
+  const unclear = !read || read.says === 'shown' ? undefined : read.says === 'other' ? otherTotal(read) : notSettled(read)
   const notes = [action.details?.Aviso, unclear, alikeNote(before || undefined)].filter(Boolean).join(' ')
   return {
     ...action,
@@ -705,7 +728,7 @@ function withAmounts(ctx: ToolContext, action: Action, text: string, label: stri
 }
 
 /** A step treated as a purchase: tier 3, asked as money, and the card says why (the model called it something else). */
-function asPurchase(ctx: ToolContext, action: Action, label: string, text: string, where: string | undefined): Action {
+function asPurchase(ctx: ToolContext, action: Action, label: string, text: string | undefined, where: string | undefined): Action {
   const effect = asEffect(action.effect)
   const said = say(effect ? EFFECT_WEIGHT[effect].said : 'steps.dichoOtraCosa')
   const on = named(label)
@@ -721,8 +744,7 @@ function asPurchase(ctx: ToolContext, action: Action, label: string, text: strin
       guard: 'purchase',
       details: {
         ...action.details,
-        Efecto: say('browserTools.efectoSinAutorizacion', { effect: say('browserTools.efectoPagar') }),
-        Aviso: say('browserTools.avisoTratoComoCompra', { said }),
+        Efecto: `${say('browserTools.efectoSinAutorizacion', { effect: say('browserTools.efectoPagar') })}. ${say('browserTools.efectoTratoComoCompra', { said })}`,
         ...(action.title ? { 'Para qué (según el agente)': action.title } : {}),
       },
     },

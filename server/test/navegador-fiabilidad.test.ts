@@ -61,7 +61,7 @@ function fake(answers: Record<string, any>) {
 // A covered element is no longer clicked through (the browser refuses and names the cover: desktop agent-browser.ts);
 // what is left to say is a click that could only be made by script, which many pages ignore.
 test('a click the browser could only make by script says so, with what to try; in a batch too', async () => {
-  const { ctx } = fake({ click: { url: PAGE, title: 'Oferta', trusted: false } })
+  const { ctx } = fake({ click: { url: PAGE, title: 'Oferta', trusted: false }, text: { text: 'Oferta' } })
   const t = tool('browser_click')
   const a = { ref: 'e3', efecto: 'navegar', para_que: 'comprar' }
   const r = await t.run(a, { ...ctx, action: await t.describe(a, ctx) })

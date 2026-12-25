@@ -289,7 +289,7 @@ test('a grouped press is of what was judged: another day, price or count at its 
     f.ctx.app.bridge.call = async (op: string, params: any) => {
       f.calls.push({ op, params })
       if (op === 'click' && params.ref === 'e1') open = true
-      if (op !== 'describe') return { url: PAGE, title: 'Lista', diff: '~ [e1] button "Abrir"' }
+      if (op !== 'describe') return { url: PAGE, title: 'Lista', text: 'Lista', diff: '~ [e1] button "Abrir"' }
       const el = params.ref === 'e1' ? { label: 'Abrir' } : params.ref === 'e3' ? { label: 'Reservar' } : open ? now : was
       return { tag: 'button', role: 'button', sensitive: false, ...el, ...(params.ref !== 'e1' && !open && !there ? { later: true } : {}), ref: params.ref, url: PAGE, frameUrl: PAGE }
     }
@@ -334,7 +334,7 @@ test('one pressed again in the same group says by then what its first press did:
     f.calls.push({ op, params })
     if (op === 'describe') return { tag: 'button', role: 'button', sensitive: false, label: params.ref === 'e1' ? `Añadir huésped (${guests})` : 'Pedir la mesa', ref: params.ref, url: PAGE, frameUrl: PAGE }
     if (op === 'click' && params.ref === 'e1') guests++
-    return { url: PAGE, title: 'Mesa', diff: `~ [e1] button "Añadir huésped (${guests})"` }
+    return { url: PAGE, title: 'Mesa', text: 'Mesa', diff: `~ [e1] button "Añadir huésped (${guests})"` }
   }
   const more = { action: 'click', ref: 'e1', efecto: 'organizar', para_que: 'Añadir un huésped' }
   await run('browser_actions', { steps: [more, more, { action: 'click', ref: 'e2', efecto: 'enviar', para_que: 'Pedir la mesa' }] }, f.ctx)
