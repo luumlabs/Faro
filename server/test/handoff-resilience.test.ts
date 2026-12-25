@@ -121,7 +121,6 @@ function setupWorld(t: TestContext) {
       isRunning: () => false,
       stop() {},
       resume: (...args: any[]) => resumed.push(['resume', ...args]),
-      enqueue: (...args: any[]) => resumed.push(['enqueue', ...args]),
     },
     activity: { add() {} },
     notifications,

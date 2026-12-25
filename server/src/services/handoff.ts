@@ -8,6 +8,7 @@ import { closeCodeWait, givenFor } from './codes.ts'
 import { clearThreadNotices, listActiveHandoffs, nativeViewState, publishHandoffsUpdated } from './native-view-state.ts'
 import { answerThread } from './notices.ts'
 import { expireStaleMacHandoffs } from '../tools/computer.ts'
+import { goOnWorking } from '../tools/request-scope.ts'
 
 export { listActiveHandoffs }
 
@@ -105,7 +106,7 @@ export function wireHandoffs(app: App) {
     if (!wakes) return
     if (woken.size > 200) woken.clear()
     woken.set(key, last)
-    app.runtime.resume(key, note, left.mac ? 'mac' : 'browser', false)
+    goOnWorking(app, key, note, left.mac ? 'mac' : 'browser')
   }
   const mac = nativeViewState(app)
   mac.unused = (hold, unusedMs, seen) => unused(hold.conversationId, hold.reason, { mac: true, unusedMs }, seen ? LEFT_MAC_NOTE : UNTOUCHED_MAC_NOTE, seen)
@@ -148,9 +149,7 @@ export function wireHandoffs(app: App) {
     } catch {
       return
     }
-    const resume = (note: string) => {
-      if (!app.runtime.isRunning(state.sessionKey)) app.runtime.resume(state.sessionKey, note, 'browser', false)
-    }
+    const resume = (note: string) => goOnWorking(app, state.sessionKey, note, 'browser')
     // A code she gave under the card waits for its field: the turn that goes on is told where it is (never the code).
     const code = givenFor(state.sessionKey)?.surface === 'browser' ? `\n${CODE_GIVEN_NOTE}` : ''
     const said = `${how === 'verified' ? VERIFIED_NOTE : RESUME_NOTE}${code}`

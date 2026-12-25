@@ -149,7 +149,8 @@ máximo. [Cómo se aplican tus límites](security-model.es.md)
 
 - **Entra tú.** *Tomar el control* te da el navegador de Faro o tu Mac, y Faro te los pasa cuando una página te
   necesita, por un código o una verificación humana. En la Mac, *Abrir ventana* te da la página misma. En el teléfono,
-  *2×* amplía la imagen. Toca *Devolver control* al terminar.
+  *2×* amplía la imagen. Toca *Devolver control* al terminar y Faro sigue donde iba, también con una tarea que tenías
+  programada.
 - **Si se te olvida**, Faro te lo recuerda a los 10 minutos sin actividad. El navegador se devuelve solo a los 30, y tu
   Mac a los 15, nunca mientras puedas estar usándola. Di «sigue» y Faro lo retoma.
 - **Códigos de acceso.** En la Mac, con acceso a Mail o Mensajes, Faro encuentra el código que un sitio acaba de

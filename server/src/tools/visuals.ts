@@ -345,7 +345,7 @@ function linkChoices(ctx: ToolContext, deck: Deck, at: (s: Slide, shown: number)
       const where = result.delivered === 'chat' ? 'en su pantalla' : result.delivered === 'ahora' ? 'enviada ya a sus dispositivos' : `guardada para su próximo resumen${result.held ? ` (no avisé ya: ${result.held})` : ''}`
       lines.push(`La diapositiva ${i + 1} es tu pregunta ${result.ask.id} (${where}), con ${result.ask.options.map((o) => `«${o.label}»`).join(', ')} y «Más tarde». Si toca una, su respuesta te llega en un turno nuevo: termina tu turno.`)
     }
-    if (origin === 'chat') rememberForOrder(ctx, 'questions', made.map(a => sha256(a.id)))
+    if (origin !== 'background') rememberForOrder(ctx, 'questions', made.map(a => sha256(a.id)))
   } catch (e) {
     for (const a of made) withdrawAsk(ctx.app, a.id)
     strip()

@@ -147,7 +147,7 @@ for one purchase with a maximum. [How your limits work](security-model.md)
 
 - **Step in.** *Take control* gives you Faro’s browser or your Mac, and Faro hands them over when a page needs you, for
   a code or a human check. On the Mac, *Open window* gives you the page itself. On the phone, *2×* enlarges the picture.
-  Tap *Return control* when you finish.
+  Tap *Return control* when you finish, and Faro goes on where it was, also with a task you had scheduled.
 - **If you forget**, Faro reminds you after 10 minutes without activity. The browser goes back by itself after 30, and
   your Mac after 15, never while you may be using it. Say “continue” and Faro picks it up.
 - **Sign-in codes.** On the Mac, with access to Mail or Messages, Faro finds the code a site has just sent you and types

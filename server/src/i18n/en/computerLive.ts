@@ -14,7 +14,6 @@ export default {
   takeUncertain: 'Taking control could not be confirmed. Faro remains paused; take control again to recover the connection.',
   takeFirst: 'Take control from this device before sending input.',
   returnFailed: 'Control could not be handed back. The Mac remains paused; try again.',
-  continue: 'Your person returned control of the Mac from the chat. Read the window again and continue the pending task without repeating completed actions.',
   uncertainInput: 'This input could not be confirmed. It will not be repeated automatically; check the window before trying again.',
   staleFrame: 'The image changed or expired. Wait for a new image and try again.',
 }

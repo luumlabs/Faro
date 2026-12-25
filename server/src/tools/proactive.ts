@@ -166,9 +166,7 @@ export const askPerson = defineTool<AskArgs>({
       foreground,
       routine,
     }), (result) => !!result.ask.id)
-    if (!routine && made.ask.id && origin === 'chat' && chat === ctx.conversationId) {
-      rememberForOrder(ctx, 'questions', [sha256(made.ask.id)])
-    }
+    if (!routine && made.ask.id && origin !== 'background') rememberForOrder(ctx, 'questions', [sha256(made.ask.id)])
     if (routine) recordProposal(app.db, { id: routine.proposalId, signature: routine.signature, title: routine.title, agentId: ctx.agent.id, askId: made.ask.id })
     // A sign-in or a charge may have been Faro itself: what its own records say it did on those sites, beside the question
     // (and, when it is from the time the question says, that it can withdraw it).

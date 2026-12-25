@@ -14,7 +14,6 @@ export default {
   takeUncertain: 'No se pudo confirmar la toma de control. Faro permanece en pausa; vuelve a tomar el control para recuperar la conexión.',
   takeFirst: 'Toma el control desde este dispositivo antes de enviar gestos.',
   returnFailed: 'No se pudo devolver el control. La Mac sigue en pausa; vuelve a intentarlo.',
-  continue: 'Tu persona devolvió el control de la Mac desde el chat. Vuelve a leer la ventana y continúa la tarea pendiente sin repetir acciones ya realizadas.',
   uncertainInput: 'No se pudo confirmar el gesto. No se repetirá automáticamente; revisa la ventana antes de intentarlo otra vez.',
   staleFrame: 'La imagen cambió o caducó. Espera una imagen nueva y vuelve a intentarlo.',
 }

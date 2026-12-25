@@ -262,7 +262,7 @@ test('one call: «entonces» on each option makes the question; the plan never r
   const r = await tool.run(trip({ subtitle: '4 días, 900 € para dos', options: [{ label: 'Lisboa', detail: 'Vuelo directo', entonces: 'Busco vuelo directo y hotel en Lisboa' }, { label: 'Sevilla', recommended: true, entonces: 'Busco AVE y hotel en Sevilla' }, { label: 'Oporto', entonces: 'Busco vuelo y hotel en Oporto' }] }), { ...ctx, humanMessageId: order.id })
   const slide = choiceOf(r.visual)
   const { questionOrder } = await import('../src/tools/request-scope.ts')
-  assert.equal(questionOrder(app, c.id, slide.ask!), order.id)
+  assert.equal(questionOrder(app, c.id, slide.ask!)?.workMessageId, order.id)
   assert.ok(slide.ask)
   assert.match(r.content, new RegExp(`La diapositiva 2 es tu pregunta ${slide.ask} \\(en su pantalla|guardada`))
   assert.match(r.content, /termina tu turno/)

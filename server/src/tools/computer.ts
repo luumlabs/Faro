@@ -13,6 +13,7 @@ import { Vault } from '../services/vault.ts'
 import { appAccountsNote, custodyNote, pickCredential } from './cofre-notes.ts'
 import { hideVaultSecrets, loginsHere, missingNote } from './browser.ts'
 import { fromIncognito } from './incognito.ts'
+import { goOnWorking } from './request-scope.ts'
 import { autonomyOf, normalizeDomain, type Action, type Autonomy } from '../gate/policy.ts'
 import { findOnScreen, screenQuery, screenQueryParams, type ScreenQuery } from './screen-query.ts'
 import { alsoCalled, changed, hear, hearRows, heardOf, toldChanged } from './mac-readings.ts'
@@ -663,29 +664,13 @@ const handoffContexts = new Map<string, HandoffContext>()
 type Asked = { ctx: ToolContext; reason: string; on: number; failures: number; again?: Promise<void> }
 const asked = new Map<string, Asked>()
 
-function resumeMacConversation(app: App, conversationId: string) {
-  try {
-    const row = app.db?.get?.<{ kind: string; tainted: number; incognito: number }>(
-      'SELECT kind, tainted, incognito FROM conversations WHERE id = ?',
-      conversationId,
-    )
-    if (app.runtime?.isRunning?.(conversationId)) return
-    const code = givenFor(conversationId)?.surface === 'mac'
-      ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
-      : ''
-    const note = `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui antes de seguir.]`
-    if (typeof app.runtime?.resume === 'function') {
-      app.runtime.resume(conversationId, note, 'mac', !!row?.tainted, !!row?.incognito)
-      return
-    }
-    if (typeof app.runtime?.enqueue === 'function') {
-      app.runtime.enqueue(conversationId, {
-        kind: 'resume',
-        input: { text: note, source: 'mac', hidden: true },
-        opts: { depth: 0, tainted: !!row?.tainted, incognito: !!row?.incognito },
-      })
-    }
-  } catch {}
+/** She gave the Mac back, at the Mac or from the chat's live view, and its work was waiting for it: it goes on. */
+export function resumeMacConversation(app: App, conversationId: string, paymentIntentId?: string) {
+  sheTookOver(conversationId)
+  const code = givenFor(conversationId)?.surface === 'mac'
+    ? ' Tu persona te dio el código (no lo ves): ponlo con mac_code en el campo del código.'
+    : ''
+  goOnWorking(app, conversationId, `[Tu persona devolvió el control de la Mac.${code} Vuelve a leer la app con mac_ui y sigue donde ibas, sin repetir lo que ya hiciste.]`, 'mac', paymentIntentId)
 }
 
 /** Every mac_handoff still active (waiting or held on the Mac panel) is held by the helper running now (three tries at most). */
@@ -745,10 +730,7 @@ function wire(engine: MacEngine) {
         if (stillOurs) setNativeControl(ctxInfo.app, undefined, { how: 'done' })
         clearThreadNotices(ctxInfo.app, `computer:${ctxInfo.conversationId}`)
         ctxInfo.app.db?.setSetting?.('computer.live.hold', null)
-        if (resumable) {
-          sheTookOver(ctxInfo.conversationId)
-          resumeMacConversation(ctxInfo.app, ctxInfo.conversationId)
-        }
+        if (resumable) resumeMacConversation(ctxInfo.app, ctxInfo.conversationId)
       }
     }
   })
@@ -3744,10 +3726,7 @@ export async function returnMacHandoff(
   const reason = ctrl?.reason ?? 'handoff'
   const released = await releaseMacHoldEngine(app, conversationId, { reason, owner, how })
   if (!released) return { returned: false, how }
-  if (resumable) {
-    sheTookOver(conversationId)
-    resumeMacConversation(app, conversationId)
-  }
+  if (resumable) resumeMacConversation(app, conversationId)
   return { returned: true, how }
 }
 

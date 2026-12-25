@@ -2,7 +2,7 @@ import { ExpiredFrame } from '../services/companion-media.ts'
 import { beside, leavePanel, quick, settled, type Beside } from '../services/companion-live.ts'
 import { isBeside } from '../services/companion-there.ts'
 import { stopCompanionSpeech } from '../services/companion-speech.ts'
-import { activeOrder, continuationOrder } from '../tools/request-scope.ts'
+import { activeOrder, continuationOrder, noteOrder, orderStands, routineRef, workOrder, type WorkOrder } from '../tools/request-scope.ts'
 import type { App } from '../app.ts'
 import { assertSafeAskChatReply } from '../services/attention.ts'
 import { resolveEffort, type ModelPolicyInfo } from '../../../shared/model-policy.ts'
@@ -54,7 +54,7 @@ import { ownWork, reminderClash, turnNotes } from '../services/vigia.ts'
 import { followUpDone, leftHalfway, rangItself, waitsOnHer } from '../services/notices.ts'
 import { owedNews } from '../services/agenda.ts'
 import { bus } from '../bus.ts'
-import { id, localHour, log, parseJson, sha256, shorten, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
+import { id, localHour, log, parseJson, shorten, sleep, stableJson, truncate, untilAborted, UserError } from '../util.ts'
 import { INTERRUPTED_UNKNOWN } from './conversations.ts'
 import { forModel } from '../services/model-images.ts'
 import type { Picture } from '../services/picture-fit.ts'
@@ -419,8 +419,10 @@ export interface QueueItem {
   coalesced?: QueueItem[]
 }
 
-/** Whether what waits or runs belongs to this routine or planned check. */
-const runsOf = (ownerId: string) => (q?: QueueItem) => q?.kind === 'scheduled' && (q.routineId === ownerId || !!q.checkIds?.includes(ownerId))
+/** The routine whose run what waits or runs is, or goes on with (after she gave something back, answered or decided). */
+const routineOf = (q: QueueItem) => q.routineId ?? (q.opts.alone === 'more' ? q.opts.routineRef?.id : undefined)
+/** Whether it belongs to this routine or planned check. */
+const runsOf = (ownerId: string) => (q?: QueueItem) => !!q && (routineOf(q) === ownerId || !!q.checkIds?.includes(ownerId))
 
 type Leftover = { rows: QueueRow[]; steps: StepRow[] }
 
@@ -494,11 +496,6 @@ const describesScreen = (tool: Tool) => !OFF_THE_PAGE.has(tool.name) && (tool.gr
 const involvesHer = (tool: Tool) => tool.name !== 'payment_result' && (tool.group === 'credentials' || tool.group === 'payments')
 /** A step in a Mac app (not in the browser window). */
 const onMac = (tool: Pick<Tool, 'name'>) => tool.name.startsWith('mac_')
-
-function routineRef(task: Task, was: { tainted?: boolean; mandate?: null } = {}) {
-  const { id, instructions, schedule, cap, agentId, createdBy, own, tainted } = task
-  return { id, revision: sha256(stableJson({ instructions, schedule, cap, agentId, createdBy, own, tainted, ...was })) }
-}
 
 /**
  * Whether what a restart left waiting is still of this task: asked where it runs and, with a `revision`, under the
@@ -1257,22 +1254,33 @@ export class Runtime {
 
   /**
    * Something the conversation waited for comes back to it (what she decided, a key she gave, her browser window), with
-   * a turn of its own after what is queued. Several results waiting there are grouped into one turn.
+   * a turn of its own after what is queued. Several results waiting there for the same work are grouped into one turn.
+   * `scope`: the order that work had, and its limits (tools/request-scope.ts). Whoever brings the result says it: it
+   * is never told from the result, nor from where it lands.
    */
-  resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope?: { background?: boolean; cap?: string[]; depth?: number; alone?: boolean; bank?: number; workMessageId?: string; meta?: Record<string, unknown> }): boolean {
+  resume(conversationId: string, text: string, source: string, tainted: boolean, incognito = false, humanMessageId?: string, deliveryKey?: string, scope: Omit<WorkOrder, 'alone'> & { alone?: boolean | 'more'; depth?: number; meta?: Record<string, unknown> } = {}): boolean {
     // Erasing: a result delivered now would start a turn with the history that is going.
     if (this.erasing) return false
     const conversation = this.app.conversations.get(conversationId)
-    const background = scope?.background ?? conversation.kind !== 'chat'
     // Only an explicit link to the original authenticated instruction can survive a hidden continuation.
     // A changed instruction, another chat or an arbitrary synthetic message grants nothing.
     const link = continuationOrder(this.app, conversationId, humanMessageId)
-    humanMessageId = link.humanMessageId
+    const item: QueueItem = {
+      kind: 'resume',
+      input: { text, source, hidden: true, ...(scope.meta ? { meta: scope.meta } : {}) },
+      // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
+      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it.
+      opts: {
+        depth: scope.depth ?? 0, background: scope.background ?? conversation.kind !== 'chat', tainted,
+        ...(!link.humanMessageId && scope.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...link,
+        ...(scope.routineRef ? { routineRef: scope.routineRef } : {}), ...(scope.paymentIntentId ? { paymentIntentId: scope.paymentIntentId } : {}),
+        ...(scope.cap ? { cap: scope.cap } : {}), ...(scope.alone ? { alone: 'more' as const } : {}), ...(incognito || scope.incognito ? { incognito: true } : {}),
+      },
+    }
     if (deliveryKey) {
       // Durable acceptance is committed before a turn starts. A producer may safely retry after a crash
       // between this receipt and its own deliveredAt write, even if the turn has already finished.
       const receipt = `resume.receipt:${conversationId}:${deliveryKey}`
-      const item: QueueItem = { kind: 'resume', input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) }, opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}), tainted, incognito, ...link } }
       const accepted = this.app.db.tx(() => {
         if (this.app.db.setting(receipt, false)) return false
         // Dated: a receipt only covers the moment between this acceptance and the producer's own «delivered» mark,
@@ -1289,12 +1297,9 @@ export class Runtime {
     // keeps something with its entry (her answer to a question: what was asked and what she answered) is a turn of its own.
     const queue = this.queueOf(conversationId)?.queue ?? []
     const approved = lastIndex(queue, (q) => q.kind === 'approved')
-    const waiting = scope?.meta || link.workMessageId || scope?.workMessageId ? undefined : queue.find((q, i) =>
+    const waiting = scope.meta ? undefined : queue.find((q, i) =>
       i > approved && q.kind === 'resume' && !q.input.meta && !continues(q) && !q.input.resumingInterrupted &&
-      q.input.source === source && !q.opts.workMessageId && q.opts.humanMessageId === humanMessageId &&
-      q.opts.depth === (scope?.depth ?? 0) && !!q.opts.background === background &&
-      !!q.opts.alone === !!scope?.alone && !!q.opts.incognito === incognito &&
-      stableJson(q.opts.cap ?? null) === stableJson(scope?.cap ?? null))
+      q.input.source === source && sameWork(q.opts, item.opts))
     if (waiting) {
       // A queued result may have been redacted since it arrived. Never reintroduce its old text.
       const fresh = this.store.input(waiting.rowId) ?? waiting.input
@@ -1302,13 +1307,6 @@ export class Runtime {
       waiting.opts = { ...waiting.opts, tainted: waiting.opts.tainted || tainted }
       this.store.update(waiting.rowId, { input: waiting.input, opts: waiting.opts })
       return true
-    }
-    const item: QueueItem = {
-      kind: 'resume',
-      input: { text, source, hidden: true, ...(scope?.meta ? { meta: scope.meta } : {}) },
-      // A result produced from something written in an incognito chat keeps nothing where it lands either: its turn
-      // runs as incognito and marks the conversation (skill_blocked_seq), so no skill learns it.
-      opts: { depth: scope?.depth ?? 0, background, ...(scope?.cap ? { cap: scope.cap } : {}), tainted, ...link, ...(source === 'ask' && scope?.workMessageId ? { workMessageId: scope.workMessageId } : {}), ...(incognito ? { incognito: true } : {}), ...(scope?.alone ? { alone: 'more' as const } : {}) },
     }
     this.enqueue(conversationId, item)
     return true
@@ -1320,9 +1318,9 @@ export class Runtime {
   }
 
   /**
-   * A routine or a planned check that she removed: its runs still waiting leave their queue and its turn stops if it is
-   * the one running. Only what belongs to it: whatever else shares the conversation (her own message in the chat a
-   * follow-up runs in, another check's pass) goes on. True when a turn was stopped.
+   * A routine or a planned check that she removed: its runs still waiting, and what was to go on with one, leave their
+   * queue and its turn stops if it is the one running. Only what belongs to it: whatever else shares the conversation
+   * (her own message in the chat a follow-up runs in, another check's pass) goes on. True when a turn was stopped.
    * `sparing`: the conversation whose turn is the one removing it (a routine that retires itself, task_cancel):
    * that turn finishes what it was saying.
    */
@@ -1334,6 +1332,7 @@ export class Runtime {
     for (const [conversationId, a] of [...this.active]) {
       for (const q of a.queue.filter(mine)) {
         safely(() => q.skip?.())
+        if (q.approved) this.letGo(conversationId, q.approved)
         this.store.remove(q.rowId)
       }
       a.queue = a.queue.filter((q) => !mine(q))
@@ -1343,7 +1342,7 @@ export class Runtime {
       // A step of it she had already approved does not run afterwards (its turn would go on with the routine she
       // removed) and what it asked her is withdrawn. In her chat (a follow-up runs there) and in the conversation an
       // agent's passes share, only its turn stops: the rest there is not its.
-      if (a.currentItem!.routineId === ownerId && this.ownsConversation(conversationId)) this.stop(conversationId)
+      if (routineOf(a.currentItem!) === ownerId && this.ownsConversation(conversationId)) this.stop(conversationId)
       // Aborting the turn also withdraws what that turn had asked her and was waiting for (askStep).
       else a.current.abort(new Error(STOPPED_BY_HER))
       stopped = true
@@ -1577,6 +1576,7 @@ export class Runtime {
         // A browser window she took and kept past an earlier turn's wait is not continued behind this one (services/bridge.ts).
         safely(() => this.app.bridge?.turnStarted(conversationId))
         const ledger = this.unattended(conversationId, item)
+        const from = this.lastSeq(conversationId)
         // Cut by something that does not end its work: its row stays, and whoever takes it up again judges it.
         let goesOn = false
         try {
@@ -1602,7 +1602,7 @@ export class Runtime {
           const ended = !controller.signal.aborted || !!this.cutBy(controller.signal)
           ledger?.(ended ? 'acted' : 'stopped')
           if (!ended) controller.signal.throwIfAborted()
-          if (!item.continued) safely(() => item.done?.(text, !item.opts.watchPartial))
+          if (!item.continued) safely(() => (item.done ? item.done(text, !item.opts.watchPartial) : this.wentOn(conversationId, item, from, text)))
           error = undefined
           active.stopped = false
         } catch (e: any) {
@@ -1618,18 +1618,26 @@ export class Runtime {
             if ((item.kind === 'person' || item.kind === 'resume') && !this.closing && !this.erasing) safely(() => this.sayUnfinished(conversationId, item.kind === 'person' ? item.input.text : undefined))
           }
           // What was cut is not a failure: its row says what cut it, and it goes on at the next start (restoreQueue) or
-          // once she resumes Faro (resumeHeld). Paused, a routine keeps its own account of what it owes (runTask).
-          if (cutBy === 'quit' || (cutBy === 'pause' && !item.fail)) {
+          // once she resumes Faro (resumeHeld). Paused, a routine keeps its own account of what it owes (runTask); what
+          // goes on with its run waits here, also when her screen locks: nobody reads its room to say «sigue».
+          const waits = cutBy ?? (lockedOut(controller.signal) && routineOf(item) ? 'lock' : undefined)
+          if (waits === 'quit' || (waits && !item.fail)) {
             goesOn = true
-            this.store.update(item.rowId, { opts: { ...item.opts, cutBy } })
-            if (cutBy === 'pause' && item.rowId) this.held.add(item.rowId)
+            this.store.update(item.rowId, { opts: { ...item.opts, cutBy: waits } })
+            if (waits !== 'quit' && item.rowId) this.held.add(item.rowId)
             else if (item.kind === 'scheduled') safely(() => item.skip?.())
           }
           // «Borrar todo» cut it: nothing to report or deliver (no notice, no result turn); it is released and the
           // erase takes what it wrote.
           else if (this.erasing) safely(() => item.kind === 'scheduled' && item.skip?.())
           // `cut`: she stopped it herself (not her screen locking, nor anything else cutting it).
-          else safely(() => item.fail?.(cutBy === 'pause' || lockedOut(controller.signal) ? controller.signal.reason : e, controller.signal.aborted && (controller.signal.reason as { by?: string } | undefined)?.by === 'her', !!item.acted || !!item.opts.actedBefore, item.opts))
+          else safely(() => {
+            const why = cutBy === 'pause' || lockedOut(controller.signal) ? controller.signal.reason : e
+            const byHer = controller.signal.aborted && (controller.signal.reason as { by?: string } | undefined)?.by === 'her'
+            const acted = !!item.acted || !!item.opts.actedBefore
+            if (item.fail) item.fail(why, byHer, acted, item.opts)
+            else this.wentOn(conversationId, item, from, '', { why, byHer, acted })
+          })
         } finally {
           // These messages still get their ordinary turn, but can no longer steer the one that just ended.
           if (!goesOn) for (const q of active.queue) if (item.rowId && q.input.steerTarget === item.rowId && q.input.messageId) this.tooLate(q.input.messageId)
@@ -1739,8 +1747,8 @@ export class Runtime {
    *
    * Whoever starts such work says what it is (`opts.alone`: a routine, the morning summary), and it travels with the
    * work: a turn that goes on with it later (past the step ceiling, a result coming back, a step nobody answered) is
-   * `more` — cost of the same work, not another time Faro woke. Where a turn runs says nothing: what she writes in a
-   * routine's conversation is hers, and so is what follows a step she approved or a question she answered.
+   * `more` — cost of the same work, not another time Faro woke, also when it goes on because she did her part (gave
+   * back a page, answered, approved). Where a turn runs says nothing: what she writes in a routine's conversation is hers.
    *
    * Returns how to close the row (once), or undefined for a turn that is hers.
    */
@@ -2053,13 +2061,16 @@ export class Runtime {
     const lateCorrection = opts.instructionRevoked && input.delivery === 'queue' && input.steerTarget &&
       opened === lastDirect && opened.id === input.messageId && opened.meta?.steerTarget === input.steerTarget &&
       opened.meta.steering === 'too_late' && opened.meta.instructionRevoked === true
+    // She gave something back and wrote again before this turn began: it goes on with what she asked last.
+    const givenBack = opts.workMessageId && (input.source === 'browser' || input.source === 'mac') ? app.conversations.consumedHumanId(conversationId, true) : undefined
     const link = lateCorrection ? { workMessageId: opened.id } :
-      opts.instructionRevoked || lastDirect ? {} : continuationOrder(app, conversationId, opts.humanMessageId)
+      opts.instructionRevoked || lastDirect ? {} : givenBack ? { workMessageId: givenBack } : continuationOrder(app, conversationId, opts.humanMessageId)
     const ctx: ToolContext = {
       app,
       agent,
       conversationId,
       runId: id('run'),
+      openedBy: opened.id,
       wakeCapture: opts.wakeCapture,
       signal,
       depth: opts.depth,
@@ -2085,6 +2096,8 @@ export class Runtime {
     opts.humanMessageId = ctx.humanMessageId
     opts.workMessageId = ctx.workMessageId
     this.keepInstructionLink(conversationId, ctx.humanMessageId, ctx.paymentIntentId)
+    // What it works for, for whatever goes on with it later. Her own message says it by itself.
+    if (!lastDirect) safely(() => noteOrder(ctx))
     // Carried from incognito into a conversation that is not: no skill review while it is in what the model sees.
     let fromIncognito = !conversation.incognito && !!opts.incognito
     /** The turn thinks with `next` from here on: a stand-in, or her own model for words that turned out private. */
@@ -2187,7 +2200,8 @@ export class Runtime {
     // review's: it ends in silence when nothing changed (services/routine-receipt.ts).
     const readAtTheEnd = () => {
       if (tracksProgress) return true
-      const task = routineId && !opts.watchOnce ? app.tasks.find(routineId) : undefined
+      const ran = routineId ?? (opts.alone === 'more' ? opts.routineRef?.id : undefined)
+      const task = ran && !opts.watchOnce ? app.tasks.find(ran) : undefined
       return !!task?.notifyOnCompletion && (task.schedule.type === 'once' || !!task.reminder) && !task.incognito && !waitsOnHer(app, conversationId) && !rangItself(app, conversationId, workBegan)
     }
     const canTakeIn = !opts.pass && !opts.background && !opts.alone && !opts.cap
@@ -2298,8 +2312,8 @@ export class Runtime {
     // wait for a model that does not answer) does not read them twice.
     let notedAt = -1
 
-    // A run that begins in a task's own room: not her words there, nor one going on after a pause or a step ceiling.
-    const freshRun = conversation.kind === 'task' && !opts.round && input.source !== 'continue' && !input.resumingInterrupted && !openedList.some((m) => directHuman(m))
+    // A run that begins in a task's own room: not her words there, nor what goes on with a run that was already under way.
+    const freshRun = conversation.kind === 'task' && input.source === 'heartbeat'
     const decodedPictures = new Map<string, Picture | null>()
     // The current observation goes to the next model step only. No media file, history row or socket carries it.
     let liveWindow: ChatMessage | undefined
@@ -3251,7 +3265,7 @@ export class Runtime {
           // as one at the next start). Otherwise it would be recorded as done, with no result, while still working.
           const current = this.active.get(conversationId)?.currentItem
           const routine = current?.kind === 'scheduled' && !!current.routineId
-          if (current && (current.done || current.fail)) current.continued = true
+          if (current) current.continued = true
           this.enqueue(conversationId, {
             kind: routine ? 'scheduled' : 'resume',
             ...(routine ? { routineId: current!.routineId } : {}),
@@ -3325,9 +3339,10 @@ export class Runtime {
   /** A routine carries its own order across rounds and approvals. No words from an earlier chat
    * become an instruction. A self-planned review can inspect an app without becoming a user order. */
   private routineAssignment(taskId: string, ctx: ToolContext, tool: Tool, args: any, action: Action): string | undefined {
-    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2) return
+    // The morning brief reads and tells, and so does whatever goes on with it.
+    if (!ctx.background || !ctx.alone || ctx.pass || ctx.depth !== 0 || action.tier !== 2 || this.isBrief(taskId)) return
     const task = this.app.tasks.find(taskId)
-    if (!task?.enabled || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
+    if (!task || !orderStands(task, ctx.alone) || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
         (task.cap && !task.cap.includes(tool.group)) || (ctx.cap && !ctx.cap.includes(tool.group))) return
     const ref = routineRef(task)
     if (ctx.routineRef && (ctx.routineRef.id !== ref.id || ctx.routineRef.revision !== ref.revision)) return
@@ -3344,6 +3359,10 @@ export class Runtime {
       if (!workspace && passRefusal(tool, args, action, { effect: 'allow', reason: '' }, ctx)) return
     }
     return ref.revision
+  }
+
+  private isBrief(taskId: string): boolean {
+    return taskId === this.app.db.setting<string | null>('morningBrief.taskId', null)
   }
 
   private async execute(
@@ -3488,7 +3507,10 @@ export class Runtime {
         const reason = verdict.rule?.effect === 'ask' ? 'Una preferencia explícita exige confirmación.'
           : action.tool === 'browser_upload' ? 'Los archivos no están vinculados al encargo o a la página actual.'
           : !assigned ? 'No hay un encargo vigente que cubra este paso.' : 'Falta acceso para este paso.'
-        return { content: `No se hizo «${action.title}». ${reason} Continúa con el acceso disponible. Indica cualquier parte sin completar en el resultado de la revisión.`,
+        // In a chat of hers, when her own words would do (her yes to something Faro asked by itself is no order).
+        const herWord = !assigned && !ctx.background && !ctx.alone && ctx.depth === 0 && app.policy.evaluate(ctx.agent.id, action, ctx.tainted, [], '', true).effect === 'allow'
+        const rest = herWord ? 'Si hace falta, dile en una frase que te lo pida aquí con sus palabras: entonces sí puedes.' : 'Indica cualquier parte sin completar en el resultado de la revisión.'
+        return { content: `No se hizo «${action.title}». ${reason} Continúa con el acceso disponible. ${rest}`,
           outcome: 'blocked', effect: 'none', next: 'none' }
       }
       recordTurn({ stage: 'approval', cause: isMoney(action) ? 'payment' : verdict.rule ? 'preference' :
@@ -3780,7 +3802,7 @@ export class Runtime {
     if (decided?.status === 'denied') {
       // Not again in this conversation… until she asks for it again (forgive(), on her next message).
       step.track.failed(RETRY_LIMIT)
-      return this.resume(conversationId, `[Tu persona no aprobó «${step.title}». No lo hagas ni lo vuelvas a pedir salvo que ella te lo pida de nuevo; sigue sin eso, o pregúntale qué prefiere si de verdad hace falta.]`, 'approval', false, !!step.ctx.incognito, step.ctx.humanMessageId, undefined, { background: step.ctx.background, cap: step.ctx.cap, depth: step.ctx.depth })
+      return this.declined(step.title, step.ctx)
     }
     if (decided?.decidedBy === 'verification-ended') return this.note(conversationId, '[Faro cerró el intento de verificación anterior. La solicitud ya no está pendiente; esto no indica rechazo humano ni que la página esté verificada.]')
     if (decided?.decidedBy === 'superseded') return this.note(conversationId, this.app.approvals.mayAsk(step.action)
@@ -3789,7 +3811,18 @@ export class Runtime {
     if (decided?.decidedBy === 'stop') return this.note(conversationId, `[Tu persona detuvo la tarea: «${step.title}» no se hizo y ya no está pendiente. No lo retomes salvo que te lo pida.]`)
     // Nobody decided: if the step was part of something Faro does by itself, so is what follows (what follows a
     // decision of hers, above, is hers).
-    this.resume(conversationId, `[Nadie respondió a tiempo a «${step.title}», así que no se hizo. Si sigue haciendo falta, díselo a tu persona en una frase.]`, 'approval', false, !!step.ctx.incognito, step.ctx.humanMessageId, undefined, { ...step.ctx, alone: !!step.ctx.alone })
+    this.goOnWithout(`[Nadie respondió a tiempo a «${step.title}», así que no se hizo. Si sigue haciendo falta, díselo a tu persona en una frase.]`, step.ctx, !!step.ctx.alone)
+  }
+
+  /** She said no to a step. */
+  private declined(title: string, ctx: ToolContext) {
+    this.goOnWithout(`[Tu persona no aprobó «${title}». No lo hagas ni lo vuelvas a pedir salvo que ella te lo pida de nuevo; sigue sin eso, o pregúntale qué prefiere si de verdad hace falta.]`, ctx)
+  }
+
+  /** A step that was not done: the work goes on without it, for the order it had (`ctx`: the turn that asked). */
+  private goOnWithout(text: string, ctx: ToolContext, alone = false) {
+    const order = workOrder(ctx)
+    this.resume(ctx.conversationId, text, 'approval', ctx.tainted, !!ctx.incognito, ctx.humanMessageId, undefined, { ...order, background: ctx.background, depth: ctx.depth, alone: order.alone ?? alone })
   }
 
   /**
@@ -4486,15 +4519,13 @@ export class Runtime {
         done: (result, complete = true) => {
           try {
             if (!occurrenceCurrent()) return
-            safely(() => app.activity.add(task.agentId, complete ? 'task' : 'incomplete', say(complete ? 'runtime.hizoTitle' : 'runtime.incompleteTask', { title: task.title }), { taskId: task.id, conversationId: conversation.id }))
             this.settleRoutine(task.id, () => app.db.tx(() => {
               if (!occurrenceCurrent()) return
               if (once) {
                 if (unheard) news?.failed?.()
                 else {
                   const delivered = complete && app.tasks.get(task.id).watch?.once?.notice === 'current'
-                  const waiting = delivered && (waitsOnHer(app, conversation.id) || app.db.get("SELECT 1 FROM asks WHERE origin_conversation_id = ? AND status = 'open' LIMIT 1", conversation.id))
-                  news?.taken?.(delivered && !waiting)
+                  news?.taken?.(delivered && !this.isLeftToHer(conversation.id))
                 }
               }
               app.tasks.ran(task.id, result, conversation.id, complete ? 'completed' : 'incomplete')
@@ -4502,10 +4533,7 @@ export class Runtime {
             // What its look found is seen now: not before, so that a run that never ends finds it again.
             if (!once) safely(() => (unheard ? news?.failed?.() : news?.taken?.()))
             if (checkFirst) safely(() => this.checkedFirst(task.id))
-            // The promised notice opens this task's conversation, wherever she is talking.
-            const silent = !result.trim() && task.schedule.type !== 'once' && !app.conversations.showed(conversation.id, from)
-            const quietReview = complete && !task.reminder && (silent || noNewsResult(result))
-            if (complete && !once && task.notifyOnCompletion && !task.incognito && !quietReview) safely(() => followUpDone(app, conversation.id, task.agentId, began, task.id))
+            const quietReview = this.routineEnded(task, conversation.id, result, { complete, began, from })
             // Repeated empty checks do not bury the last useful update in the task timeline.
             if (quietReview && linked && task.schedule.type !== 'once') safely(() => app.conversations.hideRun(conversation.id, from))
           } finally {
@@ -4536,9 +4564,6 @@ export class Runtime {
                 conversationId: conversation.id, nextRunAt: app.tasks.get(task.id).nextRunAt }))
               return
             }
-            // Reporting partial effects must not consume a watch's pending news or change its continuation/retry.
-            const message = acted ? say('runtime.routineFailedAfterActing', { title: task.title, message: e.message.replace(/\.$/, '') }) : e.message
-            safely(() => app.activity.add(task.agentId, acted ? 'uncertain' : 'error', say(acted ? 'runtime.seInterrumpioTitlePuedeQue' : 'runtime.falloTitleMessage', { title: task.title, message }), { taskId: task.id, conversationId: conversation.id }))
             // Never fail silently: the person hears about a routine that could not run (once for the same news: a
             // look that finds it again tries it again later, and says nothing more until a run of it is done). Once a
             // day while it keeps failing, too: a routine whose last run today failed already told her, and a run that
@@ -4551,8 +4576,9 @@ export class Runtime {
                 return false
               }
             })()
-            if (!task.incognito && !news?.retry && !streak) safely(() => app.notifications.send({ agentId: task.agentId, title: say(acted ? 'runtime.titleSeInterrumpio' : 'runtime.noPudeHacerTitle', { title: task.title }), body: message, urgency: 'normal', conversationId: conversation.id }))
-            this.settleRoutine(task.id, () => { if (occurrenceCurrent()) app.tasks.ran(task.id, `Falló: ${message}`, conversation.id, acted ? 'uncertain' : cut ? 'stopped' : 'failed') })
+            // Reporting partial effects must not consume a watch's pending news or change its continuation/retry.
+            const result = this.routineFailed(task, conversation.id, e, acted, !!news?.retry || streak)
+            this.settleRoutine(task.id, () => { if (occurrenceCurrent()) app.tasks.ran(task.id, result, conversation.id, acted ? 'uncertain' : cut ? 'stopped' : 'failed') })
             if (checkFirst) safely(() => this.checkedFirst(task.id))
             // What its look found: one she stopped has been seen (she was there); one that failed is tried again.
             safely(() => (cut ? news?.taken?.() : news?.failed?.()))
@@ -4563,6 +4589,57 @@ export class Runtime {
       }
       this.enqueue(conversation.id, item)
     })
+  }
+
+  /** The work of this room is in her hands: a step to approve, a window she was given, a question. */
+  private isLeftToHer(conversationId: string): boolean {
+    return waitsOnHer(this.app, conversationId) || !!this.app.db.get("SELECT 1 FROM asks WHERE origin_conversation_id = ? AND status = 'open' LIMIT 1", conversationId)
+  }
+
+  /**
+   * A run of a task ended, or what went on with it: the Bitácora says it is done, unless its end is still in her hands,
+   * and the notice she was promised opens this task's conversation, wherever she is talking. True for a review with
+   * nothing new to say.
+   */
+  private routineEnded(task: Task, conversationId: string, result: string, { complete = true, began, from }: { complete?: boolean; began: number; from: number }): boolean {
+    const app = this.app
+    if (!complete || !waitsOnHer(app, conversationId)) safely(() => app.activity.add(task.agentId, complete ? 'task' : 'incomplete', say(complete ? 'runtime.hizoTitle' : 'runtime.incompleteTask', { title: task.title }), { taskId: task.id, conversationId }))
+    const silent = !result.trim() && task.schedule.type !== 'once' && !app.conversations.showed(conversationId, from)
+    const quietReview = complete && !task.reminder && (silent || noNewsResult(result))
+    if (complete && !task.watch?.once && task.notifyOnCompletion && !task.incognito && !quietReview) safely(() => followUpDone(app, conversationId, task.agentId, began, task.id))
+    return quietReview
+  }
+
+  /** A run of a task failed, or what went on with it: she hears of it, unless she knows already (`told`). What its task keeps as its result. */
+  private routineFailed(task: Task, conversationId: string, e: Error, acted: boolean | undefined, told: boolean): string {
+    const app = this.app
+    const message = acted ? say('runtime.routineFailedAfterActing', { title: task.title, message: e.message.replace(/\.$/, '') }) : e.message
+    safely(() => app.activity.add(task.agentId, acted ? 'uncertain' : 'error', say(acted ? 'runtime.seInterrumpioTitlePuedeQue' : 'runtime.falloTitleMessage', { title: task.title, message }), { taskId: task.id, conversationId }))
+    if (!task.incognito && !told) safely(() => app.notifications.send({ agentId: task.agentId, title: say(acted ? 'runtime.titleSeInterrumpio' : 'runtime.noPudeHacerTitle', { title: task.title }), body: message, urgency: 'normal', conversationId }))
+    return `Falló: ${message}`
+  }
+
+  /**
+   * What went on with a task's run once she had done her part (a page given back, an answer, a yes) has ended: the task
+   * keeps how that work really ended, and she is told as she would have been then. When it runs next was written when
+   * its run ended. Nothing of a task that is another one by now.
+   */
+  private wentOn(conversationId: string, item: QueueItem, from: number, result: string, failed?: { why: Error; byHer: boolean; acted: boolean }) {
+    const app = this.app
+    const ref = item.opts.alone === 'more' ? item.opts.routineRef : undefined
+    const task = ref && app.tasks.find(ref.id)
+    if (!task || this.isBrief(task.id) || task.conversationId !== conversationId || routineRef(task).revision !== ref.revision) return
+    if (failed) {
+      const { why, byHer, acted } = failed
+      return app.tasks.wentOn(task.id, this.routineFailed(task, conversationId, why, acted, byHer), conversationId, acted ? 'uncertain' : byHer ? 'stopped' : 'failed')
+    }
+    const began = Date.parse(item.opts.began ?? '') || Date.now()
+    app.tasks.wentOn(task.id, result, conversationId, 'completed')
+    this.routineEnded(task, conversationId, result, { began, from })
+    // A watch that was to tell her once has done it: with nothing left in her hands, it is over.
+    const { watch } = task
+    if (watch?.once && !watch.once.completed && !watch.pending?.length && (watch.once.notice || rangItself(app, conversationId, began)) && !this.isLeftToHer(conversationId))
+      app.tasks.looked(task.id, { ...watch, once: { ...watch.once, completed: true } })
   }
 
   /** A task a restored copy brought back has run: its next run (if any) is an ordinary one. */
@@ -4809,7 +4886,8 @@ export class Runtime {
     // its first round runs again when due instead. What it or a round before the step ceiling had already done, it is
     // told: never that nothing changed outside Faro.
     const before = r.acted ? ' En este turno ya habías cambiado cosas fuera de Faro, y cada paso que terminó tiene su resultado arriba:' : r.opts.actedBefore ? ' Antes de este turno ya habías cambiado cosas fuera de Faro:' : ' No habías cambiado nada fuera de Faro:'
-    const input: Input = { text: `(Faro ${resumed ? 'estuvo en pausa' : 'se reinició'} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true }
+    const why = !resumed ? 'Faro se reinició' : r.opts.cutBy === 'lock' ? 'Se bloqueó la pantalla de la Mac' : 'Faro estuvo en pausa'
+    const input: Input = { text: `(${why} mientras trabajabas en esto.${before} sigue donde lo dejaste, sin repetir lo que ya está hecho. Son las ${localHour()}.)`, source: 'continue', hidden: true, resumingInterrupted: true }
     // What this round did goes on with it as done before: its row starts again with nothing done (queue-store.ts).
     if (r.acted) opts.actedBefore = true
     if (r.kind === 'scheduled') {
@@ -4994,7 +5072,7 @@ export class Runtime {
     if (s.status === 'denied') {
       this.store.stepState(s.approvalId, 'dropped')
       safely(() => this.settleApproval(conversationId, s.title, true))
-      return this.resume(conversationId, `[Tu persona no aprobó «${s.title}». No lo hagas ni lo vuelvas a pedir salvo que ella te lo pida de nuevo; sigue sin eso, o pregúntale qué prefiere si de verdad hace falta.]`, 'approval', false, !!s.step.incognito, s.step.humanMessageId, undefined, { background: s.step.background, cap: s.step.cap ?? undefined, depth: s.step.depth })
+      return this.declined(s.title, this.askedIn(s, app.agents.get(s.agentId), conversationId))
     }
     // Still waiting for her (it outlived the restart, Approvals): the card stays and her yes still runs it.
     if (s.status === 'pending' && s.stepState === 'asked') {
@@ -5049,11 +5127,7 @@ export class Runtime {
     if (!tool || !s.step.key) return undefined
     const retryKey = s.step.key
     const failed = this.failsAgain(retryKey)
-    const link = continuationOrder(app, conversationId, s.step.humanMessageId)
-    const ctx: ToolContext = { app, agent, conversationId, runId: id('run'), humanMessageId: link.humanMessageId,
-      researchCall: s.step.researchCall, commandMessageId: s.step.commandMessageId, commandInstanceUrl: s.step.commandInstanceUrl,
-      attendedBy: s.step.background || s.step.alone ? undefined : app.conversations.consumedHumanId(conversationId, true),
-      workMessageId: link.workMessageId ?? s.step.workMessageId, paymentIntentId: s.step.paymentIntentId, routineRef: s.step.routineRef, signal: new AbortController().signal, depth: s.step.depth ?? 0, tainted: !!s.step.tainted, readOutside: !!s.step.readOutside, background: !!s.step.background, incognito: !!s.step.incognito, ...(s.step.alone ? { alone: 'more' as const } : {}), cap: s.step.cap ?? undefined }
+    const ctx = this.askedIn(s, agent, conversationId)
     const action = parseJson<Action>(s.action, {} as Action)
     return {
       approvalId: s.approvalId,
@@ -5070,6 +5144,16 @@ export class Runtime {
       expiresAt: Date.parse(s.expiresAt),
       url: s.step.url,
     }
+  }
+
+  /** What the turn that asked for a step was, from the row of its approval. */
+  private askedIn({ step }: StepRow, agent: Agent, conversationId: string): ToolContext {
+    const { app } = this
+    const link = continuationOrder(app, conversationId, step.humanMessageId)
+    return { app, agent, conversationId, runId: id('run'), humanMessageId: link.humanMessageId,
+      researchCall: step.researchCall, commandMessageId: step.commandMessageId, commandInstanceUrl: step.commandInstanceUrl,
+      attendedBy: step.background || step.alone ? undefined : app.conversations.consumedHumanId(conversationId, true),
+      workMessageId: link.workMessageId ?? step.workMessageId, paymentIntentId: step.paymentIntentId, routineRef: step.routineRef, signal: new AbortController().signal, depth: step.depth ?? 0, tainted: !!step.tainted, readOutside: !!step.readOutside, background: !!step.background, incognito: !!step.incognito, ...(step.alone ? { alone: 'more' as const } : {}), cap: step.cap ?? undefined }
   }
 
   /**
@@ -5152,6 +5236,13 @@ function fallsOf(r: QueueRow): number {
 
 /** What she decided on a card: a step she approved or not, or her answer to a question. */
 const herDecision = (q: QueueItem) => q.kind === 'approved' || q.input.source === 'approval' || q.input.source === 'ask'
+
+/** Whether two results belong to the same work: the same order, with the same limits. */
+function sameWork(a: QueueOpts, b: QueueOpts): boolean {
+  const of = ({ humanMessageId, workMessageId, paymentIntentId, routineRef, depth, background, alone, incognito, cap }: QueueOpts) =>
+    stableJson({ humanMessageId, workMessageId, paymentIntentId, routineRef, depth, background: !!background, alone: !!alone, incognito: !!incognito, cap })
+  return of(a) === of(b)
+}
 
 /** A routine's next round waiting on disk, after an earlier one acted (past the step ceiling, or cut by «Pausar Faro»). */
 function heldRow(r: QueueRow): boolean {

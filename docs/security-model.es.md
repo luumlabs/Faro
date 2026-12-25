@@ -83,12 +83,16 @@ El servidor evalúa las acciones según el encargo y los permisos que ya concedi
   del máximo, y el total tiene que verse en la página de pago. La autorización se queda con ese encargo en ese chat, o
   con la tarea que programaste para él. Otro pedido necesita la suya.
 - **Una rutina se ejecuta con su propio encargo.** Faro comprueba que siga activa y que su tarea, su conversación y sus
-  accesos sean los mismos. En una vigilancia, o en una rutina escrita después de leer algo de fuera, lo que puede hacer
-  sin preguntar es mirar, su propia organización y comandos en su carpeta de trabajo. Un envío se omite en Autónomo y se
-  te consulta en Cuidadoso.
+  accesos sean los mismos: si la cambias, la pausas o la borras mientras trabaja, ya no puede hacer nada más. En
+  Autónomo hace lo que le encargaste sin preguntarte cada vez, también si es una vigilancia o ha leído algo de fuera; en
+  Cuidadoso te pregunta. Un pago pregunta siempre.
+- **Lo que te espera sigue con el mismo encargo.** Cuando Faro se detiene para que hagas tu parte (una comprobación que
+  pide a una persona, una pregunta, un paso que aprobar), después sigue con lo que le habías pedido, o con la rutina que
+  estaba en marcha, y con los límites que tenía. Devolver una ventana nunca autoriza un pago, y si lo detienes ahí, el
+  trabajo termina.
 - **Lo que Faro hace por su cuenta** puede leer, abrir una app para mirar, y avisarte o preguntarte. No envía, borra,
-  paga ni reordena tus cosas, no puede tomar prestada la autoridad de tu último chat, y solo mira un conector cuando
-  has dicho que sí a ese.
+  paga ni reordena tus cosas, no puede tomar prestada la autoridad de tu último chat ni la de tu respuesta a una
+  pregunta suya, y solo mira un conector cuando has dicho que sí a ese. El resumen de la mañana es una de estas cosas.
 
 ## Face ID y Touch ID, solo donde importa
 

@@ -70,7 +70,7 @@ function world(t: TestContext, timeoutMs = 20) {
     db,
     conversations,
     bridge: new BrowserBridge(),
-    runtime: { isRunning: () => false, stop() {}, resume: (...a: unknown[]) => resumed.push(a), enqueue: (...a: unknown[]) => resumed.push(a) },
+    runtime: { isRunning: () => false, stop() {}, resume: (...a: unknown[]) => resumed.push(a) },
     activity: { add() {} },
     notifications: new Notifications(db),
     options: { dataDir: dir },

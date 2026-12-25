@@ -74,7 +74,7 @@ function fixture(t: any, watchMs = 0) {
   const app: any = {
     bridge, challenge, db,
     runtime: { isRunning: () => false, resume: (_key: string, note: string) => resumed.push({ note }) },
-    conversations: { get: () => ({ incognito: false }) },
+    conversations: { get: () => ({ incognito: false }), find: () => ({ incognito: false, tainted: true }), consumedHumanId: () => undefined },
     notifications: { send() {}, markRead() {} },
   }
   wireHandoffs(app)

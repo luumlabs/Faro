@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { defineTool, obj, str, num, bool, ToolError, type Tool, type ToolContext, type ToolResult } from './types.ts'
 import type { Action } from '../gate/policy.ts'
 import { isHers } from '../services/basics.ts'
-import { activeOrder, fileStamp } from './request-scope.ts'
+import { activeOrder, fileStamp, orderStands } from './request-scope.ts'
 import { normalizeDomain } from '../gate/policy.ts'
 import { amountsOn, approvedTotalShown, finalTotalMatches, pageTotal } from '../gate/payment-total.ts'
 import { isAppName, sameService, siteCovers } from '../services/sites.ts'
@@ -1583,7 +1583,7 @@ function workUpload(ctx: ToolContext, paths: string[], page: Described): string 
   const ref = ctx.background && (ctx.alone === 'routine' || ctx.alone === 'more') ? ctx.routineRef : undefined
   const task = ref && ctx.app.runtime.routineIn(ctx.conversationId) === ref.id ? ctx.app.tasks.find(ref.id) : undefined
   // The runtime checks revision, capability and owner again before and after sealing.
-  if (!order && (!task?.enabled || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
+  if (!order && (!task || !orderStands(task, ctx.alone) || task.agentId !== ctx.agent.id || task.conversationId !== ctx.conversationId ||
       task.own || !isHers(task))) return
   const since = Date.parse(order?.createdAt ?? task!.createdAt)
   if (!Number.isFinite(since)) return

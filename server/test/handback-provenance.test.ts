@@ -45,7 +45,7 @@ function fixture(mode = 'normal', running = true) {
   const settings = new Map<string, unknown>([['autonomy', 'auto']]), resumed: unknown[] = []
   const app: any = {
     bridge, db: { setting: (k: string, f: unknown) => settings.has(k) ? settings.get(k) : f, setSetting: (k: string, v: unknown) => settings.set(k, v), get: () => undefined, all: () => [] },
-    notifications: { send() {}, markRead() {} }, conversations: { get: () => ({ incognito: false }) }, vault: { list: () => [] },
+    notifications: { send() {}, markRead() {} }, conversations: { get: () => ({ incognito: false }), find: () => ({ incognito: false, tainted: true }), consumedHumanId: () => undefined }, vault: { list: () => [] },
     runtime: { isRunning: () => running, resume: (...args: unknown[]) => resumed.push(args) },
   }
   wireHandoffs(app)

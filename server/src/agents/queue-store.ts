@@ -62,8 +62,8 @@ export interface QueueOpts {
   alone?: import('../services/pass.ts').UnattendedKind
   /** When its latest step ended (ISO): how long ago the work stopped is told from here, not from when it began. */
   activeAt?: string
-  /** What cut it in good order: Faro quitting, or «Pausar Faro». Nothing of it went wrong. */
-  cutBy?: 'quit' | 'pause'
+  /** What cut it in good order: Faro quitting, «Pausar Faro», or her screen locking. Nothing of it went wrong. */
+  cutBy?: 'quit' | 'pause' | 'lock'
   /** How many starts in a row have found it cut by Faro going down (runtime.ts fallsOf). */
   falls?: number
 }

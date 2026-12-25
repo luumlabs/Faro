@@ -937,6 +937,18 @@ export class Tasks {
     return ok
   }
 
+  /** How a run really ended, when it went on after its person did their part. When it runs next was written by ran(). */
+  wentOn(taskId: string, result: string, conversationId: string, outcome: TaskOutcome) {
+    this.db.update('tasks', taskId, { last_run_at: now(), last_result: result.slice(0, 2000), last_outcome: outcome, updated_at: now() })
+    this.takeBank(taskId, conversationId)
+  }
+
+  /** What a run read of her bank data, its result (and its next runs) carry too (services/bank-context.ts). */
+  private takeBank(taskId: string, conversationId: string) {
+    this.db.run('UPDATE tasks SET bank = MAX(bank, COALESCE((SELECT bank FROM conversations WHERE id = ?), 0)) WHERE id = ?', conversationId, taskId)
+    bus.publish({ type: 'task.updated' })
+  }
+
   /** Marks a run and schedules the next one (one-off tasks are disabled). */
   ran(taskId: string, result: string, conversationId: string, outcome: TaskOutcome = taskOutcome(result)) {
     const task = this.get(taskId)
@@ -956,8 +968,6 @@ export class Tasks {
       // Only executionConversation binds a room. A late result cannot switch it back.
       updated_at: now(),
     })
-    // What the run read of her bank data, its result (and its next runs) carry too (services/bank-context.ts).
-    this.db.run('UPDATE tasks SET bank = MAX(bank, COALESCE((SELECT bank FROM conversations WHERE id = ?), 0)) WHERE id = ?', conversationId, taskId)
-    bus.publish({ type: 'task.updated' })
+    this.takeBank(taskId, conversationId)
   }
 }

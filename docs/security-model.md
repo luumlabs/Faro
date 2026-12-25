@@ -82,12 +82,15 @@ The server evaluates each action against the assignment and the access you have 
   total has to be on the payment page. The authorization stays with that request in that chat, or with the task you
   scheduled for it. Another order needs its own.
 - **A routine runs with its own instructions.** Faro checks that it is still on and that its task, its conversation and
-  its access are still the same. In a watch, or in a routine written after reading something from outside, what it may
-  do without asking is looking, its own bookkeeping and commands in its work folder. Sending is skipped in Autonomous
-  and asked in Careful.
+  its access are still the same: change it, pause it or delete it while it works, and it may do nothing more. In
+  Autonomous it does what you set it to do without asking each time, also when it is a watch or has read something from
+  outside; in Careful it asks. A payment always asks.
+- **What waits for you goes on with the same order.** When Faro stops for you to do your part (a check that wants a
+  person, a question, a step to approve), it goes on afterwards for what you had asked, or for the routine that was at
+  work, with the limits it had. Giving a window back never authorizes a payment, and stopping it there ends the work.
 - **What Faro does by itself** may read, open an app to look, and tell you or ask you. It does not send, delete, pay or
-  rearrange your things, it cannot borrow the authority of your last chat, and it looks at a connector only once you
-  have said yes to that one.
+  rearrange your things, it cannot borrow the authority of your last chat nor of your answer to a question of its own,
+  and it looks at a connector only once you have said yes to that one. The morning summary is one of these.
 
 ## Face ID and Touch ID, only where it counts
 

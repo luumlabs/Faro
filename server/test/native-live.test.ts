@@ -23,7 +23,7 @@ function fixture(t: any) {
   const c = conversations.create('a')
   const other = conversations.create('a')
   const resumed: any[] = []
-  const app: any = { db, conversations, runtime: { isRunning: () => false, enqueue: (...args: any[]) => resumed.push(args), stop() {} } }
+  const app: any = { db, conversations, runtime: { isRunning: () => false, resume: (...args: any[]) => resumed.push(args), stop() {} } }
   class Helper extends EventEmitter {
     calls: { cmd: string; args: any }[] = []
     fail = ''; holder = 'agent'; lease = ''; n = 0; locked = false; mime: string | undefined; points: unknown
@@ -185,7 +185,7 @@ test('a deleted chat can still return its held Mac, and a local handback resumes
   e.app.runtime.isRunning = () => false
   e.helper.emit('event', { event: 'handback', handoffId: e.helper.lease })
   assert.equal(e.resumed.length, 1)
-  assert.equal(e.resumed[0][1].opts.paymentIntentId, 'original_order')
+  assert.equal(e.resumed[0].at(-1).paymentIntentId, 'original_order')
   await e.live.take(e.c.id, mac)
   e.app.conversations.delete(e.c.id)
   await e.live.giveBack(e.c.id, mac)

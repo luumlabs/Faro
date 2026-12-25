@@ -1291,9 +1291,10 @@ export class ConversationService {
     const lightUntil = begins === conversation.summaryUntil ? this.lightUntil.get(conversation.id) ?? this.lighten(conversation.id) : Infinity
     const asRead = new Set<ChatMessage>()
     for (const m of window) {
-      // Where her message is read, the key her screen sent it with, what she pointed to and the reader's pictures are
-      // Faro's own bookkeeping, not something a provider replays. (`progressNotes`: what earlier versions left.)
-      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, answers: _answers, step: _step, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, ...replay } = m.meta ?? {}
+      // Where her message is read, the key her screen sent it with, what she pointed to, the reader's pictures and
+      // what a turn works for are Faro's own bookkeeping, not something a provider replays. (`progressNotes`: what
+      // earlier versions left.)
+      const { queued: _queued, readAfter: _readAfter, requestId: _requestId, delivery: _delivery, steering: _steering, steerTarget: _steerTarget, instructionRevoked: _instructionRevoked, skillRead: _skillRead, answers: _answers, step: _step, refs: _refs, reader: _reader, captures: _captures, progressNotes: _progressNotes, helpers: _helpers, order: _order, ...replay } = m.meta ?? {}
       const images: ImagePart[] = []
       let unreadable = 0
       let removed = 0

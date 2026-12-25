@@ -37,8 +37,10 @@ export interface ToolContext {
   depth: number
   /** Last authenticated mac/iphone message actually consumed by this turn. Never supplied by a tool/model. */
   humanMessageId?: string
-  /** An incorporated correction, authenticated answer or retry before any tool ran. Ordinary work only, never payment intent. */
+  /** An incorporated correction, authenticated answer or retry before any tool ran, or the order a turn goes on with after she did her part. Ordinary work only, never payment intent. */
   workMessageId?: string
+  /** The message that opened this turn: what it works for is kept there (tools/request-scope.ts noteOrder). */
+  openedBy?: string
   /**
    * The message of hers this chat goes by while she is in it, also in a turn that goes on from what she decided or gave
    * back. It says that somebody waits for the answer, and is never authority for actions or payments.

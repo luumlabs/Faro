@@ -1269,12 +1269,13 @@ export function answerAsk(app: AttentionApp & Pick<App, 'runtime' | 'tasks' | 'c
   if (!routine && !settled) watchOutcome(app, { askId, conversationId: conversationId!, marker, startSeq, question: fresh.question, label: answer.label })
   // What she answered stays written where the turn goes on: the question and her answer as the card showed them
   // (conversations.ts publicMark), never the note the agent wrote for itself.
-  // An authenticated answer may finish its own instruction. A reassigned card, a proposal
-  // or a later message must not turn a hidden continuation into a new user request.
-  const orderId = who && !routine && conversationId! === fresh.origin_conversation_id &&
-      fresh.origin === 'chat' && verifiedAskDecision(app.db, askId)
+  // An authenticated answer may finish the work it was asked for: her instruction, or a routine of hers. A reassigned
+  // card, a proposal, a question Faro asks by itself or a later message must not turn a hidden continuation into a
+  // new user request.
+  const order = who && !routine && conversationId! === fresh.origin_conversation_id &&
+      fresh.origin !== 'background' && verifiedAskDecision(app.db, askId)
     ? questionOrder(app, conversationId!, askId) : undefined
-  app.runtime.resume(conversationId!, `${marker}\n${said}`, 'ask', !!fresh.tainted, false, undefined, undefined, { ...(orderId ? { workMessageId: orderId } : {}), meta: { askId, asked: fresh.question, answered: chosen?.label ?? text } })
+  app.runtime.resume(conversationId!, `${marker}\n${said}`, 'ask', !!fresh.tainted, false, undefined, undefined, { ...order, meta: { askId, asked: fresh.question, answered: chosen?.label ?? text } })
   return ask
 }
 

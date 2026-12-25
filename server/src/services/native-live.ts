@@ -9,6 +9,7 @@ import {
   expireStaleMacHandoffs,
   nativeComputerEngine,
   nativeHandoffOwner,
+  resumeMacConversation,
   returnMacHandoff,
 } from '../tools/computer.ts'
 import {
@@ -219,8 +220,7 @@ export class NativeLive {
     return engine
   }
   private resume(held: Hold) {
-    const c = this.app.db.get<{ kind: string; tainted: number; incognito: number }>('SELECT kind, tainted, incognito FROM conversations WHERE id = ?', held.conversation)
-    if (held.resume && c?.kind === 'chat' && !this.app.runtime.isRunning(held.conversation)) this.app.runtime.enqueue(held.conversation, { kind: 'resume', input: { text: say('computerLive.continue'), source: 'continue', hidden: true }, opts: { depth: 0, tainted: !!c.tainted, incognito: !!c.incognito, paymentIntentId: held.target.paymentIntentId } })
+    if (held.resume) resumeMacConversation(this.app, held.conversation, held.target.paymentIntentId)
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
