@@ -183,6 +183,153 @@ const each = (says: ReturnType<typeof approvedTotal>['says'], pages: Page[]) => 
   for (const [page, cents, currency, button] of pages) assert.equal(approvedTotal(page, cents, currency, button).says, says, `${page} · ${cents} ${currency}`)
 }
 
+/** The ways a line has of writing a total with more figures than one: `{p}` a price, `{n}` how many, `{f}` what is added or taken off, `{t}` what it comes to. */
+const SUMS: [(p: number, n: number, f: number) => number, string[]][] = [
+  [(p, n) => p * n, [
+    'Total {p} x {n}', 'Total: {p} × {n}', 'Total {p}x{n}', 'Total {p} (x{n})', 'Total {p} (x {n} uds)', 'Total {p} x {n} noches', 'Total {n} x {p}', 'Total {n}x{p}', 'Total: {n}× {p}', 'Total ({n} x {p})', 'Total {n} uds x {p}',
+    'Total {p} x {n} = {t}', 'Total: {n} × {p} = {t}', 'Total ({n} x {p}): {t}', 'Total {t} ({n} x {p})', 'Total {t} = {n} x {p}', 'Total {p} x {n} → {t}', 'Total|{p} x {n}', 'Total|{n} x {p}', 'Total|{p}|x {n}', 'Total {p}|x {n}',
+    'Total {p} por persona|{n} adultos', 'Total {p}/noche|{n} noches', 'Total {p} per person|{n} travelers', 'Total {p} each|Qty {n}', 'Total {p} c/u|{n} uds', 'Total {p} cada una|{n} entradas', 'Total por persona {p}|{n} adultos',
+  ]],
+  [(p, _n, f) => p + f, [
+    'Total {p} + {f}', 'Total {p} + {f} de gastos', 'Total {p} (+{f} fee)', 'Total {p} más {f} de envío', 'Total {p} plus {f} tax', 'Total {p} y {f} de gastos', 'Total {p} & {f} fee', 'Total {p} + envío {f}', 'Total: {p} + gastos de envío: {f}',
+    'Total {p} + {f} = {t}', 'Total {p} + envío {f} = {t}', 'Total {t} = {p} + {f}', 'Total {t} ({p} + {f} de envío)', 'Total ({p} + {f}): {t}', 'Total|{p}|+ {f}', 'Total {p}|+ {f}', 'Total {p}|+|{f}', 'Total {p}|+ envío {f}', 'Total {p}|+ {f} de envío', 'Total {p} (con envío {t})',
+  ]],
+  [(p, _n, f) => p - f, ['Total {p} - {f}', 'Total {p} − {f} = {t}', 'Total {p} - descuento {f} = {t}', 'Total {p} – {f} de descuento = {t}', 'Total|{p}|- {f}|{t}', 'Total antes {p} ahora {t}']],
+  [(p, n, f) => p * n + f, ['Total {p} x {n} + {f}', 'Total {n} x {p} + {f} de gastos = {t}', 'Total {n} x {p}|+ {f}']],
+]
+
+test('approved total: whatever the line of a total adds, takes off or multiplies, no other amount of it is paid', () => {
+  const es = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+  const en = (c: number) => (c / 100).toFixed(2)
+  const styles: [string, (c: number) => string][] = [
+    ['EUR', (c) => `${es(c)} €`], ['EUR', (c) => `€${en(c)}`], ['EUR', (c) => `EUR ${es(c)}`], ['EUR', (c) => `${es(c)}\u00a0€`], ['USD', (c) => `$${en(c)}`], ['USD', (c) => `US$${en(c)}`],
+    ['USD', (c) => `$${en(c)} USD`], ['MXN', (c) => `$${en(c)} (MXN)`], ['PEN', (c) => `S/ ${en(c)}`], ['BRL', (c) => `R$ ${es(c)}`],
+  ]
+  for (const [currency, money] of styles) for (const [comes, lines] of SUMS) for (const line of lines) for (const [p, n, f] of [[3490, 2, 491], [4000, 3, 400]] as const) {
+    const t = comes(p, n, f)
+    const is: Record<string, string> = { p: money(p), n: String(n), f: money(f), t: money(t) }
+    const page = line.replace(/\{(\w)\}/g, (_, what) => is[what]!).replaceAll('|', '\n')
+    for (const amount of new Set([t, p, f, p + f, p * n])) assert.notEqual(approvedTotal(page, amount, currency).says, amount === t ? 'other' : 'shown', `${page} · ${en(amount)} ${currency}`)
+  }
+})
+
+test('approved total: one written as a sum is what the sum comes to, never one of its pieces', () => {
+  each('shown', [
+    ['Total 34,90 € x 2 = 69,80 €', 6980, 'EUR'],
+    ['Total: 2 x 34,90 € = 69,80 €', 6980, 'EUR'],
+    ['Total: 2 × US$34.90 = $69.80', 6980, 'USD'],
+    ['Total: 29,99 € + 4,91 € = 34,90 €', 3490, 'EUR'],
+    ['Total 80,00 € - 10,00 € = 70,00 €', 7000, 'EUR'],
+    ['Total 69,80 € = 2 x 34,90 €', 6980, 'EUR'],
+    ['Total 69,80 € (2 x 34,90 €)', 6980, 'EUR'],
+    ['Total (2 x 34,90 €): 69,80 €', 6980, 'EUR'],
+    ['Total 29,80 € + 40,00 € = 2 x 34,90 €', 6980, 'EUR'],
+    ['Total 34,90 € + IVA 7,33 € = 42,23 €', 4223, 'EUR'],
+    ['Total 2,5 x 10,00 € = 25,00 €', 2500, 'EUR'],
+    ['Total $34.90 USD x 2 = $69.80 USD', 6980, 'USD'],
+    // What each pays, paying in parts, the same in other money, what comes back, or nothing.
+    ['Total 69,80 € / 2 = 34,90 €', 6980, 'EUR'],
+    ['Total 34,90 € o 3 x 11,63 €', 3490, 'EUR'],
+    ['Total $34.90 or 4 x $8.73', 3490, 'USD'],
+    ['Total 44,00 € = 40,00 € + 4,00 €', 4400, 'EUR'],
+    ['Total 44,00 € (40,00 € + 4,00 € de envío)', 4400, 'EUR'],
+    ['Total 44,00 € = 2 x 20,00 € + 4,00 €', 4400, 'EUR'],
+    ['Total 900,00 €, 450,00 € por persona', 90000, 'EUR'],
+    ['Total 3 box $34.90', 3490, 'USD'],
+    ['Total 40,00 € (- 4,00 € de descuento)', 4000, 'EUR'],
+    ['Total 34,90 € Ahorras 50,00 €', 3490, 'EUR'],
+    ['Total 34,90 € Cashback 1,05 €', 3490, 'EUR'],
+    ['Total 34,90 € (comisión 1,20 €)', 3490, 'EUR'],
+    ['Total 34,90 € Tarifa de servicio 1,20 € incluida', 3490, 'EUR'],
+    ['Total 34,90 € PVP 49,99 €', 3490, 'EUR'],
+    ['Total 34,90 € (antes 49,99 €)', 3490, 'EUR'],
+    ['Total 34,90 € Envío gratis desde 49,00 €', 3490, 'EUR'],
+    ['Total 34,90 € y ahorras 5,00 €', 3490, 'EUR'],
+    ['Total 34,90 € Tarifa de servicio incluida 1,20 €', 3490, 'EUR'],
+    ['Total 34,90 € en 3 x 11,63 €', 3490, 'EUR'],
+    ['Total 34,90 € o 29,90 € con Prime', 3490, 'EUR'],
+    ['Total 69,80 € · 2 × 34,90 €', 6980, 'EUR'],
+    ['Total 1 x 34,90 €', 3490, 'EUR'],
+    ['Total $34.90 USD = $700.00 MXN', 3490, 'USD'],
+    ['Total 34,90 € + info', 3490, 'EUR'],
+    ['Total 34,90 € + 35 puntos', 3490, 'EUR'],
+    ['Total 34,90 € Más información', 3490, 'EUR'],
+    ['Total 34,90 €\n+ Añadir garantía 9,99 €', 3490, 'EUR'],
+    ['Total 34,90 € + 1,05 € de cashback', 3490, 'EUR'],
+    ['Total 40,00 € + 0,00 € de gastos', 4000, 'EUR'],
+    ['Taza 4,00 € x 2\nEnvío 3,00 €\nImporte total 11,00 €\nTotal 11,00 €', 1100, 'EUR'],
+  ])
+  // It does not say what it comes to: that, or its first price, is asked.
+  each('unsure', [
+    ['Total 40,00 € + 4,00 € de gastos de gestión', 4400, 'EUR'],
+    ['Total 40,00 € + 4,00 € de gastos de gestión', 4000, 'EUR'],
+    ['Total 40,00 € más 4,00 € de gastos', 4400, 'EUR'],
+    ['Total $40.00 plus $4.00 shipping', 4400, 'USD'],
+    ['Total $40.00 USD + $4.00 USD fees', 4400, 'USD'],
+    ['Total $34.90 USD $700.00 MXN', 3490, 'USD'],
+    ['Total EUR 34.90 + USD 5.00', 3490, 'EUR'],
+    ['Total $34.90 USD $700.00 MXN', 70000, 'MXN'],
+    ['Total 30,00 € (con envío 34,90 €)', 3000, 'EUR'],
+    ['Total 30,00 € (IVA 6,06 €) + 4,90 € de envío', 3490, 'EUR'],
+    ['Total 34,90 € Gastos de envío 4,91 €', 3490, 'EUR'],
+    ['Total 34,90 € Gastos de envío 4,91 €', 3981, 'EUR'],
+    ['Total $34.90 Service fee $1.20', 3490, 'USD'],
+    ['Total $34.90 Service fee $1.20', 3610, 'USD'],
+    ['Total 40,00 € + 4,00 € - descuento 5,00 €', 3900, 'EUR'],
+    ['Total 34,90 € Disponible 1.200,00 €', 3490, 'EUR'],
+    ['Total (2 uds) x 34,90 €', 3490, 'EUR'],
+    // For one of so many: what so many come to is asked as well.
+    ['Total 450,00 € por persona\n2 adultos', 45000, 'EUR'],
+    ['Total 450,00 € por persona\n2 adultos', 90000, 'EUR'],
+    ['Total $34.90 each', 3490, 'USD'],
+    ['Total 10,00 € * 3', 3000, 'EUR'],
+    ['Total 20,00 € x 2 + 4,00 € de gastos', 4400, 'EUR'],
+    ['Total 10 x 2,50 €', 2500, 'EUR'],
+    ['Total 10,00 € + 2 x 5,00 €', 2000, 'EUR'],
+    ['Total 10,00 € + 5,00 € + 15,00 €', 3000, 'EUR'],
+    ['Total 10,00 € x 2,5', 2500, 'EUR'],
+    ['Total 49,99 € 34,90 €', 3490, 'EUR'],
+    ['Total 29,99 € (+ 4,91 € de envío)', 3490, 'EUR'],
+    ['Total 29,99 € (+ 4,91 € de envío)', 2999, 'EUR'],
+    ['Total 2 x 34,90 €', 6980, 'EUR'],
+    ['Total 2 x 34,90 €', 3490, 'EUR'],
+    ['Total 34,90 € x2', 6980, 'EUR'],
+    ['Total\n2 x 34,90 €', 6980, 'EUR'],
+    ['Total 80,00 € − 10,00 €', 7000, 'EUR'],
+    ['Total 340,00 € - 360,00 €', 34000, 'EUR'],
+    ['Total 340,00 € - 360,00 €', 36000, 'EUR'],
+    ['Total 34,90 € - 10% = 31,41 €', 3490, 'EUR'],
+    ['Total 34,90 € - 10% = 31,41 €', 3141, 'EUR'],
+    ['Total 34,90 € + IVA 21% = 42,23 €', 4223, 'EUR'],
+  ])
+  each('other', [
+    ['Total 34,90 € x 2 = 69,80 €', 3490, 'EUR'],
+    ['Total: 2 x 34,90 € = 69,80 €', 3490, 'EUR'],
+    ['Total $34.90 USD x 2 = $69.80 USD', 3490, 'USD'],
+    ['Total: 29,99 € + 4,91 € = 34,90 €', 491, 'EUR'],
+    ['Total 40,00 € + 4,00 € de gastos de gestión', 400, 'EUR'],
+    ['Total 80,00 € − 10,00 €', 1000, 'EUR'],
+    ['Total 34,90 € o 3 x 11,63 €', 1163, 'EUR'],
+    ['Total 450,00 € por persona\n2 adultos', 80000, 'EUR'],
+    ['Total $450.00 CAD per person\n2 adults', 90000, 'USD'],
+    ['Total $34.90 Service fee $1.20', 120, 'USD'],
+    ['Total 34,90 € - 10% = 31,41 €', 349, 'EUR'],
+    ['Total EUR 34.90 + USD 5.00', 500, 'USD'],
+  ])
+  assert.deepEqual(approvedTotal('Total 34,90 € x 2 = 69,80 €', 3490, 'EUR').totals, ['Total 34,90 € x 2 = 69,80 €'])
+  assert.deepEqual(approvedTotal('Total: 34,90 € x 2', 3490, 'EUR').totals, ['Total 34,90 € x 2', '34,90 €'])
+  assert.deepEqual(approvedTotal('Total 40,00 € + 4,00 € de gastos', 4400, 'EUR').totals, ['Total 40,00 € + 4,00 €', '40,00 €'])
+  assert.deepEqual(approvedTotal('Total 34,90 € Gastos de envío 4,91 €', 3490, 'EUR').totals, ['Total 34,90 €'])
+  assert.deepEqual(approvedTotal('Total\n2 x 34,90 €', 6980, 'EUR').hers, '2 x 34,90 €')
+  for (const [page, cents, written] of [
+    ['Total 40,00 € + 4,00 € de gastos', 4400, '40,00 € + 4,00 €'],
+    ['Total: 2 x 34,90 € = 69,80 €', 6980, '2 x 34,90 € = 69,80 €'],
+    ['Total 340,00 € - 360,00 €', 36000, '340,00 € - 360,00 €'],
+    ['Total 69,80 € (2 x 34,90 €)', 6980, '69,80 €'],
+    ['Total 34,90 € (EUR), IVA incluido', 3490, '34,90 € (EUR)'],
+  ] as const) assert.deepEqual(pageTotal(page), { cents, currency: 'EUR', written }, page)
+})
+
 test('approved total: what the page adds after the total is asked, whatever name it has there', () => {
   each('unsure', [
     ['Total 29,99 €\nGastos de envío 4,91 €\nTotal con gastos de envío 34,90 €', 2999, 'EUR'],
@@ -197,15 +344,46 @@ test('approved total: what the page adds after the total is asked, whatever name
     ['Total $20.00\nFees $4.00\nYour card will be charged $24.00 today', 2000, 'USD'],
     ['Total 20,00 €\nGastos 4,00 €\nPagarás 24,00 €', 2000, 'EUR'],
     ['Yoga mat $29.99\nBy clicking Place order you agree to pay $34.90, shipping included', 2999, 'USD'],
+    ['Total 40,00 €\nTe cobraremos 44,90 €', 4000, 'EUR'],
+    ['Total 40,00 €\nVamos a cobrarte 44,90 €', 4000, 'EUR'],
+    ['Total 40,00 €\nImporte a cargar en tu tarjeta 44,90 €', 4000, 'EUR'],
+    ["Total $40.00\nWe'll charge $44.90 to your card", 4000, 'USD'],
+    ['Total $40.00\nYour total is $44.90', 4000, 'USD'],
+    // On a line of its own, with no new sum.
+    ['Total 40,00 €\nGastos de gestión 4,00 €', 4000, 'EUR'],
+    ['Total 40,00 €\nGastos de envío\n4,00 €', 4000, 'EUR'],
+    ['Total 40,00 €\nCargos por servicio: 1,10 €', 4000, 'EUR'],
+    ['Total $40.00\nShipping cost $4.91', 4000, 'USD'],
+    ['Total € 240\n+ € 20 de impuestos y cargos', 24000, 'EUR'],
+    ['Total 29,99 €\n(+ 4,91 € de envío)', 2999, 'EUR'],
+    ['Importe 40,00 €\nComisión 1,00 €\nTotal 41,00 €\nGastos de envío 4,00 €', 4100, 'EUR'],
+    ['2 x Taza 4,00 €\nTotal 8,00 €\nGastos de gestión 4,00 €', 800, 'EUR'],
+    ['Total 40,00 €\nGastos de gestión 40,00 €', 4000, 'EUR'],
+    ['Total 40,00 €\nSe aplicarán otros cargos', 4000, 'EUR'],
     // Still to be added.
     ['Amount due $50.00\nA $2.50 convenience fee will be added to your payment', 5000, 'USD'],
     ['Amount due $50.00\nA 2.35% service fee will be added to card payments', 5000, 'USD'],
     ['Total $25.98\nTaxes and shipping calculated at checkout', 2598, 'USD'],
     ['Total 100,00 € + IVA', 10000, 'EUR'],
+    ['Total 100,00 € + 21 % IVA', 10000, 'EUR'],
+    ['Total 100,00 € + 10 %', 10000, 'EUR'],
+    ['Total 100,00 € más 10 % de lo que sea', 10000, 'EUR'],
+    ['Total 100,00 € (+ seguro)', 10000, 'EUR'],
+    ['Total 100,00 € más propina', 10000, 'EUR'],
+    ['Total 100,00 €\n+ Servicio 10 %', 10000, 'EUR'],
+    ['Total 100,00 €\n+ servicio', 10000, 'EUR'],
+    ['Total 100,00 €\n+ Servicio 3,49 €', 10000, 'EUR'],
+    ['Total 100,00 €\n+ Servicio 3,49 €', 10349, 'EUR'],
+    ['Total 100,00 €\nVisa •••• 1234\n+ Tasas de aduana 3,49 €', 10000, 'EUR'],
+    ['Total $50.00\n+ 2.35% processing fee', 5000, 'USD'],
     ['Total 34,90 € (envío no incluido)', 3490, 'EUR'],
     ['Total £25.98 excl. VAT', 2598, 'GBP'],
     // The price of a month, for a year at once.
     ['Annual plan\n$9.99/mo\nBilled annually', 999, 'USD'],
+    ['4,99 €/mes\nSe factura una vez al año', 499, 'EUR'],
+    ['$4.99/mo\nBilled once a year', 499, 'USD'],
+    ['Total $4.99 USD/month\nBilled yearly', 499, 'USD'],
+    ['Total 4,99 €/mes\nSe factura anualmente', 499, 'EUR'],
   ])
   each('other', [
     ['Total $20.00\nExpress delivery $4.00\nNew total $24.00', 2000, 'USD'],
@@ -238,6 +416,17 @@ test('approved total: what goes next to a total and is not charged with it does 
     ['Total $34.90\nPay in 4 $8.73 today\nPay with Visa •••• 4242', 3490, 'USD'],
     ['Total 34,90 €\nTotal artículos 3\nPeso total 2,40 kg', 3490, 'EUR'],
     ['Taza de barro\n19,99 €\nComprar ya\nComprados juntos habitualmente\nPrecio total: 52,80 €\nAñadir los 3 al carrito', 1999, 'EUR'],
+    ['Total 25,00 €\nSi no te presentas, te cobraremos 50,00 €', 2500, 'EUR'],
+    ['Total 25,00 €\nTe faltan 5,00 € para evitar gastos de envío', 2500, 'EUR'],
+    ['Total $4.99\nAnnual plan: $59.88 billed annually', 499, 'USD'],
+    // What the total is made of, under it, or told again there; and other ways to have it sent.
+    ['Total 44,90 €\nTaza 20,00 € x 2\nGastos de gestión 4,90 €', 4490, 'EUR'],
+    ['Total 39,90 €\nTazas 40,00 €\nDescuento 5,00 €\nGastos de envío 4,90 €', 3990, 'EUR'],
+    ['Total 39,90 €\nTazas 40,00 €\nNavidad -5,00 €\nGastos de envío 4,90 €', 3990, 'EUR'],
+    ['Total 34,90 €\n+ Añadir 2 años de garantía 9,99 €', 3490, 'EUR'],
+    ['Tazas 40,00 €\nEnvío 4,90 €\nTotal 44,90 €\nGastos de envío 4,90 €', 4490, 'EUR'],
+    ['Total 44,90 €\nEnvío exprés 9,99 €\nEnvío estándar 4,91 €', 4490, 'EUR'],
+    ['Order total $44.90\n$4.99 One-day delivery\nFREE delivery', 4490, 'USD'],
     // Paid before, or taken off.
     ['Total 34,90 €\nCupón BIENVENIDA -5,00 €\nTotal tras descuento 29,90 €', 2990, 'EUR'],
     ['Order total $80.00\nGift card -$50.00\nAmount due $30.00', 3000, 'USD'],
@@ -261,6 +450,7 @@ test('approved total: a part of the whole, or a price for some, is asked', () =>
     ['Total 100,00 €\nAhorra 20,00 € con el Club\nTotal socios 80,00 €', 8000, 'EUR'],
     ['Total 100,00 €\nAhorra 20,00 € con la app\nTotal en la app 80,00 €', 8000, 'EUR'],
     ['Total estimado con IVA 59,98 €\nEsterilla 29,99 €', 2999, 'EUR'],
+    ['Total por persona 450,00 €\n2 adultos', 45000, 'EUR'],
   ])
   each('other', [
     ['Total $120.00\nOpen a Store Card and save $24.00\nTotal with Store Card $96.00', 9600, 'USD'],

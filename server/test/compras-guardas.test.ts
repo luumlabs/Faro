@@ -797,6 +797,19 @@ test('a page that charges another amount is refused with what it writes, and the
   assert.deepEqual([e.web.clicked, e.pending(), paid(e)], [[], [], [[2999, 'EUR', 'authorized']]])
 })
 
+test('a total written as a sum is paid for what it comes to, never for one of its pieces', async (t) => {
+  const page = 'Entradas\nTotal 34,90 € x 2 = 69,80 €\nPago: Visa •••• 4242'
+  const e = setup(), other = setup()
+  t.after(() => [e, other].forEach(({ app }) => app.db.close()))
+  const { card, press } = await authorized(e, page, 69.8, 'EUR')
+  assert.deepEqual([card.details['Total en la página'], card.details.Aviso], ['34,90 € x 2 = 69,80 €', undefined])
+  await press()
+  assert.deepEqual([e.web.clicked.length, e.pending(), paid(e)], [1, [], [[6980, 'EUR', 'submitted']]])
+  const less = await authorized(other, page, 34.9, 'EUR', { insists: true })
+  assert.match((await less.press()).content, /no muestra el total que se autorizó \(34,90\s€\); pone: Total 34,90 € x 2 = 69,80 €/)
+  assert.deepEqual([other.web.clicked, paid(other)], [[], [[3490, 'EUR', 'authorized']]])
+})
+
 test('a page that stops making the total clear is asked, with what it writes; her yes presses it once, on the authorization she gave', async (t) => {
   for (const efecto of ['pagar', 'enviar']) {
     const e = setup()

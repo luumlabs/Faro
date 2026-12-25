@@ -134,7 +134,7 @@ const ADD_THEM = /^(?:add (?:all|both)|(?:anadir|agregar) (?:los|las|ambos|ambas
 export function linesOf(text: string): string[] {
   const rows: string[] = []
   for (const line of String(text ?? '').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').split('\n')) {
-    const row = line.trim().replace(/^[•·*\-]\s{1,8}/, '').replace(/(\d)\s([.,]\d\d)(?!\d)/g, '$1$2')
+    const row = line.trim().replace(/^[•·*\-]\s{1,8}/, '').replace(/(\d)\s([.,]\d\d)(?!\d)/g, '$1$2').replace(/(?<=\d)[x×](?=[A-Z]{1,3}\$|[A-Z]{3}\b)|(?<=[A-Z]{3})[x×](?=\d)/g, ' x ')
     const [before = '', mark = ''] = rows.slice(-2)
     if (/^[.,]\d\d(?!\d)/.test(row) && /\d$/.test(mark || before)) rows.push(rows.pop()! + row)
     else if (/^\d\d$/.test(row) && /^[.,]$/.test(mark) && /\d$/.test(before)) rows.splice(-2, 2, before + mark + row)
@@ -207,17 +207,87 @@ const NOT_A_CHARGE = /^(?:compra|reserva|order|purchase|book|rent|checkout)\b(?!
  * in it, paying in parts or later, another currency, or a note in brackets («Total: 34,90 € (IVA incluido: 6,06 €)»,
  * «Total 34,90 € Ahorras 5,00 €», «Total $34.90 or 4 payments of $8.73», «Total US$34.90 ≈ MXN 700.00»).
  */
-const SIDE_NOTE = /\b(?:iva|vat|tax|taxes|impuestos?|igv|gst|hst|incl|inc|incluid[oa]s?|included|includes|including|ahorr\w*|descuento|discount|savings?|save|antes|was|before|envio|shipping|gastos|or|then|despues|luego|later|plazos?|cuotas?|pagos|payments?|installments?|instalments?|meses|months?|at|faltan?|aprox\w*|approx\w*)\b|[(\[≈~=]/
-/** …or the price of each month, night or piece («Total $119.88 billed annually, $9.99 per month»). */
-const EACH = /^(?:(?:\/ ?|per |al |por |cada )(?:mo|month|mes|week|semana|year|yr|ano|night|noche|day|dia|person|persona|unit|unidad|ud)|each|cada un[oa])\b/
+const SIDE_NOTE = /\b(?:iva|vat|tax|taxes|impuestos?|igv|gst|hst|incl|inc|incluid[oa]s?|included|includes|including|ahorr\w*|descuento|discount|savings?|save|antes|was|before|envio|shipping|gastos|or|then|despues|luego|later|plazos?|cuotas?|pagos|payments?|installments?|instalments?|meses|months?|at|faltan?|aprox\w*|approx\w*|o)\b|[(\[≈~=]|\d ?[x×*]$/
+/** …or the price of each month («Total $119.88 billed annually, $9.99 per month»). */
+const A_MONTH = /^(?:\/ ?|per |al |por |cada |a )(?:mo|month|mes|week|semana|year|yr|ano)\b/
+/** For one, when it may be charged for all: «Total por persona», «Total 34,90 €/noche», «Total $34.90 each». */
+const ONE = '(?:(?:/ ?|per |por |cada )(?:person\\w*|pers|pax|adult\\w*|pasajer\\w*|viajer\\w*|passengers?|travell?ers?|guests?|huesped\\w*|night|noche|day|dia|unidad|unit|uds?|u|item|articulo|ticket|entrada|billete)|each|cada un[oa]|c ?/ ?u)\\b'
+const OF_ONE = new RegExp(`^[([]?${ONE}`)
+const FOR_ONE = new RegExp(`\\b${ONE}`)
+/** What was charged before, or is not charged, though it is more than the total. */
+const OLD = /\b(?:antes|was|before|pvp\w*|rrp|msrp|list|original\w*|regular|normal|value|valor|en (?:vez|lugar) de|instead of|gratis|free|desde|from|over)\b/
+
+/** Where a price of a line ends, with the code that says its currency. */
+function endOf(line: string, m: RegExpMatchArray): number {
+  const end = m.index! + m[0].length
+  return end + (CODE_AFTER.exec(line.slice(end))?.[0].length ?? 0)
+}
+
+/** How many of a price, written before it or after it («2 x 34,90 €», «2 noches x 34,90 €», «34,90 € x 2», «34,90 € (x2)»). */
+const MANY = '(\\d{1,4}(?:[.,]\\d{1,3})?)'
+const SO_MANY = new RegExp(`${MANY}(?:\\s?\\p{L}{1,12}\\.?\\s)?\\s?[x×*]\\s?$`, 'iu')
+const TIMES = new RegExp(`^\\s?[([]?\\s?[x×*]\\s?${MANY}`, 'iu')
+
+/** What the line of a total charges. `or`: what it may charge instead, when the line does not settle it; `end`: where it ends there. */
+interface Charge extends PagePrice { or: PagePrice[]; end: number }
 
 /**
- * Of the prices on a line, the one it charges: the last one that is not a note on the one before it. The first is always
- * a candidate, whatever its label says («Total (IVA incluido)»).
+ * What a line charges, from all its prices: the first of them, with what the line adds to it, takes off it or multiplies
+ * it by («2 x 34,90 €», «40,00 € + 4,00 € de gastos»), or the one that takes its place («antes 49,99 € ahora 34,90 €»).
+ * What only goes with it is left aside.
  */
-function charged(line: string, found: RegExpMatchArray[]): RegExpMatchArray | undefined {
-  const end = (m: RegExpMatchArray) => m.index! + m[0].length
-  return found.findLast((m, i) => !i || !(SIDE_NOTE.test(fold(line.slice(end(found[i - 1]!), m.index))) || EACH.test(fold(line.slice(end(m), end(m) + 40)))))
+function chargeIn(line: string, found: RegExpMatchArray[], read: (m: RegExpMatchArray) => PagePrice | undefined): Charge | undefined {
+  if (!found.length) return undefined
+  /** The words before a price, from the one before it, or after the last. */
+  const gap = (i: number) => fold(line.slice(i ? endOf(line, found[i - 1]!) : 0, found[i]?.index))
+  const prices = found.map((m) => read(m) ?? { cents: NaN, written: m[0] })
+  const all = (i: number) => Math.round(prices[i]!.cents * Number((SO_MANY.exec(gap(i)) ?? TIMES.exec(gap(i + 1)))?.[1]!.replace(',', '.') ?? 1))
+  let sum = 0, from = 0, to = 0, aside = ''
+  const or: PagePrice[] = []
+  /** What it comes to so far, which may be all of it. */
+  const before = () => or.push(from === to && sum === prices[from]!.cents ? prices[from]! : { ...prices[from]!, cents: sum, written: '' })
+  const start = (i: number) => {
+    from = to = i
+    sum = all(i)
+    if (sum !== prices[i]!.cents) or.push(prices[i]!)
+  }
+  start(0)
+  for (let i = 1; i < found.length; i++) {
+    const words = gap(i), after = gap(i + 1), price = all(i)
+    // In its brackets, or after «=», what something is made of.
+    if (aside === '=' || (aside === '(' && !/[)\]]/.test(words))) continue
+    aside = /[([][^)\]]*$/.test(words) ? '(' : ''
+    const sign = words.replace(TIMES, '').replace(SO_MANY, '').replace(/^[)\]]/, '').trim()
+    const more = /^[([]?(?:[+&]|(?:mas|plus|y|and)\b)/.test(sign), less = /^[-−]/.test(sign), result = sign.endsWith('=')
+    // A saving, or what comes back to her.
+    const given = NOT_CHARGED.test(`${words} ${after.split(/[+=−-]/)[0]}`)
+    const side = given || SIDE_NOTE.test(words) || OLD.test(words) || FEE.test(words) || OF_ONE.test(after) || A_MONTH.test(after)
+    if (!oneCurrency([prices[from]!.currency ?? '$', prices[i]!.currency ?? '$'])) {
+      if (side || more || less) continue
+    } else if (price === sum && !(more || less)) {
+      // It is told again, or what it comes to.
+      or.length = 0
+      if (result) to = i
+      continue
+    } else if (!result && (less || (more && !given))) {
+      before()
+      // «340,00 € - 360,00 €» goes from one to the other.
+      sum = more ? sum + price : price < sum ? sum - price : price
+      to = i
+      continue
+    } else if (side && !(more || less)) {
+      if (prices[i]!.cents > sum && !given && !OLD.test(words)) or.push(prices[i]!)
+      else if (aside !== '(' && FEE.test(words) && !NOT_ADDED.test(`${words} ${after}`)) or.push({ ...prices[i]!, cents: sum + price, written: '' })
+      if (sign === '=') aside = '='
+      continue
+    } else if (more && given) continue
+    // It takes the place of the one before.
+    if (!OLD.test(gap(i - 1))) before()
+    start(i)
+  }
+  const at = found[from]!.index!, end = endOf(line, found[to]!)
+  const first = at - (SO_MANY.exec(line.slice(0, at))?.[0].length ?? 0), last = end + (TIMES.exec(line.slice(end))?.[0].length ?? 0)
+  return { ...prices[from]!, cents: sum, written: line.slice(first, last).trim(), or: or.filter((p) => p.cents !== sum), end: last }
 }
 
 /** What may go in front of a total's name, and the day it is due inside it («Amount due on Jan 15, 2027»). */
@@ -257,7 +327,7 @@ const PERHAPS = new RegExp(`^(?:${[
   A_PART,
 ].join('|')})\\b`)
 /** Of those, the ones that speak of what is charged: above the amount she approved, it may not be all of it. */
-const CHARGES = /\b(?:due|pay|payable|charged?|pagar|abonar|cobrar|estimated|estimado|iva|vat|tax|taxes|ttc|incl\w*|inkl\w*|today|now|hoy|ahora|(?:with|con|plus|mas) (?:[a-z]+ )?(?:shipping|delivery|fees?|tip|service|envio|gastos|comision(?:es)?|recargos?|propina)|(?:for|para|por) \d+)\b/
+const CHARGES = /\b(?:is|es|sera|due|pay|payable|charged?|pagar|abonar|cobrar|estimated|estimado|iva|vat|tax|taxes|ttc|incl\w*|inkl\w*|today|now|hoy|ahora|(?:with|con|plus|mas) (?:[a-z]+ )?(?:shipping|delivery|fees?|tip|service|envio|gastos|comision(?:es)?|recargos?|propina)|(?:for|para|por) \d+)\b/
 /** What is not charged, in a «Total …» or next to a price: savings, discounts, points. */
 const NOT_CHARGED = /ahorr|descuento|discount|saving|reward|punto|point|cashback|reembolso|refund/
 /** …but the total once they are taken off is. */
@@ -266,6 +336,10 @@ const TAKEN_OFF = /\b(?:con|tras|after|with|less|menos) (?:el |los |tu |the |you
 const NOT_ALL = /\b(?:before|excl\w*|without|sin|antes de|net|neto|parcial|balance|saldo|loan|prestamo|principal|capital|interest|interes(?:es)?|equity|limite?|value|debt|deuda|paid|pagados?|payments|pagos|spent|gastado|remaining|restantes?)\b/
 /** After its price, that something is still not in it («+ IVA», «before tax», «envío no incluido»)… */
 const LEFT_OUT = /(?:\+|\b(?:mas|plus|sin|without|before|antes de|excl\w*)\b)[^\d+]{0,30}\b(?:iva|igv|vat|tax|taxes|impuestos?|envio|shipping|gastos|fees?|delivery|comision(?:es)?)\b|\b(?:no|not) (?:inclu(?:ye|yen|id[oa]s?|de|des|ded|ding))\b/
+/** …or that something is added to it, whatever it is («+ 10% de servicio», «plus tip»), but for a link («+ info»). */
+const PLUS = /^[([]?(?:\+ ?(?!info|detal)\S|(?:mas|plus)\b.*%)/
+/** What is added to a total after a «+», or after «más» and «plus»: what may still come on it, the service, the tip, the customs. */
+const ADDED = /\b(?:tax(?:es)?|vat|iva|igv|impuestos?|tasas?|shipping|delivery|envio|gastos|cargos?|fees?|surcharges?|recargos?|comision(?:es)?|servicio|service|handling|propina|tip|duties|aranceles|aduanas?)\b/
 /** One for some, when there is a higher one for everybody: «Total socios», «Total with your store card». */
 const FOR_SOME = /\b(?:soci[oa]s?|miembros?|members?|club|prime|(?:con|with) (?:la |tu |a |the |your )?(?:[a-z]+ )?(?:tarjeta|card))\b/
 /** A line that is only a currency, or only says that the taxes are in, between «Total» and its price. */
@@ -279,13 +353,23 @@ interface TotalLine extends PagePrice {
   whole: boolean
   /** It says itself that something is left out of it. */
   short: boolean
+  /** The price of each month, or of one of what may be charged for all. */
+  monthly: boolean
+  one: boolean
   /** The first and the last of the page's lines it takes. */
   at: number
   to: number
-  /** More amounts with not a word between them and its own, beside it or in a column under it: any may be the one it names. */
+  /** What it may charge instead: another amount on its line that nothing tells apart, or in a column under it. */
   more: PagePrice[]
   /** As the page writes it. */
   said: string
+}
+
+/** Whether a line goes on with the total above it: «x 2», «+ 4,00 €», «+ envío 4,91 €», «= 44,00 €», or a sign alone, with its price under it. */
+function goesOn(line: string, row = ''): boolean {
+  if (/^(?:[([]?[x×*]\s?\d.*|[+=−])$/i.test(row) || (/[+=−]$/.test(line) && pricesOf(row).length > 0)) return true
+  const words = /^[([]?[+=−-](\D*)\d/.exec(row)?.[1]
+  return words !== undefined && (!/\p{Ll}/u.test(words) || ADDED.test(fold(words)))
 }
 
 /**
@@ -305,7 +389,7 @@ function totalLines(rows: string[]): TotalLine[] {
   for (let i = 0; i < rows.length; i++) {
     let line = rows[i]!
     let found = figures(line)
-    const label = found.length ? line.slice(0, found[0]!.index) : line
+    const label = found.length ? line.slice(0, found[0]!.index).replace(SO_MANY, '') : line
     if (label.length > 80) continue
     const named: string[] = []
     // «Total (CAD) $34.90» and, as eBay writes it, «Total C $34.90».
@@ -317,21 +401,34 @@ function totalLines(rows: string[]): TotalLine[] {
     if (!whole && (!PERHAPS.test(name) || NOT_CHARGED.test(name.replace(TAKEN_OFF, '')) || NOT_ALL.test(name))) continue
     let to = i
     const more: PagePrice[] = []
+    const join = () => {
+      while (goesOn(line, rows[to + 1])) line += ` ${rows[++to]}`
+      found = figures(line)
+    }
+    if (found.length) join()
     if (!found.length) {
       for (let next; to - i < 3 && ((next = ONLY_CURRENCY.exec(rows[to + 1] ?? '')) || ONLY_TAXES.test(fold(rows[to + 1] ?? ''))); to++) if (next) named.push(signOf(next[1]!))
       line = rows[++to] ?? ''
       found = figures(line)
       // Its own price, not one after other words: «Total» is also the title of a table.
-      if (!found.length || /[\p{L}\p{N}]/u.test(line.slice(0, found[0]!.index))) continue
+      if (!found.length || /[\p{L}\p{N}]/u.test(line.slice(0, found[0]!.index).replace(SO_MANY, ''))) continue
+      join()
       for (let next = to + 1, price; (price = alone(rows[next])); next++) more.push(price)
     }
-    const hit = charged(line, found)!
-    const amount = hit.groups ? priceAt(line, hit, named) : cents(hit[0]) !== undefined ? { cents: cents(hit[0])!, currency: oneCurrency(named), written: hit[0].trim() } : undefined
-    if (!amount) continue
-    for (let n = found.indexOf(hit); n > 0 && !/\S/.test(line.slice(found[n - 1]!.index! + found[n - 1]![0].length, found[n]!.index)); n--) more.push(priceAt(line, found[n - 1]!, named) ?? amount)
-    const after = rows[to + 1] ?? ''
-    const notes = [line.slice(hit.index! + hit[0].length), figures(after).length || after.length > 60 ? '' : after]
-    out.push({ ...amount, name, whole, short: notes.some((n) => LEFT_OUT.test(fold(n))), at: i, to, more: more.filter((m) => m.cents !== amount.cents), said: `${label.replace(/[\s:·]+$/, '')} ${amount.written}` })
+    const charge = chargeIn(line, found, (m) => (m.groups ? priceAt(line, m, named) : cents(m[0]) !== undefined ? { cents: cents(m[0])!, currency: oneCurrency(named), written: m[0].trim() } : undefined))
+    if (!charge) continue
+    const { or, end, ...amount } = charge
+    const after = rows[to + 1] ?? '', rest = fold(line.slice(end))
+    const notes = [rest, figures(after).length || after.length > 60 ? '' : fold(after)]
+    out.push({
+      ...amount, name, whole,
+      short: notes.some((n) => LEFT_OUT.test(n) || (/^[([]?(?:\+|(?:mas|plus)\b)/.test(n) && ADDED.test(n))) || (PLUS.test(rest) && !NOT_CHARGED.test(rest)) || /(?<!\p{L})[x×*]\s?$/iu.test(label),
+      monthly: A_MONTH.test(rest),
+      one: FOR_ONE.test(name) || OF_ONE.test(rest),
+      at: i, to,
+      more: [...or, ...more.filter((m) => m.cents !== amount.cents)],
+      said: `${label.replace(/[\s:·]+$/, '')} ${amount.written}`,
+    })
   }
   return out
 }
@@ -434,10 +531,10 @@ function partOf(page: Page, i: number): Part | null {
   const read = page.parts[i]
   if (read !== undefined) return read
   const row = page.rows[i]!
-  const hit = charged(row, [...row.matchAll(PRICE)])
-  const price = hit && priceAt(row, hit)
+  const found = [...row.matchAll(PRICE)]
+  const price = chargeIn(row, found, (m) => priceAt(row, m))
   if (!price) return (page.parts[i] = null)
-  const before = row.slice(0, hit.index)
+  const before = row.slice(0, row.indexOf(price.written))
   // Its name is on the line above when it stands alone.
   const less = NOT_CHARGED.test(fold(/\p{L}/u.test(before) ? row : `${page.rows[i - 1] ?? ''} ${row}`)) || LESS.test(fold(row))
   return (page.parts[i] = { price, off: /[-−–]\s?$/.test(before), less })
@@ -473,18 +570,18 @@ function madeOf(page: Page, at: number, total: number): { at: number; cents: num
 }
 
 /** A sentence that says what will be charged («Your card will be charged $52.50», «Se te cobrarán 44,90 €»), but for being late. */
-const WILL_CHARGE = /\b(?:you (?:ll |will )?(?:pay|be charged)|(?:will|to) be charged|agree to pay|charge (?:to )?(?:my|your)|se (?:te |le )?(?:cobra|carga)\w*|pagaras|vas a pagar|cargo (?:en|a) tu|hold of|se retendra\w*)\b/
+const WILL_CHARGE = /\b(?:you (?:ll |will )?(?:pay|be charged)|(?:will|to) be charged|agree to pay|charge (?:to )?(?:my|your)|we (?:ll |will )charge|se (?:te |le )?(?:cobra|carga)\w*|(?:cobrar|cargar)(?:emos|te|le)|a cargar (?:en|a)|pagaras|vas a pagar|cargo (?:en|a) tu|hold of|se retendra\w*)\b/
 /** Something charged besides a total. */
-const FEE = /\b(?:fees?|surcharge|comision(?:es)?|recargos?)\b/
+const FEE = /\b(?:fees?|surcharge|comision(?:es)?|recargos?|gastos de (?:gestion|tramitacion|reserva|emision|servicio|envio)|(?:tarifas?|cargos?|costos?|costes?) (?:de|por) (?:servicio|gestion|reserva|tramitacion|envio|entrega)|cargos adicionales|(?:shipping|delivery|handling) (?:cost|charge)s?)\b/
 /** Something still to be added to it. */
 const TO_COME = /\b(?:will be|is|are) (?:added|calculated|applied|charged)\b|\bcalculated at\b|\bse (?:calcula|anad|suma|aplica)\w*/
-const TO_COME_ON = /\b(?:tax(?:es)?|shipping|delivery|fees?|surcharge|iva|impuestos?|envio|gastos|comision(?:es)?|recargos?)\b/
-/** Charged only for being late, or for undoing it. */
-const NOT_THIS_TIME = /\b(?:late|returned|overdue|cancel\w*|mora|retras\w*|devol\w*)\b/
+const TO_COME_ON = /\b(?:tax(?:es)?|shipping|delivery|fees?|surcharge|iva|impuestos?|envio|gastos|cargos|comision(?:es)?|recargos?)\b/
+/** Charged only for being late, for not coming, or for undoing it. */
+const NOT_THIS_TIME = /\b(?:late|returned|overdue|no.show|show up|cancel\w*|mora|retras\w*|presenta\w*|devol\w*)\b/
 /** A fee that there is not, that is already in it, or that is of something else. */
-const NOT_ADDED = /\b(?:no|free|gratis|sin|waived|annual|anual|if|si|inclu\w*|incl)\b/
+const NOT_ADDED = /\b(?:no|free|gratis|sin|waived|annual|anual|if|si|inclu\w*|incl|faltan?|evita\w*|avoid|ahorr\w*|sav(?:e|ed|ing|ings))\b/
 /** The price of a month, for a whole year charged at once. */
-const BY_THE_YEAR = /\b(?:billed|charged|paid|facturad[oa]|cobrad[oa]|pagad[oa]|pago) (?:annual\w*|yearly|al ano|anual\w*)\b/
+const BY_THE_YEAR = /\b(?:(?:billed|charged|paid|payable|factura\w*|cobra\w*|pagad\w+|pago) (?:annual\w*|yearly|once a year|every (?:year|12 months)|al ano|anual\w*|cada (?:ano|12 meses)|una vez al ano)|(?:annual|yearly) (?:billing|payment))\b/
 
 /**
  * Whether a page charges what she approved herself (Face ID, on a card with the amount):
@@ -519,7 +616,7 @@ export function approvedTotal(text: string, amountCents: number, currency: strin
     return prices.length ? prices : [...row.matchAll(BARE)].flatMap((m) => (/[.,]\d\d$/.test(m[0]) ? { cents: cents(m[0]) ?? NaN, written: m[0].trim() } : []))
   })
   const prices = priced.flat()
-  const totals = [...new Set([...page.lines.flatMap((l) => [l.said, ...l.more.map((m) => m.written)]), ...buttons])]
+  const totals = [...new Set([...page.lines.flatMap((l) => [l.said, ...l.more.flatMap((m) => m.written || [])]), ...buttons])]
   const higher = prices.filter((p) => !(p.cents < amountCents))
   const { lines } = page
   const hers = lines.findLast((l) => l.whole && ok(l)) ?? lines.findLast(ok) ?? prices.find(ok)
@@ -549,11 +646,11 @@ function someOf(prices: PagePrice[], higher: PagePrice[]): string[] {
 
 function readTotal(page: Page, amount: number, ok: (p: PagePrice) => boolean, own: boolean, buttons: string[]): ApprovedTotal['says'] {
   const { rows, lines, fits } = page
-  // Where a line has several amounts, its own may be any of them; one that is short, or for some, may be less than what is
-  // charged. A hit there is only that it may be it.
-  const open = (l: TotalLine) => l.short || l.more.length > 0 || (FOR_SOME.test(l.name) && lines.some((o) => o.whole && o.cents > l.cents))
+  // Where a line has several amounts, its own may be any of them; one that is short, for one or for some, may be less than
+  // what is charged. A hit there is only that it may be it.
+  const open = (l: TotalLine) => l.short || l.one || l.more.length > 0 || (FOR_SOME.test(l.name) && lines.some((o) => o.whole && o.cents > l.cents))
   const hits = lines.filter((l) => ok(l) && !open(l))
-  const maybe = lines.filter((l) => open(l) && [l, ...l.more].some(ok))
+  const maybe = lines.filter((l) => open(l) && ([l, ...l.more].some(ok) || (l.one && fits(l) && amount % l.cents === 0)))
   const sure = own || hits.some((l) => l.whole)
   // What the page itself adds up to get there is a part of it, not another total. A saving that is only told explains
   // a line that names all that is charged, never one that may be for some («Ahorra 20,00 € con el Club»).
@@ -594,16 +691,29 @@ function readTotal(page: Page, amount: number, ok: (p: PagePrice) => boolean, ow
 
   /** Whether some line says that there is more to pay than the amount: a higher charge, a fee after it, or what is still to be added. */
   function moreToPay(): boolean {
-    const last = Math.max(-1, ...hits.map((l) => l.to))
+    let last = Math.max(-1, ...hits.map((l) => l.to))
+    // The total first and, under it, what it is made of.
+    for (let i = last + 1, sum = 0, n = 0; last >= 0 && i < rows.length && n < 12; i++) {
+      const part = partOf(page, i)
+      if (!part) continue
+      if (!fits(part.price)) break
+      sum += part.off || part.less ? -part.price.cents : part.price.cents
+      if (n++ && sum === amount) last = i
+    }
+    const words = rows.map((row) => fold(row).replace(/[^a-z0-9]+/g, ' '))
+    /** The prices of a row, or of the next one when its name stands alone. */
+    const itsPrices = (i: number) => [...priced[i]!, ...(/\d/.test(rows[i]!) ? [] : priced[i + 1] ?? [])].filter((p) => p.cents > 0 && fits(p))
+    // What was among its parts is only told again.
+    const inIt = new Set(rows.flatMap((_, i) => (i < last && (FEE.test(words[i]!) || TO_COME_ON.test(words[i]!)) ? itsPrices(i).map((p) => p.cents) : [])))
     return rows.some((row, i) => {
-      const said = fold(row)
-      if (BY_THE_YEAR.test(said) && !sure) return true
+      const said = fold(row), plain = words[i]!
+      if (BY_THE_YEAR.test(said) && (!sure || hits.some((l) => l.monthly))) return true
       if (NOT_THIS_TIME.test(said) || lines.some((l) => i >= l.at && i <= l.to)) return false
-      const words = said.replace(/[^a-z0-9]+/g, ' ')
-      if (WILL_CHARGE.test(words) && priced[i]!.some((p) => p.cents > amount && (fits(p) || !p.currency))) return true
-      if (NOT_ADDED.test(words)) return false
-      if (FEE.test(words) && i > last && [...priced[i]!, ...(/\d/.test(row) ? [] : priced[i + 1] ?? [])].some((p) => p.cents > 0 && fits(p))) return true
-      return !parts.size && TO_COME.test(words) && TO_COME_ON.test(words)
+      if (WILL_CHARGE.test(plain) && priced[i]!.some((p) => p.cents > amount && (fits(p) || !p.currency))) return true
+      if (NOT_ADDED.test(plain)) return false
+      const besides = FEE.test(plain) || (/^[([]?\+/.test(said) && ADDED.test(plain))
+      if (besides && i > last && itsPrices(i).some((p) => !inIt.has(p.cents))) return true
+      return !parts.size && TO_COME.test(plain) && TO_COME_ON.test(plain)
     })
   }
 }
