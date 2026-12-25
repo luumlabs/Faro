@@ -313,7 +313,7 @@ class FaroBridgeViewController: CAPBridgeViewController {
             // launch screen's own color (Assets.xcassets/Paper), so launch, shell and page are one sheet.
             let paper = UIColor(named: "Paper") ?? UIColor { traits in
                 traits.userInterfaceStyle == .dark
-                    ? UIColor(white: 0x14 / 255, alpha: 1)
+                    ? UIColor(white: 0x0E / 255, alpha: 1)
                     : UIColor(white: 0xF5 / 255, alpha: 1)
             }
             view.backgroundColor = paper

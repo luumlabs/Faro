@@ -122,16 +122,17 @@ test('a class one sheet styles on its own is not worn beside another in a second
 })
 
 test('her words that did not go are dim, and still read well by day and by night', () => {
-  // The two themes: without the ground the page opens on before it knows which.
-  const tokens = readFileSync(new URL('tokens.css', dir), 'utf8').replace(/@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n\}\n/, '')
+  // By day, by night and in the deeper night of a phone: each rule says only what it changes.
+  const css = readFileSync(new URL('tokens.css', dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [':root', ":root[data-theme='dark']", ":root[data-theme='dark'][data-phone]"].map((selector) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.trim() === selector)![2]!)
   const dim = Number(/\.row\.hers\.failed \.said \{\s*opacity: ([\d.]+);/.exec(readFileSync(new URL('chat.css', dir), 'utf8'))?.[1])
-  const [ink, bubble, paper] = ['ink', 'paper-sunk', 'paper'].map((name) => [...tokens.matchAll(new RegExp(`--${name}: #(..)(..)(..);`, 'g'))].map((m) => m.slice(1).map((v) => parseInt(v, 16))))
+  const [ink, bubble, paper] = ['ink', 'paper-sunk', 'paper'].map((name) => rules.map((_, when) => [...rules.slice(0, when + 1).join('').matchAll(new RegExp(`--${name}: #(..)(..)(..);`, 'g'))].at(-1)!.slice(1).map((v) => parseInt(v, 16))))
   const light = (c: number[]) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
   const contrast = paper!.map((under, theme) => {
     const seen = [ink![theme]!, bubble![theme]!].map((c) => light(c.map((v, i) => v * dim + under[i]! * (1 - dim))) + 0.05)
     return Math.max(...seen) / Math.min(...seen)
   })
-  assert.ok(contrast.length > 1 && contrast.every((c) => c >= 4.5), contrast.map((c) => c.toFixed(2)).join(', '))
+  assert.ok(contrast.length === 3 && contrast.every((c) => c >= 4.5), contrast.map((c) => c.toFixed(2)).join(', '))
 })
 
 test('the active title wraps within two lines and never widens the thread', () => {

@@ -7,11 +7,11 @@ const config: CapacitorConfig = {
   appId: 'com.faro.mobile',
   appName: 'Faro',
   webDir: '../ui/dist',
-  backgroundColor: '#141414',
+  backgroundColor: '#0e0e0e',
   ios: {
     // The UI handles safe areas itself (viewport-fit=cover + env(safe-area-inset-*)).
     contentInset: 'never',
-    backgroundColor: '#141414',
+    backgroundColor: '#0e0e0e',
     preferredContentMode: 'mobile',
   },
   experimental: {

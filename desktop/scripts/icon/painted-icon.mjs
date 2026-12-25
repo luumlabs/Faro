@@ -144,13 +144,16 @@ async function prepare(ctx) {
   `)
 }
 
-/** With an `ink` (a grey, 0 to 255) only the silhouette is left, all of it in that grey: the system paints it. */
-async function smallMark(ctx, look, width, height, { ink = null, webp = false } = {}) {
+/**
+ * With an `ink` (a grey, 0 to 255) only the silhouette is left, all of it in that grey: the system paints it. `part` is how
+ * much of the picture the mark takes: the rest is air.
+ */
+async function smallMark(ctx, look, width, height, { ink = null, webp = false, part = 1 } = {}) {
   const data = bytes(await ctx.run(`
     const c = document.createElement('canvas')
     c.width = ${width}; c.height = ${height}
     const g = c.getContext('2d')
-    const side = Math.min(c.width, c.height)
+    const side = Math.min(c.width, c.height) * ${part}
     g.imageSmoothingQuality = 'high'
     g.drawImage(A.plates[${J(look)}], (c.width - side) / 2, (c.height - side) / 2, side, side)
     if (${ink} !== null) {
@@ -267,6 +270,10 @@ export async function buildPaintedIcon(ctx) {
     info: { author: 'xcode', version: 1 }
   }, null, 2) + '\n')
   ctx.write(at('mobile/android/art/faro-mark.png'), await smallMark(ctx, 'light', MARK.w * 3, MARK.h * 3))
+  // Android's launch screen, on the ground of the page (faro_ground): it shows a circle of two thirds of the picture.
+  for (const [look, when] of [['light', ''], ['dark', '-night']]) {
+    ctx.write(at(`mobile/android/app/src/main/res/drawable${when}-nodpi/faro_launch.webp`), await smallMark(ctx, look, 864, 864, { webp: true, part: 0.6 }))
+  }
   // What stands for Faro in Android's status bar and beside its notices: 24 dp, white as Android asks for it.
   ctx.write(at('mobile/android/app/src/main/res/drawable-xxxhdpi/ic_stat_faro.png'), await smallMark(ctx, 'light', 96, 96, { ink: 255 }))
   await buildLaunchCoast(ctx)

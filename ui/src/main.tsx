@@ -31,6 +31,7 @@ import { t } from './i18n/index.ts'
 import { apart } from './ui/apart.tsx'
 import { Safe } from './ui/Safe.tsx'
 import { startShell } from './api/shell.ts'
+import { mobileLayout } from './api/platform.ts'
 import { prepareAndroidDrafts } from './api/drafts.ts'
 // The last one: the phone, closer together (it wins over each screen's own sheet).
 import './styles/phone.css'
@@ -38,6 +39,8 @@ import './styles/phone.css'
 // «?still»: everything is in its place at once, without waiting for the slow entrances (captures, tests, and whoever
 // prefers it).
 if (new URLSearchParams(location.search).has('still')) document.documentElement.dataset.still = ''
+// A phone says that it is one before anything is drawn: its sheets are others, and its night is deeper (tokens.css).
+if (mobileLayout) document.documentElement.dataset.phone = ''
 
 // With the window behind another one, minimized or hidden (the ⌥Space panel put away), what moves by itself stays
 // still: nobody is looking, and painting it again costs battery (art.css `data-away`).

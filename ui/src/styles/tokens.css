@@ -126,6 +126,11 @@
     --paper: #141414;
   }
 }
+@media (prefers-color-scheme: dark) and (pointer: coarse) {
+  :root:not([data-theme]) {
+    --paper: #0e0e0e;
+  }
+}
 /* By night: chosen, or the device's. */
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -176,6 +181,18 @@
   --lift-2: 0 1px 2px rgb(0 0 0 / 0.34), 0 22px 50px -22px rgb(0 0 0 / 0.75);
   --lift-3: 0 2px 6px rgb(0 0 0 / 0.4), 0 40px 90px -30px rgb(0 0 0 / 0.85);
   --instrument-secondary-ink: #c9c9c9;
+}
+/*
+ * On a phone or a tablet the night is deeper: it is held in the hand, in the dark, on a screen whose black is black.
+ * What lies on the paper goes down with it. The apps paint the same ground before the page does (ui/test/tinta.test.ts).
+ */
+:root[data-theme='dark'][data-phone] {
+  --paper: #0e0e0e;
+  --paper-raised: #181818;
+  --composer-surface: #252525;
+  --paper-sunk: #212121;
+  --on-beam: #0e0e0e;
+  --veil: color-mix(in srgb, #060606 62%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

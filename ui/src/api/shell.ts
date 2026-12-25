@@ -26,7 +26,6 @@ export function startShell() {
   root.dataset.host = platform
   // Where the hour is written the 12-hour way («8:41 p. m.») it is twice as wide: the sheets that keep a column for it know.
   if (!H24) root.dataset.clock = '12'
-  if (mobileLayout) root.dataset.phone = ''
   applyTheme()
 
   if (platform === 'mobile') {

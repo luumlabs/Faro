@@ -13,7 +13,8 @@
  * only where something asks for a look.
  */
 .deck {
-  /* The ground of a sheet at night, by day and by night: nearly black, and never the same as the page's. */
+  /* The ground of a sheet at night, by day and by night: nearly black, a step under the page's; on a phone, whose night is
+   * as deep, its hairline draws the edge. */
   --night: color-mix(in srgb, var(--paper) 6%, #0a0a0a);
   display: grid;
   container: deck / inline-size;

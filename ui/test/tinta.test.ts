@@ -29,20 +29,61 @@ const grey = (L: number): Colour => {
 }
 const mix = (a: Colour, b: Colour, k: number) => grey(seen(a) * k + seen(b) * (1 - k))
 
-/** A token's colour by day and by night (the night is the last time it is said; one that is the same is said once). */
-const theme = (name: string): [Colour, Colour] => {
-  const said = [...tokens.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6}|var\\(--([\\w-]+)\\));`, 'g'))].map((m) => (m[2] ? theme(m[2])[0] : hex(m[1]!)))
-  assert.ok(said.length, name)
-  return [said[0]!, said.at(-1)!]
-}
-const themes = ['by day', 'by night'].map((when, i) => ({ when, ink: theme('ink')[i]!, paper: theme('paper')[i]!, glow: theme('mark-glow-light')[i]!, onLight: theme('on-light')[i]!, onBeam: theme('on-beam')[i]! }))
-
 /** The rule of a style sheet for exactly this selector. */
 const rule = (css: string, selector: string) => {
   const found = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.trim() === selector)
   assert.ok(found, selector)
   return found![2]!
 }
+
+/** The tokens by day, by night, and in the deeper night of a phone: each sheet says only what it changes. */
+const nights = [':root', ":root[data-theme='dark']", ":root[data-theme='dark'][data-phone]"].map((selector) => rule(tokens, selector))
+const token = (name: string, when: number): Colour => {
+  const said = nights.slice(0, when + 1).flatMap((sheet) => [...sheet.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6}|var\\(--([\\w-]+)\\));`, 'g'))]).at(-1)
+  assert.ok(said, name)
+  return said[2] ? token(said[2], when) : hex(said[1]!)
+}
+const themes = ['by day', 'by night', 'by night on a phone'].map((when, i) => ({ when, ink: token('ink', i), paper: token('paper', i), glow: token('mark-glow-light', i), onLight: token('on-light', i), onBeam: token('on-beam', i) }))
+
+test('the night of a phone is deeper than the Mac\'s: what lies on the paper stands out from it and can be read', () => {
+  const [night, phone] = [1, 2].map((when) => ['paper', 'paper-raised', 'paper-sunk', 'composer-surface'].map((name) => token(name, when)))
+  phone!.forEach((c, i) => assert.ok(seen(c) < seen(night![i]!) && seen(c) > 0, 'darker, and not black'))
+  assert.ok(phone!.every((c, i) => !i || contrast(c, phone![i - 1]!) >= 1.04), 'the paper, a sheet on it, what is sunk and the field to write in, each a step up')
+  assert.ok(contrast(phone![1]!, phone![0]!) >= contrast(night![1]!, night![0]!) * 0.98, 'a sheet stands out from the paper as much as on the Mac')
+  for (const words of ['ink', 'ink-soft', 'ink-faint', 'beam', 'mark-beam', 'mark-warn']) for (const ground of phone!) {
+    assert.ok(contrast(token(words, 2), ground) >= 6, `${words}: ${contrast(token(words, 2), ground).toFixed(1)}`)
+  }
+})
+
+test('the apps paint the ground behind the page with its own night, so a launch is one tone from the first moment', () => {
+  const paper = /--paper: #([0-9a-f]{6});/.exec(nights[2]!)![1]!, two = paper.slice(0, 2), mobile = (name: string) => readFileSync(new URL(`../../mobile/${name}`, import.meta.url), 'utf8')
+  assert.equal(paper, two.repeat(3), 'a grey with no colour')
+  assert.match(tokens, new RegExp(`@media \\(prefers-color-scheme: dark\\) and \\(pointer: coarse\\) \\{\\s*:root:not\\(\\[data-theme\\]\\) \\{\\s*--paper: #${paper};`))
+  assert.deepEqual([...mobile('capacitor.config.ts').matchAll(/backgroundColor: '#([0-9a-f]{6})'/g)].map((m) => m[1]), [paper, paper])
+  const { colors } = JSON.parse(mobile('ios/App/App/Assets.xcassets/Paper.colorset/Contents.json')) as { colors: { appearances?: unknown; color: { components: Record<string, string> } }[] }
+  const { red, green, blue } = colors.find((c) => c.appearances)!.color.components
+  assert.deepEqual([red, green, blue].map((v) => v!.toLowerCase()), Array(3).fill(`0x${two}`))
+  assert.match(mobile('ios/App/App/AppDelegate.swift'), new RegExp(`UIColor\\(white: 0x${two} / 255, alpha: 1\\)`, 'i'))
+  assert.match(mobile('android/app/src/main/res/values-night/colors.xml'), new RegExp(`<color name="faro_ground">#${paper}</color>`))
+  // Android: the launch, the window and what is behind the page have that ground, by day the page's paper too.
+  const day = /--paper: (#[0-9a-f]{6});/.exec(nights[0]!)![1]!, styles = mobile('android/app/src/main/res/values/styles.xml')
+  assert.match(mobile('android/app/src/main/res/values/colors.xml'), new RegExp(`<color name="faro_ground">${day}</color>`))
+  assert.match(styles, /"windowSplashScreenBackground">@color\/faro_ground</)
+  assert.match(styles, /<style name="AppTheme" parent="Theme\.AppCompat\.DayNight\.NoActionBar">/)
+  assert.match(styles, /<style name="AppTheme\.NoActionBar">\s*<item name="android:windowBackground">@color\/faro_ground</)
+  assert.match(mobile('android/app/src/main/java/com/faro/mobile/MainActivity.java'), /super\.onCreate\(state\);\s*paintGround\(\);[\s\S]*super\.onConfigurationChanged\(config\);\s*paintGround\(\);[\s\S]*getBridge\(\) != null\) getBridge\(\)\.getWebView\(\)\.setBackgroundColor\(ContextCompat\.getColor\(this, R\.color\.faro_ground\)\)/)
+  // The lighthouse of its launch has no ground of its own, and a drawing for each.
+  assert.match(styles, /"windowSplashScreenAnimatedIcon">@drawable\/faro_launch</)
+  const drawn = ['drawable-nodpi', 'drawable-night-nodpi'].map((when) => readFileSync(new URL(`../../mobile/android/app/src/main/res/${when}/faro_launch.webp`, import.meta.url)))
+  assert.ok(drawn.every((picture) => picture.toString('latin1', 0, 4) === 'RIFF') && !drawn[0]!.equals(drawn[1]!))
+  // iPhone and iPad: the launch screen and each view under the page.
+  assert.match(mobile('ios/App/App/Base.lproj/LaunchScreen.storyboard'), /<color key="backgroundColor" name="Paper"\/>/)
+  for (const view of ['view', 'webView', 'scrollView']) assert.match(mobile('ios/App/App/AppDelegate.swift'), new RegExp(`^\\s*${view}\\.backgroundColor = paper$`, 'm'), view)
+})
+
+test('a phone says that it is one before anything is drawn, and nothing else says so', () => {
+  assert.match(readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8'), /^if \(mobileLayout\) document\.documentElement\.dataset\.phone = ''$[\s\S]*^const root = createRoot\(/m)
+})
 
 test('five depths of ink, from almost black to almost paper, each a step as wide as the others; the palest has an edge', () => {
   const share = (name: string) => Number(new RegExp(`--${name}: color-mix\\(in oklab, var\\(--ink\\) (\\d+)%, var\\(--paper\\)\\);`).exec(plot)![1]) / 100
