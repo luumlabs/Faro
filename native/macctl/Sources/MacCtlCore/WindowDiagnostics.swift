@@ -43,10 +43,6 @@ public struct WindowSnapshot: Sendable, Equatable {
         self.isRegular = isRegular
     }
 
-    public func contains(_ p: (x: Double, y: Double)) -> Bool {
-        p.x >= x && p.x < x + width && p.y >= y && p.y < y + height
-    }
-
     public var rect: PointRect { PointRect(x: x, y: y, width: width, height: height) }
 }
 
@@ -62,17 +58,6 @@ public struct PointRect: Sendable, Equatable {
         self.y = y
         self.width = width
         self.height = height
-    }
-
-    public var area: Double { max(0, width) * max(0, height) }
-
-    public func intersectionArea(with other: PointRect) -> Double {
-        let left = max(x, other.x)
-        let top = max(y, other.y)
-        let right = min(x + width, other.x + other.width)
-        let bottom = min(y + height, other.y + other.height)
-        guard right > left, bottom > top else { return 0 }
-        return (right - left) * (bottom - top)
     }
 
     public var center: (x: Double, y: Double) { (x + width / 2, y + height / 2) }
@@ -189,20 +174,8 @@ public enum WindowDiagnostics {
         return t.count > 100 ? String(t.prefix(100)) + "…" : t
     }
 
-    private static func visible(_ windows: [WindowSnapshot], ignoredWindowIds: Set<UInt32>) -> [WindowSnapshot] {
-        windows.filter { !ignoredWindowIds.contains($0.id) && $0.alpha > 0.01 && $0.width > 1 && $0.height > 1 }
-    }
-
-    /// Topmost visible window owner PID at `point`, skipping ignored click-through overlay windows.
-    public static func ownerPID(
-        at point: (x: Double, y: Double),
-        windows: [WindowSnapshot],
-        ignoredWindowIds: Set<UInt32> = []
-    ) -> Int32? {
-        visible(windows, ignoredWindowIds: ignoredWindowIds).first { $0.contains(point) }?.pid
-    }
-
-    /// Diagnoses why a target point or window was occluded or unreachable.
+    /// Why a point, or a window at its middle, was out of reach. `hit`: the window a click at a place would go to, as
+    /// the window server says it (Windows.reached): the frames alone take a clear window over the display for a cover.
     public static func diagnose(
         windows: [WindowSnapshot],
         targetPid: Int32,
@@ -215,29 +188,19 @@ public enum WindowDiagnostics {
         targetHidden: Bool,
         frontmostPid: Int32?,
         point: (x: Double, y: Double)?,
-        ignoredWindowIds: Set<UInt32>,
+        hit: (Double, Double) -> UInt32?,
         deny: DenyList,
         privateWindowIds: Set<UInt32> = []
     ) -> TargetWindowDiagnosis {
-        let onScreenWindows = visible(windows, ignoredWindowIds: ignoredWindowIds)
+        let onScreenWindows = windows.filter { $0.alpha > 0.01 && $0.width > 1 && $0.height > 1 }
         let targetIndex = targetWindowId.flatMap { wid in onScreenWindows.firstIndex { $0.id == wid && $0.pid == targetPid } }
             ?? onScreenWindows.firstIndex { $0.pid == targetPid && $0.layer == 0 }
         let onScreen = targetIndex != nil
         let resolvedBounds = targetWindowBounds ?? targetIndex.map { onScreenWindows[$0].rect }
 
-        var covering: WindowSnapshot?
-        if let point {
-            if let top = onScreenWindows.first(where: { $0.contains(point) }), top.pid != targetPid {
-                covering = top
-            }
-        } else if let bounds = resolvedBounds, bounds.area > 0 {
-            let upper = targetIndex.map { Array(onScreenWindows[..<$0]) } ?? onScreenWindows
-            let center = bounds.center
-            covering = upper.first { w in
-                guard w.pid != targetPid else { return false }
-                return w.contains(center) || (w.rect.intersectionArea(with: bounds) / bounds.area) >= 0.25
-            }
-        }
+        let covering = (point ?? (onScreen ? resolvedBounds?.center : nil))
+            .flatMap { hit($0.x, $0.y) }
+            .flatMap { id in onScreenWindows.first { $0.id == id && $0.pid != targetPid } }
 
         let coveredBy: OcclusionInfo? = covering.map { w in
             let name = w.appName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -256,7 +219,6 @@ public enum WindowDiagnostics {
             ?? resolvedBounds.flatMap { bounds in
                 windows.first {
                     $0.pid == targetPid
-                        && !ignoredWindowIds.contains($0.id)
                         && abs($0.x - bounds.x) < 2
                         && abs($0.y - bounds.y) < 2
                         && abs($0.width - bounds.width) < 2

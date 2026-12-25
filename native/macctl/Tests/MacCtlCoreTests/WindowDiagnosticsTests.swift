@@ -2,31 +2,41 @@ import XCTest
 @testable import MacCtlCore
 
 final class WindowDiagnosticsTests: XCTestCase {
-    func testOwnClickThroughCursorIsExcludedFromPointOwnerAndOcclusion() {
+    /// The window a click would go to, as the window server says it: by the frames, but for the clear windows.
+    private func hit(_ windows: [WindowSnapshot], clear: Set<UInt32> = []) -> (Double, Double) -> UInt32? {
+        { x, y in windows.first { !clear.contains($0.id) && $0.x <= x && x < $0.x + $0.width && $0.y <= y && y < $0.y + $0.height }?.id }
+    }
+
+    func testAClearWindowOverTheWholeDisplayCoversNothing() {
+        // Notification Center while a banner is up: a window as large as the display, that lets clicks through but on the banner.
         let windows = [
-            WindowSnapshot(id: 900, pid: 55, appName: "macctl", bundleId: "com.faro.macctl", title: "cursor", x: 180, y: 180, width: 64, height: 64, layer: 1000, alpha: 1, isRegular: false),
+            WindowSnapshot(id: 900, pid: 55, appName: "Notification Center", bundleId: "com.apple.notificationcenterui", title: nil, x: 0, y: 0, width: 2560, height: 1440, layer: 23, alpha: 1, isRegular: false),
             WindowSnapshot(id: 10, pid: 100, appName: "Google Chrome", bundleId: "com.google.Chrome", title: "Inbox", x: 0, y: 0, width: 1200, height: 800, layer: 0, alpha: 1, isRegular: true),
         ]
-        let owner = WindowDiagnostics.ownerPID(at: (200, 200), windows: windows, ignoredWindowIds: [900])
-        XCTAssertEqual(owner, 100)
-
-        let diag = WindowDiagnostics.diagnose(
-            windows: windows,
-            targetPid: 100,
-            targetAppName: "Google Chrome",
-            targetBundleId: "com.google.Chrome",
-            targetWindowId: 10,
-            targetWindowBounds: PointRect(x: 0, y: 0, width: 1200, height: 800),
-            targetWindowTitle: "Inbox",
-            targetMinimized: false,
-            targetHidden: false,
-            frontmostPid: 100,
-            point: (200, 200),
-            ignoredWindowIds: [900],
-            deny: DenyList.standard(env: nil)
-        )
-        XCTAssertNil(diag.coveredBy)
-        XCTAssertTrue(diag.onScreen)
+        func diagnose(point: (Double, Double)?, clear: Set<UInt32>) -> TargetWindowDiagnosis {
+            WindowDiagnostics.diagnose(
+                windows: windows,
+                targetPid: 100,
+                targetAppName: "Google Chrome",
+                targetBundleId: "com.google.Chrome",
+                targetWindowId: 10,
+                targetWindowBounds: PointRect(x: 0, y: 0, width: 1200, height: 800),
+                targetWindowTitle: "Inbox",
+                targetMinimized: false,
+                targetHidden: false,
+                frontmostPid: 100,
+                point: point,
+                hit: hit(windows, clear: clear),
+                deny: DenyList.standard(env: nil)
+            )
+        }
+        XCTAssertNil(diagnose(point: (200, 200), clear: [900]).coveredBy)
+        XCTAssertNil(diagnose(point: nil, clear: [900]).coveredBy)
+        XCTAssertTrue(diagnose(point: nil, clear: [900]).onScreen)
+        // Where the banner is, it does.
+        let banner = diagnose(point: (200, 200), clear: []).coveredBy
+        XCTAssertEqual(banner?.appName, "Notification Center")
+        XCTAssertEqual(banner?.isOverlay, true)
     }
 
     func testCoveringAppReportsExactAppAndNeverItsWindowTitle() {
@@ -46,7 +56,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 200,
             point: (250, 250),
-            ignoredWindowIds: [],
+            hit: hit(windows),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertEqual(diag.coveredBy?.appName, "1Password")
@@ -72,7 +82,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 300,
             point: (200, 200),
-            ignoredWindowIds: [],
+            hit: hit(msgWindows),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertEqual(msgDiag.coveredBy?.appName, "Mensajes")
@@ -96,7 +106,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 400,
             point: (200, 200),
-            ignoredWindowIds: [],
+            hit: hit(finderWindows),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertEqual(finderDiag.coveredBy?.appName, "Finder")
@@ -121,7 +131,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 500,
             point: nil,
-            ignoredWindowIds: [],
+            hit: hit(windows),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertEqual(occluded.coveredBy?.appName, "Slack")
@@ -140,7 +150,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 500,
             point: nil,
-            ignoredWindowIds: [],
+            hit: hit([]),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertFalse(minimized.onScreen)
@@ -190,7 +200,7 @@ final class WindowDiagnosticsTests: XCTestCase {
                 targetHidden: false,
                 frontmostPid: 700,
                 point: (100, 100),
-                ignoredWindowIds: [],
+                hit: hit(windows),
                 deny: DenyList.standard(env: nil)
             )
             XCTAssertEqual(diag.coveredBy?.appName, "Chat")
@@ -208,7 +218,7 @@ final class WindowDiagnosticsTests: XCTestCase {
                 targetHidden: false,
                 frontmostPid: 100,
                 point: nil,
-                ignoredWindowIds: [],
+                hit: hit([]),
                 deny: DenyList.standard(env: nil)
             )
             XCTAssertNil(nilWinTarget.windowTitle, "\(bundle) target must redact title even when targetWindowId == nil")
@@ -228,7 +238,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: false,
             frontmostPid: 200,
             point: nil,
-            ignoredWindowIds: [],
+            hit: hit([]),
             deny: DenyList.standard(env: nil)
         )
         XCTAssertEqual(truncatedDiag.windowTitle, String(repeating: "a", count: 100) + "…")
@@ -249,7 +259,7 @@ final class WindowDiagnosticsTests: XCTestCase {
             targetHidden: true,
             frontmostPid: 100,
             point: nil,
-            ignoredWindowIds: [],
+            hit: hit(offscreenPrivate),
             deny: DenyList.standard(env: nil),
             privateWindowIds: [555]
         )

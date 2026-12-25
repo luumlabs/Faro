@@ -410,7 +410,7 @@ enum Safety {
     /// Mouse input goes to the app owning the topmost window under the point. Points over no
     /// app window (menu bar, desktop) are attributed to the frontmost app.
     static func checkPoint(_ p: CGPoint, action: String, targetPID: pid_t? = nil, targetWindow: AXUIElement? = nil, targetWindowId: CGWindowID? = nil) throws {
-        var owner = Windows.ownerPID(at: p) ?? Apps.frontmost()?.processIdentifier
+        var owner = Windows.top(at: p)?.pid ?? Apps.frontmost()?.processIdentifier
         if let targetPID, !PointOwner.matches(owner: owner, target: targetPID) {
             // WindowServer z-order can lag briefly behind app activation; raise target window once and allow a brief settle.
             if Apps.isFrontmost(targetPID) {
@@ -419,10 +419,10 @@ enum Safety {
                     AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
                 }
                 _ = Apps.wait(timeout: 0.35, interval: 0.025) {
-                    let current = Windows.ownerPID(at: p) ?? Apps.frontmost()?.processIdentifier
+                    let current = Windows.top(at: p)?.pid ?? Apps.frontmost()?.processIdentifier
                     return PointOwner.matches(owner: current, target: targetPID)
                 }
-                owner = Windows.ownerPID(at: p) ?? Apps.frontmost()?.processIdentifier
+                owner = Windows.top(at: p)?.pid ?? Apps.frontmost()?.processIdentifier
             }
             if !PointOwner.matches(owner: owner, target: targetPID) {
                 let diag = Windows.diagnose(targetPid: targetPID, targetWindow: targetWindowId, targetEl: targetWindow, point: p)
@@ -430,7 +430,7 @@ enum Safety {
                 throw MacCtlError(ErrorCode.actionFailed, "the point is covered by another app\(detail.isEmpty ? "" : " (\(detail))"); read the window before trying again", info: diag.json)
             }
         }
-        if let pid = Windows.ownerPID(at: p), let app = NSRunningApplication(processIdentifier: pid),
+        if let pid = Windows.top(at: p)?.pid, let app = NSRunningApplication(processIdentifier: pid),
            app.bundleIdentifier != nil
         {
             try check(app, action: action)

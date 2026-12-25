@@ -153,6 +153,39 @@ describe('macctl helper, privacy code against a real app', { skip: ENABLED ? fal
     await helper.act({ action: 'set_value', element: plain, value: '' })
   })
 
+  guarded('a clear window over the whole display, as Notification Center lays one, covers nothing but what it draws on', async () => {
+    const built = join(dir, 'veil')
+    execFileSync('swiftc', ['-O', join(MACCTL, 'IntegrationTests/Veil.swift'), '-o', built], { stdio: 'ignore' })
+    const veil = spawn(built, { stdio: ['pipe', 'pipe', 'ignore'] })
+    // In front, or the windows of whoever runs the test cover it for real.
+    execFileSync('open', [join(dir, APP_NAME + '.app')])
+    try {
+      await new Promise((up) => veil.stdout.once('data', up))
+      // A press by point with the app in front: a real click, that goes where the window server says.
+      const press = async (element: number) => {
+        const { elementFrame: f } = (await helper.call('describe', { app: String(appPid), element })).result
+        return helper.act({ action: 'click', x: f.x + f.w / 2, y: f.y + f.h / 2, foreground: true })
+      }
+      assert.equal((await helper.act({ action: 'focus', element: secret })).ok, true)
+      const through = await press(plain)
+      assert.equal(through.ok, true, through.error ?? '')
+      assert.equal((await helper.state()).result.keyboard.element, plain, 'the click went through to the field')
+      const onIt = await press(secret)
+      assert.equal(onIt.ok, false, 'where the clear window draws, a click would be its own')
+      assert.match(onIt.error ?? '', /covered by another app/)
+      const { keyboard, windowId } = (await helper.state()).result
+      assert.equal(keyboard.element, plain, 'and nothing was sent')
+      // Faro's light, which points at a control for her, finds the one that can be pressed and not the one under the box.
+      await helper.call('companion', { op: 'watch', conversationId: 'fixture' })
+      const light = (element: number) => helper.call('companion', { op: 'mark', why: 'press', pid: appPid, windowId, element })
+      await waitFor(async () => (await light(plain)).result.at?.w > 0, { ms: 3000, step: 100, what: 'the light to be on the field' })
+      assert.equal((await light(secret)).result.at, undefined, 'none on what is covered')
+    } finally {
+      await helper.call('companion', { op: 'unwatch' })
+      veil.kill()
+    }
+  })
+
   guarded('nothing is private before Faro writes a secret: the picture and the copy go through', async () => {
     assert.ok(secret > 0 && plain > 0, 'both fields are found in the app')
     if (screenRecording) {

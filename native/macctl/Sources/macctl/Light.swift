@@ -83,7 +83,7 @@ enum Light {
             answer(.object([]))
         }
         guard chat != nil, !Guard.locked, !Session.personHasControl, Perm.accessibility, let pid = a.int("pid").map(pid_t.init),
-              let target = LightTarget(pid: pid, window: a.int("windowId").flatMap(CGWindowID.init(exactly:)), through: panel?.window, writing: Act.textRoles,
+              let target = LightTarget(pid: pid, window: a.int("windowId").flatMap(CGWindowID.init(exactly:)), writing: Act.textRoles,
                                        element: a.int("element").flatMap { Registry.of(pid).element($0) }, said: a.string("mark").flatMap(ControlMark.init),
                                        point: a.int("element") == nil ? a.point() : nil)
         else { return none() }
@@ -171,7 +171,7 @@ enum Light {
         // She can write or scroll for a while on one window: saying so a few times a second is enough.
         if let touched, now - touched.at < 0.25, event.type == .keyDown || event.type == .scrollWheel { return }
         // Through the panel, which is clear but for what it draws: a press on that holds Faro a moment for nothing.
-        guard let window = event.type == .keyDown ? writing() : LightTarget.top(at: at, through: panel?.window), window.layer == 0 else { return }
+        guard let window = event.type == .keyDown ? writing() : Windows.top(at: at), window.layer == 0 else { return }
         touched = (window.id, now)
         Writer.event("companion", [("touch", true), ("pid", .int(Int(window.pid))), ("windowId", .int(Int(window.id)))])
     }
@@ -193,8 +193,6 @@ class LightTarget: @unchecked Sendable {
     static let queue = DispatchQueue(label: "com.faro.light.app", qos: .userInitiated)
 
     private let pid: pid_t
-    /// Faro's own panel, which does not hide what is behind it: it steps aside.
-    private let through: CGWindowID?
     private let writing: Set<String>
     private var element: AXUIElement?
     /// What it said when it was read: a list draws others in its place.
@@ -209,11 +207,10 @@ class LightTarget: @unchecked Sendable {
     private(set) var use = MarkFollow.Use.press
     private(set) var window: CGWindowID
 
-    init?(pid: pid_t, window: CGWindowID?, through: CGWindowID?, writing: Set<String>, element: AXUIElement?, said: ControlMark?, point: CGPoint?) {
+    init?(pid: pid_t, window: CGWindowID?, writing: Set<String>, element: AXUIElement?, said: ControlMark?, point: CGPoint?) {
         guard element != nil || point != nil else { return nil }
         self.pid = pid
         self.window = window ?? 0
-        self.through = through
         self.writing = writing
         self.element = element
         self.said = said
@@ -233,7 +230,7 @@ class LightTarget: @unchecked Sendable {
             }
             guard let box = element.map({ AXH.frame($0) }) ?? spot else { return nil }
             // A sheet or a menu is a window of its own over the one that was read.
-            guard let owner = Self.top(at: CGPoint(x: box.midX, y: box.midY), through: through), owner.pid == pid,
+            guard let owner = Windows.top(at: CGPoint(x: box.midX, y: box.midY)), owner.pid == pid,
                   owner.id == window || home.flatMap(AXH.frame).map({ VisibleWindow.sameFrame($0, owner.bounds) }) == true,
                   let look = look(in: owner.bounds) else { continue }
             window = owner.id
@@ -314,20 +311,7 @@ class LightTarget: @unchecked Sendable {
         return .init(window: bounds, frame: frame, clip: clip, focused: AXH.bool(v[2]) == true, text: v.count > 7 ? AXH.string(v[7])?.hashValue : nil)
     }
 
-    func covered(at p: CGPoint) -> Bool { Self.top(at: p, through: through)?.id != window }
-
-    /// The window a click at `p` would go to. Faro's own light is not one, nor a veil another app lays over the whole
-    /// display (the Dock has one, always).
-    static func top(at p: CGPoint, through: CGWindowID? = nil) -> CGWindowInfo? {
-        var display = CGMainDisplayID()
-        var count: UInt32 = 0
-        CGGetDisplaysWithPoint(p, 1, &display, &count)
-        let whole = CGDisplayBounds(display)
-        return Windows.onScreen().first { w in
-            guard w.pid != getpid(), w.id != through, w.alpha > 0.01, w.bounds.contains(p) else { return false }
-            return w.layer <= 0 || w.bounds.width * w.bounds.height < whole.width * whole.height * 0.9
-        }
-    }
+    func covered(at p: CGPoint) -> Bool { Windows.reached(at: p) != window }
 }
 
 /// A light that is on: goes with its control until it is done, or there is none. The window server is asked where the

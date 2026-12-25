@@ -73,10 +73,24 @@ enum Windows {
         }
     }
 
-    /// Owner of the topmost visible window containing the point (front-to-back order), ignoring Faro's click-through cursor.
-    static func ownerPID(at p: CGPoint) -> pid_t? {
-        let ignored = Overlay.ownWindowIds()
-        return WindowDiagnostics.ownerPID(at: (Double(p.x), Double(p.y)), windows: snapshots(), ignoredWindowIds: ignored)
+    /// The window a click at the point would go to, as the window server says it. The list of windows cannot tell:
+    /// what lets a click through is in it like the rest, and Notification Center (while a banner is up) and the Dock
+    /// lay a clear window over the whole display. Faro's own cursor, light and panel step aside. Any thread may ask.
+    static func reached(at p: CGPoint) -> CGWindowID? {
+        let own = Overlay.ownWindowIds()
+        let at = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
+        var id = 0
+        for _ in 0...own.count {
+            id = NSWindow.windowNumber(at: at, belowWindowWithWindowNumber: id)
+            guard let window = CGWindowID(exactly: id), window > 0 else { return nil }
+            if !own.contains(window) { return window }
+        }
+        return nil
+    }
+
+    /// That window; nil over none of an app's (the desktop).
+    static func top(at p: CGPoint) -> CGWindowInfo? {
+        reached(at: p).flatMap { id in onScreen().first { $0.id == id } }
     }
 
     /// Privacy-safe diagnosis of target window state and any covering window/app at `point` or over the target window.
@@ -110,7 +124,6 @@ enum Windows {
         if winTitle == nil, let wid = targetWindow {
             winTitle = snaps.first { $0.id == wid && $0.pid == targetPid }?.title
         }
-        let ignored = Overlay.ownWindowIds()
         return WindowDiagnostics.diagnose(
             windows: snaps,
             targetPid: targetPid,
@@ -123,7 +136,7 @@ enum Windows {
             targetHidden: hidden,
             frontmostPid: Apps.frontmost()?.processIdentifier,
             point: point.map { (Double($0.x), Double($0.y)) },
-            ignoredWindowIds: ignored,
+            hit: { reached(at: CGPoint(x: $0, y: $1)) },
             deny: Safety.deny,
             privateWindowIds: PrivateInput.shared.protectedWindowIds()
         )
